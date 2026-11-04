@@ -390,6 +390,18 @@
   .map-tools button:active,.dock button:active{transform:scale(.92)}
   .map-tools button:focus-visible,.dock button:focus-visible{outline:2px solid #ff6b5b;outline-offset:2px}
 
+  /* 去哪儿：快速飞到某个地方 */
+  .go-list{position:absolute;right:56px;top:96px;z-index:6;background:rgba(255,252,246,.98);border:1px solid #e0d2b2;border-radius:16px;
+    box-shadow:0 12px 28px rgba(80,60,25,.22);padding:6px;display:flex;flex-direction:column;min-width:132px;animation:goIn .16s ease}
+  .go-list[hidden]{display:none}
+  @keyframes goIn{from{opacity:0;transform:translateX(6px)}to{opacity:1;transform:none}}
+  .go-list button{display:flex;align-items:center;gap:8px;border:none;background:transparent;padding:9px 10px;border-radius:11px;
+    font-size:13.5px;font-weight:700;color:#3b3226;cursor:pointer;font-family:inherit;text-align:left}
+  .go-list button:active,.go-list button:hover{background:#f4ead6}
+  .go-list button em{font-style:normal;font-size:11px;font-weight:500;color:#a0917a;margin-left:auto;padding-left:8px}
+  .go-list .ti.sm{width:20px;height:20px}
+  #townMap,#townMap canvas{touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+
   /* 底部图标栏 */
   .dock{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);z-index:4;display:flex;gap:4px;
     background:rgba(255,251,242,.95);border:1px solid rgba(205,186,146,.85);border-radius:20px;padding:5px;
@@ -1109,7 +1121,9 @@
             <button id="mtIn" aria-label="放大">+</button>
             <button id="mtOut" aria-label="缩小">−</button>
             <button id="mtHome" aria-label="回到我的地"><span class="ti sm" data-icon="pin"></span></button>
+            <button id="mtGo" aria-label="去哪儿"><span class="ti sm" data-icon="compass"></span></button>
           </div>
+          <div class="go-list" id="goList" hidden></div>
           <div class="tile-card" id="tileCard" role="dialog" aria-live="polite"></div>
           <nav class="dock" id="townDock"><button data-pane="guide" aria-label="指南"><span class="ti" data-icon="guide"></span><span>指南</span><em class="badge" id="badge-guide"></em></button><button data-pane="mine" aria-label="仓库"><span class="ti" data-icon="barn"></span><span>仓库</span><em class="badge" id="badge-mine"></em></button><button data-pane="market" aria-label="集市"><span class="ti" data-icon="market"></span><span>集市</span><em class="badge" id="badge-market"></em></button><button data-pane="rank" aria-label="排行"><span class="ti" data-icon="trophy"></span><span>排行</span><em class="badge" id="badge-rank"></em></button><button data-pane="log" aria-label="动态"><span class="ti" data-icon="scroll"></span><span>动态</span><em class="badge" id="badge-log"></em></button></nav>
           <div class="fx-layer" id="townFx"></div>
@@ -2339,7 +2353,7 @@
         return '<div class="guide-row">' + tagHTML(r[0], 'lg') + '<div><b>' + r[1] + '</b><span>' + esc(r[2]) + '</span></div></div>';
       }).join('') + '</div>'
       + '<div class="pane-tools"><button data-close>开始逛</button></div>'
-      + '<p class="guide-credit">地图 © OpenStreetMap 贡献者 · 影像 Sentinel-2 cloudless 2016 © EOX（含 Copernicus 数据）· 高程 AWS Terrain Tiles</p>';
+      + '<p class="guide-credit">地图 © OpenStreetMap 贡献者 · 古建筑位置参考高德地图 · 高程 AWS Terrain Tiles</p>';
   }
 
   // 在小镇里打卡：调的还是原来的打卡接口，打卡页的数据同步更新
@@ -2386,6 +2400,11 @@
         onPick: function (hit) { plotClick(hit); },
         onLandmark: function (lm) { landmarkClick(lm); }
       });
+      $('mtGo').addEventListener('click', function (e) { e.stopPropagation(); toggleGoList(); });
+      document.addEventListener('pointerdown', function (e) {
+        var gl = $('goList');
+        if (gl && !gl.hidden && !gl.contains(e.target) && e.target.closest('#mtGo') == null) gl.hidden = true;
+      });
       $('mtIn').addEventListener('click', function () { MapView.zoom(1.35); });
       $('mtOut').addEventListener('click', function () { MapView.zoom(1 / 1.35); });
       $('mtHome').addEventListener('click', function () {
@@ -2400,6 +2419,47 @@
     if (ld && !ld.classList.contains('off')) setTimeout(function () { ld.classList.add('off'); }, 250);
     if (tileSel) refreshTile();
     return true;
+  }
+
+  // 去哪儿：古街三段、集市、西岸村子，一点就飞过去
+  function goPlaces() {
+    var cfg = (townData && townData.cfg) || {};
+    var lm = {};
+    (cfg.landmarks || []).forEach(function (l) { lm[l.id] = l; });
+    var out = [];
+    function add(name, icon, x, y, sub) { out.push({ name: name, icon: icon, x: x, y: y, sub: sub || '' }); }
+    // 古街三段：取那一段古街格子的中间
+    var segs = {};
+    (townData.plots || []).forEach(function (p) {
+      if (p.terrain === 'road' && /^(北|中|南)街$/.test(p.road || '')) (segs[p.road] = segs[p.road] || []).push(p);
+    });
+    ['北街', '中街', '南街'].forEach(function (k) {
+      var a = segs[k];
+      if (a && a.length) { var m = a[Math.floor(a.length / 2)]; add(k, 'road', m.x, m.y, '古街'); }
+    });
+    if (lm.market) add('集市', 'market', lm.market.x + .5, lm.market.y + .5);
+    (cfg.places || []).forEach(function (pl) {
+      if (pl.kind === 'village') add(pl.name, pl.name === '白浪' ? 'stele' : 'home', pl.x, pl.y, '西岸');
+    });
+    return out;
+  }
+  function toggleGoList() {
+    var gl = $('goList');
+    if (!gl) return;
+    if (!gl.hidden) { gl.hidden = true; return; }
+    var list = goPlaces();
+    gl.innerHTML = list.map(function (g, i) {
+      return '<button data-go="' + i + '">' + tagHTML(g.icon, 'sm') + esc(g.name) + (g.sub ? '<em>' + esc(g.sub) + '</em>' : '') + '</button>';
+    }).join('');
+    gl.hidden = false;
+    gl.querySelectorAll('[data-go]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var g = list[+b.getAttribute('data-go')];
+        gl.hidden = true;
+        hideTile();
+        MapView.focus(Math.floor(g.x), Math.floor(g.y), 10);
+      });
+    });
   }
 
   function plotClick(hit) {

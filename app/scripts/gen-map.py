@@ -11,7 +11,7 @@
 #   curl -o river1.xml    "https://api.openstreetmap.org/api/0.6/way/963832865/full"
 #   curl -o river2.xml    "https://api.openstreetmap.org/api/0.6/way/963832745/full"
 #   python3 scripts/gen-map.py osm.xml river1.xml river2.xml
-# 打印出 MAP 和 PLACES，贴进 world.js。GEO 要和 build-terrain.js、build-satellite.py 一致。
+# 打印出 MAP 和 PLACES，贴进 world.js。GEO 要和 build-terrain.js 一致。
 import math
 import os
 import sys

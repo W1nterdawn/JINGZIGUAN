@@ -30,8 +30,8 @@ node server.js     # 或 npm start
 | `public/town3d.js` | 小镇 3D（Three.js）：古街、丹江、会馆、房子、作物程序化建模，文字用 HTML 叠层 |
 | `public/townmap.js` | 2D 导览图，没有 WebGL 的手机自动用它，接口和 3D 一样 |
 | `public/townicons.js` | 小镇全部物品、按钮的 SVG 图标 |
-| `public/terrain.js` `public/satellite.jpg` | 真实高程和卫星图（生成文件，别手改） |
-| `scripts/gen-map.py` `scripts/build-terrain.js` `scripts/build-satellite.py` | 生成地图、地形、卫星图 |
+| `public/terrain.js` | 真实高程（生成文件，别手改） |
+| `scripts/gen-map.py` `scripts/build-terrain.js` | 生成地图、地形 |
 | `public/vendor/three.min.js` | Three.js r158，本地化，不走 CDN |
 | `public/assets/jzg-mark.*` | 荆紫关徽标（SVG 源 + 96/192/180 三档 PNG） |
 | `data.json` | **全部业务数据**：用户、密码哈希、帖子、打卡、金币、`world`（地图地块）、集市 |
@@ -56,14 +56,15 @@ node server.js     # 或 npm start
 **小镇** — 按真实地图做的 3D 荆紫关（24×20 格，一格 200 米），所有人在同一张图上买地、种地、盖房。
 
 - **地图是真实的**：`scripts/gen-map.py` 用 OpenStreetMap 的河道、桥、路和真实高程生成，再手工修顺，结果写在 `world.js` 的 `MAP`。丹江在古街西侧自北向南流，西岸码头村、魏村，西北白浪「一脚踏三省」，南北两座桥。只做三条主街和西边村落。
-- **3D 背景**：`public/terrain.js`（真实高程，`scripts/build-terrain.js` 生成）+ `public/satellite.jpg`（Sentinel-2 卫星图，`scripts/build-satellite.py` 生成）。三者用同一套坐标 `GEO`，严格对齐。改范围时三个脚本按顺序重跑。
+- **3D 背景**：`public/terrain.js` 是真实高程（`scripts/build-terrain.js` 生成），地图外的山按真实起伏用低多边形画出来，谷底是田、山腰是林、高处是岩，和小镇同一画风；树用实例化一次画几千棵。和地图用同一套坐标 `GEO` 对齐。
 - **地不分用途**：买下的地都能种、都能盖。古街门面最贵，西岸村里便宜，山（`M`）不能买。
-- **找自己的地**：拉远看全镇时，自己的每块地上有图钉；右边「我家」按一次飞到下一块；仓库列表点哪块飞到哪块。
+- **找自己的地**：拉远看全镇时，自己的每块地上有图钉；右边「我家」按一次飞到下一块；仓库列表点哪块飞到哪块；「去哪儿」一点飞到古街三段、集市、西岸各村。
+- **手势**：单指拖动时按住的地跟着手指走，松手有惯性；双指捏合以两指中点缩放，拧过 20° 才转视角；双击放大；电脑上滚轮以光标缩放、右键拖转视角。
 - **起名**：自己的地和房子能起名（8 个字以内），地图上挂名牌。没起名的第一座住宅挂「某某家」。
 - **种菜 / 盖房 / 吃饭 / 集市**规则见游戏里的「指南」。平浪宫可以打卡（调原来的打卡接口）；游戏不挂广场。
 - **金币**：打卡 +30、发帖 +8、被赞 +3、评论 +4；被联名禁言罚 200。
 - **换地图**：`MAP_VERSION` 变了，启动时自动把每人的地连庄稼、房子搬到新图，搬之前存 `backups/data-before-map3-时间戳.json`。
-- **数据来源**：地图 © OpenStreetMap 贡献者（ODbL）；影像 Sentinel-2 cloudless 2016 © EOX IT Services（含 Copernicus Sentinel 数据，CC BY 4.0）；高程 AWS Terrain Tiles。游戏「指南」底部有署名。
+- **数据来源**：地图 © OpenStreetMap 贡献者（ODbL）；古建筑位置参考高德地图 POI；高程 AWS Terrain Tiles。游戏「指南」底部有署名。
 
 ## 代码地图
 

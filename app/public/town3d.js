@@ -8,8 +8,6 @@
   'use strict';
   if (!window.THREE) return;
   var T = window.THREE;
-  // 和本文件同目录的资源（卫星图）：按脚本自己的地址算，主站、分享页、预览都能找到
-  var HERE = ((document.currentScript && document.currentScript.src) || '').replace(/[^/]*$/, '');
 
   /* ---------------- 配色 ---------------- */
   var P = {
@@ -251,8 +249,6 @@
     var T0 = window.JZG_TERRAIN;
     if (!T0) return null;
     var pad = T0.pad, C1 = T0.cols + 1, R1 = T0.rows + 1;
-    var pos = new Float32Array(C1 * R1 * 3), col = new Float32Array(C1 * R1 * 3), uv = new Float32Array(C1 * R1 * 2);
-    var c0 = new T.Color();
     function isMapCell(x, y) { return x >= 0 && y >= 0 && x < S.W && y < S.H; }
     // 格点紧挨着的地图格（不是山的）有多高：格点得贴上去，不然地图边上会露缝
     function edgeHeight(mx, my) {
@@ -268,6 +264,7 @@
       if (wet && !n) return -0.3;
       return n ? sum / n : null;
     }
+    // 1. 每个格点的高度
     var hs = new Float32Array(C1 * R1);
     for (var r = 0; r < R1; r++) for (var c = 0; c < C1; c++) {
       var mx = c - pad, my = r - pad;
@@ -287,53 +284,81 @@
         if (dem < 0.05) h = Math.min(h, -0.3);      // 江面那么低的地方：露出水
       }
       hs[r * C1 + c] = h;
-      var i3 = (r * C1 + c) * 3;
-      pos[i3] = mx - S.W / 2; pos[i3 + 1] = h; pos[i3 + 2] = my - S.H / 2;
-      uv[(r * C1 + c) * 2] = c / T0.cols; uv[(r * C1 + c) * 2 + 1] = 1 - r / T0.rows;
-      // 卫星图乘上一点暖色：高处偏冷，谷底偏暖
-      c0.setRGB(1, 1, 1);
-      if (h > 3) c0.setRGB(0.94, 0.96, 0.98);
-      else if (h < 0.3) c0.setRGB(1.04, 1.0, 0.92);
-      col[i3] = c0.r; col[i3 + 1] = c0.g; col[i3 + 2] = c0.b;
     }
-    var idx = [];
+    function H0(c, r) { return hs[r * C1 + c]; }
+
+    // 2. 低多边形山体：每个三角面单独上色（不贴卫星图），和小镇同一种画风
+    //    谷底是一块块田，山腰是林子，山脊偏深，最高处是岩石；颜色按高度、坡度和一点噪声挑
+    var pos = [], col = [];
+    var cA = new T.Color(), cB = new T.Color(), nrm = new T.Vector3(), e1 = new T.Vector3(), e2v = new T.Vector3();
+    var LOW = [P.field, 0xd2c98a, 0xb9c48a, 0xc8d29a, 0xaebf7a];
+    function faceColor(cx, cy, hAvg, ny) {
+      var slope = 1 - ny;                        // 0 平 ~ 1 陡
+      var n = hash(Math.floor(cx * 0.7), Math.floor(cy * 0.7));
+      if (hAvg < -0.12) return cA.setHex(P.bed);
+      if (hAvg < 0.4 && slope < 0.12) return cA.setHex(LOW[Math.floor(hash(Math.floor(cx / 3), Math.floor(cy / 3)) * LOW.length)]);
+      if (hAvg < 1.4) return cA.setHex(n > .5 ? P.hill : P.grassDeep).lerp(cB.setHex(P.hill2), slope * 0.8);
+      if (hAvg < 4.2) return cA.setHex(n > .45 ? P.hill2 : P.hill3).lerp(cB.setHex(0x6d8259), Math.min(1, slope * 1.2));
+      return cA.setHex(n > .5 ? 0x9a9884 : 0x878a76).lerp(cB.setHex(0xb8b6a4), Math.max(0, (hAvg - 6) / 4));
+    }
+    function tri(ax, az, bx, bz, cx, cz) {
+      var ya = H0(ax, az), yb = H0(bx, bz), yc = H0(cx, cz);
+      var X = function (c) { return c - pad - S.W / 2; }, Z = function (r) { return r - pad - S.H / 2; };
+      e1.set(X(bx) - X(ax), yb - ya, Z(bz) - Z(az));
+      e2v.set(X(cx) - X(ax), yc - ya, Z(cz) - Z(az));
+      nrm.crossVectors(e2v, e1).normalize();
+      if (nrm.y < 0) nrm.negate();
+      var k = faceColor((ax + bx + cx) / 3, (az + bz + cz) / 3, (ya + yb + yc) / 3, nrm.y);
+      pos.push(X(ax), ya, Z(az), X(bx), yb, Z(bz), X(cx), yc, Z(cz));
+      for (var q = 0; q < 3; q++) col.push(k.r, k.g, k.b);
+    }
     for (r = 0; r < R1 - 1; r++) for (c = 0; c < C1 - 1; c++) {
       var x2 = c - pad, y2 = r - pad;
       if (isMapCell(x2, y2) && terr(x2, y2) !== 'mountain') continue;
-      var a = r * C1 + c, b = a + 1, e2 = a + C1, f2 = e2 + 1;
-      idx.push(a, e2, b, b, e2, f2);
+      // 对角线方向交替，山脊不会一顺溜斜纹
+      if ((c + r) % 2) { tri(c, r, c, r + 1, c + 1, r); tri(c + 1, r, c, r + 1, c + 1, r + 1); }
+      else { tri(c, r, c, r + 1, c + 1, r + 1); tri(c, r, c + 1, r + 1, c + 1, r); }
     }
     var g = new T.BufferGeometry();
-    g.setAttribute('position', new T.BufferAttribute(pos, 3));
-    g.setAttribute('color', new T.BufferAttribute(col, 3));
-    g.setAttribute('uv', new T.BufferAttribute(uv, 2));
-    g.setIndex(idx);
+    g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new T.Float32BufferAttribute(col, 3));
     g.computeVertexNormals();
-    var mat = new T.MeshLambertMaterial({ vertexColors: true, color: 0xffffff });
-    var mesh = new T.Mesh(g, mat);
+    var mesh = new T.Mesh(g, S.mat);
     mesh.receiveShadow = true;
-    // 卫星图异步加载，加载前先用纯色（山坡绿）
-    mat.color.setHex(P.hill);
-    var src = HERE + 'satellite.jpg';
-    new T.TextureLoader().load(src, function (tex) {
-      if (T.SRGBColorSpace) tex.colorSpace = T.SRGBColorSpace;
-      tex.anisotropy = Math.min(8, S.renderer.capabilities.getMaxAnisotropy());
-      mat.map = tex; mat.color.setHex(0xffffff); mat.needsUpdate = true;
-      S.dirty = true; kick();
-    });
-    // 地图边上一圈稀疏的树，让游戏区和真实地形接得自然；远处的树卫星图里已经有了
-    var B = new Batch();
+
+    // 3. 林子：一棵树的模型用实例化画几千棵，一次绘制
+    var TB = new Batch();
+    cyl(TB, null, 0, 0, 0, 0.05, 0.3, P.trunk, 5);
+    cone(TB, null, 0, 0.2, 0, 0.3, 0.5, 0xffffff, 6);
+    cone(TB, null, 0, 0.48, 0, 0.22, 0.4, 0xeaf2e4, 6);
+    var treeGeo = TB.mesh(S.mat).geometry;
+    var spots = [];
     for (r = 1; r < R1 - 1; r++) for (c = 1; c < C1 - 1; c++) {
       var mx3 = c - pad, my3 = r - pad;
       var inside = isMapCell(mx3, my3) && terr(mx3, my3) === 'mountain';
+      if (isMapCell(mx3, my3) && !inside) continue;
+      var h3 = H0(c, r);
+      if (h3 < 0.45 || h3 > 6.5) continue;
       var d3 = Math.max(0, -mx3, mx3 - S.W, -my3, my3 - S.H);
-      if (!inside && (d3 < 1 || d3 > 5)) continue;
-      var h3 = hs[r * C1 + c];
-      if (h3 < 0.3) continue;
-      if (hash(c * 3, r * 7) < (inside ? 0.45 : 0.7)) continue;
-      tree(B, mx3 - S.W / 2 + (hash(c, r + 5) - .5) * .6, h3 - 0.05, my3 - S.H / 2 + (hash(c + 5, r) - .5) * .6, 1.0 + hash(r, c) * .5, 'pine');
+      // 近处密、远处稀；山腰最密
+      var dens = (h3 > 1 && h3 < 4.5 ? 0.62 : 0.4) - d3 * 0.006;
+      if (hash(c * 3.1, r * 7.3) > dens) continue;
+      spots.push([mx3 - S.W / 2 + (hash(c, r + 5) - .5) * .7, h3 - 0.04, my3 - S.H / 2 + (hash(c + 5, r) - .5) * .7, 0.9 + hash(r, c) * 0.9, h3]);
     }
-    var trees = B.mesh(S.mat);
+    var trees = new T.InstancedMesh(treeGeo, S.mat, spots.length);
+    var m4 = new T.Matrix4(), tc = new T.Color();
+    var GREENS = [0x5d8a4e, 0x4f7a55, 0x6f9a57, 0x587f4a, 0x48704a];
+    spots.forEach(function (p, k) {
+      _q.setFromEuler(_e.set(0, hash(k, 3) * 6.28, 0));
+      m4.compose(_v.set(p[0], p[1], p[2]), _q, _s.set(p[3], p[3] * (0.9 + hash(k, 9) * 0.4), p[3]));
+      trees.setMatrixAt(k, m4);
+      tc.setHex(GREENS[Math.floor(hash(k, 7) * GREENS.length)]);
+      if (p[4] > 4) tc.lerp(cB.setHex(0x6f7d62), 0.4);   // 高处的树偏灰
+      trees.setColorAt(k, tc);
+    });
+    trees.instanceMatrix.needsUpdate = true;
+    if (trees.instanceColor) trees.instanceColor.needsUpdate = true;
+    trees.castShadow = true;
     var grp = new T.Group();
     grp.add(mesh); grp.add(trees);
     return grp;
@@ -917,74 +942,153 @@
     return need / Math.tan(S.cam.fov * Math.PI / 360) / Math.max(0.9, Math.min(1.6, aspect)) * 0.62;
   }
 
-  /* ---------------- 手势 ---------------- */
+  /* ---------------- 手势 ----------------
+   * 单指拖：按住的那块地一直跟着手指走，松手按速度继续滑一段（惯性）
+   * 双指：捏合缩放，以两指中点为中心；两指一起移动也能平移；明显拧一下（超过 20°）才转视角
+   * 双击：在点的地方放大一级；鼠标滚轮以光标为中心缩放；右键拖转视角
+   */
+  var _g = new T.Vector3(), _ray = new T.Raycaster(), _n2 = new T.Vector2();
+  // 屏幕上某点对应的地面位置（y=0 平面）
+  function groundAt(sx, sy, out) {
+    _n2.set(sx / S.vw * 2 - 1, -(sy / S.vh) * 2 + 1);
+    _ray.setFromCamera(_n2, S.cam);
+    var o = _ray.ray.origin, d = _ray.ray.direction;
+    if (d.y > -1e-4) return null;
+    var t = -o.y / d.y;
+    return (out || new T.Vector3()).set(o.x + d.x * t, 0, o.z + d.z * t);
+  }
+  // 把屏幕点 a 下的地面挪到屏幕点 b 下面
+  function dragGround(ax, ay, bx, by) {
+    var A = groundAt(ax, ay), Bp = groundAt(bx, by, _g);
+    if (!A || !Bp) return null;
+    var dx = A.x - Bp.x, dz = A.z - Bp.z;
+    S.target.x += dx; S.target.z += dz;
+    placeCam();
+    return { x: dx, z: dz };
+  }
+  function zoomAt(f, sx, sy) {
+    var A = groundAt(sx, sy);
+    S.dist = S.dist / f;
+    placeCam();
+    var Bp = A && groundAt(sx, sy, _g);
+    if (A && Bp) { S.target.x += A.x - Bp.x; S.target.z += A.z - Bp.z; placeCam(); }
+    kick();
+  }
+
   function bindGestures(cv) {
-    var pts = {}, start = null, moved = false;
+    var pts = {}, moved = false, mode = null, prev = null, vel = [], lastTap = null, twist = 0, twistOn = false, btn = 0;
     function loc(e) { var r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
-    function snap(e) {
-      var ids = Object.keys(pts);
-      if (ids.length === 1) {
-        var p = pts[ids[0]];
-        start = { mode: (e && (e.button === 2 || e.shiftKey)) ? 'rot' : 'pan', x: p.x, y: p.y, t: S.target.clone(), yaw: S.yaw, pitch: S.pitch };
-      } else if (ids.length >= 2) {
-        var a = pts[ids[0]], b = pts[ids[1]];
-        start = { mode: 'pinch', d: Math.hypot(a.x - b.x, a.y - b.y) || 1, ang: Math.atan2(b.y - a.y, b.x - a.x), dist: S.dist, yaw: S.yaw, cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, t: S.target.clone(), pitch: S.pitch };
-      } else start = null;
+    function two() {
+      var ids = Object.keys(pts), a = pts[ids[0]], b = pts[ids[1]];
+      return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) || 1, ang: Math.atan2(b.y - a.y, b.x - a.x) };
+    }
+    function reset() {
+      var n = Object.keys(pts).length;
+      if (n === 1) { var p = pts[Object.keys(pts)[0]]; prev = { x: p.x, y: p.y }; mode = btn === 2 ? 'rot' : 'pan'; }
+      else if (n >= 2) { prev = two(); mode = 'pinch'; twist = 0; twistOn = false; }
+      else { mode = null; prev = null; }
     }
     cv.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     cv.addEventListener('pointerdown', function (e) {
-      S.intro = null; S.fly = null;   // 一碰就停掉进场镜头和飞行
+      S.intro = null; S.fly = null; S.glide = null;   // 一碰就停掉进场镜头、飞行和惯性
       cv.setPointerCapture && cv.setPointerCapture(e.pointerId);
       pts[e.pointerId] = loc(e);
-      if (Object.keys(pts).length === 1) moved = false;
-      snap(e);
+      btn = e.button || 0;
+      if (Object.keys(pts).length === 1) { moved = false; vel = []; }
+      else moved = true;                               // 第二根手指落下：这次不算点击
+      S.touching = true;
+      reset();
+      kick();
     });
     cv.addEventListener('pointermove', function (e) {
-      if (!pts[e.pointerId] || !start) return;
-      pts[e.pointerId] = loc(e);
-      var ids = Object.keys(pts);
-      if (ids.length === 1) {
-        var p = pts[ids[0]], dx = p.x - start.x, dy = p.y - start.y;
-        if (!moved && Math.hypot(dx, dy) < 6) return;
+      if (!pts[e.pointerId] || !mode) return;
+      var p0 = pts[e.pointerId];
+      var p = loc(e);
+      pts[e.pointerId] = p;
+      if (mode === 'pan' || mode === 'rot') {
+        if (!moved && Math.hypot(p.x - prev.x, p.y - prev.y) < (e.pointerType === 'touch' ? 9 : 4)) { pts[e.pointerId] = p0; return; }
         moved = true;
-        if (start.mode === 'rot') {
-          S.yaw = start.yaw - dx * 0.008;
-          S.pitch = start.pitch + dy * 0.005;
+        if (mode === 'rot') {
+          S.yaw -= (p.x - prev.x) * 0.008;
+          S.pitch += (p.y - prev.y) * 0.005;
+          placeCam();
         } else {
-          // 平移：屏幕上的一像素对应地面上多远
-          var k = (2 * S.dist * Math.tan(S.cam.fov * Math.PI / 360)) / S.vh;
-          var cy = Math.cos(S.yaw), sy = Math.sin(S.yaw);
-          var mx = -dx * k, mz = -dy * k / Math.sin(S.pitch);
-          S.target.x = start.t.x + mx * cy + mz * sy;
-          S.target.z = start.t.z - mx * sy + mz * cy;
+          var mv = dragGround(prev.x, prev.y, p.x, p.y);
+          if (mv) { vel.push({ t: performance.now(), x: mv.x, z: mv.z }); if (vel.length > 6) vel.shift(); }
         }
-        placeCam();
-      } else if (ids.length >= 2 && start.mode === 'pinch') {
-        moved = true;
-        var a = pts[ids[0]], b = pts[ids[1]];
-        var d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
-        S.dist = start.dist * start.d / d;
-        S.yaw = start.yaw - (Math.atan2(b.y - a.y, b.x - a.x) - start.ang);
-        // 双指上下滑动调俯仰
-        var my = (a.y + b.y) / 2 - start.cy;
-        S.pitch = start.pitch + my * 0.004;
-        placeCam();
+        prev = { x: p.x, y: p.y };
+      } else if (mode === 'pinch' && Object.keys(pts).length >= 2) {
+        var c = two();
+        // 先按中点的移动平移，再以中点为中心缩放
+        dragGround(prev.x, prev.y, c.x, c.y);
+        zoomAt(c.d / prev.d, c.x, c.y);
+        // 拧：累计超过 20° 才开始转，免得捏合时手抖转歪
+        var da = c.ang - prev.ang;
+        if (da > Math.PI) da -= 2 * Math.PI;
+        if (da < -Math.PI) da += 2 * Math.PI;
+        twist += da;
+        if (!twistOn && Math.abs(twist) > 0.35) twistOn = true;
+        if (twistOn) {
+          var A = groundAt(c.x, c.y);
+          S.yaw -= da;
+          placeCam();
+          var Bp = A && groundAt(c.x, c.y, _g);
+          if (A && Bp) { S.target.x += A.x - Bp.x; S.target.z += A.z - Bp.z; placeCam(); }
+        }
+        prev = c;
       }
+      kick();
     });
     function up(e) {
       if (!pts[e.pointerId]) return;
       var p = pts[e.pointerId];
       delete pts[e.pointerId];
-      if (!Object.keys(pts).length && !moved) tap(p.x, p.y);
-      snap();
+      var left = Object.keys(pts).length;
+      if (!left) {
+        S.touching = false;
+        if (!moved) {
+          // 双击放大
+          var now = performance.now();
+          if (lastTap && now - lastTap.t < 320 && Math.hypot(p.x - lastTap.x, p.y - lastTap.y) < 30) {
+            lastTap = null;
+            flyZoom(p.x, p.y);
+          } else {
+            lastTap = { t: now, x: p.x, y: p.y };
+            tap(p.x, p.y);
+          }
+        } else if (mode === 'pan' && vel.length >= 2) {
+          // 惯性：松手前 150 毫秒内的平均速度（停住再松手就不滑）
+          var now2 = performance.now(), sx = 0, sz = 0, t0 = null;
+          vel.forEach(function (v) { if (now2 - v.t < 150) { sx += v.x; sz += v.z; if (t0 == null) t0 = v.t; } });
+          var dt = t0 == null ? 0 : (now2 - t0) / 1000;
+          if (dt > 0.008) {
+            var vx = sx / dt, vz = sz / dt, sp = Math.hypot(vx, vz);
+            var maxv = S.dist * 2.2;
+            if (sp > maxv) { vx *= maxv / sp; vz *= maxv / sp; }
+            if (sp > S.dist * 0.15) S.glide = { vx: vx, vz: vz };
+          }
+        }
+      }
+      reset();
+      kick();
     }
     cv.addEventListener('pointerup', up);
-    cv.addEventListener('pointercancel', function (e) { delete pts[e.pointerId]; moved = true; snap(); });
+    cv.addEventListener('pointercancel', function (e) { delete pts[e.pointerId]; moved = true; S.touching = !!Object.keys(pts).length; reset(); });
     cv.addEventListener('wheel', function (e) {
       e.preventDefault();
-      S.dist *= Math.exp(e.deltaY * 0.0015);
-      placeCam();
+      S.glide = null; S.fly = null; S.intro = null;
+      var p = loc(e);
+      zoomAt(Math.exp(-e.deltaY * 0.0018), p.x, p.y);
     }, { passive: false });
+  }
+
+  // 双击：以点的位置为中心，平滑放大一级
+  function flyZoom(sx, sy) {
+    var A = groundAt(sx, sy);
+    if (!A) return;
+    S.fly = { t0: performance.now(), ms: 380, from: { x: S.target.x, z: S.target.z, dist: S.dist },
+      to: { x: S.target.x + (A.x - S.target.x) * 0.45, z: S.target.z + (A.z - S.target.z) * 0.45, dist: Math.max(4, S.dist * 0.55) } };
+    kick();
   }
 
   var RAY = new T.Raycaster(), _ndc = new T.Vector2();
@@ -1057,7 +1161,16 @@
       placeCam();
       if (u >= 1) S.intro = null;
     }
-    if (t - lastT > 1 / 32) {
+    if (S.glide) {
+      var gdt = Math.min(0.05, lastT ? t - lastT : 0.016);
+      S.target.x += S.glide.vx * gdt; S.target.z += S.glide.vz * gdt;
+      var fr = Math.pow(0.05, gdt);          // 每秒速度剩 5%
+      S.glide.vx *= fr; S.glide.vz *= fr;
+      placeCam();
+      if (Math.hypot(S.glide.vx, S.glide.vz) < S.dist * 0.02) S.glide = null;
+    }
+    var busy = S.touching || S.glide || S.fly || S.intro;
+    if (busy || t - lastT > 1 / 32) {
       lastT = t;
       waveWater(t);
       S.boats.forEach(function (b, i) {
@@ -1209,11 +1322,11 @@
     },
     select: function (x, y) { select(x, y); },
     clear: function () { select(-1, -1); },
-    zoom: function (f) { S.dist /= f; placeCam(); },
+    zoom: function (f) { S.glide = null; zoomAt(f, S.vw / 2, S.vh / 2); },
     // 镜头平滑飞到某格
-    focus: function (x, y) {
-      S.intro = null;
-      S.fly = { t0: performance.now(), ms: 650, from: { x: S.target.x, z: S.target.z, dist: S.dist }, to: { x: cellX(x), z: cellZ(y), dist: Math.min(S.dist, 8) } };
+    focus: function (x, y, dist) {
+      S.intro = null; S.glide = null;
+      S.fly = { t0: performance.now(), ms: 700, from: { x: S.target.x, z: S.target.z, dist: S.dist }, to: { x: cellX(x), z: cellZ(y), dist: dist || Math.min(S.dist, 8) } };
       kick();
     },
     // 「我家」：每按一次轮到下一块自己的地（家排第一）
