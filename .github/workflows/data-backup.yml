@@ -30,9 +30,14 @@ jobs:
 
       - name: 从线上取数据
         run: |
-          TOKEN=$(curl -sf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=jingziguan-export" | jq -r .value)
+          if [ -z "$ACTIONS_ID_TOKEN_REQUEST_URL" ]; then echo "拿不到身份令牌：工作流缺 id-token: write 权限"; exit 1; fi
+          TOKEN=$(curl -s -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=jingziguan-export" | jq -r .value)
           echo "::add-mask::$TOKEN"
-          curl -sf -H "Authorization: Bearer $TOKEN" https://jingziguan.vip/__export -o export.json
+          # 打印令牌里的身份信息（不含签名），出问题时好查
+          echo "$TOKEN" | cut -d. -f2 | tr '_-' '/+' | base64 -d 2>/dev/null | jq -c '{iss, aud, repository, ref}' || true
+          CODE=$(curl -s -o export.json -w '%{http_code}' -H "Authorization: Bearer $TOKEN" https://jingziguan.vip/__export)
+          echo "线上返回 $CODE"
+          [ "$CODE" = "200" ] || { head -c 300 export.json; exit 1; }
           node -e 'const e=require("./export.json"); JSON.parse(e.data); console.log("数据正常，图片 " + e.media.length + " 张")'
 
       - name: 写进 data 分支：当天一份 + latest，图片只下载新的
