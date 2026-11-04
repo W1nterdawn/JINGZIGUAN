@@ -36,6 +36,11 @@ crons = ["17 20 * * *"]
 binding = "BACKUP"
 bucket_name = "jingziguan-backup"
 
+# 头像、封面、帖子图片、视频：Worker 直接从这里发，不经过 Town
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "jingziguan-media"
+
 [vars]
 SITE_ORIGIN = "https://jingziguan.vip"
 

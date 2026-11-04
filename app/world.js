@@ -137,6 +137,15 @@ function terrainAt(x, y) {
   if (LANDMARKS[c]) return 'landmark';
   return 'far';
 }
+// 商铺的地段加成：古街门面生意最好，公路边次之，巷子里略好；住宅不加成
+const SHOP_RATE = { '=': 1.5, G: 1.5, '+': 1.25, '-': 1.1, '#': 1.0, H: 1.0 };
+function shopRate(x, y) { return SHOP_RATE[frontChar(x, y)] || 1; }
+function shopDaily(p, SHOPS) {
+  const s = SHOPS[p.shopType];
+  if (!s) return 0;
+  return s.kind === 'shop' ? Math.round(s.daily * shopRate(p.x, p.y)) : s.daily;
+}
+
 function canBuy(x, y) {
   const t = terrainAt(x, y);
   return t === 'lot' || t === 'field' || t === 'hill';
@@ -414,6 +423,7 @@ function plotView(db, p, now, CROPS, SHOPS) {
     if (canBuy(p.x, p.y)) {
       v.price = priceAt(p.x, p.y);
       v.front = frontOf(p.x, p.y);
+      v.shopRate = shopRate(p.x, p.y);
     } else if (t === 'road' || t === 'bridge') {
       v.road = roadName(p.x, p.y);
       if (charAt(p.x, p.y) === 'G') v.gate = true;
@@ -424,7 +434,7 @@ function plotView(db, p, now, CROPS, SHOPS) {
   const owner = (db.users || []).find((u) => u.id === p.owner);
   const out = {
     x: p.x, y: p.y, terrain: t, owner: p.owner, front: frontOf(p.x, p.y),
-    starter: !!p.starter, title: p.title || '',
+    starter: !!p.starter, title: p.title || '', shopRate: shopRate(p.x, p.y),
     ownerName: owner ? owner.name : '已注销',
     ownerFg: owner ? owner.fg : '#888',
     kind: p.kind || 'farm', price: p.price || 0, boughtAt: p.boughtAt || 0
@@ -435,7 +445,8 @@ function plotView(db, p, now, CROPS, SHOPS) {
     out.name = s.name;
     out.buildKind = s.kind || 'shop';
     out.tone = s.tone;
-    out.daily = s.daily;
+    out.daily = shopDaily(p, SHOPS);
+    out.rate = s.kind === 'shop' ? shopRate(p.x, p.y) : 1;
     out.pending = p.pending || 0;
     out.builtAt = p.builtAt || 0;
   } else {
@@ -456,6 +467,6 @@ function plotView(db, p, now, CROPS, SHOPS) {
 
 module.exports = {
   W, H, GEO, MAP, MAP_VERSION, PLACES, MAX_PLOTS, HUNGER_MAX, HUNGER_MEAL, HUNGER_DAY, NEWBIE_DAYS, HUNGER_EAT_COST,
-  riverRow, terrainAt, priceAt, canBuy, canBuild, frontOf, roadName, landmarkAt, landmarkList, clearPlot, blankPlots, index, plotAt, plotsOf, findFreeSpot,
+  riverRow, terrainAt, priceAt, canBuy, canBuild, shopRate, shopDaily, frontOf, roadName, landmarkAt, landmarkList, clearPlot, blankPlots, index, plotAt, plotsOf, findFreeSpot,
   grantStarterPlot, initWorld, settleHunger, plotView
 };

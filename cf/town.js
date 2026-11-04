@@ -9,6 +9,11 @@ export class Town extends DurableObject {
     super(ctx, env);
     this.ready = ctx.blockConcurrencyWhile(async () => {
       fs.__attach(ctx.storage.kv);
+      // 头像、图片写进存储的同时同步到 R2，网页取图不再经过这里
+      if (env.MEDIA) fs.__mirror(function (op, key, data) {
+        const job = op === 'put' ? env.MEDIA.put(key, data) : env.MEDIA.delete(key);
+        job.catch(function (e) { console.log('[media] ' + op + ' ' + key + ' 失败：' + e.message); });
+      });
       process.env.AUTOSYNC = '0';           // 不往 GitHub 推源码
       process.env.NO_VIDEO = '1';           // 没有 ffmpeg，视频上传先关掉
       process.env.CF_DEPLOY = '1';
@@ -64,6 +69,27 @@ export class Town extends DurableObject {
     while (keys.length > 30) await bucket.delete(keys.shift());
     console.log('[backup] ' + day + '，新图片 ' + media + ' 张');
     return { ok: true, day: day, media: media };
+  }
+
+  // Worker 调用：看 cookie 是谁（视频直传前验身份）
+  async who(cookie) {
+    await this.ready;
+    return globalThis.__salonWho ? globalThis.__salonWho(cookie) : null;
+  }
+  // Worker 把视频存进 R2 后来登记，发帖时据此核对
+  async videoAdd(id, uid, size) {
+    await this.ready;
+    globalThis.__salonVideoAdd(id, uid, size);
+    return true;
+  }
+  async videoPoster(id, uid) {
+    await this.ready;
+    return globalThis.__salonVideoPoster(id, uid);
+  }
+  // R2 里还没有的老图片：从存储里取一份给 Worker（顺手补进 R2）
+  async media(key) {
+    await this.ready;
+    try { return new Uint8Array(fs.readFileSync('/app/' + key)); } catch (e) { return null; }
   }
 
   async fetch(request) {

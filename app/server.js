@@ -60,10 +60,10 @@ const CROPS = {
 // kind：house 住人、shop 做买卖，3D 场景按 kind 决定房子长相
 const SHOPS = {
   home: { name: '瓦房', cost: 900, daily: 32, icon: '🏠', kind: 'house', tone: '#dcccb0' },
-  grocery: { name: '杂货铺', cost: 3000, daily: 60, icon: '🏪', kind: 'shop', tone: '#e6d2ab' },
-  flower: { name: '花店', cost: 5000, daily: 120, icon: '💐', kind: 'shop', tone: '#ecd0cb' },
-  cafe: { name: '咖啡馆', cost: 8000, daily: 200, icon: '☕', kind: 'shop', tone: '#cdb79b' },
-  yard: { name: '四合院', cost: 16000, daily: 420, icon: '🏡', kind: 'house', tone: '#e0d3ba' }
+  grocery: { name: '杂货铺', cost: 3000, daily: 110, icon: '🏪', kind: 'shop', tone: '#e6d2ab' },
+  flower: { name: '花店', cost: 5000, daily: 190, icon: '💐', kind: 'shop', tone: '#ecd0cb' },
+  cafe: { name: '咖啡馆', cost: 8000, daily: 320, icon: '☕', kind: 'shop', tone: '#cdb79b' },
+  yard: { name: '四合院', cost: 16000, daily: 560, icon: '🏡', kind: 'house', tone: '#e0d3ba' }
 };
 const SHOP_SETTLE_CAP = 3;   // 最多攒 3 天收益，逼人回来看看
 const MARKET_FEE = 0.05;     // 交易手续费，回收金币抑制通胀
@@ -795,8 +795,9 @@ function settleShop(p, now) {
   const base = p.lastSettle || p.builtAt || now;
   const days = Math.floor((now - base) / 86400000);
   if (days <= 0) return;
-  const cap = SHOP_SETTLE_CAP * s.daily;
-  p.pending = Math.min(cap, (p.pending || 0) + days * s.daily);
+  const daily = world.shopDaily(p, SHOPS);
+  const cap = SHOP_SETTLE_CAP * daily;
+  p.pending = Math.min(cap, (p.pending || 0) + days * daily);
   p.lastSettle = base + days * 86400000;
 }
 
@@ -855,7 +856,7 @@ function townRank() {
       const mine = world.plotsOf(db.world, u.id);
       let daily = 0;
       mine.forEach(function (p) {
-        if (p.kind === 'shop' && SHOPS[p.shopType]) daily += SHOPS[p.shopType].daily;
+        if (p.kind === 'shop' && SHOPS[p.shopType]) daily += world.shopDaily(p, SHOPS);
       });
       return {
         id: u.id, name: u.name, fg: u.fg,
@@ -903,7 +904,7 @@ function worldPayload(me) {
   let crops = 0;
   mine.forEach(function (p) {
     if (p.kind === 'shop' && SHOPS[p.shopType]) {
-      daily += SHOPS[p.shopType].daily;
+      daily += world.shopDaily(p, SHOPS);
       pending += p.pending || 0;
     } else if (p.crop) crops++;
   });
@@ -1306,8 +1307,15 @@ function api(req, res, url) {
         const vn = String(body.video.name);
         const pn = String(body.video.poster || '');
         if (!/^v_[a-f0-9]{16}\.mp4$/.test(vn)) return json(res, 400, { error: '视频参数不对' });
-        if (!fs.existsSync(path.join(VIDEO_DIR, vn))) return json(res, 400, { error: '视频还没处理好，稍等一下' });
-        if (pn && !fs.existsSync(path.join(VIDEO_DIR, pn))) return json(res, 400, { error: '视频封面丢失，请重传' });
+        if (process.env.CF_DEPLOY) {
+          // Cloudflare：文件在 R2，按上传记录核对是不是本人刚传的
+          const job = videoJobs.get(vn.replace(/\.mp4$/, ''));
+          if (!job || job.by !== me.id || job.state !== 'done') return json(res, 400, { error: '视频还没传好，稍等一下' });
+          if (pn && pn !== job.poster) return json(res, 400, { error: '视频封面丢失，请重传' });
+        } else {
+          if (!fs.existsSync(path.join(VIDEO_DIR, vn))) return json(res, 400, { error: '视频还没处理好，稍等一下' });
+          if (pn && !fs.existsSync(path.join(VIDEO_DIR, pn))) return json(res, 400, { error: '视频封面丢失，请重传' });
+        }
         video = { name: vn, poster: pn || null, dur: Number(body.video.duration) || 0 };
       }
       if (!text && !raws.length && !video) return json(res, 400, { error: '写点什么吧' });
@@ -1318,7 +1326,7 @@ function api(req, res, url) {
         text,
         image: null,
         images: [],
-        video: video ? video.name : null,
+        video: video ? (videoJobs.delete(video.name.replace(/\.mp4$/, '')), video.name) : null,
         videoPoster: video ? video.poster : null,
         videoDur: video ? video.dur : 0,
         createdAt: Date.now(),
@@ -2327,7 +2335,22 @@ function serveVideo(req, res, name) {
   });
 }
 
-// 上传后迟迟没发帖的成品，6 小时后清掉，别占盘
+// Cloudflare：视频不转码，Worker 把文件直接存进 R2，再用这几个钩子在这里登记
+globalThis.__salonWho = function (cookie) {
+  const u = currentUser({ headers: { cookie: cookie || '' } });
+  return u ? { id: u.id, muted: isMuted(u) } : null;
+};
+globalThis.__salonVideoAdd = function (id, uid, size) {
+  videoJobs.set(id, { state: 'done', at: Date.now(), by: uid, name: id + '.mp4', poster: null, size: size || 0, duration: 0 });
+};
+globalThis.__salonVideoPoster = function (id, uid) {
+  const job = videoJobs.get(id);
+  if (!job || job.by !== uid) return false;
+  job.poster = id + '.jpg';
+  return true;
+};
+
+// 上传后迟迟没发帖的成品，6 小时后清掉，别占盘（发出去的视频上传记录已经删了，不会被清）
 setInterval(() => {
   const now = Date.now();
   videoJobs.forEach((job, id) => {

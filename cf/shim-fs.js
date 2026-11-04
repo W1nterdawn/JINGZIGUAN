@@ -6,7 +6,10 @@
 const mem = new Map();          // 路径 -> Uint8Array（内存缓存 + 只读的网页文件）
 let kv = null;                  // ctx.storage.kv，Town 启动时注入
 
+let mirror = null;             // 媒体文件（头像、图片、视频）同步一份到 R2，Worker 直接从 R2 发
 export function __attach(storageKv) { kv = storageKv; }
+export function __mirror(fn) { mirror = fn; }
+const MEDIA = /^\/app\/(avatars|covers|uploads|videos)\/[^/]+$/;
 export function __putMemory(p, buf) { mem.set(norm(p), toU8(buf)); }
 
 function norm(p) { return String(p).replace(/\\/g, '/').replace(/\/+/g, '/').replace(/\/$/, ''); }
@@ -38,11 +41,13 @@ function put(p, data) {
   const u = toU8(data);
   mem.set(p, u);
   if (kv && !isMemOnly(p)) kv.put('f:' + p, u);
+  if (mirror && MEDIA.test(p)) mirror('put', p.slice(5), u);
 }
 function del(p) {
   p = norm(p);
   mem.delete(p);
   if (kv) kv.delete('f:' + p);
+  if (mirror && MEDIA.test(p)) mirror('del', p.slice(5));
 }
 function list(dir) {
   dir = norm(dir) + '/';
@@ -142,6 +147,6 @@ export const promises = {
 };
 
 export default {
-  __attach, __putMemory, readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync, renameSync, copyFileSync,
+  __attach, __mirror, __putMemory, readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync, renameSync, copyFileSync,
   unlinkSync, rmSync, readdirSync, statSync, cpSync, readFile, writeFile, unlink, stat, createReadStream, createWriteStream, promises
 };

@@ -11,9 +11,9 @@
 
   /* ---------------- 配色 ---------------- */
   var P = {
-    loess: 0xe3d6b4, loessSide: 0xc9b78f, grass: 0xcdd6a0, grassDeep: 0xb5c287,
+    loess: 0xd9c9a2, loessSide: 0xb9a57d, grass: 0xcdd6a0, grassDeep: 0xb5c287,
     field: 0xc3cf8e, furrow: 0xa6b46e, soil: 0xb9946a, soilDark: 0x9c7a52,
-    slab: 0xcfc3a6, slab2: 0xc2b593, slab3: 0xd9cfb4, lane: 0xd6cbb0, curb: 0xb5a684,
+    slab: 0xa9a08c, slab2: 0x9a917c, slab3: 0xb6ad98, lane: 0xc4bba7, curb: 0x857b66,
     stone: 0xbab2a0, stoneDark: 0x9a927f,
     water: 0x6fb0b0, bed: 0x4f7f7c, sand: 0xe6d6ad,
     wall: 0xf3ecdc, wallWarm: 0xeadcc0, plaster: 0xe6dccb,
@@ -160,14 +160,29 @@
     var e = Math.min(x, S.W - 1 - x);
     return 0.12 + Math.max(0, 1 - e) * 0.18 + hash(x, y) * 0.05;
   }
+  var GY = {};   // 高度缓存
+  // 地面高度：真实高程（江面为 0），按 0.07 一级分台阶，地图里的起伏比背景再夸张一点
+  function landH(x, y) {
+    var d = demCell(x, y);
+    if (d == null) return 0.03;
+    var h = Math.max(0, d) * 1.35;
+    return Math.max(0.03, Math.round(h / 0.07) * 0.07);
+  }
   function groundY(x, y) {
-    var t = terr(x, y);
-    if (t === 'hill' || t === 'mountain') return hillH(x, y);
-    if (t === 'water') return -0.2;
-    if (t === 'bridge') return 0.06;
-    if (t === 'bank' || t === 'dock') return -0.05;
-    if (t === 'road') return 0;
-    return 0.03;
+    var k = x + ',' + y;
+    if (GY[k] != null) return GY[k];
+    var t = terr(x, y), h;
+    if (t === 'mountain') h = hillH(x, y);
+    else if (t === 'water') h = -0.2;
+    else if (t === 'bridge') {
+      // 桥面和两头的岸齐平
+      var m = 0.06;
+      [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (d) { var tt = terr(x + d[0], y + d[1]); if (tt && tt !== 'water' && tt !== 'bridge') m = Math.max(m, landH(x + d[0], y + d[1])); });
+      h = m;
+    } else if (t === 'bank' || t === 'dock') h = Math.max(-0.05, landH(x, y) - 0.05);
+    else h = Math.min(t === 'hill' ? 2.2 : 1.4, landH(x, y));
+    GY[k] = h;
+    return h;
   }
 
   // 地块朝哪条路：返回朝向角
@@ -226,8 +241,8 @@
         c = cell(x, y);
         if (!c || c.terrain !== 'road' || !/^(北|中|南)街$/.test(c.road || '')) continue;
         if (isRoad(x, y - 1) && isRoad(x, y + 1) && !isRoad(x - 1, y)) {
-          lantern(B, cellX(x) - 0.42, 0, cellZ(y));
-          lantern(B, cellX(x) + 0.42, 0, cellZ(y) + 0.5);
+          lantern(B, cellX(x) - 0.42, groundY(x, y), cellZ(y));
+          lantern(B, cellX(x) + 0.42, groundY(x, y), cellZ(y) + 0.5);
         }
       }
     }
@@ -380,7 +395,7 @@
   }
 
   function road(B, x, y, c) {
-    var X = cellX(x), Z = cellZ(y);
+    var X = cellX(x), Z = cellZ(y), gy = groundY(x, y);
     var main = /^(北|中|南)街$/.test(c.road || '');
     if (main) {
       // 石板：错缝铺，颜色略有深浅
@@ -388,16 +403,16 @@
         var off = (r % 2) * 0.25;
         var cx = X - 0.25 + k * 0.5 + off; if (cx > X + 0.5) cx -= 1;
         var hv = hash(x * 4 + r, y * 2 + k);
-        box(B, null, Math.min(X + 0.25, cx), 0, Z - 0.375 + r * 0.25, 0.47, 0.025, 0.23, hv > .66 ? P.slab2 : (hv > .33 ? P.slab : P.slab3));
+        box(B, null, Math.min(X + 0.25, cx), gy, Z - 0.375 + r * 0.25, 0.47, 0.025, 0.23, hv > .66 ? P.slab2 : (hv > .33 ? P.slab : P.slab3));
       }
     } else {
       var col = /巷/.test(c.road || '') ? P.lane : P.slab3;
-      box(B, null, X, 0, Z, 1.001, 0.012, 1.001, col);
+      box(B, null, X, gy, Z, 1.001, 0.014, 1.001, col);
       // 路沿
-      if (!isRoad(x - 1, y) && terr(x - 1, y) !== 'landmark') box(B, null, X - 0.47, 0, Z, 0.05, 0.04, 1, P.curb);
-      if (!isRoad(x + 1, y) && terr(x + 1, y) !== 'landmark') box(B, null, X + 0.47, 0, Z, 0.05, 0.04, 1, P.curb);
-      if (!isRoad(x, y - 1) && terr(x, y - 1) !== 'landmark') box(B, null, X, 0, Z - 0.47, 1, 0.04, 0.05, P.curb);
-      if (!isRoad(x, y + 1) && terr(x, y + 1) !== 'landmark') box(B, null, X, 0, Z + 0.47, 1, 0.04, 0.05, P.curb);
+      if (!isRoad(x - 1, y) && terr(x - 1, y) !== 'landmark') box(B, null, X - 0.47, gy, Z, 0.05, 0.05, 1, P.curb);
+      if (!isRoad(x + 1, y) && terr(x + 1, y) !== 'landmark') box(B, null, X + 0.47, gy, Z, 0.05, 0.05, 1, P.curb);
+      if (!isRoad(x, y - 1) && terr(x, y - 1) !== 'landmark') box(B, null, X, gy, Z - 0.47, 1, 0.05, 0.05, P.curb);
+      if (!isRoad(x, y + 1) && terr(x, y + 1) !== 'landmark') box(B, null, X, gy, Z + 0.47, 1, 0.05, 0.05, P.curb);
     }
   }
 
@@ -422,7 +437,7 @@
   function bridge(B, x, y) {
     var X = cellX(x), Z = cellZ(y);
     var ew = terr(x - 1, y) === 'bridge' || terr(x + 1, y) === 'bridge' || terr(x - 1, y) === 'road' || terr(x + 1, y) === 'road';
-    var f = { x: X, y: 0, z: Z, r: ew ? 0 : Math.PI / 2 };
+    var f = { x: X, y: groundY(x, y) - 0.06, z: Z, r: ew ? 0 : Math.PI / 2 };
     var first = ew ? terr(x - 1, y) !== 'bridge' : terr(x, y - 1) !== 'bridge';
     var last = ew ? terr(x + 1, y) !== 'bridge' : terr(x, y + 1) !== 'bridge';
     // 桥面：中间拱起一点
@@ -481,7 +496,7 @@
   // 会馆：台基、院墙、门楼、重檐大殿、红柱
   function guildHall(B, lm) {
     var r = faceOf(lm.x, lm.y, lm.w, lm.h);
-    var f = { x: cellX(lm.x) + (lm.w - 1) / 2, y: 0.03, z: cellZ(lm.y) + (lm.h - 1) / 2, r: r };
+    var f = { x: cellX(lm.x) + (lm.w - 1) / 2, y: groundY(lm.x, lm.y), z: cellZ(lm.y) + (lm.h - 1) / 2, r: r };
     var w = (r === 0 || r === Math.PI) ? lm.w : lm.h, d = (r === 0 || r === Math.PI) ? lm.h : lm.w;
     box(B, f, 0, 0, 0, w - 0.06, 0.08, d - 0.06, P.stone);
     // 院墙
@@ -509,7 +524,7 @@
   }
 
   function market(B, lm) {
-    var f = { x: cellX(lm.x) + (lm.w - 1) / 2, y: 0.02, z: cellZ(lm.y) + (lm.h - 1) / 2, r: 0 };
+    var f = { x: cellX(lm.x) + (lm.w - 1) / 2, y: groundY(lm.x, lm.y), z: cellZ(lm.y) + (lm.h - 1) / 2, r: 0 };
     box(B, f, 0, 0, 0, lm.w - 0.04, 0.04, lm.h - 0.04, P.slab);
     // 石板缝
     for (var i = 1; i < lm.w * 2; i++) box(B, f, -lm.w / 2 + i * 0.5, 0.04, 0, 0.015, 0.005, lm.h - 0.1, P.slab2);
@@ -528,7 +543,7 @@
     // 牌坊：立在临古街那一边，面朝街
     var fr = faceOf(lm.x, lm.y, lm.w, lm.h);
     var half = (fr === 0 || fr === Math.PI) ? lm.h / 2 : lm.w / 2;
-    var pf = { x: f.x + Math.sin(fr) * (half - 0.05), y: 0.02, z: f.z + Math.cos(fr) * (half - 0.05), r: fr };
+    var pf = { x: f.x + Math.sin(fr) * (half - 0.05), y: f.y, z: f.z + Math.cos(fr) * (half - 0.05), r: fr };
     [-0.6, -0.2, 0.2, 0.6].forEach(function (px) { box(B, pf, px, 0, 0, 0.08, px * px > .1 ? 0.62 : 0.8, 0.08, P.red); });
     box(B, pf, 0, 0.62, 0, 1.4, 0.08, 0.1, P.redDark);
     roof(B, pf, 0, 0.8, 0, 0.7, 0.22, 0.12, P.tileDark, 0.06);
@@ -569,7 +584,7 @@
       var c = cell(x, y);
       if (!c || c.terrain !== 'road' || !c.gate) continue;
       var ns = isRoad(x, y - 1) || isRoad(x, y + 1);
-      var f = { x: cellX(x), y: 0, z: cellZ(y), r: ns ? 0 : Math.PI / 2 };
+      var f = { x: cellX(x), y: groundY(x, y), z: cellZ(y), r: ns ? 0 : Math.PI / 2 };
       box(B, f, -0.42, 0, 0, 0.26, 0.5, 0.44, P.stone);
       box(B, f, 0.42, 0, 0, 0.26, 0.5, 0.44, P.stone);
       box(B, f, 0, 0.38, 0, 1.1, 0.16, 0.44, P.stone);
@@ -618,7 +633,7 @@
         var hh = t === 'hill' ? hillH(x, ref) : 0.02;
         box(B, null, cellX(x), -0.6, cellZ(y), 1.001, hh + 0.6, 1.001, t === 'hill' ? P.hill2 : (t === 'far' ? P.grassDeep : P.grass));
         if (t !== 'hill' && t !== 'far' && t !== 'bank' && t !== 'dock') {
-          for (var r = 0; r < 3; r++) box(B, null, cellX(x), 0.02, cellZ(y) - 0.3 + r * 0.3, 0.86, 0.04, 0.1, P.furrow);
+          if (hash(x, y) > .6) ball(B, null, cellX(x), 0.05, cellZ(y), 0.06, P.furrow, 0.6);
         } else if (hash(x, y) > .6) tree(B, cellX(x), hh, cellZ(y), 0.8, 'pine');
       }
     });
@@ -687,20 +702,28 @@
       if (!c.owner) { emptyPlot(B, x, y, X, gy, Z, t); continue; }
       var col = parseInt(String(c.ownerFg || '#888888').replace('#', ''), 16) || 0x888888;
       var mine = c.owner === S.me;
-      // 地界：主人颜色的矮篱笆
-      var fw = mine ? 0.07 : 0.045, fh = mine ? 0.09 : 0.06;
-      box(B, null, X, gy, Z - 0.46, 0.94, fh, fw, col);
-      box(B, null, X, gy, Z + 0.46, 0.94, fh, fw, col);
-      box(B, null, X - 0.46, gy, Z, fw, fh, 0.94, col);
-      box(B, null, X + 0.46, gy, Z, fw, fh, 0.94, col);
-      // 角上一面小旗
-      cyl(B, null, X - 0.43, gy, Z - 0.43, 0.012, 0.42, P.wood, 4);
-      box(B, null, X - 0.36, gy + 0.32, Z - 0.43, 0.14, 0.09, 0.012, col);
+      // 地界：地面一圈主人颜色的色带 + 一圈篱笆桩，远远就看得出是谁家的
+      box(B, null, X, gy, Z - 0.455, 0.98, 0.03, 0.07, col);
+      box(B, null, X, gy, Z + 0.455, 0.98, 0.03, 0.07, col);
+      box(B, null, X - 0.455, gy, Z, 0.07, 0.03, 0.98, col);
+      box(B, null, X + 0.455, gy, Z, 0.07, 0.03, 0.98, col);
+      for (var q = 0; q < 5; q++) {
+        var o = -0.44 + q * 0.22, ph = mine ? 0.15 : 0.11;
+        box(B, null, X + o, gy, Z - 0.455, 0.035, ph, 0.035, P.wall);
+        box(B, null, X + o, gy, Z + 0.455, 0.035, ph, 0.035, P.wall);
+        box(B, null, X - 0.455, gy, Z + o, 0.035, ph, 0.035, P.wall);
+        box(B, null, X + 0.455, gy, Z + o, 0.035, ph, 0.035, P.wall);
+      }
+      // 角上一面旗：自己的旗更高更大
+      var fh2 = mine ? 0.7 : 0.48;
+      cyl(B, null, X - 0.43, gy, Z - 0.43, 0.016, fh2, P.wood, 5);
+      box(B, null, X - 0.33, gy + fh2 - 0.14, Z - 0.43, mine ? 0.2 : 0.15, mine ? 0.13 : 0.1, 0.014, col);
+      if (c.kind === 'shop' && c.pending) S.markers.push({ x: X, y: gy + 1.15, z: Z, kind: 'coin' });
       if (c.kind === 'shop') building(B, c, x, y, X, gy, Z);
       else {
+        // 自家的地：一整块深一点的熟土，空着时不画垄
         box(B, null, X, gy, Z, 0.86, 0.025, 0.86, P.soil);
         if (c.crop) crop(B, c, X, gy, Z, now);
-        else for (var r = 0; r < 4; r++) box(B, null, X, gy + 0.025, Z - 0.3 + r * 0.2, 0.8, 0.03, 0.07, P.soilDark);
       }
       if (c.home || c.title) homeLabel(c, X, gy, Z);
       if (mine) minePin(c, x, y, X, gy, Z);
@@ -710,18 +733,20 @@
 
   function emptyPlot(B, x, y, X, gy, Z, t) {
     if (t === 'lot') {
-      // 临街空地：黄土，四角一圈石墩
-      box(B, null, X, gy, Z, 0.9, 0.015, 0.9, 0xeadfc3);
-      [[-.4, -.4], [.4, -.4], [-.4, .4], [.4, .4]].forEach(function (p) { box(B, null, X + p[0], gy, Z + p[1], 0.06, 0.06, 0.06, P.stone); });
-      if (hash(x, y) > .8) { ball(B, null, X + 0.2, gy + 0.05, Z - 0.15, 0.07, P.leaf2, 0.7); }
+      // 临街空地：浅黄土、四角石墩，竖一块「待售」木牌
+      box(B, null, X, gy, Z, 0.9, 0.018, 0.9, 0xf0e4c4);
+      [[-.4, -.4], [.4, -.4], [-.4, .4], [.4, .4]].forEach(function (p) { box(B, null, X + p[0], gy, Z + p[1], 0.07, 0.07, 0.07, P.stoneDark); });
+      cyl(B, null, X + 0.3, gy, Z + 0.3, 0.015, 0.28, P.wood, 4);
+      box(B, null, X + 0.3, gy + 0.2, Z + 0.3, 0.17, 0.11, 0.02, 0xfff7e6);
+      box(B, null, X + 0.3, gy + 0.2, Z + 0.311, 0.11, 0.03, 0.005, P.red);
     } else if (t === 'field') {
       // 田块像卫星图里那样有深有浅：青苗、麦黄、深绿、菜畦，相邻几块成片
       var tone = FIELD_TONES[Math.floor(hash(Math.floor(x / 2), Math.floor(y / 2)) * FIELD_TONES.length)];
-      var rot = hash(Math.floor(x / 3), Math.floor(y / 3)) > .5;
-      box(B, null, X, gy, Z, 0.92, 0.015, 0.92, tone[0]);
-      for (var r = 0; r < 4; r++) {
-        if (rot) box(B, null, X - 0.33 + r * 0.22, gy + 0.015, Z, 0.08, 0.035, 0.84, tone[1]);
-        else box(B, null, X, gy + 0.015, Z - 0.33 + r * 0.22, 0.84, 0.035, 0.08, tone[1]);
+      // 整块平整的田面，不画垄；只在上面零星点几簇苗，看着像庄稼地又不晃眼
+      box(B, null, X, gy, Z, 0.92, 0.02, 0.92, tone[0]);
+      for (var r = 0; r < 3; r++) {
+        if (hash(x * 3 + r, y * 5) < .55) continue;
+        ball(B, null, X + (hash(x + r, y * 2) - .5) * 0.6, gy + 0.03, Z + (hash(x * 2, y + r) - .5) * 0.6, 0.05, tone[1], 0.6);
       }
     } else {
       if (hash(x, y) > .5) ball(B, null, X + (hash(x, y + 2) - .5) * .5, gy + 0.04, Z + (hash(x + 2, y) - .5) * .5, 0.1, P.hill3, 0.6);
@@ -762,29 +787,38 @@
     box(B, f, 0, 0, 0, 0.88, 0.02, 0.88, 0xd9ccb0);
     if (c.shop === 'yard') {
       // 四合院：正房 + 两厢 + 倒座，中间天井一棵树
-      box(B, f, 0, 0, 0, 0.86, 0.2, 0.86, P.plaster);
-      box(B, f, 0, 0.02, 0, 0.5, 0.2, 0.5, 0xd8cdae);
-      hall(B, f, 0, -0.3, 0.8, 0.24, 0.26, { rise: 0.12 });
-      hall(B, f, -0.32, 0.02, 0.2, 0.36, 0.2, { rise: 0.08 });
-      hall(B, f, 0.32, 0.02, 0.2, 0.36, 0.2, { rise: 0.08 });
+      box(B, f, 0, 0, 0, 0.9, 0.22, 0.9, P.plaster);
+      box(B, f, 0, 0.02, 0, 0.5, 0.21, 0.5, 0xd8cdae);
+      hall(B, f, 0, -0.3, 0.84, 0.26, 0.36, { rise: 0.15 });
+      hall(B, f, -0.33, 0.02, 0.22, 0.38, 0.26, { rise: 0.1 });
+      hall(B, f, 0.33, 0.02, 0.22, 0.38, 0.26, { rise: 0.1 });
       box(B, f, 0, 0, 0.42, 0.16, 0.24, 0.06, P.red);
       roof(B, f, 0, 0.24, 0.42, 0.26, 0.12, 0.06, P.tileDark, 0.03);
       tree(B, f.x, f.y, f.z, 0.55, 'round');
       return;
     }
     if (c.shop === 'home') {
-      hall(B, f, 0, -0.04, 0.66, 0.46, 0.3, {});
-      // 院墙和小院
-      box(B, f, -0.38, 0, 0.3, 0.06, 0.16, 0.26, P.plaster);
-      box(B, f, 0.38, 0, 0.3, 0.06, 0.16, 0.26, P.plaster);
-      cyl(B, f, 0.25, 0, 0.3, 0.06, 0.1, 0x6c5d4a, 6);
+      // 瓦房：白墙青瓦，前有小院，屋后一根烟囱
+      hall(B, f, 0, -0.08, 0.8, 0.5, 0.4, { rise: 0.24 });
+      box(B, f, 0.24, 0.5, -0.16, 0.08, 0.26, 0.08, P.stoneDark);
+      box(B, f, -0.4, 0, 0.3, 0.05, 0.18, 0.3, P.plaster);
+      box(B, f, 0.4, 0, 0.3, 0.05, 0.18, 0.3, P.plaster);
+      box(B, f, -0.26, 0, 0.43, 0.27, 0.18, 0.05, P.plaster);
+      box(B, f, 0.26, 0, 0.43, 0.27, 0.18, 0.05, P.plaster);
+      box(B, f, -0.4, 0.18, 0.3, 0.08, 0.03, 0.32, P.tile);
+      cyl(B, f, 0.22, 0, 0.27, 0.07, 0.12, 0x6c5d4a, 6);
+      tree(B, f.x + Math.cos(f.r) * -0.25 + Math.sin(f.r) * 0.25, f.y, f.z - Math.sin(f.r) * -0.25 + Math.cos(f.r) * 0.25, 0.45, 'round');
       return;
     }
-    // 铺子：两层门脸，挂幌子
-    hall(B, f, 0, -0.06, 0.76, 0.5, 0.42, { wall: sc.wall, roof: sc.roof, rise: 0.2 });
-    box(B, f, 0, 0.2, 0.2, 0.8, 0.03, 0.12, sc.roof);
-    cyl(B, f, -0.34, 0, 0.3, 0.015, 0.62, P.wood, 4);
-    box(B, f, -0.27, 0.36, 0.3, 0.12, 0.24, 0.015, sc.flag || P.red);
+    // 铺子：两层门脸，下层敞开的柜台，上层窗，双檐，门口挂幌子
+    hall(B, f, 0, -0.08, 0.84, 0.56, 0.32, { wall: sc.wall, roof: sc.roof, rise: 0.14, lift: 0.07 });
+    box(B, f, 0, 0.32, -0.1, 0.74, 0.26, 0.44, sc.wall);
+    box(B, f, -0.2, 0.4, 0.125, 0.14, 0.1, 0.02, 0x5b4a3a);
+    box(B, f, 0.2, 0.4, 0.125, 0.14, 0.1, 0.02, 0x5b4a3a);
+    roof(B, f, 0, 0.58, -0.1, 0.86, 0.56, 0.22, sc.roof, 0.1);
+    box(B, f, 0, 0.0, 0.25, 0.6, 0.12, 0.08, P.woodLight);
+    cyl(B, f, -0.38, 0, 0.32, 0.016, 0.8, P.wood, 4);
+    box(B, f, -0.3, 0.5, 0.32, 0.14, 0.3, 0.016, sc.flag || P.red);
     if (c.shop === 'flower') [-0.2, 0, 0.2].forEach(function (px, i) { ball(B, f, px, 0.06, 0.32, 0.06, [0xd96b8a, 0xf0c34a, 0xe8e0f0][i]); box(B, f, px, 0, 0.32, 0.08, 0.05, 0.08, 0x9c7a52); });
     if (c.shop === 'grocery') { box(B, f, 0.2, 0, 0.32, 0.14, 0.1, 0.1, P.woodLight); box(B, f, 0.05, 0, 0.34, 0.12, 0.08, 0.1, 0xa47b52); }
     if (c.shop === 'cafe') { cyl(B, f, 0.18, 0, 0.32, 0.07, 0.1, 0xf0e6d2, 8); cyl(B, f, -0.06, 0, 0.32, 0.07, 0.1, 0xf0e6d2, 8); }
@@ -847,17 +881,17 @@
       }
       if (k === '村道' || k === '滨江路') { if (s.xs.length < 6) return; }
       var cls = /^(北|中|南)街$/.test(k) ? 'road main' : (/桥$/.test(k) ? 'road bridge' : 'road');
-      addLabel(k, cellX(s.xs[best]), 0.3, cellZ(s.ys[best]), cls, /桥$/.test(k) ? 0.7 : 0.9);
+      addLabel(k, cellX(s.xs[best]), groundY(s.xs[best], s.ys[best]) + 0.3, cellZ(s.ys[best]), cls, /桥$/.test(k) ? 0.7 : 0.9);
     });
     (S.data.cfg.landmarks || []).forEach(function (lm) {
-      addLabel(lm.name, cellX(lm.x) + (lm.w - 1) / 2, lm.id === 'market' ? 0.9 : 1.45, cellZ(lm.y) + (lm.h - 1) / 2, 'lm' + (lm.id === 'market' ? ' hot' : ''), 0);
+      addLabel(lm.name, cellX(lm.x) + (lm.w - 1) / 2, groundY(lm.x, lm.y) + (lm.id === 'market' ? 0.9 : 1.3), cellZ(lm.y) + (lm.h - 1) / 2, 'lm' + (lm.id === 'market' ? ' hot' : ''), 0);
     });
     var rx = riverX();
     addLabel('丹江', cellX(rx) + 1, 0, cellZ(11.5), 'river', 0);
     addLabel('丹江', cellX(rx) + 1, 0, cellZ(1.5), 'river', 0.9);
     addLabel('白浪河', cellX(1.5), 0, cellZ(4), 'road', 0.9);
     (S.data.cfg.places || []).forEach(function (pl) {
-      addLabel(pl.name, cellX(pl.x), 0.5, cellZ(pl.y), 'place ' + (pl.kind || ''), 0);
+      addLabel(pl.name, cellX(pl.x), groundY(Math.floor(pl.x), Math.floor(pl.y)) + 0.5, cellZ(pl.y), 'place ' + (pl.kind || ''), 0);
     });
     addLabel('陕西', cellX(-3), 1.8, cellZ(1), 'prov', 0);
     addLabel('湖北', cellX(-3), 1.8, cellZ(14), 'prov', 0);
@@ -865,16 +899,36 @@
   }
 
   var _p = new T.Vector3();
+  // 文字排位：先放重要的，后面的和已放好的重叠就先藏起来（每帧算一次，几十个标签很快）
+  var PRIO = { lm: 0, pin: 1, home: 1, place: 2, road: 3, river: 4, prov: 5 };
+  function prioOf(l) {
+    if (l.prio != null) return l.prio;
+    var c = l.el.className, best = 6;
+    Object.keys(PRIO).forEach(function (k) { if ((' ' + c + ' ').indexOf(' ' + k + ' ') >= 0) best = Math.min(best, PRIO[k]); });
+    l.prio = best;
+    return best;
+  }
   function placeLabels() {
     var all = S.labels.concat(S.homeLabels);
+    all.sort(function (a, b) { return prioOf(a) - prioOf(b); });
     var zoom = 18 / S.dist;
+    var taken = [];
     for (var i = 0; i < all.length; i++) {
       var l = all[i];
       _p.copy(l.p).project(S.cam);
       var vis = _p.z < 1 && _p.x > -1.1 && _p.x < 1.1 && _p.y > -1.1 && _p.y < 1.1 && zoom >= l.min && (!l.max || zoom < l.max);
+      var sx = (_p.x + 1) / 2 * S.vw, sy = (1 - _p.y) / 2 * S.vh;
+      if (vis) {
+        if (!l.w) { l.el.style.display = ''; l.w = l.el.offsetWidth || 40; l.h = l.el.offsetHeight || 16; }
+        var r = { x0: sx - l.w / 2 - 3, x1: sx + l.w / 2 + 3, y0: sy - l.h / 2 - 2, y1: sy + l.h / 2 + 2 };
+        for (var k = 0; k < taken.length; k++) {
+          var t = taken[k];
+          if (r.x0 < t.x1 && r.x1 > t.x0 && r.y0 < t.y1 && r.y1 > t.y0) { vis = false; break; }
+        }
+        if (vis) taken.push(r);
+      }
       if (!vis) { if (l.on !== false) { l.el.style.display = 'none'; l.on = false; } continue; }
       if (l.on !== true) { l.el.style.display = ''; l.on = true; }
-      var sx = (_p.x + 1) / 2 * S.vw, sy = (1 - _p.y) / 2 * S.vh;
       l.el.style.transform = 'translate(' + sx.toFixed(1) + 'px,' + sy.toFixed(1) + 'px) translate(-50%,-50%)';
     }
   }
@@ -905,8 +959,13 @@
       MARK_GEO = new T.OctahedronGeometry(0.1, 0);
       MARK_MAT = new T.MeshLambertMaterial({ color: 0x2f9e78, emissive: 0x1f6e52 });
     }
+    if (!S.COIN_GEO) {
+      S.COIN_GEO = new T.CylinderGeometry(0.12, 0.12, 0.03, 16);
+      S.COIN_GEO.rotateX(Math.PI / 2);
+      S.COIN_MAT = new T.MeshLambertMaterial({ color: 0xf2c94c, emissive: 0x8a6212 });
+    }
     S.markers.forEach(function (m) {
-      var me = new T.Mesh(MARK_GEO, MARK_MAT);
+      var me = new T.Mesh(m.kind === 'coin' ? S.COIN_GEO : MARK_GEO, m.kind === 'coin' ? S.COIN_MAT : MARK_MAT);
       me.position.set(m.x, m.y, m.z);
       me.userData.y0 = m.y;
       g.add(me);
@@ -1312,7 +1371,7 @@
         var pc = 1 - left / p.grow;
         st = left <= 0 ? 3 : (pc > .6 ? 2 : (pc > .25 ? 1 : 0));
       }
-      s.push(p.x + ',' + p.y + ',' + p.owner + ',' + (p.kind || '') + ',' + (p.shop || p.crop || '') + ',' + (p.home ? 1 : 0) + ',' + st + ',' + (p.title || ''));
+      s.push(p.x + ',' + p.y + ',' + p.owner + ',' + (p.kind || '') + ',' + (p.shop || p.crop || '') + ',' + (p.home ? 1 : 0) + ',' + st + ',' + (p.title || '') + ',' + (p.pending ? 1 : 0));
     });
     return s.join('|');
   }

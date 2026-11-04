@@ -503,6 +503,28 @@
   .guide-hero b{display:block;font-size:20px;font-weight:800;letter-spacing:4px;color:#3b3226}
   .guide-hero span{display:block;font-size:12.5px;color:#7a6b52;line-height:1.6;margin-top:3px}
   .guide-list{display:flex;flex-direction:column;gap:8px}
+  .legend{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .legend span{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:8px 10px;min-width:0}
+  .legend i{width:20px;height:20px;border-radius:6px;flex:0 0 auto}
+  .legend b{font-size:12.5px;color:#3b3226;white-space:nowrap}
+  .legend em{font-style:normal;font-size:10.5px;color:#a0917a;margin-left:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .legend .lg-coin{border-radius:50%;background:radial-gradient(circle at 35% 35%,#ffe08a,#f2c94c 55%,#c9961e)}
+  .legend .lg-gem{background:#2f9e78;transform:rotate(45deg) scale(.75);border-radius:3px}
+  /* 资产图：一根横条按比例分成几段 */
+  .asset{background:#fff;border:1px solid var(--line);border-radius:15px;padding:12px 13px;margin-bottom:12px}
+  .asset-top{display:flex;align-items:baseline;gap:8px;margin-bottom:9px}
+  .asset-top b{font-size:20px;font-weight:800;color:#3b3226;font-variant-numeric:tabular-nums}
+  .asset-top em{font-style:normal;font-size:11.5px;color:#a0917a}
+  .asset-top span{margin-left:auto;font-size:12px;font-weight:700;color:#2f9e78}
+  .asset-bar{display:flex;height:12px;border-radius:6px;overflow:hidden;background:#f1ebde}
+  .asset-bar i{display:block;height:100%}
+  .asset-keys{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:8px;font-size:11px;color:#6b5f49}
+  .asset-keys span{display:flex;align-items:center;gap:5px;font-variant-numeric:tabular-nums}
+  .asset-keys i{width:8px;height:8px;border-radius:2px;display:block}
+  .rank-row .rank-name{flex:0 1 auto;max-width:5.5em}
+  .rank-bar{flex:1;height:8px;border-radius:4px;background:#f1ebde;overflow:hidden;margin:0 8px;min-width:30px}
+  .rank-bar i{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,#f0c75e,#dfa53f)}
+  .rank-row.me .rank-bar i{background:linear-gradient(90deg,#ff8a6b,#f2593f)}
   .guide-credit{margin:12px 0 0;font-size:10px;line-height:1.5;color:#b0a68f;text-align:center}
   .guide-row{display:flex;gap:12px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:15px;padding:10px 12px}
   .guide-row b{display:block;font-size:14px;color:#3b3226}
@@ -1206,10 +1228,6 @@
 <div class="toast" id="toast"></div>
 
 <script src="/townicons.js"></script>
-<script src="/vendor/three.min.js"></script>
-<script src="/terrain.js"></script>
-<script src="/town3d.js"></script>
-<script src="/townmap.js"></script>
 <script>
 (function () {
   'use strict';
@@ -2178,13 +2196,35 @@
     }).join('') + '</div>';
   }
 
+  // 我的家底：现金、地、房、存粮各占多少，一根横条看比例
+  function assetHTML(d) {
+    var me = townMe(), cfg = d.cfg || {};
+    var land = 0, house = 0, food = 0;
+    (d.plots || []).forEach(function (p) {
+      if (p.owner !== me) return;
+      land += Math.round((p.price || 0) * 0.6);
+      if (p.kind === 'shop' && cfg.shops && cfg.shops[p.shop]) house += Math.round(cfg.shops[p.shop].cost * 0.5) + (p.pending || 0);
+    });
+    Object.keys(d.bag || {}).forEach(function (k) {
+      var c = (cfg.crops || {})[k];
+      if (c) food += Math.round(c.sell * (cfg.sellRate || 0.8)) * (d.bag[k] || 0);
+    });
+    var parts = [['金币', d.gold || 0, '#f2c94c'], ['地', land, '#c8a96b'], ['房', house, '#5f6b74'], ['存粮', food, '#7fbf5a']];
+    var total = parts.reduce(function (a, b) { return a + b[1]; }, 0) || 1;
+    var s = d.stats || {};
+    return '<div class="asset"><div class="asset-top"><b>' + fmtGold(total) + '</b><em>家底</em>'
+      + (s.daily ? '<span>每天 +' + s.daily + '</span>' : '') + '</div>'
+      + '<div class="asset-bar">' + parts.map(function (p) { return p[1] ? '<i style="width:' + (p[1] / total * 100).toFixed(1) + '%;background:' + p[2] + '"></i>' : ''; }).join('') + '</div>'
+      + '<div class="asset-keys">' + parts.map(function (p) { return '<span><i style="background:' + p[2] + '"></i>' + p[0] + ' ' + fmtGold(p[1]) + '</span>'; }).join('') + '</div></div>';
+  }
+
   function renderMinePane(d) {
     var pane = $('pane-mine');
     if (!pane) return;
     var s = d.stats || {};
     var mine = (d.plots || []).filter(function (p) { return p.owner === townMe(); });
 
-    var html = '<div class="pane-head"><h3>我的地</h3><span class="ph-hint">'
+    var html = assetHTML(d) + '<div class="pane-head"><h3>我的地</h3><span class="ph-hint">'
       + (s.plots || 0) + '/' + (s.limit || 8) + ' 块' + (s.daily ? ' · 日入 ' + s.daily : '') + '</span></div>';
 
     if (!mine.length) {
@@ -2293,6 +2333,7 @@
             + '<span class="rank-no">' + (i + 1) + '</span>'
             + avatarHTML(userById(r.id) || { name: nm, bg: r.fg || '#ddd', fg: '#fff' }, 30, 'rank-av')
             + '<span class="rank-name">' + esc(nm) + '</span>'
+            + '<span class="rank-bar"><i style="width:' + Math.max(3, Math.round((r.asset || 0) / Math.max(1, rank[0].asset || 1) * 100)) + '%"></i></span>'
             + '<span class="rank-meta">' + (r.plots || 0) + ' 块</span>'
             + '<span class="rank-val">' + fmtGold(r.asset) + '</span></div>';
         }).join('') + '</div>';
@@ -2364,15 +2405,23 @@
     var rows = [
       ['lot', '买地', '点地图上的空地。第一块免费，最多 ' + ((d.cfg && d.cfg.maxPlots) || 8) + ' 块。古街门面最贵，西岸村里便宜。'],
       ['plant', '种菜', '萝卜 4 分钟就熟，西瓜要 4 小时，越久越值钱。'],
-      ['home', '盖房', '每块地都能盖。住宅、商铺每天进账，最多攒 3 天。第一座住宅就是你家。'],
+      ['home', '盖房', '每块地都能盖，每天进账，最多攒 3 天。商铺看地段：古街边 ×1.5，公路边 ×1.25，巷子 ×1.1。第一座住宅是你家。'],
       ['market', '集市', '吃不完的菜挂到集市卖给街坊，抽成 5%。'],
       ['bowl', '吃饭', '每天自动吃 1 份粮，断粮 3 天会饿死，家产散尽。'],
       ['coin', '金币', '打卡 +' + (g.checkin || 30) + '，广场发帖、被赞、评论也有。被联名禁言罚 ' + (g.muteFine || 200) + '。']
     ];
+    var legend = [
+      ['#f0e4c4', '#857b66', '待售空地', '立着木牌'], ['#c3cf8e', '#8fa35a', '田', '绿色、麦黄色'], ['#a9b787', '#7f9468', '坡地', '山脚梯田'],
+      ['#ff6b5b', '#fff', '我的地', '彩色篱笆 + 大旗'], ['#9a917c', '#857b66', '路', '深色石板'], ['#6fb0b0', '#4f8a8a', '丹江', '']
+    ];
+    var legendHTML = '<div class="legend">' + legend.map(function (l) {
+      return '<span><i style="background:' + l[0] + ';box-shadow:inset 0 0 0 2px ' + l[1] + '"></i><b>' + l[2] + '</b>' + (l[3] ? '<em>' + l[3] + '</em>' : '') + '</span>';
+    }).join('') + '<span><i class="lg-coin"></i><b>金币浮在房上</b><em>可以收账</em></span><span><i class="lg-gem"></i><b>绿菱形</b><em>菜熟了</em></span></div>';
     pane.innerHTML = '<div class="guide-hero">' + tagHTML('hall', 'xl') + '<div><b>荆紫关</b><span>一脚踏三省，丹江边的老镇。<br>买地、种菜、盖房，和街坊做邻居。</span></div></div>'
       + '<div class="guide-list">' + rows.map(function (r) {
         return '<div class="guide-row">' + tagHTML(r[0], 'lg') + '<div><b>' + r[1] + '</b><span>' + esc(r[2]) + '</span></div></div>';
       }).join('') + '</div>'
+      + '<div class="pane-head" style="margin-top:16px"><h3>地图上怎么认</h3></div>' + legendHTML
       + '<div class="pane-tools"><button data-close>开始逛</button></div>'
       + '<p class="guide-credit">地图 © OpenStreetMap 贡献者 · 古建筑位置参考高德地图 · 高程 AWS Terrain Tiles</p>';
   }
@@ -2403,8 +2452,31 @@
     return p.terrain === 'hill' ? '西山坡' : '田间';
   }
 
+  var townScripts = null;
+  function loadTownScripts(done) {
+    if (townScripts) { townScripts.push(done); return; }
+    townScripts = [done];
+    var base = (document.querySelector('script[src*="townicons.js"]') || {}).src || '/townicons.js';
+    base = base.replace(/townicons\.js.*$/, '');
+    var files = ['vendor/three.min.js', 'terrain.js', 'town3d.js', 'townmap.js'];
+    var tip = $('townLoadTip');
+    (function next(i) {
+      if (i >= files.length) { var cbs = townScripts; townScripts = []; cbs.forEach(function (f) { f(); }); return; }
+      if (tip) tip.textContent = ['正在搭古街…', '正在铺山水…', '正在盖房子…', '马上就好…'][i];
+      var sc = document.createElement('script');
+      sc.src = base + files[i];
+      sc.onload = function () { next(i + 1); };
+      sc.onerror = function () { if (tip) tip.textContent = '加载失败，检查网络后重进小镇'; townScripts = null; };
+      document.head.appendChild(sc);
+    })(0);
+  }
+
   function ensureMap(d) {
-    if (!window.TownMap && !window.Town3D) return false;
+    // 3D 引擎、地形、地图脚本约 750KB：打卡、广场用不到，进小镇才加载
+    if (!window.TownMap && !window.Town3D) {
+      loadTownScripts(function () { if (townData) ensureMap(townData); });
+      return false;
+    }
     if (!mapReady && !ensureMap.waited) {
       // 第一次进来：先露出加载页，下一帧再建模（建模会占住主线程几百毫秒）
       ensureMap.waited = true;
@@ -2548,7 +2620,7 @@
         var free = (s.plots || 0) === 0;
         var full = (s.plots || 0) >= (s.limit || 8);
         title = placeText(p) + ' · 空地';
-        sub = full ? '地满 ' + (s.limit || 8) + ' 块了' : (free ? '第一块免费' : fmtGold(p.price) + ' 金币');
+        sub = full ? '地满 ' + (s.limit || 8) + ' 块了' : (free ? '第一块免费' : fmtGold(p.price) + ' 金币') + (p.shopRate > 1 ? ' · 开铺子 ×' + p.shopRate : '');
         acts.push([free ? '免费拿' : '买下', 'buy', full || (!free && townData.gold < p.price)]);
       } else if (p.owner !== me) {
         title = p.title || (p.ownerName + (p.home ? '家' : '的' + (p.kind === 'shop' ? p.name : (p.crop ? p.name : '地'))));
@@ -2761,7 +2833,8 @@
       { key: 'house', title: '住宅', list: ['home', 'yard'] },
       { key: 'shop', title: '商铺', list: ['grocery', 'flower', 'cafe'] }
     ];
-    var html = '<h3>盖房</h3><p class="sub">每天进账，第一座住宅是你家</p>';
+    var rate = p.shopRate || 1;
+    var html = '<h3>盖房</h3><p class="sub">' + (rate > 1 ? '这块地临' + esc(p.front || '街') + '，开铺子日入 ×' + rate : '每天进账，第一座住宅是你家') + '</p>';
 
     groups.forEach(function (g) {
       html += '<div class="build-group">' + g.title + '</div><div class="seed-list">';
@@ -2770,7 +2843,7 @@
         if (!s) return;
         html += '<button class="seed" data-shop="' + k + '"' + (gold < s.cost ? ' disabled' : '') + '>'
           + tagHTML(k, 'xl')
-          + '<b>' + s.name + '</b><em>' + s.cost + ' 金币</em><i>日入 ' + s.daily + '</i></button>';
+          + '<b>' + s.name + '</b><em>' + s.cost + ' 金币</em><i>日入 ' + (s.kind === 'shop' ? Math.round(s.daily * (p.shopRate || 1)) : s.daily) + '</i></button>';
       });
       html += '</div>';
     });
@@ -3792,6 +3865,32 @@
     })();
   }
 
+  // 从本地视频文件截第 0.5 秒那一帧做封面，最长边 720
+  function makePoster(file) {
+    return new Promise(function (resolve) {
+      var v = document.createElement('video');
+      var url = URL.createObjectURL(file);
+      var done = false;
+      function finish(b) { if (done) return; done = true; URL.revokeObjectURL(url); resolve(b); }
+      v.muted = true; v.playsInline = true; v.preload = 'auto';
+      v.addEventListener('loadeddata', function () {
+        try { v.currentTime = Math.min(0.5, (v.duration || 1) / 2); } catch (e) { finish(null); }
+      });
+      v.addEventListener('seeked', function () {
+        try {
+          var k = Math.min(1, 720 / Math.max(v.videoWidth, v.videoHeight));
+          var c = document.createElement('canvas');
+          c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
+          c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+          c.toBlob(function (b) { finish(b); }, 'image/jpeg', 0.82);
+        } catch (e) { finish(null); }
+      });
+      v.addEventListener('error', function () { finish(null); });
+      setTimeout(function () { finish(null); }, 8000);
+      v.src = url;
+    });
+  }
+
   function uploadVideo(file) {
     if (pendingVideo) return toast('一条帖子只能放一个视频');
     var mb = 60 * 1024 * 1024;
@@ -3823,6 +3922,14 @@
       pendingVideo = { id: d.id, state: 'queued', progress: 1 };
       renderVideo();
       updateSend();
+      // 不转码的部署（Cloudflare）：封面由浏览器从视频里截一帧，传完再查状态
+      if (d.needPoster) {
+        makePoster(file).then(function (blob) {
+          if (!blob) return null;
+          return fetch('/api/upload/video/' + d.id + '/poster', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
+        }).catch(function () {}).then(function () { pollVideo(d.id); });
+        return;
+      }
       pollVideo(d.id);
     };
     xhr.onerror = function () {
