@@ -38,8 +38,9 @@ function fingerprint() {
 }
 
 function start(opts) {
-  if (process.env.AUTOSYNC === '0') {
-    console.log('[autosync] 已关闭（AUTOSYNC=0）');
+  // 现在代码走 git：本地改完 git push main，Cloudflare 自动部署。自动推源码默认关掉，要用设 AUTOSYNC=1
+  if (process.env.AUTOSYNC !== '1') {
+    console.log('[autosync] 已关闭（要开设 AUTOSYNC=1）');
     return;
   }
   if (!pushSource || typeof pushSource.run !== 'function') return;

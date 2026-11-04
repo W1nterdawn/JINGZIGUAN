@@ -1,0 +1,64 @@
+# 每天把线上数据备份回 GitHub 的 data 分支（不进 main，不会触发 Cloudflare 正式部署）。
+# 不需要配置任何密钥：用 GitHub 自带的身份令牌（OIDC）向线上证明「我是这个仓库」。
+# 维护时在本地跑 node scripts/pull-data.js，就能拿到这里的最新数据。
+name: 数据备份
+
+on:
+  schedule:
+    - cron: '30 20 * * *'   # 北京时间每天 04:30
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+
+concurrency:
+  group: data-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 拉 data 分支（没有就新建一个空分支）
+        run: |
+          git init -q backup && cd backup
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          if git fetch -q --depth 1 origin data; then git checkout -q -b data FETCH_HEAD; else git checkout -q --orphan data; fi
+          git config user.name "jingziguan-backup"
+          git config user.email "backup@users.noreply.github.com"
+
+      - name: 从线上取数据
+        run: |
+          TOKEN=$(curl -sf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=jingziguan-export" | jq -r .value)
+          echo "::add-mask::$TOKEN"
+          curl -sf -H "Authorization: Bearer $TOKEN" https://jingziguan.vip/__export -o export.json
+          node -e 'const e=require("./export.json"); JSON.parse(e.data); console.log("数据正常，图片 " + e.media.length + " 张")'
+
+      - name: 写进 data 分支：当天一份 + latest，图片只下载新的
+        run: |
+          cd backup
+          DAY=$(TZ=Asia/Shanghai date +%F)
+          mkdir -p backups/data
+          node -e '
+            const fs = require("fs"); const e = require("../export.json");
+            fs.writeFileSync("backups/data/'"$DAY"'.json", e.data);
+            fs.writeFileSync("latest.json", e.data);
+            fs.writeFileSync("media.txt", e.media.join("\n") + "\n");
+          '
+          # 只留最近 60 天
+          ls backups/data/*.json | sort | head -n -60 | xargs -r git rm -q
+          URL=$(printf '%s' https://jingziguan.vip)
+          while read -r f; do
+            [ -z "$f" ] && continue
+            [ -f "media/$f" ] && continue
+            dir=${f%%/*}; name=${f#*/}
+            case "$dir" in avatars) p=avatar;; covers) p=cover;; uploads) p=img;; *) continue;; esac
+            mkdir -p "media/$dir"
+            curl -sf "$URL/$p/$name" -o "media/$f" || rm -f "media/$f"
+          done < media.txt
+          git add -A
+          if git diff --cached --quiet; then echo "没有变化"; exit 0; fi
+          git commit -q -m "data backup $DAY [skip ci]"
+          git push -q origin data
+          echo "已备份 $DAY"

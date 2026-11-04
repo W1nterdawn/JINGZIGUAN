@@ -1,58 +1,35 @@
 # 荆紫关 · 小马顶点理发店打卡站
 
-线上：`https://af1a45e6dc630d9fa.app.workbuddy.host/?sharecode=UBGGJVGXH5`
-自有域名：`jingziguan.vip`
+线上：**https://jingziguan.vip**（Cloudflare Workers，代码推到 `main` 自动部署）
 
 ## 目录
 
 | 目录 | 内容 |
 |---|---|
-| `app/` | **源码工作副本**，clone 下来就能跑。要改代码只看这里 |
-| `backups/` | 数据快照 zip（含 `data.json`，含成员信息，勿外传） |
-| `code/` | 每次备份的源码 zip 存档，只做归档用 |
+| `app/` | 全部源码：后端 `server.js`、地图 `world.js`、前端 `public/`。改代码只看这里，说明见 `app/README.md` |
+| `cf/` | Cloudflare 适配层，让 `server.js` 原样跑在 Workers 上，说明见 `cf/README.md` |
+| `wrangler.toml` | Cloudflare 部署配置 |
+| `.github/workflows/data-backup.yml` | 每天把线上数据备份到 `data` 分支 |
+| `backups/`、`code/` | 搬上 Cloudflare 之前的历史快照，留作存档 |
 
-## 本地跑起来
+## 维护流程
+
+线上数据一直在 Cloudflare 里，部署新代码不会动它。每天北京时间 04:30，GitHub 自动把线上数据和图片备份到 `data` 分支（同时 R2 里也有一份）。
 
 ```bash
-git clone https://<你的token>@github.com/Gnep-AiJ/JINGZIGUAN.git
+git clone https://github.com/Gnep-AiJ/JINGZIGUAN.git     # 第一次；以后 git pull
 cd JINGZIGUAN/app
-cp site-config.example.json site-config.json   # 本地 origin 留空，别用线上域名
-node server.js                                  # 零依赖，打开 http://localhost:3000
+node scripts/pull-data.js        # 把线上最新数据拉到本地（来自 data 分支）
+node server.js                   # 打开 http://localhost:3000 本地调试，零依赖
 ```
 
-`app/README.md` 里有项目结构、玩法说明和按行号排的代码地图。
-
-## 双向往返
-
-**本地改完 → 云端上线**
+改完：
 
 ```bash
-# 本地
-git add -A && git commit -m "描述" && git push
-
-# 云端（沙箱里 /workspace/salon）
-node scripts/pull-source.js        # 拉回源码，自动快照到 backups/src-时间戳/
-# 重启 node server.js
+git add -A && git commit -m "说明改了什么" && git push origin main
 ```
 
-**云端改完 → 本地同步**
+推上去 Cloudflare 自动部署，几分钟后 jingziguan.vip 就是新版本，数据原样保留。
 
-```bash
-# 云端
-node scripts/push-source.js
-
-# 本地
-git pull
-```
-
-`pull-source.js` 只覆盖源码，不碰 `data.json`、`uploads/`、`backups/`、`backup-config.json`。
-数据永远以云端为准——本地跑的是 11-04 的快照，线上还在产生新的打卡和金币。
-
-## 数据备份
-
-```bash
-node scripts/github-backup.js   # 数据 -> backups/salon-日期.zip
-node scripts/code-backup.js     # 源码 -> code/salon-code-日期.zip
-```
-
-两个脚本都要读 `app/backup-config.json` 里的 token（这个文件不在仓库里，需要自己填）。
+- 本地的 `data.json`、图片不会进仓库（`.gitignore` 挡住了），本地改的数据也不会传回线上。
+- 想马上备份一次线上数据：GitHub → Actions →「数据备份」→ Run workflow。

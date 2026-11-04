@@ -83,10 +83,44 @@ async function uploadPoster(request, env, id) {
   return json(200, { ok: true });
 }
 
+/* ---------------- 数据导出（给 GitHub 工作流每天备份） ----------------
+ * 不存任何密钥：工作流向 GitHub 要一张身份令牌（OIDC），这里用 GitHub 的公钥验签，
+ * 确认是 Gnep-AiJ/JINGZIGUAN 这个仓库发来的才给数据。手动导出也可以带导入密钥。
+ */
+const OIDC_ISS = 'https://token.actions.githubusercontent.com';
+const OIDC_AUD = 'jingziguan-export';
+const REPO = 'Gnep-AiJ/JINGZIGUAN';
+let jwks = null, jwksAt = 0;
+function b64u(s) { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), (c) => c.charCodeAt(0)); }
+async function githubOk(token) {
+  const parts = String(token || '').split('.');
+  if (parts.length !== 3) return false;
+  const head = JSON.parse(new TextDecoder().decode(b64u(parts[0])));
+  const claims = JSON.parse(new TextDecoder().decode(b64u(parts[1])));
+  if (claims.iss !== OIDC_ISS || claims.aud !== OIDC_AUD || claims.repository !== REPO) return false;
+  if (!(claims.exp * 1000 > Date.now())) return false;
+  if (!jwks || Date.now() - jwksAt > 3600000) {
+    jwks = (await (await fetch(OIDC_ISS + '/.well-known/jwks')).json()).keys;
+    jwksAt = Date.now();
+  }
+  const jwk = jwks.find((k) => k.kid === head.kid);
+  if (!jwk || head.alg !== 'RS256') return false;
+  const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+  return crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, b64u(parts[2]), new TextEncoder().encode(parts[0] + '.' + parts[1]));
+}
+async function exportData(request, env) {
+  const auth = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  const key = request.headers.get('x-import-key');
+  const ok = (env.IMPORT_KEY && key === env.IMPORT_KEY) || (auth && await githubOk(auth).catch(() => false));
+  if (!ok) return new Response('forbidden', { status: 403 });
+  return json(200, await town(env).exportData());
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const p = url.pathname;
+    if (p === '/__export' && request.method === 'GET') return exportData(request, env);
     if (request.method === 'POST' && p === '/api/upload/video' && env.MEDIA) return uploadVideo(request, env);
     const pm = /^\/api\/upload\/video\/(v_[a-f0-9]{16})\/poster$/.exec(p);
     if (pm && request.method === 'POST' && env.MEDIA) return uploadPoster(request, env, pm[1]);
