@@ -3,7 +3,7 @@ import { Town } from './town.js';
 export { Town };
 
 // 这些路径要经过 server.js：接口、头像图片、首页（注入分享码）、分享页
-const DYNAMIC = /^\/(api\/|avatar\/|img\/|cover\/|video\/|u\/|p\/|__import$|manifest\.webmanifest$|index\.html$|$)/;
+const DYNAMIC = /^\/(api\/|avatar\/|img\/|cover\/|video\/|u\/|p\/|__import$|__backup$|manifest\.webmanifest$|index\.html$|$)/;
 
 export default {
   async fetch(request, env) {
@@ -14,5 +14,10 @@ export default {
     }
     const stub = env.TOWN.get(env.TOWN.idFromName('jingziguan'));
     return stub.fetch(request);
+  },
+  // 定时备份：叫 Town 把数据写到 R2
+  async scheduled(event, env, ctx) {
+    const stub = env.TOWN.get(env.TOWN.idFromName('jingziguan'));
+    ctx.waitUntil(stub.backup());
   }
 };

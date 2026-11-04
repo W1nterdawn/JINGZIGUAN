@@ -28,8 +28,16 @@ class_name = "Town"
 tag = "v1"
 new_sqlite_classes = ["Town"]
 
+# 每天北京时间 04:17 把数据备份到 R2（UTC 20:17）
+[triggers]
+crons = ["17 20 * * *"]
+
+[[r2_buckets]]
+binding = "BACKUP"
+bucket_name = "jingziguan-backup"
+
 [vars]
-SITE_ORIGIN = ""
+SITE_ORIGIN = "https://jingziguan.vip"
 
 [observability]
 enabled = true

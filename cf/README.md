@@ -8,11 +8,22 @@
 | `http.createServer` | `cf/shim-http.js` 把请求转成 Node 风格的 req/res |
 | 网页文件 `app/public/` | Workers 静态资源直接发 |
 | ffmpeg 转码视频 | 没有 ffmpeg，**视频上传先关掉**（发图片、文字照常） |
-| 自动推源码、GitHub 数据备份 | 不跑（没有 token） |
+| 自动推源码、GitHub 数据备份 | 不跑；改成每天北京时间 04:17 备份到 R2（`jingziguan-backup`：`data/日期.json` 留 30 天，图片在 `media/`） |
 
 整站一个实例、请求串行处理，和原来一台机器一个 Node 进程一样。
 
-## 第一次上线
+## 现在的状态（11-04 已上线）
+
+- Worker `jingziguan`，入口 `https://jingziguan.vip`、`https://www.jingziguan.vip`（临时地址 `https://jingziguan.c1oudf1are.workers.dev`）
+- 数据已从 11-04 的备份导入；机密 `IMPORT_KEY` 已设置
+- 手动备份一次：`curl -X POST https://jingziguan.vip/__backup -H "x-import-key: 导入密钥"`
+
+## 以后怎么维护
+
+改代码 → 合进 GitHub 的 `main` → Cloudflare 自动部署（连好 GitHub 之后）。
+**旧的 workbuddy 站别再开**：它的 autosync 会把旧源码推回 `main`，Cloudflare 跟着就部署了旧代码。
+
+## 第一次上线（已做完，留作参考）
 
 1. **连 GitHub**：Cloudflare 控制台 → Workers 和 Pages → 创建 → 导入存储库 → 选 `Gnep-AiJ/JINGZIGUAN`。
    根目录留空，构建命令留空，部署命令用默认的 `npx wrangler deploy`（会读仓库根目录的 `wrangler.toml`）。

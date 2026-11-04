@@ -43,9 +43,39 @@ export class Town extends DurableObject {
     });
   }
 
+  // 每日备份到 R2：data/日期.json 一份，图片只传还没备份过的；数据留 30 天
+  async backup() {
+    await this.ready;
+    const bucket = this.env.BACKUP;
+    if (!bucket) return { ok: false, reason: '没绑 R2' };
+    const day = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+    await bucket.put('data/' + day + '.json', fs.readFileSync('/app/data.json'), { httpMetadata: { contentType: 'application/json' } });
+    let media = 0;
+    for (const dir of ['avatars', 'covers', 'uploads']) {
+      for (const name of fs.readdirSync('/app/' + dir)) {
+        const key = 'media/' + dir + '/' + name;
+        if (await bucket.head(key)) continue;
+        await bucket.put(key, fs.readFileSync('/app/' + dir + '/' + name));
+        media++;
+      }
+    }
+    const old = await bucket.list({ prefix: 'data/' });
+    const keys = old.objects.map((o) => o.key).sort();
+    while (keys.length > 30) await bucket.delete(keys.shift());
+    console.log('[backup] ' + day + '，新图片 ' + media + ' 张');
+    return { ok: true, day: day, media: media };
+  }
+
   async fetch(request) {
     await this.ready;
     const url = new URL(request.url);
+    // 手动备份一次（要带导入密钥）
+    if (url.pathname === '/__backup' && request.method === 'POST') {
+      if (!this.env.IMPORT_KEY || request.headers.get('x-import-key') !== this.env.IMPORT_KEY) {
+        return new Response('forbidden', { status: 403 });
+      }
+      return Response.json(await this.backup());
+    }
     // 导数据：把主站的 data.json、头像、图片一次性搬进来（要带导入密钥）
     if (url.pathname === '/__import' && request.method === 'POST') {
       if (!this.env.IMPORT_KEY || request.headers.get('x-import-key') !== this.env.IMPORT_KEY) {
