@@ -1111,6 +1111,12 @@
   .inv-box b{display:block;font-size:34px;letter-spacing:8px;font-weight:800;color:#b8432e;font-family:ui-monospace,Menlo,Consolas,monospace}
   .inv-box span{display:block;margin-top:6px;font-size:12px;color:#8b7b66}
 
+  /* 启动遮罩：米色底 + 小转圈，等 /api/setup 决定去哪 */
+  .boot{position:fixed;inset:0;z-index:9999;background:var(--bg,#f4ecdf);display:grid;place-items:center;transition:opacity .25s}
+  .boot.out{opacity:0;pointer-events:none}
+  .boot i{width:28px;height:28px;border-radius:50%;border:3px solid rgba(184,67,46,.18);border-top-color:#b8432e;animation:bootspin .8s linear infinite}
+  @keyframes bootspin{to{transform:rotate(360deg)}}
+
   /* 游客：只逛小镇，金币、饱食度、回我的地都不显示，右上角换成登录 */
   .chip.login{display:none;cursor:pointer;border:0;font:inherit;gap:6px;background:#c2563a;color:#fff}
   .chip.login b{color:#fff}
@@ -1126,7 +1132,10 @@
 <div class="glow g2"></div>
 
 <!-- ========== 登录 ========== -->
-<div class="auth" id="authScreen">
+<!-- 启动遮罩：/api/setup 回来之前先盖住，不让登录页或空白闪一下 -->
+<div class="boot" id="boot"><i></i></div>
+
+<div class="auth hidden" id="authScreen">
   <div class="auth-card">
     <div class="auth-logo">
       <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#C2563A" stroke-width="1.7" stroke-linecap="round">
@@ -1460,13 +1469,22 @@
   }
 
   /* ---------------- 登录页 ---------------- */
+  // 撤掉启动遮罩（淡出 0.25 秒）
+  function unboot() {
+    var b = $('boot');
+    if (!b || b.classList.contains('out')) return;
+    b.classList.add('out');
+    setTimeout(function () { if (b.parentNode) b.parentNode.removeChild(b); }, 260);
+  }
   function showAuth() {
+    unboot();
     $('authScreen').classList.remove('hidden');
     $('app').classList.add('hidden');
     if (!state) document.body.classList.add('guest');
     renderAuth();
   }
   function showApp() {
+    unboot();
     $('authScreen').classList.add('hidden');
     $('app').classList.remove('hidden');
   }
@@ -4611,12 +4629,29 @@
 
   /* 启动 */
   cleanShareCode();
+  // 兜底：/api/setup 10 秒还没回来（网络卡住），先按游客进小镇，别让人一直看着转圈
+  var guarded = false;
+  var bootGuard = setTimeout(function () {
+    if (setupInfo) return;
+    guarded = true;
+    setupInfo = { first: false, claimable: [], invite: true };
+    document.body.classList.add('guest');
+    showApp();
+    townFrom = 'boot';
+    switchView('town');
+  }, 10000);
   fetch('/api/setup', { credentials: 'same-origin' })
     .then(function (r) { return r.json(); })
     .then(function (info) {
+      clearTimeout(bootGuard);
       setupInfo = info || { first: true, claimable: [] };
+      // 兜底已经先按游客进了小镇：没登录就保持原样；登录了的换成正常状态
+      var skip = guarded && !(info && info.me);
+      if (info && info.me) document.body.classList.remove('guest');
       var shared = /^#\/(u|p)\//.test(location.hash || '');
-      if (info && info.me && info.state) {
+      if (skip) {
+        // 什么都不用改
+      } else if (info && info.me && info.state) {
         applyState({ state: info.state });
         showApp();
         render();
@@ -4641,6 +4676,8 @@
       });
     })
     .catch(function () {
+      clearTimeout(bootGuard);
+      if (guarded) return;
       setupInfo = { first: true, claimable: [] };
       document.body.classList.add('guest');
       showApp();
