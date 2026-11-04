@@ -2444,6 +2444,105 @@ function serveSharePage(req, res, url, kind, id) {
 }
 
 /* ---------------- 启动 ---------------- */
+/* ---------------- 维护模式 ----------------
+ * maintenance.json 存在且 on 为真时，外人只能看到「小镇翻修中」，
+ * 数据完全不动。删掉这个文件或把 on 改成 false 立刻恢复。
+ * 业主自己可以带通行码进：/?peek=<key>（会写一个 cookie，之后直接进）。
+ * 本机（127.0.0.1）和 /api/health 不受影响，方便巡检。
+ */
+const MAINT_FILE = path.join(__dirname, 'maintenance.json');
+let maintCache = { at: 0, conf: null };
+
+function maintConf() {
+  if (Date.now() - maintCache.at < 2000) return maintCache.conf;
+  let conf = null;
+  try {
+    const j = JSON.parse(fs.readFileSync(MAINT_FILE, 'utf8'));
+    if (j && j.on) conf = j;
+  } catch (e) { conf = null; }
+  maintCache = { at: Date.now(), conf: conf };
+  return conf;
+}
+
+function isLoopback(ip) {
+  const s = String(ip || '').trim();
+  return s === '127.0.0.1' || s === '::1' || s === '::ffff:127.0.0.1' || s.indexOf('127.') === 0;
+}
+
+// 真正的本机直连：源地址是回环，且没有任何转发头。
+// 经过平台网关的请求即使源地址显示 127.0.0.1，也一定带 x-forwarded-for / x-real-ip，
+// 所以不能再单看 remoteAddress —— 那会把所有访客都当成业主放进来。
+function isLocalReq(req) {
+  const xff = req.headers['x-forwarded-for'] || req.headers['x-real-ip'] || req.headers['forwarded'];
+  if (xff) return false;
+  return isLoopback(req.socket.remoteAddress);
+}
+
+// 通行 cookie 的值不是写死的 1，而是由 key 派生，别人伪造 salon_peek=1 进不来
+function peekToken(conf) {
+  return crypto.createHash('sha256').update('salon-peek:' + conf.key).digest('hex').slice(0, 16);
+}
+
+function hasPeek(req, conf) {
+  if (!conf) return false;
+  const m = String(req.headers.cookie || '').match(/(?:^|;\s*)salon_peek=([^;\s]+)/);
+  return !!(m && m[1] === peekToken(conf));
+}
+
+function maintenanceHTML(conf) {
+  const tip = escHTML(conf.note || '升级完成后原样回来，不用重新注册。');
+  return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
+    + '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
+    + '<meta name="robots" content="noindex">'
+    + '<title>小镇翻修中 · 荆紫关</title><style>'
+    + '*{box-sizing:border-box}'
+    + 'html,body{height:100%}'
+    + 'body{margin:0;display:grid;place-items:center;padding:24px;'
+    + 'background:radial-gradient(120% 80% at 50% 0%,#f7f2e4 0%,#efe9d8 45%,#e6dfcb 100%);'
+    + 'font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;'
+    + 'color:#4a3f2a;-webkit-font-smoothing:antialiased}'
+    + '.box{width:100%;max-width:392px;background:rgba(255,253,246,.92);border:1px solid #e8dfc8;'
+    + 'border-radius:24px;padding:34px 30px 28px;text-align:center;'
+    + 'box-shadow:0 22px 50px rgba(96,78,44,.13)}'
+    + '.mark{width:60px;height:60px;margin:0 auto 18px;border-radius:18px;display:grid;place-items:center;'
+    + 'background:linear-gradient(160deg,#b0563f,#8d4530);color:#fff5e8;font-size:27px;font-weight:600;'
+    + 'letter-spacing:1px;box-shadow:0 10px 22px rgba(140,70,45,.28)}'
+    + 'h1{margin:0 0 8px;font-size:19px;font-weight:650;letter-spacing:.6px}'
+    + '.lead{margin:0;font-size:13px;line-height:1.75;color:#8b8069}'
+    + '.keep{list-style:none;margin:20px 0 0;padding:0;display:grid;gap:8px}'
+    + '.keep li{display:flex;align-items:center;justify-content:space-between;'
+    + 'padding:9px 13px;background:#faf7ed;border:1px solid #efe7d3;border-radius:12px;font-size:12.5px}'
+    + '.keep b{font-weight:600;color:#6b5f49}'
+    + '.keep span{color:#a89b84}'
+    + '.foot{margin:20px 0 0;font-size:11.5px;line-height:1.7;color:#b0a691}'
+    + '.dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:#c9a24a;'
+    + 'margin-right:6px;vertical-align:1px;animation:blink 1.6s ease-in-out infinite}'
+    + '@keyframes blink{0%,100%{opacity:.35}50%{opacity:1}}'
+    + '@media(prefers-color-scheme:dark){body{background:#1c1a16}.box{background:rgba(38,35,29,.94);'
+    + 'border-color:#3a352b}h1{color:#f0e7d2}.keep li{background:#252219;border-color:#3a352b}'
+    + '.keep b{color:#d8cdb6}.keep span{color:#8d8471}}'
+    + '</style></head><body><div class="box">'
+    + '<div class="mark">关</div>'
+    + '<h1>小镇正在翻修</h1>'
+    + '<p class="lead">掌柜的去做升级了，门先关一会儿。</p>'
+    + '<ul class="keep"><li><b>打卡记录</b><span>都在</span></li>'
+    + '<li><b>金币余粮</b><span>一分没动</span></li>'
+    + '<li><b>地块农舍</b><span>原样保留</span></li></ul>'
+    + '<p class="foot"><span class="dot"></span>' + tip + '</p>'
+    + '</div></body></html>';
+}
+
+function serveMaintenance(req, res, conf) {
+  const body = Buffer.from(maintenanceHTML(conf), 'utf8');
+  res.writeHead(503, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Content-Length': body.length,
+    'Cache-Control': 'no-store, max-age=0',
+    'Retry-After': '600'
+  });
+  res.end(req.method === 'HEAD' ? undefined : body);
+}
+
 const server = http.createServer((req, res) => {
   let url;
   try {
@@ -2456,6 +2555,26 @@ const server = http.createServer((req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'same-origin');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+
+  // 维护模式：外人只看到翻修页，业主带通行码 / 本机 / 健康检查不受影响
+  const mc = maintConf();
+  if (mc && !hasPeek(req, mc) && url.pathname !== '/api/health' && !isLocalReq(req)) {
+    const peek = url.searchParams.get('peek') || '';
+    if (peek && peek === mc.key) {
+      res.setHeader('Set-Cookie', 'salon_peek=' + peekToken(mc) + '; Path=/; Max-Age=2592000; HttpOnly; SameSite=Lax');
+    } else {
+      // 维护期内每 60 秒记一条来访信息，方便排查「为什么还能进」
+      if (Date.now() - (serveMaintenance._last || 0) > 60000) {
+        serveMaintenance._last = Date.now();
+        console.log('[maint] 拦截 ' + clientIp(req) + ' raw=' + (req.socket.remoteAddress || '-')
+          + ' xff=' + (req.headers['x-forwarded-for'] || '-')
+          + ' xri=' + (req.headers['x-real-ip'] || '-')
+          + ' path=' + url.pathname);
+      }
+      return serveMaintenance(req, res, mc);
+    }
+  }
+
   if (url.pathname.indexOf('/video/') === 0) {
     return serveVideo(req, res, decodeURIComponent(url.pathname.slice(7)));
   }
