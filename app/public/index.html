@@ -269,6 +269,59 @@
   .act.vote:hover{color:#c96a3f}
   .act.vote.on{color:#d8563f;font-weight:600}
   .act.vote.pop{animation:tap .32s ease}
+  /* 禁言提示条 */
+  .mute-bar{
+    display:block;margin-bottom:11px;padding:11px 14px;border-radius:14px;
+    background:#fff7f0;border:1px solid #ffe0cd;color:#a9603d;font-size:12.5px;line-height:1.7;
+  }
+  .mute-bar b{color:#d0563c;font-weight:600;margin-right:5px}
+  .mute-strip{
+    display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;padding:10px 13px;
+    border-radius:13px;background:#fff7f0;border:1px solid #ffe2cf;color:#a9603d;font-size:12.5px;line-height:1.55;
+  }
+  .mute-strip b{color:#d0563c;font-weight:600}
+  .mute-strip .mv{margin-left:auto;font-variant-numeric:tabular-nums;color:#b08b74}
+  .mute-strip .mbtn{
+    margin-left:auto;border:1px solid #f3c9b1;background:#fff;color:#c9593b;font-size:12px;
+    padding:5px 11px;border-radius:9px;cursor:pointer;transition:.18s;white-space:nowrap;
+  }
+  .mute-strip .mbtn:hover{background:#fdeee4}
+  .mute-strip .mbtn.on{background:#fff1e8;border-color:#eebfa4;font-weight:600}
+  .mute-strip .mbtn[disabled]{color:#bcb3a8;border-color:#eee6da;background:#fbf9f5;cursor:default}
+  /* 表情回应条 */
+  .p-reacts{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}
+  .rc{display:inline-flex;align-items:center;gap:4px;border:1px solid #ece7dd;background:#fffdfa;border-radius:20px;
+      padding:3px 9px;font-size:13px;line-height:1.5;cursor:pointer;color:#8d9199;transition:.16s;filter:grayscale(1);opacity:.72}
+  .rc:hover{border-color:#e2d8c9;opacity:1;transform:translateY(-1px)}
+  .rc.has{filter:none;opacity:1;background:#fff;border-color:#e8dfd2}
+  .rc.on{background:#fff3ef;border-color:#f3c9bd;filter:none;opacity:1;box-shadow:0 1px 4px rgba(194,86,58,.12)}
+  .rc i{font-style:normal;font-size:11.5px;font-weight:600;color:#b4674e}
+  .rc.pop{animation:tap .32s ease}
+  .rc.add{filter:none;opacity:.62;font-size:12.5px;color:#8d857b;padding:3px 10px;border-style:dashed;gap:2px}
+  .rc.add:hover{opacity:1;border-color:#e0d5c6;background:#fffdfa}
+  .p-reacts.open .rc{filter:none;opacity:1}
+  @keyframes tap{0%{transform:scale(1)}45%{transform:scale(1.22)}100%{transform:scale(1)}}
+  .p-cmts{margin-top:11px;padding:10px 12px 11px;background:#faf9f5;border-radius:14px}
+  .c{display:flex;gap:7px;font-size:12.5px;line-height:1.65;padding:3px 0;word-break:break-word;align-items:flex-start}
+  .c b{color:#5a6068;font-weight:600;flex:0 0 auto}
+  .c span{color:#5f656d;flex:1}
+  .c .cdel{border:none;background:none;color:#d8d2c7;font-size:13px;cursor:pointer;padding:0 2px;line-height:1;flex:0 0 auto;opacity:0;transition:.2s}
+  .c:hover .cdel{opacity:1}
+  .c-input{display:flex;align-items:center;gap:8px;margin-top:7px}
+  .c-input input{
+    flex:1;border:1px solid #efece5;background:#fff;border-radius:10px;padding:7px 11px;
+    font-size:12.5px;outline:none;transition:.2s;min-width:0;
+  }
+  .c-input input:focus{background:#fff;border-color:#e2dcd1}
+  .c-input button{
+    border:none;background:#f1eee8;color:#7a7f87;font-size:12px;padding:7px 12px;border-radius:10px;cursor:pointer;transition:.2s;flex:0 0 auto;
+  }
+  .c-input button:hover{background:#eae6de;color:#3f444b}
+
+  .empty{display:flex;flex-direction:column;align-items:center;gap:5px;padding:40px 0 26px;color:var(--faint);font-size:12.5px;text-align:center}
+  .empty-ico{width:54px;height:54px;border-radius:18px;background:#fff;border:1px solid var(--line);box-shadow:var(--shadow);display:grid;place-items:center;margin-bottom:8px}
+  .empty b{color:#8d9199;font-size:13.5px;font-weight:500}
+
   /* ---------- 金币 & 小镇 ---------- */
   .top-right{display:flex;align-items:center;gap:8px;flex:0 0 auto}
   .gold-pill{
