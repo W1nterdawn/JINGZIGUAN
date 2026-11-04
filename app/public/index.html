@@ -304,6 +304,29 @@
   .stage:before{top:0;background:linear-gradient(180deg,#eff3f0 0%,rgba(239,243,240,.30) 55%,rgba(239,243,240,0) 100%)}
   .stage:after{bottom:0;height:26px;background:linear-gradient(0deg,rgba(248,242,224,.55),rgba(248,242,224,0))}
   #townCanvas{display:block;width:100%;height:100%;touch-action:pan-y}
+  /* 无 WebGL 时的 2D 降级：同一张地图，格子直接点 */
+  .stage2d{
+    position:absolute;inset:0;z-index:2;display:grid;box-sizing:border-box;
+    grid-template-columns:repeat(15,1fr);grid-template-rows:repeat(11,1fr);
+    gap:2px;padding:16px 12px 24px;
+  }
+  .stage2d i{display:block;border-radius:3px;position:relative;transition:transform .12s}
+  .stage2d i:active{transform:scale(.88)}
+  .stage2d i.t-water{background:#b7d4e2;border-radius:6px}
+  .stage2d i.t-street{background:#d6cfc0}
+  .stage2d i.t-hill{background:#dbd0b2}
+  .stage2d i.t-grass{background:#d9e0be;border:1px solid #c6cfa8}
+  .stage2d i.own{background:#e7e2c8;border:1.5px solid currentColor}
+  .stage2d i.own.mine{background:#efe4bd}
+  .stage2d i.own.crop:after,.stage2d i.own.ready:after,.stage2d i.own.shop:after{
+    content:'';position:absolute;left:50%;top:50%;border-radius:50%;
+  }
+  .stage2d i.own.crop:after{width:6px;height:6px;margin:-3px 0 0 -3px;background:#c9a878}
+  .stage2d i.own.ready:after{
+    width:7px;height:7px;margin:-3.5px 0 0 -3.5px;background:#4cb391;
+    box-shadow:0 0 0 2px rgba(76,179,145,.22);
+  }
+  .stage2d i.own.shop:after{width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:2px;background:#8d7a5c}
   .stage-mask{
     position:absolute;inset:0;z-index:4;display:flex;align-items:center;justify-content:center;
     background:rgba(248,246,236,.88);color:#a0917a;font-size:12px;letter-spacing:.6px;
@@ -2150,6 +2173,42 @@
     if (card) card.classList.add('no3d');
     var mask = $('stageLoading');
     if (mask) mask.classList.add('off');
+    var stage = $('townStage');
+    if (!stage) return;
+    var box = stage.querySelector('.stage2d');
+    if (!box) {
+      box = document.createElement('div');
+      box.className = 'stage2d';
+      box.addEventListener('click', function (e) {
+        var c = e.target.closest('i[data-x]');
+        if (!c) return;
+        hideStageTip();
+        plotClick({ x: +c.getAttribute('data-x'), y: +c.getAttribute('data-y') });
+      });
+      stage.appendChild(box);
+    }
+    if (townData) render2D(townData, box);
+  }
+
+  // 没有 WebGL 的设备（部分安卓机）看这张方格地图，点格子的操作和 3D 完全一致
+  function render2D(d, box) {
+    box = box || document.querySelector('.stage2d');
+    if (!box || !d || !d.plots) return;
+    var me = townMe();
+    var html = '';
+    d.plots.forEach(function (p) {
+      var cls = ['t-' + (p.terrain || 'grass')];
+      var style = '';
+      if (p.owner) {
+        cls.push('own');
+        if (p.owner === me) cls.push('mine');
+        if (p.kind === 'shop' || p.shop) cls.push('shop');
+        else if (p.crop) { cls.push('crop'); if (p.ready) cls.push('ready'); }
+        if (p.ownerFg) style = ' style="color:' + esc(p.ownerFg) + '"';
+      }
+      html += '<i class="' + cls.join(' ') + '" data-x="' + p.x + '" data-y="' + p.y + '"' + style + '></i>';
+    });
+    box.innerHTML = html;
   }
 
   function stageText(hit) {
