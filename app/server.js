@@ -1,0 +1,2414 @@
+'use strict';
+
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const zlib = require('zlib');
+const { execFile } = require('child_process');
+
+const PORT = process.env.PORT || 3000;
+const ROOT = __dirname;
+const DATA_FILE = path.join(ROOT, 'data.json');
+const PUBLIC_DIR = path.join(ROOT, 'public');
+const AVATAR_DIR = path.join(ROOT, 'avatars');
+const UPLOAD_DIR = path.join(ROOT, 'uploads');
+const COVER_DIR = path.join(ROOT, 'covers');
+const VIDEO_DIR = path.join(ROOT, 'videos');
+const VIDEO_TMP = path.join(VIDEO_DIR, '.tmp');
+const BACKUP_DIR = path.join(ROOT, 'backups');
+const BACKUP_KEEP = 28;          // 每 6 小时一份，保留 7 天
+const MAX_BODY = 4 * 1024 * 1024;
+const MAX_VIDEO = 60 * 1024 * 1024;   // 60MB，再大手机端上传就不稳了
+const MAX_VIDEO_SEC = 60;             // 时长上限，避免长视频拖垮转码
+const SESSION_MS = 30 * 86400000;
+const COOKIE = 'salon_session';
+
+/* 联名治理：小群里够 4 个人点头就能删帖，被删满 5 条禁言一天 */
+const VOTE_REMOVE = 4;            // 一条帖子收到 4 票即刻删除
+const VOTE_RESTORE = 4;           // 4 票解除禁言
+const STRIKE_MUTE = 5;            // 被投票删掉 5 条 → 禁言
+const MUTE_MS = 24 * 3600 * 1000; // 禁言 24 小时
+// 表情回应（参考 GitHub reactions），顺序即展示顺序
+const REACTIONS = ['\u{1F44D}', '\u{1F525}', '\u{1F389}', '\u2764\uFE0F', '\u{1F602}'];
+
+/* ---------------- 金币经济 ---------------- */
+const GOLD_START = 100;                 // 新人开局资金
+const GOLD_RATE = {
+  checkin: 30,      // 打卡：权重最高
+  checkinStreak7: 10,   // 连签满 7 天额外
+  checkinStreak30: 30,  // 连签满 30 天额外
+  post: 8,          // 发帖
+  likeGot: 3,       // 帖子被赞（每个赞一次）
+  comment: 4,       // 自己评论
+  commentGot: 2     // 帖子收到评论
+};
+// 每日计数上限，防止刷金币
+const GOLD_CAP = { post: 5, comment: 12 };
+
+// 小镇
+const PLOT_COUNT = 6;                          // 每人 6 块地（河湾边两排）
+const PLOT_PRICE = [0, 600, 1500, 3000, 4500, 6500]; // 第 1 块免费，之后逐块涨价
+const CROPS = {
+  radish: { name: '白萝卜', seed: 20, grow: 3 * 60000, sell: 45, icon: '🥕' },
+  tomato: { name: '番茄', seed: 60, grow: 20 * 60000, sell: 150, icon: '🍅' },
+  berry: { name: '草莓', seed: 150, grow: 60 * 60000, sell: 420, icon: '🍓' },
+  melon: { name: '西瓜', seed: 400, grow: 180 * 60000, sell: 1200, icon: '🍉' }
+};
+// kind：house 住人、shop 做买卖，3D 场景按 kind 决定房子长相
+const SHOPS = {
+  home: { name: '瓦房', cost: 900, daily: 32, icon: '🏠', kind: 'house', tone: '#dcccb0' },
+  grocery: { name: '杂货铺', cost: 3000, daily: 60, icon: '🏪', kind: 'shop', tone: '#e6d2ab' },
+  flower: { name: '花店', cost: 5000, daily: 120, icon: '💐', kind: 'shop', tone: '#ecd0cb' },
+  cafe: { name: '咖啡馆', cost: 8000, daily: 200, icon: '☕', kind: 'shop', tone: '#cdb79b' },
+  yard: { name: '四合院', cost: 16000, daily: 420, icon: '🏡', kind: 'house', tone: '#e0d3ba' }
+};
+const SHOP_SETTLE_CAP = 3;   // 最多攒 3 天收益，逼人回来看看
+const MARKET_FEE = 0.05;     // 交易手续费，回收金币抑制通胀
+const SELL_TO_SHOP = 0.8;    // 直接卖给系统只能拿 80%，鼓励玩家之间交易
+const TOWN_LOG_MAX = 120;
+
+// 测试用：把生长时间整体缩放（生产不设这个变量，等于 1）
+(function () {
+  const s = Number(process.env.GROW_SCALE);
+  if (!s || s === 1) return;
+  Object.keys(CROPS).forEach((k) => {
+    CROPS[k].grow = Math.max(800, Math.round(CROPS[k].grow * s));
+  });
+})();
+
+// 对外的站点域名（分享卡片里的绝对地址用）。改域名只改 site-config.json
+let SITE_ORIGIN = '';
+let SITE_MODE = 'auto';   // auto | origin（强制按域名入口处理）| share（强制沙箱分享码）
+try {
+  const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'site-config.json'), 'utf8'));
+  SITE_ORIGIN = String(cfg.origin || '').replace(/\/$/, '');
+  if (cfg.mode === 'origin' || cfg.mode === 'share') SITE_MODE = cfg.mode;
+} catch (e) {}
+
+// 配了自定义域名后，域名本身就是公开入口：对外链接不再需要沙箱的 sharecode
+const SITE_HOST = (function () {
+  try { return SITE_ORIGIN ? new URL(SITE_ORIGIN).hostname.toLowerCase() : ''; } catch (e) { return ''; }
+})();
+function reqHost(req) {
+  return String(req.headers['x-forwarded-host'] || req.headers.host || '')
+    .split(',')[0].trim().toLowerCase().replace(/:\d+$/, '');
+}
+// 请求是否来自已配置的自定义域名（反代 / 域名映射过来的）
+// 反代若改写了 Host，还有 x-wb-base-url 和配置里的 mode 两道兜底
+function isSiteHost(req) {
+  if (SITE_MODE === 'share') return false;
+  if (!SITE_HOST) return false;
+  if (SITE_MODE === 'origin') return true;
+  if (reqHost(req) === SITE_HOST) return true;
+  const base = String(req.headers['x-wb-base-url'] || '');
+  if (base) {
+    try { return new URL(base).hostname.toLowerCase() === SITE_HOST; } catch (e) {}
+  }
+  return false;
+}
+function reqIsHttps(req) {
+  if (req.socket && req.socket.encrypted) return true;
+  return /^https$/i.test(String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim());
+}
+
+const COLORS = [
+  ['#FFE2D6', '#C2563A'],
+  ['#DCE7FF', '#3F63B0'],
+  ['#E7E2FF', '#6B58B8'],
+  ['#DCF2E4', '#2F7D5B'],
+  ['#FFEECB', '#A87A1E'],
+  ['#FFDCE4', '#B24A68'],
+  ['#E1F0FF', '#2C6C93'],
+  ['#F3E5D8', '#8B5E3C']
+];
+
+/* ---------------- 基础工具 ---------------- */
+function uid(prefix) {
+  return prefix + Date.now().toString(36) + crypto.randomBytes(3).toString('hex');
+}
+function dateKey(ts) {
+  const d = ts ? new Date(ts) : new Date();
+  return new Date(d.getTime() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+}
+function dayKeyList(n) {
+  const out = [];
+  const now = Date.now();
+  for (let i = n - 1; i >= 0; i--) out.push(dateKey(now - i * 86400000));
+  return out;
+}
+function clean(str, max) {
+  return String(str == null ? '' : str).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim().slice(0, max);
+}
+function isImageData(v) {
+  return typeof v === 'string' && /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(v) && v.length < 900000;
+}
+
+/* ---------------- 头像文件（不保留历史版本，同名覆盖） ---------------- */
+function safeId(id) {
+  return /^[A-Za-z0-9_-]{1,40}$/.test(String(id || ''));
+}
+
+function dropAvatar(userId) {
+  if (!safeId(userId)) return;
+  let files = [];
+  try { files = fs.readdirSync(AVATAR_DIR); } catch (e) { return; }
+  files.forEach((f) => {
+    if (f.indexOf(userId + '.') === 0) {
+      try { fs.unlinkSync(path.join(AVATAR_DIR, f)); } catch (e) {}
+    }
+  });
+}
+
+// dataURL 落成文件，返回文件名
+function writeImage(dir, key, dataUrl) {
+  if (!safeId(key)) return null;
+  const m = /^data:image\/(png|jpe?g|webp|gif);base64,/.exec(dataUrl);
+  if (!m) return null;
+  let ext = m[1].toLowerCase();
+  if (ext === 'jpeg') ext = 'jpg';
+  let buf;
+  try {
+    buf = Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64');
+  } catch (e) { return null; }
+  if (!buf.length || buf.length > 700000) return null;
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    const file = key + '.' + ext;
+    fs.writeFileSync(path.join(dir, file), buf);
+    return file;
+  } catch (e) {
+    console.error('image save failed', e.message);
+    return null;
+  }
+}
+
+function dropImage(dir, key) {
+  if (!safeId(key)) return;
+  let files = [];
+  try { files = fs.readdirSync(dir); } catch (e) { return; }
+  files.forEach((f) => {
+    if (f.indexOf(key + '.') === 0) {
+      try { fs.unlinkSync(path.join(dir, f)); } catch (e) {}
+    }
+  });
+}
+
+// 头像 / 封面：同名覆盖，不留历史
+function saveImage(dir, key, dataUrl) {
+  if (!safeId(key)) return null;
+  const file = writeImage(dir, key, dataUrl);
+  if (!file) return null;
+  // 清掉扩展名不同的旧图
+  let files = [];
+  try { files = fs.readdirSync(dir); } catch (e) {}
+  files.forEach((f) => {
+    if (f.indexOf(key + '.') === 0 && f !== file) {
+      try { fs.unlinkSync(path.join(dir, f)); } catch (e) {}
+    }
+  });
+  return file;
+}
+function saveAvatar(userId, dataUrl) {
+  return saveImage(AVATAR_DIR, userId, dataUrl);
+}
+function saveCover(userId, dataUrl) {
+  return saveImage(COVER_DIR, userId, dataUrl);
+}
+
+// 把历史 base64 头像迁到文件，避免 data.json 越滚越大
+function extractAvatars() {
+  let n = 0;
+  db.users.forEach((u) => {
+    const a = u.avatar;
+    if (typeof a === 'string' && a.indexOf('data:') === 0) {
+      const file = saveAvatar(u.id, a);
+      if (file) { u.avatar = file; u.avatarAt = Date.now(); n++; }
+      else u.avatar = null;
+    } else if (typeof a === 'string' && a) {
+      if (!u.avatarAt) u.avatarAt = Date.now();
+    }
+  });
+  return n;
+}
+
+// 帖子图片同样迁到文件，让 data.json 保持很小
+function extractImages() {
+  let n = 0;
+  db.posts.forEach((p) => {
+    const a = p.image;
+    if (typeof a === 'string' && a.indexOf('data:') === 0) {
+      const file = writeImage(UPLOAD_DIR, p.id, a);
+      if (file) { p.image = file; n++; }
+      else p.image = null;
+    }
+  });
+  return n;
+}
+
+/* ---------------- 每日快照（保留 7 天） ---------------- */
+let snapDay = null;
+function maybeSnapshot() {
+  const now = Date.now();
+  const slot = Math.floor(now / (6 * 3600 * 1000));   // 每 6 小时一个槽
+  if (snapDay === slot) return;
+  try {
+    fs.mkdirSync(BACKUP_DIR, { recursive: true });
+    const d = new Date(now);
+    const hh = String(Math.floor((now + 8 * 3600000) / 3600000) % 24).padStart(2, '0');
+    const name = 'data-' + dateKey() + '-' + hh + '.json';
+    const dest = path.join(BACKUP_DIR, name);
+    if (!fs.existsSync(dest) && fs.existsSync(DATA_FILE)) {
+      fs.copyFileSync(DATA_FILE, dest);
+    }
+    const list = fs.readdirSync(BACKUP_DIR)
+      .filter((f) => /^data-\d{4}-\d{2}-\d{2}(-\d{2})?\.json$/.test(f))
+      .sort();
+    while (list.length > BACKUP_KEEP) {
+      const old = list.shift();
+      try { fs.unlinkSync(path.join(BACKUP_DIR, old)); } catch (e) {}
+    }
+    snapDay = slot;
+  } catch (e) {
+    console.error('snapshot failed', e.message);
+  }
+}
+function pickColor(n) {
+  const c = COLORS[n % COLORS.length];
+  return { bg: c[0], fg: c[1] };
+}
+
+/* ---------------- 密码与会话 ---------------- */
+function hashPass(pw, salt) {
+  return crypto.scryptSync(pw, salt, 64).toString('hex');
+}
+function makePass(pw) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  return { salt, passHash: hashPass(pw, salt) };
+}
+function checkPass(pw, u) {
+  if (!u || !u.passHash || !u.salt) return false;
+  const a = Buffer.from(hashPass(pw, u.salt), 'hex');
+  const b = Buffer.from(u.passHash, 'hex');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+/* ---------------- 数据 ---------------- */
+function blankDb() {
+  return {
+    version: 2,
+    secret: crypto.randomBytes(32).toString('hex'),
+    group: { name: '小马顶点发型理发店' },
+    users: [],
+    checkins: {},
+    posts: [],
+    market: [],
+    townLog: []
+  };
+}
+
+function migrate(d) {
+  if (!d || typeof d !== 'object') return blankDb();
+
+  if (!d.version || d.version < 2) {
+    const members = Array.isArray(d.members) ? d.members : [];
+    const users = members.map((m, i) => ({
+      id: m.id,
+      username: null,
+      name: m.name || ('成员' + (i + 1)),
+      avatar: m.avatar || null,
+      bg: m.bg || pickColor(i).bg,
+      fg: m.fg || pickColor(i).fg,
+      salt: null,
+      passHash: null,
+      isAdmin: false,
+      claimed: false,
+      createdAt: m.createdAt || Date.now()
+    }));
+    const posts = (Array.isArray(d.posts) ? d.posts : []).map((p) => ({
+      id: p.id,
+      userId: p.userId || p.memberId,
+      text: p.text || '',
+      image: p.image || null,
+      createdAt: p.createdAt || Date.now(),
+      likes: Array.isArray(p.likes) ? p.likes.slice() : [],
+      comments: (Array.isArray(p.comments) ? p.comments : []).map((c) => ({
+        id: c.id,
+        userId: c.userId || c.memberId,
+        text: c.text || '',
+        createdAt: c.createdAt || Date.now()
+      }))
+    }));
+    const next = {
+      version: 2,
+      secret: d.secret || crypto.randomBytes(32).toString('hex'),
+      group: d.group || { name: '小马顶点发型理发店' },
+      users,
+      checkins: d.checkins || {},
+      posts
+    };
+    console.log('migrated to v2: ' + users.length + ' users, ' + posts.length + ' posts');
+    return next;
+  }
+
+  if (!d.secret) d.secret = crypto.randomBytes(32).toString('hex');
+  if (!d.group) d.group = { name: '小马顶点发型理发店' };
+  if (!Array.isArray(d.users)) d.users = [];
+  if (!d.checkins) d.checkins = {};
+  if (!Array.isArray(d.posts)) d.posts = [];
+  d.users.forEach((u) => {
+    if (typeof u.bio !== 'string') u.bio = '';
+    if (!u.createdAt) u.createdAt = Date.now();
+    if (typeof u.strike !== 'number') u.strike = 0;        // 被联名删掉的帖子计数
+    if (typeof u.mutedUntil !== 'number') u.mutedUntil = 0; // 禁言到什么时候
+    if (!Array.isArray(u.restoreVotes)) u.restoreVotes = [];
+    if (typeof u.muteCount !== 'number') u.muteCount = 0;   // 历史被禁言次数
+
+    // 金币：老成员按历史打卡天数补一点家底，免得开局就穷
+    if (typeof u.gold !== 'number') {
+      let days = 0;
+      Object.keys(d.checkins || {}).forEach((k) => {
+        if ((d.checkins[k] || []).indexOf(u.id) > -1) days++;
+      });
+      u.gold = GOLD_START + Math.min(600, days * 10);
+    }
+    if (!u.bag || typeof u.bag !== 'object') u.bag = {};
+    if (!Array.isArray(u.plots)) u.plots = [];
+    while (u.plots.length < PLOT_COUNT) u.plots.push(null);
+    if (u.plots.length > PLOT_COUNT) u.plots.length = PLOT_COUNT;
+    if (!u.daily || typeof u.daily !== 'object') u.daily = { d: '', post: 0, comment: 0, checkin: 0, gold: 0 };
+  });
+  d.posts.forEach((p) => {
+    if (!Array.isArray(p.votes)) p.votes = [];
+    if (!Array.isArray(p.likes)) p.likes = [];
+    if (!Array.isArray(p.comments)) p.comments = [];
+    if (!Array.isArray(p.likePaid)) p.likePaid = [];
+  });
+  if (!Array.isArray(d.market)) d.market = [];
+  if (!Array.isArray(d.townLog)) d.townLog = [];
+  return d;
+}
+
+let db;
+try {
+  db = migrate(JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')));
+} catch (e) {
+  db = blankDb();
+}
+
+let saveTimer = null;
+function save() {
+  if (saveTimer) return;
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    persist();
+  }, 30);
+}
+function persist() {
+  try {
+    const tmp = DATA_FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(db));
+    fs.renameSync(tmp, DATA_FILE);
+  } catch (e) {
+    console.error('save failed', e.message);
+    return;
+  }
+  maybeSnapshot();
+}
+function flush() {
+  if (!saveTimer) return;
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  persist();
+}
+
+/* ---------------- HTTP 工具 ---------------- */
+// 统一出口：超过 1KB 且客户端支持就 gzip，顺带补齐安全头
+function send(res, code, buf, headers) {
+  const h = Object.assign({}, headers);
+  const ct = String(h['Content-Type'] || '');
+  const compressible = /^text\/|json|javascript|svg/.test(ct);
+  if (res._ae && compressible && buf.length > 1024) {
+    try {
+      buf = zlib.gzipSync(buf, { level: 6 });
+      h['Content-Encoding'] = 'gzip';
+      h.Vary = 'Accept-Encoding';
+    } catch (e) {}
+  }
+  h['Content-Length'] = buf.length;
+  res.writeHead(code, h);
+  res.end(buf);
+}
+
+function json(res, code, obj) {
+  const body = JSON.stringify(obj);
+  send(res, code, Buffer.from(body), {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store'
+  });
+}
+
+function readBody(req, cb) {
+  let size = 0;
+  const chunks = [];
+  let done = false;
+  req.on('data', (c) => {
+    if (done) return;
+    size += c.length;
+    if (size > MAX_BODY) {
+      done = true;
+      cb(null, 'too large');
+      req.destroy();
+      return;
+    }
+    chunks.push(c);
+  });
+  req.on('end', () => {
+    if (done) return;
+    done = true;
+    try {
+      cb(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'));
+    } catch (e) {
+      cb(null, 'bad json');
+    }
+  });
+}
+
+function withBody(req, res, fn) {
+  readBody(req, (body, err) => {
+    if (!body) return json(res, 400, { error: err || 'bad request' });
+    try {
+      fn(body);
+    } catch (e) {
+      console.error(e);
+      json(res, 500, { error: 'server error' });
+    }
+  });
+}
+
+function parseCookies(req) {
+  const out = {};
+  const raw = req.headers.cookie;
+  if (!raw) return out;
+  raw.split(';').forEach((part) => {
+    const i = part.indexOf('=');
+    if (i < 0) return;
+    const k = part.slice(0, i).trim();
+    const v = part.slice(i + 1).trim();
+    if (k) {
+      try { out[k] = decodeURIComponent(v); } catch (e) { out[k] = v; }
+    }
+  });
+  return out;
+}
+
+function tokenOf(req) {
+  const c = parseCookies(req)[COOKIE];
+  if (c) return c;
+  const h = req.headers.authorization;
+  if (h && h.indexOf('Bearer ') === 0) return h.slice(7);
+  return null;
+}
+
+function currentUser(req) {
+  const t = tokenOf(req);
+  if (!t) return null;
+  const i = t.indexOf('.');
+  if (i < 0) return null;
+  const payload = t.slice(0, i);
+  const mac = t.slice(i + 1);
+  const expect = crypto.createHmac('sha256', db.secret).update(payload).digest('base64url');
+  if (mac.length !== expect.length) return null;
+  if (!crypto.timingSafeEqual(Buffer.from(mac), Buffer.from(expect))) return null;
+  let p;
+  try {
+    p = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+  } catch (e) {
+    return null;
+  }
+  if (!p || !p.exp || p.exp < Date.now()) return null;
+  const u = db.users.find((x) => x.id === p.u);
+  return u && u.claimed ? u : null;
+}
+
+function setCookie(res, value, maxAge, req) {
+  const parts = [
+    COOKIE + '=' + encodeURIComponent(value),
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    'Max-Age=' + Math.floor(maxAge / 1000)
+  ];
+  // 走 https（含反代）时补 Secure，避免被某些 CDN/网关丢弃或降级
+  if (req && reqIsHttps(req)) parts.push('Secure');
+  res.setHeader('Set-Cookie', parts.join('; '));
+}
+
+function clientIp(req) {
+  const f = req.headers['x-forwarded-for'];
+  if (typeof f === 'string' && f) return f.split(',')[0].trim();
+  return req.socket.remoteAddress || 'unknown';
+}
+
+/* ---------------- 视图 ---------------- */
+// 是否处于禁言期
+function isMuted(u) {
+  return !!(u && u.mutedUntil && u.mutedUntil > Date.now());
+}
+
+function muteText(u) {
+  const mins = Math.max(0, Math.ceil(((u.mutedUntil || 0) - Date.now()) / 60000));
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return h > 0 ? (h + ' 小时 ' + m + ' 分') : (m + ' 分钟');
+}
+
+function pubUser(u) {
+  return {
+    id: u.id,
+    name: u.name,
+    username: u.username || '',
+    bio: u.bio || '',
+    avatar: u.avatar
+      ? (String(u.avatar).indexOf('data:') === 0
+        ? u.avatar
+        : '/avatar/' + u.avatar + '?v=' + (u.avatarAt || 0))
+      : null,
+    cover: u.cover
+      ? (String(u.cover).indexOf('data:') === 0
+        ? u.cover
+        : '/cover/' + u.cover + '?v=' + (u.coverAt || 0))
+      : null,
+    bg: u.bg,
+    fg: u.fg,
+    isAdmin: !!u.isAdmin,
+    claimed: !!u.claimed,
+    muted: isMuted(u),
+    muteUntil: u.mutedUntil || 0,
+    gold: u.gold || 0,
+    createdAt: u.createdAt || 0
+  };
+}
+
+function selfUser(u) {
+  const p = pubUser(u);
+  p.username = u.username || '';
+  p.strike = u.strike || 0;
+  p.muteCount = u.muteCount || 0;
+  p.restoreVotes = (u.restoreVotes || []).slice();
+  return p;
+}
+
+// 当前连续打卡天数
+function streakDays(userId) {
+  const today = dateKey();
+  let n = 0;
+  let t = (db.checkins[today] || []).indexOf(userId) > -1 ? Date.now() : Date.now() - 86400000;
+  for (let i = 0; i < 400; i++) {
+    const k = dateKey(t);
+    if ((db.checkins[k] || []).indexOf(userId) > -1) {
+      n++;
+      t -= 86400000;
+    } else break;
+  }
+  return n;
+}
+
+// 帖子对外视图
+// 一条帖子的图片列表：新结构用 images，老帖子回退到单个 image
+function postImages(p) {
+  const list = Array.isArray(p.images) ? p.images.filter(Boolean) : [];
+  if (list.length) return list;
+  return p.image ? [p.image] : [];
+}
+
+// 删掉一条帖子名下的全部图片文件
+function dropPostImages(post) {
+  dropImage(UPLOAD_DIR, post.id);
+  for (let i = 2; i <= 4; i++) dropImage(UPLOAD_DIR, post.id + '-' + i);
+  // 视频和封面一起清掉
+  if (post.video) fs.unlink(path.join(VIDEO_DIR, post.video), () => {});
+  if (post.videoPoster) fs.unlink(path.join(VIDEO_DIR, post.videoPoster), () => {});
+}
+
+function pubPost(p) {
+  const files = postImages(p);
+  const urls = files.map((f) => (String(f).indexOf('data:') === 0 ? f : '/img/' + f));
+  return {
+    id: p.id,
+    userId: p.userId,
+    text: p.text,
+    image: urls[0] || null,
+    images: urls,
+    video: p.video ? '/video/' + p.video : null,
+    videoPoster: p.videoPoster ? '/video/' + p.videoPoster : null,
+    videoDur: p.videoDur || 0,
+    createdAt: p.createdAt,
+    likes: (p.likes || []).slice(),
+    votes: (p.votes || []).slice(),
+    reactions: Object.assign({}, p.reactions || {}),
+    comments: (p.comments || []).slice(-60)
+  };
+}
+
+// 某个成员的主页数据：资料 + 统计 + 时间线 + 近 13 周活跃
+function profilePayload(user, before, limit) {
+  const uid = user.id;
+  const posts = db.posts.filter((p) => p.userId === uid);
+  let likesReceived = 0;
+  posts.forEach((p) => { likesReceived += (p.likes || []).length; });
+
+  let checkDays = 0;
+  Object.keys(db.checkins).forEach((k) => {
+    if ((db.checkins[k] || []).indexOf(uid) > -1) checkDays++;
+  });
+
+  let likesGiven = 0;
+  db.posts.forEach((p) => {
+    if ((p.likes || []).indexOf(uid) > -1) likesGiven++;
+  });
+
+  const active = [];
+  const now = Date.now();
+  for (let i = 90; i >= 0; i--) {
+    const k = dateKey(now - i * 86400000);
+    if ((db.checkins[k] || []).indexOf(uid) > -1) active.push(k);
+  }
+
+  const size = Math.min(40, Math.max(1, limit || 20));
+  const sorted = posts.slice().sort((a, b) => b.createdAt - a.createdAt);
+  const pool = before ? sorted.filter((p) => p.createdAt < before) : sorted;
+  const page = pool.slice(0, size + 1);
+  const hasMore = page.length > size;
+
+  const u = pubUser(user);
+  u.stats = {
+    checkDays: checkDays,
+    streak: streakDays(uid),
+    posts: posts.length,
+    likes: likesReceived,
+    likesGiven: likesGiven,
+    comments: posts.reduce((n, p) => n + (p.comments || []).length, 0)
+  };
+  return {
+    user: u,
+    posts: page.slice(0, size).map(pubPost),
+    active: active,
+    total: posts.length,
+    hasMore: hasMore,
+    strike: user.strike || 0,
+    muteCount: user.muteCount || 0,
+    mute: isMuted(user)
+      ? {
+        until: user.mutedUntil,
+        left: user.mutedUntil - Date.now(),
+        votes: (user.restoreVotes || []).slice(),
+        need: VOTE_RESTORE
+      }
+      : null
+  };
+}
+
+function statePayload(me) {
+  const days = dayKeyList(45);
+  const checkins = {};
+  days.forEach((d) => { if (db.checkins[d]) checkins[d] = db.checkins[d]; });
+  const sorted = db.posts.slice().sort((a, b) => b.createdAt - a.createdAt);
+  const first = sorted.slice(0, 20);
+  return {
+    group: db.group,
+    users: db.users.map(pubUser),
+    checkins,
+    posts: first.map(pubPost),
+    hasMore: sorted.length > first.length,
+    me: me ? selfUser(me) : null,
+    setup: !db.users.some((u) => u.claimed),
+    rules: { remove: VOTE_REMOVE, restore: VOTE_RESTORE, strike: STRIKE_MUTE },
+    today: dateKey(),
+    now: Date.now()
+  };
+}
+
+/* ---------------- 金币 ---------------- */
+// 每天的计数按自然日重置
+function dayRoll(u) {
+  const k = dateKey();
+  if (!u.daily || u.daily.d !== k) {
+    u.daily = { d: k, post: 0, comment: 0, checkin: 0, gold: 0 };
+  }
+  return u.daily;
+}
+
+// 小镇动态：最近发生的经济事件
+function townNote(text) {
+  if (!Array.isArray(db.townLog)) db.townLog = [];
+  db.townLog.unshift({ at: Date.now(), text: String(text).slice(0, 120) });
+  if (db.townLog.length > TOWN_LOG_MAX) db.townLog.length = TOWN_LOG_MAX;
+}
+
+function addGold(u, n, text) {
+  if (!u || !n) return 0;
+  u.gold = Math.max(0, (u.gold || 0) + n);
+  const d = dayRoll(u);
+  d.gold = (d.gold || 0) + n;
+  if (text) townNote(text);
+  return u.gold;
+}
+
+function goldLog(text) { townNote(text); }
+
+// 剩余时间的中文写法（秒级也要准，不然刚种下就显示「1 分钟」很怪）
+function waitText(ms) {
+  if (ms <= 0) return '好了';
+  const s = Math.ceil(ms / 1000);
+  if (s < 60) return s + ' 秒';
+  const m = Math.ceil(s / 60);
+  if (m < 60) return m + ' 分钟';
+  return Math.floor(m / 60) + ' 小时' + (m % 60 ? ' ' + (m % 60) + ' 分' : '');
+}
+
+/* ---------------- 小镇 ---------------- */
+function settleShop(p, now) {
+  if (!p || p.kind !== 'shop' || !p.shopType) return;
+  const s = SHOPS[p.shopType];
+  if (!s) return;
+  const base = p.lastSettle || p.builtAt || now;
+  const days = Math.floor((now - base) / 86400000);
+  if (days <= 0) return;
+  const cap = SHOP_SETTLE_CAP * s.daily;
+  p.pending = Math.min(cap, (p.pending || 0) + days * s.daily);
+  p.lastSettle = base + days * 86400000;
+}
+
+function plotView(p, i, now) {
+  const price = PLOT_PRICE[Math.min(i, PLOT_PRICE.length - 1)];
+  if (!p) return { i: i, kind: null, price: price };
+  if (p.kind === 'shop') {
+    const s = SHOPS[p.shopType] || SHOPS.grocery;
+    return {
+      i: i, kind: 'shop', shop: p.shopType, name: s.name, icon: s.icon,
+      daily: s.daily, pending: p.pending || 0, builtAt: p.builtAt || 0,
+      buildKind: s.kind || 'shop', tone: s.tone || '#dcccb0'
+    };
+  }
+  const c = CROPS[p.crop];
+  if (!c) return { i: i, kind: 'farm', empty: true };
+  return {
+    i: i, kind: 'farm', crop: p.crop, name: c.name, icon: c.icon,
+    plantedAt: p.plantedAt, readyAt: p.readyAt, grow: c.grow,
+    ready: now >= p.readyAt, left: Math.max(0, p.readyAt - now), sell: c.sell
+  };
+}
+
+// 资产估值：现金 + 背包 + 地的投入
+function townAsset(u) {
+  let v = u.gold || 0;
+  const bag = u.bag || {};
+  Object.keys(bag).forEach((k) => {
+    const c = CROPS[k];
+    if (c) v += Math.round(c.sell * SELL_TO_SHOP) * (bag[k] || 0);
+  });
+  (u.plots || []).forEach((p) => {
+    if (!p) return;
+    if (p.kind === 'shop' && SHOPS[p.shopType]) {
+      v += Math.round(SHOPS[p.shopType].cost * 0.6) + (p.pending || 0);
+    } else if (p.kind === 'farm' && CROPS[p.crop]) {
+      v += Math.round(CROPS[p.crop].sell * 0.5);
+    }
+  });
+  return v;
+}
+
+function townRank() {
+  return db.users
+    .map((u) => ({ id: u.id, name: u.name, fg: u.fg, gold: u.gold || 0, asset: townAsset(u) }))
+    .sort((a, b) => b.asset - a.asset)
+    .slice(0, 10);
+}
+
+function townPayload(me) {
+  const now = Date.now();
+  (me.plots || []).forEach((p) => settleShop(p, now));
+  // 永远返回固定格数，缺的当空地
+  const plots = [];
+  for (let i = 0; i < PLOT_COUNT; i++) plots.push(plotView((me.plots || [])[i], i, now));
+  return {
+    ok: true,
+    gold: me.gold || 0,
+    bag: Object.assign({}, me.bag || {}),
+    plots: plots,
+    market: db.market.map((m) => {
+      const c = CROPS[m.crop] || {};
+      const seller = db.users.find((u) => u.id === m.sellerId);
+      return {
+        id: m.id, crop: m.crop, name: c.name || m.crop, icon: c.icon || '📦',
+        qty: m.qty, price: m.price, sellerId: m.sellerId,
+        seller: seller ? seller.name : '已注销',
+        at: m.at, mine: m.sellerId === me.id
+      };
+    }),
+    rank: townRank(),
+    log: db.townLog.slice(0, 24),
+    cfg: {
+      crops: CROPS, shops: SHOPS, plotPrice: PLOT_PRICE, plotCount: PLOT_COUNT,
+      fee: MARKET_FEE, sellRate: SELL_TO_SHOP, settleCap: SHOP_SETTLE_CAP
+    },
+    now: now
+  };
+}
+
+/* ---------------- 登录防爆破 ---------------- */
+const fails = new Map();
+
+/* ---------------- 认证 ---------------- */
+function register(req, res, body) {
+  const username = String(body.username || '').trim().toLowerCase();
+  const password = String(body.password || '');
+  const claimId = body.claimId ? String(body.claimId) : null;
+
+  if (!/^[a-z0-9_]{3,20}$/.test(username)) {
+    return json(res, 400, { error: '用户名需 3-20 位字母、数字或下划线' });
+  }
+  if (password.length < 6) return json(res, 400, { error: '密码至少 6 位' });
+  if (db.users.some((u) => u.username === username)) {
+    return json(res, 409, { error: '这个用户名已被使用' });
+  }
+
+  let user = null;
+  if (claimId) {
+    user = db.users.find((u) => u.id === claimId);
+    if (!user) return json(res, 404, { error: '成员不存在' });
+    if (user.claimed) return json(res, 409, { error: '这个成员已经被认领了' });
+  }
+
+  const firstEver = !db.users.some((u) => u.claimed);
+
+  if (!user) {
+    const name = clean(body.name, 14);
+    if (!name) return json(res, 400, { error: '昵称不能为空' });
+    const c = pickColor(db.users.length);
+    user = {
+      id: uid('u_'),
+      username: null,
+      name,
+      avatar: null,
+      bg: c.bg,
+      fg: c.fg,
+      salt: null,
+      passHash: null,
+      isAdmin: false,
+      claimed: false,
+      gold: GOLD_START,     // 新成员的开局资金
+      bag: {},
+      plots: [],
+      createdAt: Date.now()
+    };
+    db.users.push(user);
+  } else if (body.name) {
+    const name = clean(body.name, 14);
+    if (name) user.name = name;
+  }
+
+  const ph = makePass(password);
+  user.username = username;
+  user.salt = ph.salt;
+  user.passHash = ph.passHash;
+  user.claimed = true;
+  if (firstEver) user.isAdmin = true;
+
+  save();
+  setCookie(res, signToken(user.id), SESSION_MS, req);
+  return json(res, 200, { ok: true, me: selfUser(user), state: statePayload(user) });
+}
+
+function login(req, res, body) {
+  const ip = clientIp(req);
+  const rec = fails.get(ip);
+  if (rec && rec.until > Date.now()) {
+    return json(res, 429, { error: '尝试次数太多，5 分钟后再试' });
+  }
+
+  const username = String(body.username || '').trim().toLowerCase();
+  const password = String(body.password || '');
+  const u = db.users.find((x) => x.username === username && x.claimed);
+
+  if (!u || !checkPass(password, u)) {
+    const r = fails.get(ip) || { n: 0, until: 0 };
+    r.n += 1;
+    if (r.n >= 6) {
+      r.until = Date.now() + 5 * 60000;
+      r.n = 0;
+    }
+    fails.set(ip, r);
+    return json(res, 401, { error: '用户名或密码不对' });
+  }
+
+  fails.delete(ip);
+  setCookie(res, signToken(u.id), SESSION_MS, req);
+  return json(res, 200, { ok: true, me: selfUser(u), state: statePayload(u) });
+}
+
+function signToken(userId) {
+  const payload = Buffer.from(
+    JSON.stringify({ u: userId, exp: Date.now() + SESSION_MS })
+  ).toString('base64url');
+  const mac = crypto.createHmac('sha256', db.secret).update(payload).digest('base64url');
+  return payload + '.' + mac;
+}
+
+/* ---------------- 业务接口 ---------------- */
+function api(req, res, url) {
+  const p = url.pathname;
+  const method = req.method;
+  const me = currentUser(req);
+
+  /* --- 公开 --- */
+  if (method === 'GET' && p === '/api/health') {
+    return json(res, 200, { ok: true, users: db.users.length, posts: db.posts.length });
+  }
+  if (method === 'GET' && p === '/api/setup') {
+    return json(res, 200, {
+      first: !db.users.some((u) => u.claimed),
+      claimable: db.users.filter((u) => !u.claimed).map((u) => ({ id: u.id, name: u.name })),
+      me: me ? selfUser(me) : null,
+      state: me ? statePayload(me) : null
+    });
+  }
+  if (method === 'POST' && p === '/api/auth/register') {
+    return withBody(req, res, (b) => register(req, res, b));
+  }
+  if (method === 'POST' && p === '/api/auth/login') {
+    return withBody(req, res, (b) => login(req, res, b));
+  }
+  if (method === 'POST' && p === '/api/auth/logout') {
+    setCookie(res, '', 0, req);
+    return json(res, 200, { ok: true });
+  }
+
+  /* --- 以下全部需要登录 --- */
+  if (!me) return json(res, 401, { error: '请先登录' });
+
+  if (method === 'GET' && p === '/api/state') {
+    return json(res, 200, statePayload(me));
+  }
+
+  /* 看别人的主页（站内可见） */
+  let mu = p.match(/^\/api\/users\/([^/]+)$/);
+  if (mu && method === 'GET') {
+    const u = db.users.find((x) => x.id === mu[1]);
+    if (!u) return json(res, 404, { error: '成员不存在' });
+    return json(res, 200, profilePayload(
+      u,
+      Number(url.searchParams.get('before')) || 0,
+      Number(url.searchParams.get('limit')) || 20
+    ));
+  }
+
+  /* 投票恢复：被禁言的人，其他人投满 4 票当场解禁 */
+  mu = p.match(/^\/api\/users\/([^/]+)\/restore-vote$/);
+  if (mu && method === 'POST') {
+    const u = db.users.find((x) => x.id === mu[1]);
+    if (!u) return json(res, 404, { error: '成员不存在' });
+    if (u.id === me.id) return json(res, 400, { error: '不能给自己投票' });
+    if (!isMuted(u)) return json(res, 400, { error: 'TA 现在没有被禁言' });
+
+    u.restoreVotes = u.restoreVotes || [];
+    const ri = u.restoreVotes.indexOf(me.id);
+    if (ri > -1) u.restoreVotes.splice(ri, 1);
+    else u.restoreVotes.push(me.id);
+
+    let lifted = false;
+    if (u.restoreVotes.length >= VOTE_RESTORE) {
+      u.mutedUntil = 0;
+      u.strike = 0;
+      u.restoreVotes = [];
+      lifted = true;
+    }
+    save();
+    return json(res, 200, {
+      ok: true,
+      lifted: lifted,
+      votes: (u.restoreVotes || []).slice(),
+      need: VOTE_RESTORE,
+      state: statePayload(me)
+    });
+  }
+
+  /* 广场：翻更早的帖子 */
+  if (method === 'GET' && p === '/api/posts') {
+    const before = Number(url.searchParams.get('before')) || Date.now() + 1;
+    const size = Math.min(40, Math.max(1, Number(url.searchParams.get('limit')) || 20));
+    const pool = db.posts
+      .filter((x) => x.createdAt < before)
+      .sort((a, b) => b.createdAt - a.createdAt);
+    const page = pool.slice(0, size + 1);
+    return json(res, 200, {
+      posts: page.slice(0, size).map(pubPost),
+      hasMore: page.length > size
+    });
+  }
+
+  /* 改自己的资料 */
+  if (method === 'PATCH' && p === '/api/me') {
+    return withBody(req, res, (body) => {
+      if (body.name !== undefined) {
+        const name = clean(body.name, 14);
+        if (!name) return json(res, 400, { error: '名字不能为空' });
+        me.name = name;
+      }
+      if (body.bio !== undefined) {
+        me.bio = clean(body.bio, 90);
+      }
+      if (body.avatar !== undefined) {
+        if (body.avatar === null) {
+          dropAvatar(me.id);
+          me.avatar = null;
+          me.avatarAt = null;
+        } else if (isImageData(body.avatar)) {
+          const file = saveAvatar(me.id, body.avatar);
+          if (!file) return json(res, 400, { error: '头像保存失败' });
+          me.avatar = file;
+          me.avatarAt = Date.now();
+        } else return json(res, 400, { error: '头像格式不支持' });
+      }
+      if (body.cover !== undefined) {
+        if (body.cover === null) {
+          dropImage(COVER_DIR, me.id);
+          me.cover = null;
+          me.coverAt = null;
+        } else if (isImageData(body.cover)) {
+          const file = saveCover(me.id, body.cover);
+          if (!file) return json(res, 400, { error: '封面保存失败' });
+          me.cover = file;
+          me.coverAt = Date.now();
+        } else return json(res, 400, { error: '封面格式不支持' });
+      }
+      save();
+      return json(res, 200, { ok: true, me: selfUser(me), state: statePayload(me) });
+    });
+  }
+
+  /* 改自己的密码 */
+  if (method === 'POST' && p === '/api/me/password') {
+    return withBody(req, res, (body) => {
+      if (!checkPass(String(body.oldPassword || ''), me)) {
+        return json(res, 400, { error: '原密码不对' });
+      }
+      const np = String(body.newPassword || '');
+      if (np.length < 6) return json(res, 400, { error: '新密码至少 6 位' });
+      const ph = makePass(np);
+      me.salt = ph.salt;
+      me.passHash = ph.passHash;
+      save();
+      return json(res, 200, { ok: true });
+    });
+  }
+
+  /* 打卡（只能给自己打） */
+  if (method === 'POST' && p === '/api/checkin') {
+    const today = dateKey();
+    const list = db.checkins[today] || (db.checkins[today] = []);
+    const i = list.indexOf(me.id);
+    let checked;
+    if (i > -1) { list.splice(i, 1); checked = false; }
+    else { list.push(me.id); checked = true; }
+    // 打卡是金币的主要来源：一天只发一次，连签越久给得越多
+    let gain = 0;
+    if (checked) {
+      const d = dayRoll(me);
+      if (!d.checkin) {
+        d.checkin = 1;
+        gain = GOLD_RATE.checkin;
+        const st = streakDays(me.id);
+        if (st >= 30) gain += GOLD_RATE.checkinStreak30;
+        else if (st >= 7) gain += GOLD_RATE.checkinStreak7;
+        addGold(me, gain, me.name + ' 打卡，+' + gain + ' 金币');
+      }
+    }
+    save();
+    return json(res, 200, {
+      ok: true, checked: checked, count: list.length, gain: gain, gold: me.gold || 0,
+      state: statePayload(me)
+    });
+  }
+
+  /* 视频上传：裸流直传，边收边写盘 */
+  if (p === '/api/upload/video' && method === 'POST') {
+    const id = 'v_' + crypto.randomBytes(8).toString('hex');
+    const tmp = path.join(VIDEO_TMP, id);
+    const len = Number(req.headers['content-length'] || 0);
+    if (len && len > MAX_VIDEO) {
+      return json(res, 413, { error: '视频超过 ' + Math.round(MAX_VIDEO / 1048576) + 'MB' });
+    }
+    return streamToFile(req, tmp, MAX_VIDEO, (size, err) => {
+      if (err) return json(res, 400, { error: err });
+      if (size < 2048) {
+        fs.unlink(tmp, () => {});
+        return json(res, 400, { error: '这个文件没有内容' });
+      }
+      videoJobs.set(id, { state: 'queued', at: Date.now(), by: me.id });
+      videoQueue.push(id);
+      pumpVideo();
+      return json(res, 200, { ok: true, id: id });
+    });
+  }
+
+  /* 转码进度 */
+  if (method === 'GET' && /^\/api\/upload\/video\/[A-Za-z0-9_]+$/.test(p)) {
+    const id = p.split('/').pop();
+    const job = videoJobs.get(id);
+    if (!job) return json(res, 404, { error: '视频不在了，请重新上传' });
+    return json(res, 200, {
+      id: id,
+      state: job.state,
+      error: job.error || null,
+      url: job.name ? '/video/' + job.name : null,
+      poster: job.poster ? '/video/' + job.poster : null,
+      duration: job.duration || 0,
+      size: job.size || 0
+    });
+  }
+
+  /* 发帖 */
+  if (method === 'POST' && p === '/api/posts') {
+    if (isMuted(me)) {
+      return json(res, 403, { error: '你正在禁言中（还剩 ' + muteText(me) + '），暂时不能发帖' });
+    }
+    return withBody(req, res, (body) => {
+      const text = clean(body.text, 800);
+
+      // 兼容两种传法：images 数组（最多 4 张）或老的单个 image
+      let raws = [];
+      if (Array.isArray(body.images)) raws = body.images.filter(Boolean);
+      else if (typeof body.image === 'string' && body.image) raws = [body.image];
+      if (raws.length > 4) return json(res, 400, { error: '一条帖子最多 4 张图' });
+      for (const r of raws) {
+        if (!isImageData(r)) return json(res, 400, { error: '图片格式不支持' });
+      }
+
+
+      // 视频：必须是刚才上传且已转码完成的成品
+      let video = null;
+      if (body.video && body.video.name) {
+        const vn = String(body.video.name);
+        const pn = String(body.video.poster || '');
+        if (!/^v_[a-f0-9]{16}\.mp4$/.test(vn)) return json(res, 400, { error: '视频参数不对' });
+        if (!fs.existsSync(path.join(VIDEO_DIR, vn))) return json(res, 400, { error: '视频还没处理好，稍等一下' });
+        if (pn && !fs.existsSync(path.join(VIDEO_DIR, pn))) return json(res, 400, { error: '视频封面丢失，请重传' });
+        video = { name: vn, poster: pn || null, dur: Number(body.video.duration) || 0 };
+      }
+      if (!text && !raws.length && !video) return json(res, 400, { error: '写点什么吧' });
+
+      const post = {
+        id: uid('p_'),
+        userId: me.id,
+        text,
+        image: null,
+        images: [],
+        video: video ? video.name : null,
+        videoPoster: video ? video.poster : null,
+        videoDur: video ? video.dur : 0,
+        createdAt: Date.now(),
+        likes: [],
+        comments: []
+      };
+      if (raws.length) {
+        for (let i = 0; i < raws.length; i++) {
+          const key = i === 0 ? post.id : post.id + '-' + (i + 1);
+          const file = writeImage(UPLOAD_DIR, key, raws[i]);
+          if (!file) {
+            postImages(post).forEach((_, j) => {
+              dropImage(UPLOAD_DIR, j === 0 ? post.id : post.id + '-' + (j + 1));
+            });
+            return json(res, 400, { error: '图片保存失败，换一张小的试试' });
+          }
+          post.images.push(file);
+        }
+        post.image = post.images[0];
+      }
+      db.posts.push(post);
+      // 发帖奖励，每天前几条有效，避免刷屏换钱
+      const dd = dayRoll(me);
+      let gain = 0;
+      if (dd.post < GOLD_CAP.post) {
+        dd.post++;
+        gain = GOLD_RATE.post;
+        addGold(me, gain, me.name + ' 发帖，+' + gain + ' 金币');
+      }
+      save();
+      return json(res, 200, { ok: true, post, gain: gain, gold: me.gold || 0, state: statePayload(me) });
+    });
+  }
+
+  /* 删帖：本人或管理员 */
+  let m = p.match(/^\/api\/posts\/([^/]+)$/);
+  // 单条帖子：分享链接点进来时按 id 取
+  if (m && method === 'GET') {
+    const post = db.posts.find((x) => x.id === m[1]);
+    if (!post) return json(res, 404, { error: '这条帖子不在了' });
+    return json(res, 200, { post: pubPost(post) });
+  }
+  if (m && method === 'DELETE') {
+    const i = db.posts.findIndex((x) => x.id === m[1]);
+    if (i === -1) return json(res, 404, { error: '帖子不存在' });
+    if (db.posts[i].userId !== me.id && !me.isAdmin) {
+      return json(res, 403, { error: '只能删除自己的帖子' });
+    }
+    dropPostImages(db.posts[i]);
+    db.posts.splice(i, 1);
+    save();
+    return json(res, 200, { ok: true, state: statePayload(me) });
+  }
+
+  /* 点赞 */
+  m = p.match(/^\/api\/posts\/([^/]+)\/like$/);
+  if (m && method === 'POST') {
+    const post = db.posts.find((x) => x.id === m[1]);
+    if (!post) return json(res, 404, { error: '帖子不存在' });
+    post.likes = post.likes || [];
+    post.likePaid = post.likePaid || [];
+    const i = post.likes.indexOf(me.id);
+    let authorGain = 0;
+    if (i > -1) {
+      post.likes.splice(i, 1);
+    } else {
+      post.likes.push(me.id);
+      // 被赞的作者得金币；同一个人对同一帖只结算一次，反复取消再点刷不了
+      if (post.userId !== me.id && post.likePaid.indexOf(me.id) === -1) {
+        post.likePaid.push(me.id);
+        const author = db.users.find((u) => u.id === post.userId);
+        if (author) {
+          authorGain = GOLD_RATE.likeGot;
+          addGold(author, authorGain, me.name + ' 赞了 ' + author.name + ' 的帖子，+' + authorGain + ' 金币');
+        }
+      }
+    }
+    save();
+    return json(res, 200, {
+      ok: true, likes: post.likes, authorGain: authorGain, state: statePayload(me)
+    });
+  }
+
+  /* 联名删帖：每人一票，够 4 票即删；作者被删满 5 条禁言 24 小时 */
+  m = p.match(/^\/api\/posts\/([^/]+)\/vote$/);
+  if (m && method === 'POST') {
+    const post = db.posts.find((x) => x.id === m[1]);
+    if (!post) return json(res, 404, { error: '帖子已经没了' });
+    if (post.userId === me.id) return json(res, 400, { error: '不能给自己的帖子投票' });
+    const author = db.users.find((x) => x.id === post.userId);
+    // 管理员的帖子不接受联名（管理员本身就能直接删）
+    if (author && author.isAdmin) return json(res, 403, { error: '管理员的帖子不参与投票' });
+
+    post.votes = post.votes || [];
+    const vi = post.votes.indexOf(me.id);
+    if (vi > -1) post.votes.splice(vi, 1);
+    else post.votes.push(me.id);
+
+    if (post.votes.length < VOTE_REMOVE) {
+      save();
+      return json(res, 200, {
+        ok: true, removed: false, votes: post.votes.slice(),
+        need: VOTE_REMOVE, state: statePayload(me)
+      });
+    }
+
+    // 票数够了：删帖 + 记账
+    const idx = db.posts.findIndex((x) => x.id === post.id);
+    if (idx > -1) {
+      dropPostImages(db.posts[idx]);
+      db.posts.splice(idx, 1);
+    }
+    let mutedNow = false;
+    if (author) {
+      author.strike = (author.strike || 0) + 1;
+      if (author.strike >= STRIKE_MUTE) {
+        author.strike = 0;
+        author.mutedUntil = Date.now() + MUTE_MS;
+        author.restoreVotes = [];
+        author.muteCount = (author.muteCount || 0) + 1;
+        mutedNow = true;
+      }
+    }
+    save();
+    return json(res, 200, {
+      ok: true,
+      removed: true,
+      votes: [],
+      author: author ? author.name : '',
+      muted: mutedNow,
+      mutedUntil: author ? author.mutedUntil : 0,
+      state: statePayload(me)
+    });
+  }
+
+  /* 表情回应：同一个人再点一次就取消 */
+  m = p.match(/^\/api\/posts\/([^/]+)\/react$/);
+  if (m && method === 'POST') {
+    return withBody(req, res, (body) => {
+      const post = db.posts.find((x) => x.id === m[1]);
+      if (!post) return json(res, 404, { error: '帖子不存在' });
+      const emoji = String(body.emoji || '');
+      if (REACTIONS.indexOf(emoji) < 0) return json(res, 400, { error: '不支持的表情' });
+      post.reactions = post.reactions || {};
+      const arr = (post.reactions[emoji] || []).slice();
+      const i = arr.indexOf(me.id);
+      if (i > -1) arr.splice(i, 1);
+      else arr.push(me.id);
+      if (arr.length) post.reactions[emoji] = arr;
+      else delete post.reactions[emoji];
+      save();
+      return json(res, 200, { ok: true, reactions: post.reactions });
+    });
+  }
+
+  /* 评论 */
+  m = p.match(/^\/api\/posts\/([^/]+)\/comments$/);
+  if (m && method === 'POST') {
+    if (isMuted(me)) {
+      return json(res, 403, { error: '你正在禁言中（还剩 ' + muteText(me) + '），暂时不能评论' });
+    }
+    return withBody(req, res, (body) => {
+      const post = db.posts.find((x) => x.id === m[1]);
+      if (!post) return json(res, 404, { error: '帖子不存在' });
+      const text = clean(body.text, 300);
+      if (!text) return json(res, 400, { error: '评论不能为空' });
+      const c = { id: uid('c_'), userId: me.id, text, createdAt: Date.now() };
+      post.comments = post.comments || [];
+      post.comments.push(c);
+      // 评论奖励：自己得一份（有每日上限），被评论的作者也得一份
+      const dd = dayRoll(me);
+      let gain = 0;
+      if (dd.comment < GOLD_CAP.comment) {
+        dd.comment++;
+        gain = GOLD_RATE.comment;
+        addGold(me, gain, null);
+      }
+      const author = db.users.find((u) => u.id === post.userId);
+      if (author && author.id !== me.id) {
+        addGold(author, GOLD_RATE.commentGot, me.name + ' 评论了 ' + author.name + ' 的帖子，+' + GOLD_RATE.commentGot + ' 金币');
+      }
+      save();
+      return json(res, 200, {
+        ok: true, comment: c, gain: gain, gold: me.gold || 0, state: statePayload(me)
+      });
+    });
+  }
+
+  /* ---------------- 小镇 ---------------- */
+  if (p === '/api/town' && method === 'GET') {
+    return json(res, 200, townPayload(me));
+  }
+
+  m = p.match(/^\/api\/town\/plot\/(\d)\/buy$/);
+  if (m && method === 'POST') {
+    const i = Number(m[1]);
+    if (i < 0 || i >= PLOT_COUNT) return json(res, 400, { error: '没有这块地' });
+    if (me.plots[i]) return json(res, 400, { error: '这块地已经开垦过了' });
+    const price = PLOT_PRICE[Math.min(i, PLOT_PRICE.length - 1)];
+    if ((me.gold || 0) < price) {
+      return json(res, 400, { error: '金币不够，还差 ' + (price - (me.gold || 0)) });
+    }
+    me.gold -= price;
+    me.plots[i] = { kind: 'farm', crop: null, plantedAt: 0, readyAt: 0 };
+    goldLog(me.name + ' 开垦了第 ' + (i + 1) + ' 块地' + (price ? '（-' + price + ' 金币）' : ''));
+    save();
+    return json(res, 200, {
+      ok: true, msg: price ? '开垦成功，花了 ' + price + ' 金币' : '这块地归你了',
+      town: townPayload(me), state: statePayload(me)
+    });
+  }
+
+  m = p.match(/^\/api\/town\/plot\/(\d)\/plant$/);
+  if (m && method === 'POST') {
+    const i = Number(m[1]);
+    return withBody(req, res, (body) => {
+      const plot = me.plots[i];
+      if (!plot) return json(res, 400, { error: '先开垦这块地' });
+      if (plot.kind === 'shop') return json(res, 400, { error: '这里是商铺，种不了东西' });
+      if (plot.crop) return json(res, 400, { error: '这块地还长着东西呢' });
+      const c = CROPS[String(body.crop || '')];
+      if (!c) return json(res, 400, { error: '没有这种作物' });
+      if ((me.gold || 0) < c.seed) return json(res, 400, { error: '买不起种子，还差 ' + (c.seed - (me.gold || 0)) });
+      me.gold -= c.seed;
+      plot.crop = String(body.crop);
+      plot.plantedAt = Date.now();
+      plot.readyAt = plot.plantedAt + c.grow;
+      save();
+      return json(res, 200, {
+        ok: true, msg: '种下了 ' + c.name, town: townPayload(me), state: statePayload(me)
+      });
+    });
+  }
+
+  m = p.match(/^\/api\/town\/plot\/(\d)\/harvest$/);
+  if (m && method === 'POST') {
+    const i = Number(m[1]);
+    const plot = me.plots[i];
+    if (!plot || plot.kind !== 'farm' || !plot.crop) return json(res, 400, { error: '这块地没有可收的东西' });
+    const c = CROPS[plot.crop];
+    if (!c) return json(res, 400, { error: '作物数据异常' });
+    if (Date.now() < plot.readyAt) {
+      return json(res, 400, { error: '还没熟，再等 ' + waitText(plot.readyAt - Date.now()) });
+    }
+    me.bag = me.bag || {};
+    me.bag[plot.crop] = (me.bag[plot.crop] || 0) + 1;
+    plot.crop = null;
+    plot.plantedAt = 0;
+    plot.readyAt = 0;
+    save();
+    return json(res, 200, {
+      ok: true, msg: '收到 ' + c.name, town: townPayload(me), state: statePayload(me)
+    });
+  }
+
+  m = p.match(/^\/api\/town\/plot\/(\d)\/build$/);
+  if (m && method === 'POST') {
+    const i = Number(m[1]);
+    return withBody(req, res, (body) => {
+      const plot = me.plots[i];
+      if (!plot) return json(res, 400, { error: '先开垦这块地' });
+      if (plot.kind === 'shop') return json(res, 400, { error: '这里已经是商铺了' });
+      if (plot.crop) return json(res, 400, { error: '先把地里的作物收了' });
+      const s = SHOPS[String(body.shop || '')];
+      if (!s) return json(res, 400, { error: '没有这种店铺' });
+      if ((me.gold || 0) < s.cost) return json(res, 400, { error: '金币不够，还差 ' + (s.cost - (me.gold || 0)) });
+      me.gold -= s.cost;
+      plot.kind = 'shop';
+      plot.shopType = String(body.shop);
+      plot.crop = null;
+      plot.builtAt = Date.now();
+      plot.lastSettle = Date.now();
+      plot.pending = 0;
+      goldLog(me.name + ' 开了一家' + s.name);
+      save();
+      return json(res, 200, {
+        ok: true, msg: s.name + '开张了', town: townPayload(me), state: statePayload(me)
+      });
+    });
+  }
+
+  m = p.match(/^\/api\/town\/plot\/(\d)\/collect$/);
+  if (m && method === 'POST') {
+    const i = Number(m[1]);
+    const plot = me.plots[i];
+    if (!plot || plot.kind !== 'shop') return json(res, 400, { error: '这里没有商铺' });
+    settleShop(plot, Date.now());
+    const got = plot.pending || 0;
+    if (!got) return json(res, 400, { error: '还没有进账，明天再来看看' });
+    plot.pending = 0;
+    addGold(me, got, me.name + ' 的' + (SHOPS[plot.shopType] || {}).name + '进账 +' + got);
+    save();
+    return json(res, 200, {
+      ok: true, msg: '进账 ' + got + ' 金币', gain: got, town: townPayload(me), state: statePayload(me)
+    });
+  }
+
+  m = p.match(/^\/api\/town\/plot\/(\d)\/demolish$/);
+  if (m && method === 'POST') {
+    const i = Number(m[1]);
+    const plot = me.plots[i];
+    if (!plot) return json(res, 400, { error: '这块地是空的' });
+    if (plot.kind === 'shop') {
+      const s = SHOPS[plot.shopType] || { cost: 0 };
+      const back = Math.round(s.cost * 0.3);
+      me.gold += back;
+      me.plots[i] = { kind: 'farm', crop: null, plantedAt: 0, readyAt: 0 };
+      goldLog(me.name + ' 拆了' + (s.name || '店铺') + '，退回 ' + back + ' 金币');
+      save();
+      return json(res, 200, {
+        ok: true, msg: '拆掉了，退回 ' + back + ' 金币', town: townPayload(me), state: statePayload(me)
+      });
+    }
+    if (plot.crop) return json(res, 400, { error: '先把庄稼收了' });
+    me.plots[i] = null;
+    save();
+    return json(res, 200, { ok: true, msg: '这块地退掉了', town: townPayload(me), state: statePayload(me) });
+  }
+
+  /* 把背包里的东西卖给系统（八折） */
+  m = p.match(/^\/api\/town\/bag\/sell$/);
+  if (m && method === 'POST') {
+    return withBody(req, res, (body) => {
+      const crop = String(body.crop || '');
+      const c = CROPS[crop];
+      if (!c) return json(res, 400, { error: '没有这种作物' });
+      const have = (me.bag || {})[crop] || 0;
+      let qty = Math.max(1, Math.floor(Number(body.qty) || 1));
+      if (qty > have) qty = have;
+      if (!qty) return json(res, 400, { error: '背包里没有' });
+      const unit = Math.round(c.sell * SELL_TO_SHOP);
+      const total = unit * qty;
+      me.bag[crop] -= qty;
+      if (!me.bag[crop]) delete me.bag[crop];
+      addGold(me, total, me.name + ' 卖了 ' + qty + ' 个' + c.name + ' +' + total);
+      save();
+      return json(res, 200, {
+        ok: true, msg: '卖了 ' + total + ' 金币', gain: total, town: townPayload(me), state: statePayload(me)
+      });
+    });
+  }
+
+  /* 挂单到市场 */
+  m = p.match(/^\/api\/town\/market$/);
+  if (m && method === 'POST') {
+    return withBody(req, res, (body) => {
+      const crop = String(body.crop || '');
+      const c = CROPS[crop];
+      if (!c) return json(res, 400, { error: '没有这种作物' });
+      const have = (me.bag || {})[crop] || 0;
+      let qty = Math.max(1, Math.floor(Number(body.qty) || 1));
+      if (qty > have) qty = have;
+      if (!qty) return json(res, 400, { error: '背包里没有' });
+      let price = Math.floor(Number(body.price) || 0);
+      if (price < 1) return json(res, 400, { error: '单价至少 1 金币' });
+      if (price > 99999) return json(res, 400, { error: '单价太高了' });
+      if (db.market.filter((x) => x.sellerId === me.id).length >= 6) {
+        return json(res, 400, { error: '最多同时挂 6 单' });
+      }
+      me.bag[crop] -= qty;
+      if (!me.bag[crop]) delete me.bag[crop];
+      db.market.push({
+        id: uid('m_'), sellerId: me.id, crop: crop, qty: qty, price: price, at: Date.now()
+      });
+      goldLog(me.name + ' 在集市挂了 ' + qty + ' 个' + c.name + '，单价 ' + price);
+      save();
+      return json(res, 200, { ok: true, msg: '已挂单', town: townPayload(me), state: statePayload(me) });
+    });
+  }
+
+  /* 买下市场里的单子（可只买一部分） */
+  m = p.match(/^\/api\/town\/market\/([^/]+)\/buy$/);
+  if (m && method === 'POST') {
+    return withBody(req, res, (body) => {
+      const idx = db.market.findIndex((x) => x.id === m[1]);
+      if (idx === -1) return json(res, 404, { error: '这单已经没了' });
+      const order = db.market[idx];
+      if (order.sellerId === me.id) return json(res, 400, { error: '不能买自己的单子' });
+      const seller = db.users.find((u) => u.id === order.sellerId);
+      if (!seller) return json(res, 404, { error: '卖家不在了' });
+      let qty = Math.max(1, Math.floor(Number(body.qty) || order.qty));
+      if (qty > order.qty) qty = order.qty;
+      const cost = qty * order.price;
+      if ((me.gold || 0) < cost) return json(res, 400, { error: '金币不够，需要 ' + cost });
+      me.gold -= cost;
+      const income = Math.round(cost * (1 - MARKET_FEE));
+      seller.gold = (seller.gold || 0) + income;
+      me.bag = me.bag || {};
+      me.bag[order.crop] = (me.bag[order.crop] || 0) + qty;
+      order.qty -= qty;
+      if (order.qty <= 0) db.market.splice(idx, 1);
+      goldLog(me.name + ' 从 ' + seller.name + ' 那里买了 ' + qty + ' 个' + (CROPS[order.crop] || {}).name);
+      save();
+      return json(res, 200, {
+        ok: true, msg: '买到了 ' + qty + ' 个，花了 ' + cost, town: townPayload(me), state: statePayload(me)
+      });
+    });
+  }
+
+  m = p.match(/^\/api\/town\/market\/([^/]+)$/);
+  if (m && method === 'DELETE') {
+    const idx = db.market.findIndex((x) => x.id === m[1]);
+    if (idx === -1) return json(res, 404, { error: '这单已经没了' });
+    if (db.market[idx].sellerId !== me.id && !me.isAdmin) {
+      return json(res, 403, { error: '只能撤自己的单' });
+    }
+    const o = db.market[idx];
+    me.bag = me.bag || {};
+    if (o.sellerId === me.id) me.bag[o.crop] = (me.bag[o.crop] || 0) + o.qty;
+    db.market.splice(idx, 1);
+    save();
+    return json(res, 200, { ok: true, msg: '已撤单', town: townPayload(me), state: statePayload(me) });
+  }
+
+  /* 成员之间转账 */
+  m = p.match(/^\/api\/town\/transfer$/);
+  if (m && method === 'POST') {
+    return withBody(req, res, (body) => {
+      const to = db.users.find((u) => u.id === String(body.to || ''));
+      if (!to) return json(res, 404, { error: '找不到这个人' });
+      if (to.id === me.id) return json(res, 400, { error: '不能转给自己' });
+      const amount = Math.floor(Number(body.amount) || 0);
+      if (amount < 1) return json(res, 400, { error: '金额至少 1' });
+      if ((me.gold || 0) < amount) return json(res, 400, { error: '金币不够' });
+      const d = dayRoll(me);
+      d.sent = d.sent || 0;
+      if (d.sent + amount > 5000) {
+        return json(res, 400, { error: '每天最多转出 5000 金币（已转 ' + d.sent + '）' });
+      }
+      d.sent += amount;
+      me.gold -= amount;
+      to.gold = (to.gold || 0) + amount;
+      goldLog(me.name + ' 转了 ' + amount + ' 金币给 ' + to.name);
+      save();
+      return json(res, 200, {
+        ok: true, msg: '已转给 ' + to.name, town: townPayload(me), state: statePayload(me)
+      });
+    });
+  }
+
+  /* 删评论：本人或管理员 */
+  m = p.match(/^\/api\/posts\/([^/]+)\/comments\/([^/]+)$/);
+  if (m && method === 'DELETE') {
+    const post = db.posts.find((x) => x.id === m[1]);
+    if (!post) return json(res, 404, { error: '帖子不存在' });
+    const c = (post.comments || []).find((x) => x.id === m[2]);
+    if (!c) return json(res, 404, { error: '评论不存在' });
+    if (c.userId !== me.id && !me.isAdmin) {
+      return json(res, 403, { error: '只能删除自己的评论' });
+    }
+    post.comments = post.comments.filter((x) => x.id !== m[2]);
+    save();
+    return json(res, 200, { ok: true, state: statePayload(me) });
+  }
+
+  /* 改店名：仅管理员 */
+  if (method === 'PATCH' && p === '/api/group') {
+    if (!me.isAdmin) return json(res, 403, { error: '只有管理员能改店名' });
+    return withBody(req, res, (body) => {
+      const name = clean(body.name, 20);
+      if (!name) return json(res, 400, { error: '店名不能为空' });
+      db.group.name = name;
+      save();
+      return json(res, 200, { ok: true, group: db.group, state: statePayload(me) });
+    });
+  }
+
+  /* ---------------- 管理员 ---------------- */
+  if (p.indexOf('/api/admin/') === 0) {
+    if (!me.isAdmin) return json(res, 403, { error: '仅管理员可操作' });
+
+    /* 备份状态 */
+    if (method === 'GET' && p === '/api/admin/backup') {
+      const gh = require('./scripts/github-backup');
+      const conf = gh.loadConf();
+      let snaps = [];
+      let lastDay = null;
+      try {
+        snaps = fs.readdirSync(BACKUP_DIR)
+          .filter((f) => /^data-\d{4}-\d{2}-\d{2}(-\d{2})?\.json$/.test(f))
+          .sort();
+      } catch (e) {}
+      try { lastDay = fs.readFileSync(path.join(BACKUP_DIR, '.last-github'), 'utf8').trim(); } catch (e) {}
+      const payload = (token) => ({
+        configured: !!conf,
+        repo: conf ? conf.repo : null,
+        everyDays: conf ? Math.max(1, Number(conf.everyDays) || 1) : 0,
+        keep: conf ? Math.max(1, Number(conf.keep) || 7) : 0,
+        gap: (function () { const g = gh.daysSinceLast(gh.today()); return isFinite(g) ? g : -1; })(),
+        lastDay: lastDay,
+        result: ghLast,
+        busy: ghBusy,
+        token: token,
+        watch: (function () {
+          try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'logs', 'watchdog.json'), 'utf8')); }
+          catch (e) { return null; }
+        })(),
+        daily: (function () {
+          let rep = null;
+          try { rep = require('./scripts/watchdog').lastDaily(); } catch (e) {}
+          return { hour: WD_DAILY_HOUR, report: rep };
+        })(),
+        snapshots: snaps.map((f) => f.slice(5).replace(/\.json$/, ''))
+      });
+
+      if (conf && !gh.tokenExpiry().at && typeof gh.probeToken === 'function') {
+        return gh.probeToken()
+          .then(() => json(res, 200, payload(gh.tokenExpiry())))
+          .catch(() => json(res, 200, payload(gh.tokenExpiry())));
+      }
+      return json(res, 200, payload(gh.tokenExpiry()));
+    }
+
+    /* 立即备份 */
+    if (method === 'POST' && p === '/api/admin/backup') {
+      return githubBackup(true).then((r) => json(res, 200, { result: r }));
+    }
+
+    /* 立即跑一次每日巡检 */
+    if (method === 'POST' && p === '/api/admin/watch/daily') {
+      return wdDailyRun('manual').then((r) => json(res, 200, { ok: !!r, report: r }));
+    }
+
+    if (method === 'GET' && p === '/api/admin/users') {
+      return json(res, 200, {
+        users: db.users.map((u) => ({
+          id: u.id,
+          name: u.name,
+          avatar: u.avatar,
+          bg: u.bg,
+          fg: u.fg,
+          username: u.username,
+          isAdmin: !!u.isAdmin,
+          claimed: !!u.claimed,
+          createdAt: u.createdAt,
+          posts: db.posts.filter((x) => x.userId === u.id).length,
+          checkins: Object.keys(db.checkins).filter((k) => (db.checkins[k] || []).indexOf(u.id) > -1).length
+        }))
+      });
+    }
+
+    /* 新建账号 */
+    if (method === 'POST' && p === '/api/admin/users') {
+      return withBody(req, res, (body) => {
+        const username = String(body.username || '').trim().toLowerCase();
+        const password = String(body.password || '');
+        const name = clean(body.name, 14);
+        if (!/^[a-z0-9_]{3,20}$/.test(username)) {
+          return json(res, 400, { error: '用户名需 3-20 位字母、数字或下划线' });
+        }
+        if (password.length < 6) return json(res, 400, { error: '密码至少 6 位' });
+        if (!name) return json(res, 400, { error: '昵称不能为空' });
+        if (db.users.some((u) => u.username === username)) {
+          return json(res, 409, { error: '用户名已存在' });
+        }
+        const ph = makePass(password);
+        const c = pickColor(db.users.length);
+        const u = {
+          id: uid('u_'),
+          username,
+          name,
+          avatar: null,
+          bg: c.bg,
+          fg: c.fg,
+          salt: ph.salt,
+          passHash: ph.passHash,
+          isAdmin: !!body.isAdmin,
+          claimed: true,
+          createdAt: Date.now()
+        };
+        db.users.push(u);
+        save();
+        return json(res, 200, { ok: true, state: statePayload(me) });
+      });
+    }
+
+    /* 改别人资料 / 设为管理员 / 认领档案 */
+    m = p.match(/^\/api\/admin\/users\/([^/]+)$/);
+    if (m && method === 'PATCH') {
+      return withBody(req, res, (body) => {
+        const u = db.users.find((x) => x.id === m[1]);
+        if (!u) return json(res, 404, { error: '账号不存在' });
+
+        if (body.name !== undefined) {
+          const name = clean(body.name, 14);
+          if (!name) return json(res, 400, { error: '名字不能为空' });
+          u.name = name;
+        }
+        if (body.avatar !== undefined) {
+          if (body.avatar === null) {
+            dropAvatar(u.id);
+            u.avatar = null;
+            u.avatarAt = null;
+          } else if (isImageData(body.avatar)) {
+            const file = saveAvatar(u.id, body.avatar);
+            if (!file) return json(res, 400, { error: '头像保存失败' });
+            u.avatar = file;
+            u.avatarAt = Date.now();
+          } else return json(res, 400, { error: '头像格式不支持' });
+        }
+        if (body.isAdmin !== undefined) {
+          const next = !!body.isAdmin;
+          if (!next && u.isAdmin) {
+            const admins = db.users.filter((x) => x.isAdmin && x.claimed).length;
+            if (admins <= 1) return json(res, 400, { error: '至少要保留一个管理员' });
+          }
+          u.isAdmin = next;
+        }
+        save();
+        return json(res, 200, { ok: true, state: statePayload(me) });
+      });
+    }
+
+    /* 重置密码 */
+    m = p.match(/^\/api\/admin\/users\/([^/]+)\/password$/);
+    if (m && method === 'POST') {
+      return withBody(req, res, (body) => {
+        const u = db.users.find((x) => x.id === m[1]);
+        if (!u) return json(res, 404, { error: '账号不存在' });
+        const pw = String(body.password || '');
+        if (pw.length < 6) return json(res, 400, { error: '密码至少 6 位' });
+
+        const uname = String(body.username || '').trim().toLowerCase();
+        if (uname) {
+          if (!/^[a-z0-9_]{3,20}$/.test(uname)) {
+            return json(res, 400, { error: '用户名需 3-20 位字母、数字或下划线' });
+          }
+          if (db.users.some((x) => x.id !== u.id && x.username === uname)) {
+            return json(res, 409, { error: '这个用户名已被使用' });
+          }
+          u.username = uname;
+        }
+        if (!u.username) return json(res, 400, { error: '请设置用户名' });
+
+        const ph = makePass(pw);
+        u.salt = ph.salt;
+        u.passHash = ph.passHash;
+        u.claimed = true;
+        save();
+        return json(res, 200, { ok: true });
+      });
+    }
+
+    /* 管理员直接禁言 / 解禁：绕开联名投票 */
+    m = p.match(/^\/api\/admin\/users\/([^/]+)\/mute$/);
+    if (m && method === 'POST') {
+      return withBody(req, res, (body) => {
+        const u = db.users.find((x) => x.id === m[1]);
+        if (!u) return json(res, 404, { error: '账号不存在' });
+        if (u.id === me.id) return json(res, 400, { error: '不能禁言自己' });
+        const hours = Number(body.hours);
+        if (body.clear) {
+          u.mutedUntil = 0;
+          u.restoreVotes = [];
+          u.strike = 0;
+        } else {
+          const h = isFinite(hours) && hours > 0 ? Math.min(24 * 30, hours) : 24;
+          u.mutedUntil = Date.now() + h * 3600000;
+          u.restoreVotes = [];
+          u.muteCount = (u.muteCount || 0) + 1;
+        }
+        save();
+        return json(res, 200, {
+          ok: true, muted: isMuted(u), muteUntil: u.mutedUntil || 0,
+          state: statePayload(me)
+        });
+      });
+    }
+
+    /* 删除账号 */
+    m = p.match(/^\/api\/admin\/users\/([^/]+)$/);
+    if (m && method === 'DELETE') {
+      const u = db.users.find((x) => x.id === m[1]);
+      if (!u) return json(res, 404, { error: '账号不存在' });
+      if (u.id === me.id) return json(res, 400, { error: '不能删除自己' });
+      if (u.isAdmin && db.users.filter((x) => x.isAdmin && x.claimed).length <= 1) {
+        return json(res, 400, { error: '至少要保留一个管理员' });
+      }
+      dropAvatar(u.id);
+      dropImage(COVER_DIR, u.id);
+      db.users = db.users.filter((x) => x.id !== u.id);
+      db.posts = db.posts.filter((x) => x.userId !== u.id);
+      Object.keys(db.checkins).forEach((k) => {
+        db.checkins[k] = (db.checkins[k] || []).filter((id) => id !== u.id);
+      });
+      save();
+      return json(res, 200, { ok: true, state: statePayload(me) });
+    }
+  }
+
+  return json(res, 404, { error: 'not found' });
+}
+
+/* ---------------- 静态文件 ---------------- */
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.webmanifest': 'application/manifest+json'
+};
+
+// PWA 清单按入口动态生成：域名下 start_url 用干净的 /，沙箱下才带 sharecode
+function serveManifest(req, res) {
+  fs.readFile(path.join(PUBLIC_DIR, 'manifest.webmanifest'), 'utf8', (err, raw) => {
+    if (err) { res.writeHead(404); return res.end('not found'); }
+    let m;
+    try { m = JSON.parse(raw); } catch (e) { m = {}; }
+    if (isSiteHost(req)) {
+      m.start_url = '/';
+      m.id = '/';
+    } else {
+      const sc = String(req.headers['x-wb-share-code'] || '');
+      if (sc) m.start_url = '/?sharecode=' + encodeURIComponent(sc);
+    }
+    send(res, 200, Buffer.from(JSON.stringify(m, null, 2)), {
+      'Content-Type': 'application/manifest+json; charset=utf-8',
+      'Cache-Control': 'no-cache'
+    });
+  });
+}
+
+function serveStatic(req, res, url) {
+  if (url.pathname === '/manifest.webmanifest') return serveManifest(req, res);
+  // /u/:id、/p/:id 走服务端渲染的分享页（供微信等爬虫读 meta）
+  const share = /^\/(u|p)\/([^/]+)\/?$/.exec(url.pathname);
+  if (share) return serveSharePage(req, res, url, share[1], share[2]);
+
+  let p = decodeURIComponent(url.pathname);
+  if (p === '/' || p === '') p = '/index.html';
+  const filePath = path.join(PUBLIC_DIR, path.normalize(p).replace(/^(\.\.[/\\])+/, ''));
+  if (!filePath.startsWith(PUBLIC_DIR)) {
+    res.writeHead(403);
+    return res.end('forbidden');
+  }
+  fs.readFile(filePath, (err, buf) => {
+    if (err) {
+      if (p !== '/index.html') {
+        return fs.readFile(path.join(PUBLIC_DIR, 'index.html'), (e2, html) => {
+          if (e2) { res.writeHead(404); return res.end('not found'); }
+          send(res, 200, Buffer.from(withShareCode(req, html)), {
+            'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache'
+          });
+        });
+      }
+      res.writeHead(404);
+      return res.end('not found');
+    }
+    const ext = path.extname(filePath).toLowerCase();
+    const body = ext === '.html' ? Buffer.from(withShareCode(req, buf.toString('utf8'))) : buf;
+    send(res, 200, body, {
+      'Content-Type': MIME[ext] || 'application/octet-stream',
+      'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=600'
+    });
+  });
+}
+
+/* ---------------- 视频：流式落盘 + 串行转码 ---------------- */
+try {
+  fs.mkdirSync(VIDEO_DIR, { recursive: true });
+  fs.mkdirSync(VIDEO_TMP, { recursive: true });
+} catch (e) {}
+
+const videoJobs = new Map();   // id -> { state, name, poster, duration, size, error, at }
+const videoQueue = [];
+let videoBusy = false;
+
+function ff(args, timeout) {
+  return new Promise((resolve, reject) => {
+    execFile('ffmpeg', args, { timeout: timeout || 180000, maxBuffer: 1024 * 1024 }, (err, so, se) => {
+      if (err) {
+        const line = String(se || err.message || '').split('\n').filter(Boolean).pop() || '转码失败';
+        return reject(new Error(line.slice(0, 120)));
+      }
+      resolve(true);
+    });
+  });
+}
+
+function probeVideo(file) {
+  return new Promise((resolve, reject) => {
+    execFile('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', file],
+      { timeout: 30000, maxBuffer: 4 * 1024 * 1024 }, (err, so) => {
+        if (err) return reject(new Error('读不出这个视频'));
+        try { resolve(JSON.parse(so)); } catch (e) { reject(new Error('读不出这个视频')); }
+      });
+  });
+}
+
+// 边收边写盘，绝不整个读进内存
+function streamToFile(req, dest, maxBytes, cb) {
+  let size = 0;
+  let done = false;
+  const out = fs.createWriteStream(dest);
+  function fail(msg) {
+    if (done) return;
+    done = true;
+    try { out.destroy(); } catch (e) {}
+    fs.unlink(dest, () => cb(0, msg));
+  }
+  req.on('data', (c) => {
+    if (done) return;
+    size += c.length;
+    if (size > maxBytes) return fail('视频超过 ' + Math.round(maxBytes / 1048576) + 'MB');
+    if (!out.write(c)) {
+      req.pause();
+      out.once('drain', () => { if (!done) req.resume(); });
+    }
+  });
+  req.on('aborted', () => fail('上传中断'));
+  req.on('error', () => fail('上传出错'));
+  req.on('end', () => {
+    if (done) return;
+    out.end(() => { if (!done) { done = true; cb(size, null); } });
+  });
+}
+
+function pumpVideo() {
+  if (videoBusy) return;
+  const id = videoQueue.shift();
+  if (!id) return;
+  const job = videoJobs.get(id);
+  if (!job) { pumpVideo(); return; }
+
+  videoBusy = true;
+  job.state = 'working';
+
+  const src = path.join(VIDEO_TMP, id);
+  const name = id + '.mp4';
+  const outFile = path.join(VIDEO_DIR, name);
+  const posterName = id + '.jpg';
+  const posterFile = path.join(VIDEO_DIR, posterName);
+
+  probeVideo(src).then((info) => {
+    const v = (info.streams || []).filter((x) => x.codec_type === 'video')[0] || {};
+    const dur = Number(info.format && info.format.duration) || 0;
+    const w = Number(v.width) || 0;
+    const h = Number(v.height) || 0;
+    const codec = String(v.codec_name || '');
+    if (dur > MAX_VIDEO_SEC + 1.5) {
+      throw new Error('视频超过 ' + MAX_VIDEO_SEC + ' 秒，剪短一点再发');
+    }
+    // 已经是 h264 且不超高：直接换封装，秒完成；否则压到 720p
+    const copy = /^h264$/.test(codec) && h <= 720;
+    const args = copy
+      ? ['-y', '-i', src, '-c', 'copy', '-movflags', '+faststart', outFile]
+      : ['-y', '-i', src]
+        .concat(h > 720 ? ['-vf', 'scale=-2:720'] : [])
+        .concat(['-c:v', 'libopenh264', '-b:v', '1000k', '-maxrate', '1300k', '-bufsize', '2600k',
+          '-pix_fmt', 'yuv420p', '-r', '30', '-threads', '2', '-movflags', '+faststart',
+          '-c:a', 'aac', '-b:a', '96k', '-ac', '1', outFile]);
+    return ff(args).then(() => ({ dur, w, h }));
+  }).then((meta) => {
+    return ff(['-y', '-ss', '0.3', '-i', outFile, '-frames:v', '1',
+      '-vf', 'scale=480:-2', '-q:v', '4', posterFile]).then(() => meta);
+  }).then((meta) => {
+    const st = fs.statSync(outFile);
+    job.state = 'done';
+    job.name = name;
+    job.poster = posterName;
+    job.duration = Math.round(meta.dur * 10) / 10;
+    job.size = st.size;
+    job.w = meta.w;
+    job.h = meta.h;
+    fs.unlink(src, () => {});
+  }).catch((e) => {
+    job.state = 'error';
+    job.error = e.message || '处理失败';
+    fs.unlink(src, () => {});
+    fs.unlink(outFile, () => {});
+    fs.unlink(posterFile, () => {});
+  }).then(() => {
+    videoBusy = false;
+    setImmediate(pumpVideo);
+  });
+}
+
+// 支持拖动进度条的播放（Range），不把整个文件读进内存
+function serveVideo(req, res, name) {
+  if (!/^v_[a-f0-9]{16}\.(mp4|jpg)$/.test(name)) {
+    res.writeHead(404);
+    return res.end('not found');
+  }
+  const file = path.join(VIDEO_DIR, name);
+  fs.stat(file, (err, st) => {
+    if (err) {
+      res.writeHead(404);
+      return res.end('not found');
+    }
+    const isJpg = /\.jpg$/.test(name);
+    const type = isJpg ? 'image/jpeg' : 'video/mp4';
+    const base = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'public, max-age=31536000, immutable' };
+    const range = req.headers.range;
+    if (!isJpg && range) {
+      const m = /bytes=(\d*)-(\d*)/.exec(String(range));
+      let start = m && m[1] ? parseInt(m[1], 10) : 0;
+      let end = m && m[2] ? parseInt(m[2], 10) : st.size - 1;
+      if (!isFinite(start) || start < 0) start = 0;
+      if (!isFinite(end) || end >= st.size) end = st.size - 1;
+      if (start > end) {
+        res.writeHead(416, { 'Content-Range': 'bytes */' + st.size });
+        return res.end();
+      }
+      res.writeHead(206, Object.assign({}, base, {
+        'Content-Range': 'bytes ' + start + '-' + end + '/' + st.size,
+        'Content-Length': end - start + 1
+      }));
+      if (req.method === 'HEAD') return res.end();
+      return fs.createReadStream(file, { start, end }).pipe(res);
+    }
+    res.writeHead(200, Object.assign({}, base, { 'Content-Length': st.size }));
+    if (req.method === 'HEAD') return res.end();
+    fs.createReadStream(file).pipe(res);
+  });
+}
+
+// 上传后迟迟没发帖的成品，6 小时后清掉，别占盘
+setInterval(() => {
+  const now = Date.now();
+  videoJobs.forEach((job, id) => {
+    if (now - job.at < 6 * 3600 * 1000) return;
+    if (job.state === 'done') {
+      fs.unlink(path.join(VIDEO_DIR, job.name), () => {});
+      fs.unlink(path.join(VIDEO_DIR, job.poster), () => {});
+    }
+    if (job.state === 'queued' || job.state === 'working') return;
+    videoJobs.delete(id);
+  });
+}, 30 * 60 * 1000).unref();
+
+/* ---------------- 分享页（给微信/微博抓 meta） ---------------- */
+function siteOrigin(req) {
+  if (SITE_ORIGIN) return SITE_ORIGIN;
+  const h = req.headers;
+  // 平台会告诉我们对外可访问的基础地址，优先用它
+  const base = String(h['x-wb-base-url'] || '');
+  if (base) {
+    try { return new URL(base).origin; } catch (e) {}
+  }
+  let proto = h['x-forwarded-proto']
+    ? String(h['x-forwarded-proto']).split(',')[0].trim()
+    : (req.socket && req.socket.encrypted ? 'https' : 'http');
+  let host = String(h['x-forwarded-host'] || h.host || '').split(',')[0].trim();
+  // 回源到沙箱时 Host 会被改写成内部地址，这种不能用
+  if (!host || /sandbox|cloudstudio|\.internal/i.test(host)) host = String(h.host || 'localhost');
+  return proto + '://' + host;
+}
+
+function escHTML(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+// 把入口信息写进页面：走自定义域名时不再下发 sharecode（域名本身就是入口）
+function withShareCode(req, html) {
+  if (Buffer.isBuffer(html)) html = html.toString('utf8');
+  const site = isSiteHost(req);
+  let tags = '';
+  // 对外分享用的站点根地址：无论用户从哪个地址进来，分享出去的都是正式域名
+  if (SITE_ORIGIN && html.indexOf('<meta name="wb-site"') < 0) {
+    tags += '<meta name="wb-site" content="' + escHTML(SITE_ORIGIN) + '">\n';
+  }
+  if (site) {
+    if (html.indexOf('<meta name="wb-entry"') < 0) tags += '<meta name="wb-entry" content="origin">\n';
+  } else {
+    const sc = String(req.headers['x-wb-share-code'] || '');
+    if (sc && html.indexOf('<meta name="wb-sharecode"') < 0) {
+      tags += '<meta name="wb-sharecode" content="' + escHTML(sc) + '">\n';
+    }
+    if (html.indexOf('<meta name="wb-entry"') < 0) tags += '<meta name="wb-entry" content="share">\n';
+  }
+  if (!tags) return html;
+  return html.replace('</head>', tags + '</head>');
+}
+
+function serveSharePage(req, res, url, kind, id) {
+  const origin = siteOrigin(req);
+  const site = isSiteHost(req);
+  // 页面自身记住入口（刷新不能丢 sharecode），但对外分享的链接必须干净
+  const sc = site ? '' : (url.searchParams.get('sharecode') || String(req.headers['x-wb-share-code'] || ''));
+  const suffix = sc ? '?sharecode=' + encodeURIComponent(sc) : '';
+  const outSuffix = SITE_ORIGIN ? '' : suffix;
+
+  let title = db.group.name;
+  let desc = '群内打卡与广场';
+  let image = '/og-default.png';
+  let target = '/';
+
+  if (kind === 'u') {
+    const u = db.users.find((x) => x.id === id);
+    if (u) {
+      const days = Object.keys(db.checkins).filter((d) => (db.checkins[d] || []).indexOf(u.id) > -1).length;
+      const posts = db.posts.filter((p) => p.userId === u.id).length;
+      title = u.name + ' · ' + db.group.name;
+      desc = (u.bio && u.bio.trim()) || ('打卡 ' + days + ' 天 · ' + posts + ' 条动态');
+      if (u.avatar && String(u.avatar).indexOf('data:') !== 0) {
+        image = '/avatar/' + u.avatar + '?v=' + (u.avatarAt || 0);
+      }
+      target = '/#/u/' + u.id;
+    }
+  } else {
+    const p = db.posts.find((x) => x.id === id);
+    if (p) {
+      const u = db.users.find((x) => x.id === p.userId);
+      title = (u ? u.name : '群友') + ' 的动态 · ' + db.group.name;
+      desc = (p.text || '').slice(0, 80) || '发了一张图';
+      const files = postImages(p);
+      if (files.length) image = '/img/' + files[0];
+      target = '/#/p/' + p.id;
+    }
+  }
+
+  fs.readFile(path.join(PUBLIC_DIR, 'index.html'), 'utf8', (err, html) => {
+    if (err) { res.writeHead(500); return res.end('not found'); }
+    const abs = (u) => (/^https?:/.test(u) ? u : origin + u);
+    const meta = [
+      '<title>' + escHTML(title) + '</title>',
+      '<meta name="description" content="' + escHTML(desc) + '">',
+      '<meta property="og:type" content="' + (kind === 'p' ? 'article' : 'profile') + '">',
+      '<meta property="og:site_name" content="' + escHTML(db.group.name) + '">',
+      '<meta property="og:title" content="' + escHTML(title) + '">',
+      '<meta property="og:description" content="' + escHTML(desc) + '">',
+      '<meta property="og:image" content="' + escHTML(abs(image)) + '">',
+      (image === '/og-default.png' ? '<meta property="og:image:width" content="1200">' : ''),
+      (image === '/og-default.png' ? '<meta property="og:image:height" content="630">' : ''),
+      '<meta property="og:url" content="' + escHTML(origin + url.pathname + outSuffix) + '">',
+      '<meta name="twitter:card" content="summary_large_image">',
+      // canonical 用分享页真实路径（/#/xx 这种 hash 地址不能当 canonical）
+      '<link rel="canonical" href="' + escHTML(origin + url.pathname + outSuffix) + '">'
+    ].join('\n');
+
+    let out = html
+      .replace(/<meta property="og:(site_name|title|description)"[^>]*>\s*/g, '')
+      .replace(/<meta name="description"[^>]*>\s*/g, '')
+      .replace(/<title>[\s\S]*?<\/title>/, meta);
+    if (out === html) out = html.replace('</head>', meta + '\n</head>');
+    // 真人打开时挪到前端路由：分享码留在 query，hash 保持干净
+    const pretty = suffix
+      ? '/' + suffix + target.slice(1)   // /?sharecode=… #/u/xx
+      : target;
+    out = out.replace('</head>', '<script>try{history.replaceState(null,"",' +
+      JSON.stringify(pretty) + ')}catch(e){}</script>\n</head>');
+    send(res, 200, Buffer.from(withShareCode(req, out)), {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'public, max-age=60'
+    });
+  });
+}
+
+/* ---------------- 启动 ---------------- */
+const server = http.createServer((req, res) => {
+  let url;
+  try {
+    url = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
+  } catch (e) {
+    res.writeHead(400);
+    return res.end('bad request');
+  }
+  res._ae = /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'same-origin');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  if (url.pathname.indexOf('/video/') === 0) {
+    return serveVideo(req, res, decodeURIComponent(url.pathname.slice(7)));
+  }
+  const imgMatch = /^\/(avatar|img|cover)\/(.+)$/.exec(url.pathname);
+  if (imgMatch) {
+    const dir = imgMatch[1] === 'avatar' ? AVATAR_DIR
+      : (imgMatch[1] === 'cover' ? COVER_DIR : UPLOAD_DIR);
+    const name = decodeURIComponent(imgMatch[2]);
+    if (!/^[A-Za-z0-9_-]{1,40}\.(png|jpe?g|webp|gif)$/.test(name)) {
+      res.writeHead(404);
+      return res.end('not found');
+    }
+    return fs.readFile(path.join(dir, name), (err, buf) => {
+      if (err) {
+        res.writeHead(404);
+        return res.end('not found');
+      }
+      const ext = '.' + name.split('.').pop().toLowerCase();
+      send(res, 200, buf, {
+        'Content-Type': MIME[ext] || 'image/jpeg',
+        'Cache-Control': 'public, max-age=31536000, immutable'
+      });
+    });
+  }
+  if (url.pathname.startsWith('/api/')) {
+    try {
+      return api(req, res, url);
+    } catch (e) {
+      console.error(e);
+      return json(res, 500, { error: 'server error' });
+    }
+  }
+  serveStatic(req, res, url);
+});
+
+const av = extractAvatars();
+const im = extractImages();
+if (av || im) {
+  persist();
+  console.log('extracted avatars: ' + av + ', images: ' + im);
+}
+try { fs.mkdirSync(COVER_DIR, { recursive: true }); } catch (e) {}
+maybeSnapshot();
+
+server.listen(PORT, '0.0.0.0', () => {
+  const claimed = db.users.filter((u) => u.claimed).length;
+  console.log('salon app listening on ' + PORT);
+  console.log('users: ' + db.users.length + ' (claimed ' + claimed + '), posts: ' + db.posts.length);
+  // 迁移补出来的字段（金币、地块等）马上落盘，免得备份里没有
+  save();
+});
+
+// 每小时检查一次，跨天后补当天的快照（当天无人操作也有）
+setInterval(maybeSnapshot, 3600 * 1000).unref();
+
+/* ---------------- GitHub 异地备份（配置 backup-config.json 后生效） ---------------- */
+let ghBusy = false;
+let ghLast = null;
+
+function githubBackup(force) {
+  if (ghBusy) return Promise.resolve({ ok: false, busy: true });
+  ghBusy = true;
+  let p;
+  try {
+    p = require('./scripts/github-backup').run(force ? { force: true } : undefined);
+  } catch (e) {
+    ghBusy = false;
+    ghLast = { ok: false, error: e.message, at: Date.now() };
+    return Promise.resolve(ghLast);
+  }
+  return p.then((r) => {
+    if (r.skipped) {
+      ghLast = { ok: true, skipped: true, reason: r.reason, at: Date.now() };
+    } else {
+      console.log('[backup] ' + r.day + ' ' + (r.size / 1024).toFixed(1) + ' KB');
+      ghLast = { ok: true, day: r.day, size: r.size, commit: r.commit, at: Date.now() };
+    }
+    return ghLast;
+  }).catch((e) => {
+    console.error('[backup] failed: ' + e.message);
+    ghLast = { ok: false, error: e.message, at: Date.now() };
+    return ghLast;
+  }).then((r) => {
+    ghBusy = false;
+    return r;
+  });
+}
+setTimeout(() => githubBackup(), 15000).unref();
+setInterval(() => githubBackup(), 3600 * 1000).unref();
+
+/* ---------------- 巡检：15 分钟一次，每小时顺带查一次公网 ---------------- */
+let wdTick = 0;
+function wdRun() {
+  wdTick++;
+  try {
+    require('./scripts/watchdog').run({ public: wdTick % 4 === 1 }).catch(() => {});
+  } catch (e) {}
+}
+setTimeout(wdRun, 20000).unref();
+setInterval(wdRun, 15 * 60 * 1000).unref();
+
+/* ---------------- 每日巡检：每天 04:00 出一份日报，写 logs/daily ---------------- */
+const WD_DAILY_HOUR = 4;
+const WD_DAILY_MARK = path.join(ROOT, 'logs', 'daily', '.last');
+
+function wdDailyRun(tag) {
+  const wd = require('./scripts/watchdog');
+  return wd.daily().then((r) => {
+    try {
+      fs.mkdirSync(path.dirname(WD_DAILY_MARK), { recursive: true });
+      fs.writeFileSync(WD_DAILY_MARK, r.day);
+    } catch (e) {}
+    console.log('daily watch ' + r.day + ' ' + (r.ok ? 'OK' : 'FAIL') + ' ' + r.summary);
+    return r;
+  }).catch((e) => {
+    console.error('daily watch failed', e && e.message);
+    return null;
+  });
+}
+
+// 每 10 分钟看一眼：过了当天 04:00 且今天还没出过日报，就补一份
+function wdDailyCheck() {
+  try {
+    const key = dateKey();
+    let last = '';
+    try { last = fs.readFileSync(WD_DAILY_MARK, 'utf8').trim(); } catch (e) {}
+    if (last === key) return;
+    const hour = Number(new Date(Date.now() + 8 * 3600000).toISOString().slice(11, 13));
+    if (hour < WD_DAILY_HOUR) return;
+    wdDailyRun('auto');
+  } catch (e) {}
+}
+setTimeout(wdDailyCheck, 90 * 1000).unref();
+setInterval(wdDailyCheck, 10 * 60 * 1000).unref();
+
+process.on('SIGTERM', () => { flush(); process.exit(0); });
+process.on('SIGINT', () => { flush(); process.exit(0); });

@@ -1,0 +1,10 @@
+{
+  "name": "salon-checkin",
+  "version": "1.0.0",
+  "private": true,
+  "description": "小马顶点发型理发店 · 打卡与广场",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  }
+}
