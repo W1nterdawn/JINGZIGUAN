@@ -308,7 +308,7 @@
   .stage2d{
     position:absolute;inset:0;z-index:2;display:grid;box-sizing:border-box;
     grid-template-columns:repeat(15,1fr);grid-template-rows:repeat(11,1fr);
-    gap:2px;padding:16px 12px 24px;
+    gap:2px;padding:16px 12px 42px;
   }
   .stage2d i{display:block;border-radius:3px;position:relative;transition:transform .12s}
   .stage2d i:active{transform:scale(.88)}
@@ -2187,6 +2187,8 @@
       });
       stage.appendChild(box);
     }
+    var tip = $('stageHint');
+    if (tip) tip.textContent = '点格子看详情';
     if (townData) render2D(townData, box);
   }
 
