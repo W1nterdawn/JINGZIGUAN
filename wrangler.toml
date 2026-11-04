@@ -1,0 +1,35 @@
+# Cloudflare 部署配置（GitHub 连 Cloudflare Workers 时自动读取这个文件）
+# 本地调试：npx wrangler dev    手动部署：npx wrangler deploy
+name = "jingziguan"
+main = "cf/worker.js"
+compatibility_date = "2025-09-01"
+compatibility_flags = ["nodejs_compat"]
+
+# server.js 是 Node 写法：fs / http / child_process 换成 cf/ 下的适配层
+[alias]
+"fs" = "./cf/shim-fs.js"
+"http" = "./cf/shim-http.js"
+"https" = "./cf/shim-http.js"
+"child_process" = "./cf/shim-child.js"
+
+[define]
+__dirname = "\"/app\""
+
+[assets]
+directory = "./app/public"
+binding = "ASSETS"
+run_worker_first = true
+
+[[durable_objects.bindings]]
+name = "TOWN"
+class_name = "Town"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Town"]
+
+[vars]
+SITE_ORIGIN = ""
+
+[observability]
+enabled = true

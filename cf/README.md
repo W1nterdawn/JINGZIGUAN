@@ -1,0 +1,35 @@
+# 部署到 Cloudflare
+
+原来的 `app/server.js` 不用改，原样跑在 Cloudflare Workers 上：
+
+| 原来（Node） | Cloudflare 上 |
+|---|---|
+| `data.json`、头像、封面、帖子图片写本地文件 | 写进一个 Durable Object 的存储（`cf/shim-fs.js`） |
+| `http.createServer` | `cf/shim-http.js` 把请求转成 Node 风格的 req/res |
+| 网页文件 `app/public/` | Workers 静态资源直接发 |
+| ffmpeg 转码视频 | 没有 ffmpeg，**视频上传先关掉**（发图片、文字照常） |
+| 自动推源码、GitHub 数据备份 | 不跑（没有 token） |
+
+整站一个实例、请求串行处理，和原来一台机器一个 Node 进程一样。
+
+## 第一次上线
+
+1. **连 GitHub**：Cloudflare 控制台 → Workers 和 Pages → 创建 → 导入存储库 → 选 `Gnep-AiJ/JINGZIGUAN`。
+   根目录留空，构建命令留空，部署命令用默认的 `npx wrangler deploy`（会读仓库根目录的 `wrangler.toml`）。
+   以后往这个分支推代码，Cloudflare 自动重新部署。
+2. **设导入密钥**：Worker → 设置 → 变量和机密 → 添加机密 `IMPORT_KEY`，值随便一串长随机字符。
+3. **导入数据**：主站先开维护模式停写，导出最新数据（或解压 `backups/salon-日期.zip`），然后：
+   ```bash
+   IMPORT_KEY=刚才那串 node cf/import.js ./数据目录 https://jingziguan.你的子域.workers.dev
+   ```
+   看到「线上现在 N 人、M 条帖子」就是导好了。
+4. **验收**：用 workers.dev 地址登录，打卡、广场、小镇都点一遍。
+5. **切域名**：Worker → 设置 → 域和路由 → 添加自定义域 `jingziguan.vip`。
+   然后在 Worker 变量里把 `SITE_ORIGIN` 设成 `https://jingziguan.vip`（分享卡片里的链接用它）。
+
+## 本地调试
+
+```bash
+npx wrangler dev --var IMPORT_KEY:devkey
+IMPORT_KEY=devkey node cf/import.js ./数据目录 http://localhost:8787
+```

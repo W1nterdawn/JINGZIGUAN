@@ -1,0 +1,67 @@
+// 整个小镇（打卡、广场、小镇、账号）跑在一个 Durable Object 里：
+// 单实例、请求串行处理，和原来「一台机器一个 Node 进程」完全一样，server.js 不用改逻辑。
+import { DurableObject } from 'cloudflare:workers';
+import fs from './shim-fs.js';
+import http from './shim-http.js';
+
+export class Town extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.ready = ctx.blockConcurrencyWhile(async () => {
+      fs.__attach(ctx.storage.kv);
+      process.env.AUTOSYNC = '0';           // 不往 GitHub 推源码
+      process.env.NO_VIDEO = '1';           // 没有 ffmpeg，视频上传先关掉
+      process.env.CF_DEPLOY = '1';
+      // 首页模板要给 server.js 读（注入分享码、分享页 meta）
+      for (const f of ['index.html', 'manifest.webmanifest']) {
+        try {
+          const r = await env.ASSETS.fetch(new Request('https://assets.local/' + f));
+          if (r.ok) fs.__putMemory('/app/public/' + f, new Uint8Array(await r.arrayBuffer()));
+        } catch (e) {}
+      }
+      // 站点域名：绑了自定义域名就按正式入口处理
+      if (env.SITE_ORIGIN && !fs.existsSync('/app/site-config.json')) {
+        fs.writeFileSync('/app/site-config.json', JSON.stringify({ origin: env.SITE_ORIGIN }));
+      }
+      // Node 的定时器有 unref()，Workers 没有：包一层，server.js 里的 .unref() 才不报错
+      for (const k of ['setInterval', 'setTimeout']) {
+        const orig = globalThis[k];
+        if (orig.__wrapped) continue;
+        const w = function () {
+          const id = orig.apply(globalThis, arguments);
+          return (id && typeof id === 'object') ? Object.assign(id, { unref() { return id; }, ref() { return id; } })
+            : { id: id, unref() { return this; }, ref() { return this; }, [Symbol.toPrimitive]() { return id; } };
+        };
+        w.__wrapped = true;
+        globalThis[k] = w;
+      }
+      const clr = { clearInterval: globalThis.clearInterval, clearTimeout: globalThis.clearTimeout };
+      globalThis.clearInterval = function (t) { return clr.clearInterval(t && t.id != null ? t.id : t); };
+      globalThis.clearTimeout = function (t) { return clr.clearTimeout(t && t.id != null ? t.id : t); };
+      require('../app/server.js');
+      http.__started();
+    });
+  }
+
+  async fetch(request) {
+    await this.ready;
+    const url = new URL(request.url);
+    // 导数据：把主站的 data.json、头像、图片一次性搬进来（要带导入密钥）
+    if (url.pathname === '/__import' && request.method === 'POST') {
+      if (!this.env.IMPORT_KEY || request.headers.get('x-import-key') !== this.env.IMPORT_KEY) {
+        return new Response('forbidden', { status: 403 });
+      }
+      const body = await request.json();
+      let n = 0;
+      for (const [rel, b64] of Object.entries(body.files || {})) {
+        if (rel.indexOf('..') >= 0) continue;
+        fs.writeFileSync('/app/' + rel, Buffer.from(b64, 'base64'));
+        n++;
+      }
+      // 让 server.js 从新的 data.json 重新加载
+      const now = body.restart && globalThis.__salonReload ? globalThis.__salonReload() : null;
+      return Response.json({ ok: true, files: n, now: now });
+    }
+    return http.dispatch(request);
+  }
+}

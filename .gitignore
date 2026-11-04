@@ -1,0 +1,14 @@
+# Cloudflare 本地调试的临时文件
+.wrangler/
+.dev.vars
+node_modules/
+# 业务数据和密钥永远不进仓库（数据快照走 backups/*.zip）
+app/data.json
+app/backup-config.json
+app/site-config.json
+app/maintenance.json
+app/avatars/
+app/covers/
+app/uploads/
+app/videos/
+app/logs/

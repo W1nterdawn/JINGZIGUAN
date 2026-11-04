@@ -409,6 +409,12 @@ try {
 } catch (e) {
   db = blankDb();
 }
+// Cloudflare 上导入数据后热加载（Node 上用不到）：重新读 data.json，返回人数
+globalThis.__salonReload = function () {
+  db = migrate(JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')));
+  persist();
+  return { users: db.users.length, posts: db.posts.length };
+};
 
 let saveTimer = null;
 function save() {
@@ -1239,6 +1245,8 @@ function api(req, res, url) {
 
   /* 视频上传：裸流直传，边收边写盘 */
   if (p === '/api/upload/video' && method === 'POST') {
+    // Cloudflare 上没有 ffmpeg，先不收视频（图片、文字照常）
+    if (process.env.NO_VIDEO) { req.resume(); return json(res, 400, { error: '暂时不支持发视频，发图片吧' }); }
     const id = 'v_' + crypto.randomBytes(8).toString('hex');
     const tmp = path.join(VIDEO_TMP, id);
     const len = Number(req.headers['content-length'] || 0);
