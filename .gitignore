@@ -15,3 +15,4 @@ app/logs/
 # 旧的打包快照（现在数据在 data 分支，代码就是 main 本身）
 /backups/
 /code/
+__pycache__/
