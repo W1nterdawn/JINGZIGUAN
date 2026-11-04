@@ -1193,6 +1193,7 @@
   }
 
   /* ---------------- 请求 ---------------- */
+  var maintReloaded = false;
   function api(path, body, method) {
     return fetch(path, {
       method: method || (body ? 'POST' : 'GET'),
@@ -1200,9 +1201,14 @@
       credentials: 'same-origin',
       body: body ? JSON.stringify(body) : undefined
     }).then(function (r) {
+      // 503 = 维护中。开着旧页面的人会被直接送到翻修页，而不是卡在一堆报错里
+      if (r.status === 503 && !maintReloaded) {
+        maintReloaded = true;
+        setTimeout(function () { location.reload(); }, 400);
+      }
       return r.json().catch(function () { return {}; }).then(function (data) {
         if (!r.ok) {
-          var e = new Error(data.error || '请求失败');
+          var e = new Error(data.error || (r.status === 503 ? '小镇正在翻修' : '请求失败'));
           e.status = r.status;
           throw e;
         }

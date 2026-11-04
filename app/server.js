@@ -2430,13 +2430,29 @@ function maintConf() {
   return conf;
 }
 
-function isLocalReq(req) {
-  const ip = String(req.socket.remoteAddress || '');
-  return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+function isLoopback(ip) {
+  const s = String(ip || '').trim();
+  return s === '127.0.0.1' || s === '::1' || s === '::ffff:127.0.0.1' || s.indexOf('127.') === 0;
 }
 
-function hasPeek(req) {
-  return /(?:^|;\s*)salon_peek=/.test(String(req.headers.cookie || ''));
+// 真正的本机直连：源地址是回环，且没有任何转发头。
+// 经过平台网关的请求即使源地址显示 127.0.0.1，也一定带 x-forwarded-for / x-real-ip，
+// 所以不能再单看 remoteAddress —— 那会把所有访客都当成业主放进来。
+function isLocalReq(req) {
+  const xff = req.headers['x-forwarded-for'] || req.headers['x-real-ip'] || req.headers['forwarded'];
+  if (xff) return false;
+  return isLoopback(req.socket.remoteAddress);
+}
+
+// 通行 cookie 的值不是写死的 1，而是由 key 派生，别人伪造 salon_peek=1 进不来
+function peekToken(conf) {
+  return crypto.createHash('sha256').update('salon-peek:' + conf.key).digest('hex').slice(0, 16);
+}
+
+function hasPeek(req, conf) {
+  if (!conf) return false;
+  const m = String(req.headers.cookie || '').match(/(?:^|;\s*)salon_peek=([^;\s]+)/);
+  return !!(m && m[1] === peekToken(conf));
 }
 
 function maintenanceHTML(conf) {
@@ -2508,11 +2524,19 @@ const server = http.createServer((req, res) => {
 
   // 维护模式：外人只看到翻修页，业主带通行码 / 本机 / 健康检查不受影响
   const mc = maintConf();
-  if (mc && !isLocalReq(req) && url.pathname !== '/api/health' && !hasPeek(req)) {
+  if (mc && !hasPeek(req, mc) && url.pathname !== '/api/health' && !isLocalReq(req)) {
     const peek = url.searchParams.get('peek') || '';
     if (peek && peek === mc.key) {
-      res.setHeader('Set-Cookie', 'salon_peek=1; Path=/; Max-Age=2592000; HttpOnly; SameSite=Lax');
+      res.setHeader('Set-Cookie', 'salon_peek=' + peekToken(mc) + '; Path=/; Max-Age=2592000; HttpOnly; SameSite=Lax');
     } else {
+      // 维护期内每 60 秒记一条来访信息，方便排查「为什么还能进」
+      if (Date.now() - (serveMaintenance._last || 0) > 60000) {
+        serveMaintenance._last = Date.now();
+        console.log('[maint] 拦截 ' + clientIp(req) + ' raw=' + (req.socket.remoteAddress || '-')
+          + ' xff=' + (req.headers['x-forwarded-for'] || '-')
+          + ' xri=' + (req.headers['x-real-ip'] || '-')
+          + ' path=' + url.pathname);
+      }
       return serveMaintenance(req, res, mc);
     }
   }
