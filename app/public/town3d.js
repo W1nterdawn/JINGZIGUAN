@@ -405,6 +405,7 @@
     cyl(B, null, x, y, z, 0.025, 0.55, P.wood, 5);
     box(B, null, x, y + 0.5, z, 0.12, 0.03, 0.03, P.wood);
     ball(B, null, x + 0.05, y + 0.43, z, 0.055, P.red, 1.25);
+    (S.lamps || (S.lamps = [])).push([x + 0.05, y + 0.43, z]);
   }
 
   // 码头：木栈桥朝江那边伸出去，dir=-1 往西
@@ -1139,6 +1140,86 @@
     S.dirty = true;
   }
 
+  /* ---------------- 时辰：光照跟着北京时间走 ----------------
+   * 清晨偏粉、白天暖白、傍晚橙、夜里蓝，夜里古街灯笼亮起来。每分钟看一次时间，慢慢过渡。
+   */
+  var SKY = [
+    // 时刻, 太阳色, 太阳强度, 天光强度, 雾色, 天空上, 天空下, 灯笼亮度
+    // 时刻, 太阳色, 太阳强度, 天光强度, 雾色, 天空上, 天空下, 灯笼亮度, 天光色, 地面反光色
+    [0, 0x7f93d0, 0.22, 0.38, 0x1f2a44, '#141d33', '#2e3a55', 1, 0x5a6ea8, 0x1e2233],
+    [5, 0xb7a6d8, 0.4, 0.55, 0x6f7898, '#5f6e98', '#c0a8ac', 0.75, 0x9a9fc8, 0x4a4652],
+    [6.5, 0xffc9a0, 0.95, 0.9, 0xe9d6c6, '#f3d9c4', '#efe4cf', 0.1, 0xffe8d0, 0x9a8c74],
+    [9, 0xfff0d6, 1.35, 1.1, 0xdde5dc, '#dfe8e4', '#e9e2cc', 0, 0xfff6e2, 0xa89c7e],
+    [16, 0xfff0d6, 1.3, 1.05, 0xdde5dc, '#dfe8e4', '#e9e2cc', 0, 0xfff6e2, 0xa89c7e],
+    [18, 0xffa868, 1.05, 0.8, 0xe8c4a0, '#f0b98e', '#e8d2b2', 0.35, 0xffd2a8, 0x8a6c50],
+    [19.5, 0xa88ac0, 0.42, 0.5, 0x5a5878, '#4d5078', '#9a8290', 0.9, 0x8a86b8, 0x3a3444],
+    [21, 0x7f93d0, 0.24, 0.4, 0x1f2a44, '#141d33', '#2e3a55', 1, 0x5a6ea8, 0x1e2233],
+    [24, 0x7f93d0, 0.22, 0.38, 0x1f2a44, '#141d33', '#2e3a55', 1, 0x5a6ea8, 0x1e2233]
+  ];
+  var _c1 = new T.Color(), _c2 = new T.Color();
+  function lerpHex(a, b, u) { return _c1.setHex(a).lerp(_c2.setHex(b), u).getHex(); }
+  function lerpCss(a, b, u) { return '#' + new T.Color(a).lerp(new T.Color(b), u).getHexString(); }
+  function daylight() {
+    var now = new Date(Date.now() + 8 * 3600000);
+    var h = now.getUTCHours() + now.getUTCMinutes() / 60;
+    if (S.forceHour != null) h = S.forceHour;
+    var i = 0;
+    while (i < SKY.length - 2 && SKY[i + 1][0] <= h) i++;
+    var a = SKY[i], b = SKY[i + 1], u = (h - a[0]) / (b[0] - a[0]);
+    S.sun.color.setHex(lerpHex(a[1], b[1], u));
+    S.sun.intensity = a[2] + (b[2] - a[2]) * u;
+    S.hemi.intensity = a[3] + (b[3] - a[3]) * u;
+    S.hemi.color.setHex(lerpHex(a[8], b[8], u));
+    S.hemi.groundColor.setHex(lerpHex(a[9], b[9], u));
+    if (S.water) S.water.material.color.setHex(lerpHex(0x6fb0b0, 0x2f4f6a, Math.min(1, (a[7] + (b[7] - a[7]) * u))));
+    S.scene.fog.color.setHex(lerpHex(a[4], b[4], u));
+    S.el.style.setProperty('--sky-top', lerpCss(a[5], b[5], u));
+    S.el.style.setProperty('--sky-bot', lerpCss(a[6], b[6], u));
+    var glow = a[7] + (b[7] - a[7]) * u;
+    if (S.glow) { S.glow.material.opacity = glow; S.glow.visible = glow > 0.02; }
+    S.el.classList.toggle('night', glow > 0.6);
+    if (S.birds) S.birds.visible = glow < 0.3;
+    S.dirty = true;
+  }
+
+  // 灯笼光晕：一张径向渐变贴图，叠加混合，夜里才看得见
+  function buildGlow() {
+    if (!S.lamps || !S.lamps.length) return null;
+    var cv = document.createElement('canvas');
+    cv.width = cv.height = 64;
+    var g = cv.getContext('2d');
+    var gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(255,220,150,1)');
+    gr.addColorStop(0.25, 'rgba(255,170,90,.55)');
+    gr.addColorStop(1, 'rgba(255,140,60,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+    var tex = new T.CanvasTexture(cv);
+    var pos = new Float32Array(S.lamps.length * 3);
+    S.lamps.forEach(function (l, i) { pos[i * 3] = l[0]; pos[i * 3 + 1] = l[1]; pos[i * 3 + 2] = l[2]; });
+    var geo = new T.BufferGeometry();
+    geo.setAttribute('position', new T.BufferAttribute(pos, 3));
+    var mat = new T.PointsMaterial({ size: 1.3, map: tex, transparent: true, depthWrite: false, blending: T.AdditiveBlending, opacity: 0 });
+    var pts = new T.Points(geo, mat);
+    pts.visible = false;
+    return pts;
+  }
+
+  // 白天几只鸟在镇子上空绕圈
+  function buildBirds() {
+    var g = new T.Group();
+    var shape = new T.BufferGeometry();
+    shape.setAttribute('position', new T.Float32BufferAttribute([-0.16, 0.03, 0, 0, 0, 0.04, 0, 0, 0.04, 0.16, 0.03, 0, 0, 0, 0.04, 0, 0.012, -0.04], 3));
+    shape.setIndex([0, 1, 5, 3, 5, 2]);
+    shape.computeVertexNormals();
+    var m = new T.MeshBasicMaterial({ color: 0x3b3a36, side: T.DoubleSide });
+    for (var i = 0; i < 7; i++) {
+      var b = new T.Mesh(shape, m);
+      b.userData = { r: 4 + (i % 3) * 1.6, sp: 0.18 + (i % 4) * 0.03, ph: i * 0.9, h: 3.2 + (i % 2) * 0.6, cx: cellX(S.W * 0.62), cz: cellZ(S.H * 0.45) };
+      g.add(b);
+    }
+    return g;
+  }
+
   /* ---------------- 渲染循环 ---------------- */
   var raf = 0, lastT = 0;
   function ease(u) { return 1 - Math.pow(1 - u, 3); }
@@ -1178,6 +1259,12 @@
         if (z > S.H / 2 + 3) z -= S.H + 6;
         b.position.z = z;
         b.position.y = -0.08 + Math.sin(t * 2 + i) * 0.01;
+      });
+      if (S.birds && S.birds.visible) S.birds.children.forEach(function (b) {
+        var d = b.userData, a = t * d.sp + d.ph;
+        b.position.set(d.cx + Math.cos(a) * d.r, d.h + Math.sin(t * 1.3 + d.ph) * 0.15, d.cz + Math.sin(a) * d.r * 0.7);
+        b.rotation.y = -a;
+        b.scale.y = 0.6 + Math.abs(Math.sin(t * 9 + d.ph)) * 0.8;   // 扇翅膀
       });
       if (S.markGroup) S.markGroup.children.forEach(function (m, i) {
         m.position.y = m.userData.y0 + Math.sin(t * 2.4 + i) * 0.05;
@@ -1259,8 +1346,10 @@
       S.scene.fog = new T.Fog(0xdde5dc, 40, 120);
       S.cam = new T.PerspectiveCamera(38, 1, 0.1, 260);
       // 光：暖色天光 + 西南方向的太阳，投柔和阴影
-      S.scene.add(new T.HemisphereLight(0xfff6e2, 0xa89c7e, 1.1));
+      S.hemi = new T.HemisphereLight(0xfff6e2, 0xa89c7e, 1.1);
+      S.scene.add(S.hemi);
       var sun = new T.DirectionalLight(0xfff0d6, 1.35);
+      S.sun = sun;
       sun.position.set(-14, 24, 12);
       sun.castShadow = true;
       sun.shadow.mapSize.set(2048, 2048);
@@ -1293,6 +1382,12 @@
         if (dem) S.scene.add(dem);
         S.boats = buildBoats();
         S.boats.forEach(function (b) { S.scene.add(b); });
+        S.glow = buildGlow();
+        if (S.glow) S.scene.add(S.glow);
+        S.birds = buildBirds();
+        S.scene.add(S.birds);
+        daylight();
+        setInterval(daylight, 60000);
         buildLabels();
         measure();
         S.dist = fitDist();
@@ -1372,5 +1467,6 @@
   }
 
   Town3D._s = S;   // 调试用：截图脚本里摆相机
+  Town3D.setHour = function (h) { S.forceHour = h; daylight(); kick(); };
   window.Town3D = Town3D;
 })();

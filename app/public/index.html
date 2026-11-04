@@ -346,7 +346,10 @@
   .tm-pulse{animation:tmPulse 1.6s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
   @keyframes tmPulse{0%,100%{opacity:.9;transform:scale(1)}50%{opacity:.15;transform:scale(1.25)}}
   .t3-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;
-    background:linear-gradient(180deg,#dfe8e4 0%,#eef0e4 55%,#e9e2cc 100%)}
+    background:linear-gradient(180deg,var(--sky-top,#dfe8e4) 0%,var(--sky-bot,#e9e2cc) 100%);transition:background 2s}
+  #townMap.night .t3-label{color:#f3ead2;text-shadow:0 0 4px rgba(10,15,35,.9),0 0 8px rgba(10,15,35,.7)}
+  #townMap.night .t3-label.lm,#townMap.night .t3-label.home,#townMap.night .t3-label.pin{text-shadow:none}
+  #townMap.night .t3-label.river{color:#9fd0cc}
   .t3-labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
   .t3-label{position:absolute;left:0;top:0;white-space:nowrap;font-weight:700;line-height:1;will-change:transform;
     font-size:12px;letter-spacing:1px;color:#5e5240;text-shadow:0 0 3px #f6f1e4,0 0 3px #f6f1e4,0 0 6px #f6f1e4}
@@ -389,6 +392,23 @@
   .map-tools button .ti{width:24px;height:24px}
   .map-tools button:active,.dock button:active{transform:scale(.92)}
   .map-tools button:focus-visible,.dock button:focus-visible{outline:2px solid #ff6b5b;outline-offset:2px}
+
+  /* 沉浸式：进小镇就铺满屏幕，顶栏、分页都藏到后面，避开刘海和底部横条 */
+  body.town-on{overflow:hidden;overscroll-behavior:none}
+  body.town-on #view-town .map-card{position:fixed;inset:0;z-index:60;margin:0!important;border:none;border-radius:0;box-shadow:none;
+    height:100vh;height:100dvh}
+  body.town-on #view-town .stage{height:100%!important;min-height:0;max-height:none}
+  body.town-on .modal{z-index:70}
+  body.town-on .toast{z-index:80}
+  .hud-top{top:calc(10px + env(safe-area-inset-top,0px));left:calc(10px + env(safe-area-inset-left,0px));right:calc(10px + env(safe-area-inset-right,0px))}
+  .map-tools,.go-list{top:calc(96px + env(safe-area-inset-top,0px))}
+  .map-tools{right:calc(10px + env(safe-area-inset-right,0px))}
+  .dock{bottom:calc(12px + env(safe-area-inset-bottom,0px))}
+  .tile-card{bottom:calc(12px + env(safe-area-inset-bottom,0px))}
+  .hud-back{border:none;background:#3b3226;color:#fbf3df;width:30px;height:30px;border-radius:9px;font-size:22px;line-height:1;
+    display:grid;place-items:center;cursor:pointer;padding:0 0 3px;font-family:inherit;flex:0 0 auto}
+  .hud-back:active{transform:scale(.92)}
+  .hud-brand{padding-left:4px}
 
   /* 去哪儿：快速飞到某个地方 */
   .go-list{position:absolute;right:56px;top:96px;z-index:6;background:rgba(255,252,246,.98);border:1px solid #e0d2b2;border-radius:16px;
@@ -1109,6 +1129,7 @@
           <div id="townMap"></div>
           <div class="hud-top">
             <div class="hud-brand">
+              <button class="hud-back" id="townBack" aria-label="离开小镇">‹</button>
               <img src="/assets/jzg-mark.png" srcset="/assets/jzg-mark@2x.png 2x" alt="" width="30" height="30">
               <b>荆紫关</b>
             </div>
@@ -2905,7 +2926,35 @@
   }
 
   var viewScroll = { checkin: 0, square: 0, town: 0 };
+  /* ---------------- 沉浸式小镇 ----------------
+   * 进小镇：页面铺满屏幕，能全屏的浏览器（安卓、电脑）直接全屏；苹果 Safari 不支持网页全屏，就铺满可视区域。
+   * 记一条浏览记录，手机上「返回」手势直接回到进来之前的页面。
+   */
+  var townFrom = null;
+  function enterTown() {
+    if (document.body.classList.contains('town-on')) return;
+    document.body.classList.add('town-on');
+    var el = document.documentElement;
+    var fs = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (fs && !document.fullscreenElement && window.matchMedia('(pointer:coarse)').matches) {
+      try { var pr = fs.call(el, { navigationUI: 'hide' }); if (pr && pr.catch) pr.catch(function () {}); } catch (e) {}
+    }
+    if (location.hash !== '#/town') history.pushState({ town: 1 }, '', '#/town');
+  }
+  function leaveTownUI() {
+    document.body.classList.remove('town-on');
+    if (document.fullscreenElement && document.exitFullscreen) { try { document.exitFullscreen().catch(function () {}); } catch (e) {} }
+    if (location.hash === '#/town') history.replaceState(null, '', location.pathname + location.search);
+    townFrom = null;
+  }
+  function leaveTown() {
+    var back = townFrom || 'checkin';
+    leaveTownUI();
+    switchView(back);
+  }
+
   function switchView(v) {
+    var prevView = view;
     var changed = view !== v;
     if (changed) viewScroll[view] = window.scrollY || 0;
     view = v;
@@ -2918,9 +2967,13 @@
     $('view-profile').classList.toggle('hidden', v !== 'profile');
     $('seg').classList.toggle('hidden', v === 'profile');
     if (v === 'town') {
+      if (changed && townFrom == null) townFrom = (prevView === 'square' ? 'square' : 'checkin');
+      enterTown();
       // 容器刚显示，尺寸下一帧才准
       if (mapReady) setTimeout(function () { MapView.resize(); }, 30);
       loadTown();
+    } else if (document.body.classList.contains('town-on')) {
+      leaveTownUI();
     }
     // 两个视图共用同一根文档流，不重置滚动的话，在打卡页滑到底再点广场，
     // 会直接落在广场中段，看起来就像「自己跳到下面去了」
@@ -3156,6 +3209,7 @@
   });
 
   window.addEventListener('popstate', function () {
+    if (view === 'town' && location.hash !== '#/town') { leaveTown(); return; }
     var m = /^#\/u\/([A-Za-z0-9_-]{1,40})$/.exec(location.hash || '');
     var pm = /^#\/p\/([A-Za-z0-9_-]{1,40})$/.exec(location.hash || '');
     if (m && state) openProfile(m[1], false);
@@ -3647,6 +3701,9 @@
   $('hdrGold').addEventListener('click', function () { switchView('town'); });
   document.querySelectorAll('[data-icon]').forEach(function (el) {
     if (window.TownIcon) el.innerHTML = TownIcon(el.getAttribute('data-icon'));
+  });
+  $('townBack').addEventListener('click', function () {
+    if (location.hash === '#/town') history.back(); else leaveTown();
   });
   $('townDock').addEventListener('click', function (e) {
     var b = e.target.closest('[data-pane]');
