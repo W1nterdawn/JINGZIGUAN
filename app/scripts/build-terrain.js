@@ -14,10 +14,8 @@ const world = require('../world');
 
 const Z = 12;
 const PAD = 30;                 // 地图外每边多少格
-const STEP_LON = 0.00216;       // 一格的经度（约 200 米）
-const STEP_LAT = 0.0018;        // 一格的纬度（约 200 米）
-// 地图的第 10.5 列对准丹江，第 10 行对准中街
-const ANCHOR = { col: 10.5, row: 10, lon: 111.012, lat: 33.2466 };
+// 和 scripts/gen-map.py、build-satellite.py 同一套坐标：地图左上角经纬度 + 每格跨度（约 200 米）
+const GEO = { lon0: 110.982, lat0: 33.264, dlon: 0.00216, dlat: 0.0018 };
 
 function get(url) {
   return new Promise(function (ok, bad) {
@@ -81,8 +79,9 @@ function tileXY(lon, lat) {
 (async function () {
   const W = world.W, H = world.H;
   const cols = W + PAD * 2, rows = H + PAD * 2;
-  function lonOf(c) { return ANCHOR.lon + (c - PAD - ANCHOR.col) * STEP_LON; }
-  function latOf(r) { return ANCHOR.lat - (r - PAD - ANCHOR.row) * STEP_LAT; }
+  // 第 c 列 / 第 r 行格点（格子的角）的经纬度
+  function lonOf(c) { return GEO.lon0 + (c - PAD) * GEO.dlon; }
+  function latOf(r) { return GEO.lat0 - (r - PAD) * GEO.dlat; }
 
   const a = tileXY(lonOf(0), latOf(0)), b = tileXY(lonOf(cols), latOf(rows));
   const tiles = {};
@@ -116,11 +115,11 @@ function tileXY(lon, lat) {
       data.push(Math.round(s / 9));
     }
   }
-  // 基准：地图里江边的高度，算出来的 0 就是江面
+  // 基准：地图范围里最低处就是江面
   let base = Infinity;
-  for (let r = PAD; r <= PAD + H; r++) for (let c = PAD + 8; c <= PAD + 12; c++) base = Math.min(base, data[r * (cols + 1) + c]);
+  for (let r = PAD; r <= PAD + H; r++) for (let c = PAD; c <= PAD + W; c++) base = Math.min(base, data[r * (cols + 1) + c]);
   const out = {
-    cols: cols, rows: rows, pad: PAD, cellM: 200, base: base,
+    cols: cols, rows: rows, pad: PAD, cellM: 200, base: base, geo: GEO,
     note: '高程（米），AWS Terrain Tiles / SRTM',
     data: data
   };

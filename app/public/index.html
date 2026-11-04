@@ -460,6 +460,10 @@
   .t3-label.place{font-size:15px;color:#4a3f2a;letter-spacing:4px;font-family:"Songti SC","STSong","Noto Serif SC",serif;font-weight:800}
   .t3-label.place.town{font-size:17px;color:#8f3322}
   .t3-label.road.bridge{font-size:11px;color:#5a6670;background:rgba(255,253,246,.8);padding:2px 6px;border-radius:5px;text-shadow:none}
+  /* 我的地图钉：拉远时显示，点了飞过去 */
+  .t3-label.pin{pointer-events:auto;cursor:pointer;width:34px;height:34px;padding:5px;border:none;border-radius:50% 50% 50% 4px;
+    background:#fffaf0;box-shadow:0 0 0 2.5px var(--c),0 4px 10px rgba(40,30,10,.3);display:grid;place-items:center}
+  .t3-label.pin svg{width:100%;height:100%}
   .t3-label.home.named{font-size:10.5px;padding:2px 7px;opacity:.95}
 
   /* 指南 */
@@ -467,6 +471,7 @@
   .guide-hero b{display:block;font-size:20px;font-weight:800;letter-spacing:4px;color:#3b3226}
   .guide-hero span{display:block;font-size:12.5px;color:#7a6b52;line-height:1.6;margin-top:3px}
   .guide-list{display:flex;flex-direction:column;gap:8px}
+  .guide-credit{margin:12px 0 0;font-size:10px;line-height:1.5;color:#b0a68f;text-align:center}
   .guide-row{display:flex;gap:12px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:15px;padding:10px 12px}
   .guide-row b{display:block;font-size:14px;color:#3b3226}
   .guide-row span{display:block;font-size:12px;color:#857a66;line-height:1.5;margin-top:1px}
@@ -2333,7 +2338,8 @@
       + '<div class="guide-list">' + rows.map(function (r) {
         return '<div class="guide-row">' + tagHTML(r[0], 'lg') + '<div><b>' + r[1] + '</b><span>' + esc(r[2]) + '</span></div></div>';
       }).join('') + '</div>'
-      + '<div class="pane-tools"><button data-close>开始逛</button></div>';
+      + '<div class="pane-tools"><button data-close>开始逛</button></div>'
+      + '<p class="guide-credit">地图 © OpenStreetMap 贡献者 · 影像 Sentinel-2 cloudless 2016 © EOX（含 Copernicus 数据）· 高程 AWS Terrain Tiles</p>';
   }
 
   // 在小镇里打卡：调的还是原来的打卡接口，打卡页的数据同步更新
@@ -2383,7 +2389,10 @@
       $('mtIn').addEventListener('click', function () { MapView.zoom(1.35); });
       $('mtOut').addEventListener('click', function () { MapView.zoom(1 / 1.35); });
       $('mtHome').addEventListener('click', function () {
-        if (!MapView.focusMine()) toast('还没有地，点空地买一块');
+        var p = MapView.focusMine();
+        if (!p) return toast('还没有地，点空地买一块');
+        // 多按几次轮流看自己的每块地，顺手打开那块地的卡片
+        if (p.x != null) { tileSel = { x: p.x, y: p.y }; refreshTile(); }
       });
     }
     MapView.setWorld(d, townMe());

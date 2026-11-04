@@ -8,6 +8,8 @@
   'use strict';
   if (!window.THREE) return;
   var T = window.THREE;
+  // 和本文件同目录的资源（卫星图）：按脚本自己的地址算，主站、分享页、预览都能找到
+  var HERE = ((document.currentScript && document.currentScript.src) || '').replace(/[^/]*$/, '');
 
   /* ---------------- 配色 ---------------- */
   var P = {
@@ -113,6 +115,8 @@
     box(B, f, x + w * 0.49, y + rise - 0.02, z, 0.05, 0.1, 0.07, P.ridge);
   }
 
+  var VZ = 1.6;   // 真实高程的夸张倍数，山看起来更有气势
+
   /* ---------------- 状态 ---------------- */
   var S = {
     W: 22, H: 20, data: null, me: '', opts: {}, plots: [],
@@ -138,16 +142,25 @@
   function isRoad(x, y) { return terr(x, y) === 'road'; }
   function hash(x, y) { var h = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return h - Math.floor(h); }
 
-  // 西山坡地越往西越高
+  // 坡地、山：用真实高程（每格四角平均）；没有地形数据时按离地图边远近估一个
+  function demCell(x, y) {
+    var T0 = window.JZG_TERRAIN;
+    if (!T0) return null;
+    var C1 = T0.cols + 1, P0 = T0.pad, sum = 0;
+    for (var a = 0; a < 2; a++) for (var b = 0; b < 2; b++) sum += T0.data[(y + P0 + b) * C1 + (x + P0 + a)];
+    return (sum / 4 - T0.base) / T0.cellM * VZ;
+  }
   function hillH(x, y) {
-    if (terr(x, y) !== 'hill') return 0;
-    // 离地图边越近越高（西山往西高，东山往东高）
+    var t = terr(x, y);
+    if (t !== 'hill' && t !== 'mountain') return 0;
+    var d = demCell(x, y);
+    if (d != null) return Math.max(0.12, Math.min(t === 'hill' ? 1.2 : 6, d));
     var e = Math.min(x, S.W - 1 - x);
     return 0.12 + Math.max(0, 1 - e) * 0.18 + hash(x, y) * 0.05;
   }
   function groundY(x, y) {
     var t = terr(x, y);
-    if (t === 'hill') return hillH(x, y);
+    if (t === 'hill' || t === 'mountain') return hillH(x, y);
     if (t === 'water') return -0.2;
     if (t === 'bridge') return 0.06;
     if (t === 'bank' || t === 'dock') return -0.05;
@@ -178,6 +191,7 @@
     for (y = 0; y < H; y++) for (x = 0; x < W; x++) {
       t = terr(x, y); X = cellX(x); Z = cellZ(y);
       if (t === 'water' || t === 'bridge') { box(B, null, X, -0.6, Z, 1, 0.4, 1, P.bed); continue; }
+      if (t === 'mountain' && window.JZG_TERRAIN) continue;
       gy = groundY(x, y);
       var col = t === 'hill' ? (hash(x, y) > .5 ? P.hill : P.hill2)
         : t === 'far' ? P.grassDeep
@@ -226,7 +240,6 @@
    * terrain.js 是荆紫关一带的高程（米），一格 200 米，地图四周各 pad 格。
    * 地图里面不画（地图自己有地面），靠近地图边慢慢压平，丹江的河道在地图南北两头接上。
    */
-  var VZ = 1.6;   // 高度夸张倍数，山看起来更有气势
   function demHeight(T0, c, r) {
     var e = T0.data[r * (T0.cols + 1) + c] - T0.base;
     return e / T0.cellM * VZ;
@@ -235,70 +248,89 @@
     var T0 = window.JZG_TERRAIN;
     if (!T0) return null;
     var pad = T0.pad, C1 = T0.cols + 1, R1 = T0.rows + 1;
-    var pos = new Float32Array(C1 * R1 * 3), col = new Float32Array(C1 * R1 * 3);
-    var rx = riverX(), c0 = new T.Color();
-    var hs = [];
+    var pos = new Float32Array(C1 * R1 * 3), col = new Float32Array(C1 * R1 * 3), uv = new Float32Array(C1 * R1 * 2);
+    var c0 = new T.Color();
+    function isMapCell(x, y) { return x >= 0 && y >= 0 && x < S.W && y < S.H; }
+    // 格点紧挨着的地图格（不是山的）有多高：格点得贴上去，不然地图边上会露缝
+    function edgeHeight(mx, my) {
+      var sum = 0, n = 0, wet = false;
+      for (var a = -1; a <= 0; a++) for (var b = -1; b <= 0; b++) {
+        var x = mx + a, y = my + b;
+        if (!isMapCell(x, y)) continue;
+        var t = terr(x, y);
+        if (t === 'mountain') continue;
+        if (t === 'water' || t === 'bridge') { wet = true; continue; }
+        sum += groundY(x, y); n++;
+      }
+      if (wet && !n) return -0.3;
+      return n ? sum / n : null;
+    }
+    var hs = new Float32Array(C1 * R1);
     for (var r = 0; r < R1; r++) for (var c = 0; c < C1; c++) {
-      // 格点在地图坐标里的位置（格子的角）
       var mx = c - pad, my = r - pad;
-      var dx = Math.max(0, -mx, mx - S.W), dy = Math.max(0, -my, my - S.H);
-      var d = Math.max(dx, dy);
-      var h = demHeight(T0, c, r);
-      if (h < 0.04) h = -0.3;                  // 江面以下：挖成河床
-      // 靠近地图边：压到地面高度，四格内渐变
-      var wgt = Math.min(1, Math.max(0, (d - 0.5) / 4));
-      wgt = wgt * wgt * (3 - 2 * wgt);
-      var edge = 0.03;
-      var ex = Math.min(S.W - 1, Math.max(0, Math.floor(mx))), ey = Math.min(S.H - 1, Math.max(0, Math.floor(my)));
-      var et = terr(ex, ey);
-      if (et === 'hill') edge = 0.4;
-      if (et === 'water' || et === 'bridge') edge = -0.3;
-      // 地图南北两头：丹江河道延伸出去，宽度渐收
-      if (dy > 0 && dx === 0 && mx >= rx - 0.5 && mx <= rx + 3.5) edge = -0.3;
-      // 西边：白浪河往西延伸
-      if (dx > 0 && mx < 0 && my >= 4 && my <= 5) edge = -0.3;
-      var hh = edge + (h - edge) * wgt;
-      if (dy > 0 && dx === 0 && mx >= rx - 0.2 && mx <= rx + 3.2 && d < 10) hh = Math.min(hh, -0.3 + d * 0.02);
-      if (dx > 0 && mx < 0 && my >= 4 && my <= 5 && d < 8) hh = Math.min(hh, -0.3);
-      hs.push(hh);
+      var dem = demHeight(T0, c, r);
+      var h;
+      var eh = edgeHeight(mx, my);
+      if (eh != null) h = eh;
+      else if (mx >= 0 && my >= 0 && mx <= S.W && my <= S.H) h = Math.max(dem, 0.12);   // 地图里的山
+      else {
+        // 地图外：从地图边的高度渐变到真实地形，四格内过渡完
+        var ex = Math.min(S.W, Math.max(0, mx)), ey = Math.min(S.H, Math.max(0, my));
+        var base = edgeHeight(ex, ey);
+        if (base == null) base = Math.max(0.12, demHeight(T0, ex + pad, ey + pad));
+        var d = Math.max(Math.abs(mx - ex), Math.abs(my - ey));
+        var w = Math.min(1, d / 4); w = w * w * (3 - 2 * w);
+        h = base + (dem - base) * w;
+        if (dem < 0.05) h = Math.min(h, -0.3);      // 江面那么低的地方：露出水
+      }
+      hs[r * C1 + c] = h;
       var i3 = (r * C1 + c) * 3;
-      pos[i3] = mx - S.W / 2; pos[i3 + 1] = hh; pos[i3 + 2] = my - S.H / 2;
-      // 颜色：河床 / 谷底田 / 山坡林 / 高处岩
-      if (hh < -0.1) c0.setHex(P.bed);
-      else if (hh < 0.35) c0.setHex(hash(c, r) > .5 ? P.field : P.grass);
-      else if (hh < 2.2) c0.setHex(hash(c, r) > .5 ? P.hill : P.hill2);
-      else if (hh < 4.2) c0.setHex(P.hill3);
-      else c0.setHex(hash(c, r) > .4 ? 0x8f8f7c : P.rock);
+      pos[i3] = mx - S.W / 2; pos[i3 + 1] = h; pos[i3 + 2] = my - S.H / 2;
+      uv[(r * C1 + c) * 2] = c / T0.cols; uv[(r * C1 + c) * 2 + 1] = 1 - r / T0.rows;
+      // 卫星图乘上一点暖色：高处偏冷，谷底偏暖
+      c0.setRGB(1, 1, 1);
+      if (h > 3) c0.setRGB(0.94, 0.96, 0.98);
+      else if (h < 0.3) c0.setRGB(1.04, 1.0, 0.92);
       col[i3] = c0.r; col[i3 + 1] = c0.g; col[i3 + 2] = c0.b;
     }
-    // 三角形：地图里面的格子跳过
     var idx = [];
     for (r = 0; r < R1 - 1; r++) for (c = 0; c < C1 - 1; c++) {
-      var mx2 = c - pad, my2 = r - pad;
-      if (mx2 >= 0 && mx2 < S.W && my2 >= 0 && my2 < S.H) continue;
+      var x2 = c - pad, y2 = r - pad;
+      if (isMapCell(x2, y2) && terr(x2, y2) !== 'mountain') continue;
       var a = r * C1 + c, b = a + 1, e2 = a + C1, f2 = e2 + 1;
       idx.push(a, e2, b, b, e2, f2);
     }
     var g = new T.BufferGeometry();
     g.setAttribute('position', new T.BufferAttribute(pos, 3));
     g.setAttribute('color', new T.BufferAttribute(col, 3));
+    g.setAttribute('uv', new T.BufferAttribute(uv, 2));
     g.setIndex(idx);
     g.computeVertexNormals();
-    var mesh = new T.Mesh(g, S.mat);
+    var mat = new T.MeshLambertMaterial({ vertexColors: true, color: 0xffffff });
+    var mesh = new T.Mesh(g, mat);
     mesh.receiveShadow = true;
-    // 山坡上撒树：离地图越近越密，远处稀
+    // 卫星图异步加载，加载前先用纯色（山坡绿）
+    mat.color.setHex(P.hill);
+    var src = HERE + 'satellite.jpg';
+    new T.TextureLoader().load(src, function (tex) {
+      if (T.SRGBColorSpace) tex.colorSpace = T.SRGBColorSpace;
+      tex.anisotropy = Math.min(8, S.renderer.capabilities.getMaxAnisotropy());
+      mat.map = tex; mat.color.setHex(0xffffff); mat.needsUpdate = true;
+      S.dirty = true; kick();
+    });
+    // 地图边上一圈稀疏的树，让游戏区和真实地形接得自然；远处的树卫星图里已经有了
     var B = new Batch();
     for (r = 1; r < R1 - 1; r++) for (c = 1; c < C1 - 1; c++) {
       var mx3 = c - pad, my3 = r - pad;
+      var inside = isMapCell(mx3, my3) && terr(mx3, my3) === 'mountain';
       var d3 = Math.max(0, -mx3, mx3 - S.W, -my3, my3 - S.H);
-      if (d3 < 1 || d3 > 16) continue;
+      if (!inside && (d3 < 1 || d3 > 5)) continue;
       var h3 = hs[r * C1 + c];
-      if (h3 < 0.25 || h3 > 4.5) continue;
-      if (hash(c * 3, r * 7) < 0.62 + d3 * 0.018) continue;
-      tree(B, mx3 - S.W / 2 + (hash(c, r + 5) - .5) * .6, h3 - 0.05, my3 - S.H / 2 + (hash(c + 5, r) - .5) * .6, 1.1 + hash(r, c) * .5, h3 > 1.2 ? 'pine' : 'round');
+      if (h3 < 0.3) continue;
+      if (hash(c * 3, r * 7) < (inside ? 0.45 : 0.7)) continue;
+      tree(B, mx3 - S.W / 2 + (hash(c, r + 5) - .5) * .6, h3 - 0.05, my3 - S.H / 2 + (hash(c + 5, r) - .5) * .6, 1.0 + hash(r, c) * .5, 'pine');
     }
     var trees = B.mesh(S.mat);
-    trees.receiveShadow = false;
     var grp = new T.Group();
     grp.add(mesh); grp.add(trees);
     return grp;
@@ -616,6 +648,7 @@
         else for (var r = 0; r < 4; r++) box(B, null, X, gy + 0.025, Z - 0.3 + r * 0.2, 0.8, 0.03, 0.07, P.soilDark);
       }
       if (c.home || c.title) homeLabel(c, X, gy, Z);
+      if (mine) minePin(c, x, y, X, gy, Z);
     }
     return B.mesh(S.mat);
   }
@@ -715,6 +748,23 @@
     S.labels.pop();
     S.homeLabels.push(l);
   }
+  // 我的地上方的图钉：拉远了看全镇时才显示，点一下飞过去
+  function minePin(c, x, y, X, gy, Z) {
+    var el = document.createElement('button');
+    el.className = 't3-label pin';
+    el.style.setProperty('--c', c.ownerFg || '#ff6b5b');
+    el.innerHTML = window.TownIcon ? TownIcon(c.shop || c.crop || 'soil') : '';
+    el.setAttribute('aria-label', '我的地');
+    el.addEventListener('click', function (e) {
+      e.stopPropagation();
+      Town3D.focus(x, y);
+      select(x, y);
+      if (S.opts.onPick) S.opts.onPick({ x: x, y: y });
+    });
+    S.labelBox.appendChild(el);
+    S.homeLabels.push({ el: el, p: new T.Vector3(X, gy + 1.1, Z), min: 0, max: 1.05 });
+  }
+
   function buildLabels() {
     var segs = {};
     for (var y = 0; y < S.H; y++) for (var x = 0; x < S.W; x++) {
@@ -760,7 +810,7 @@
     for (var i = 0; i < all.length; i++) {
       var l = all[i];
       _p.copy(l.p).project(S.cam);
-      var vis = _p.z < 1 && _p.x > -1.1 && _p.x < 1.1 && _p.y > -1.1 && _p.y < 1.1 && zoom >= l.min;
+      var vis = _p.z < 1 && _p.x > -1.1 && _p.x < 1.1 && _p.y > -1.1 && _p.y < 1.1 && zoom >= l.min && (!l.max || zoom < l.max);
       if (!vis) { if (l.on !== false) { l.el.style.display = 'none'; l.on = false; } continue; }
       if (l.on !== true) { l.el.style.display = ''; l.on = true; }
       var sx = (_p.x + 1) / 2 * S.vw, sy = (1 - _p.y) / 2 * S.vh;
@@ -848,7 +898,7 @@
     }
     cv.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     cv.addEventListener('pointerdown', function (e) {
-      S.intro = null;   // 一碰就停掉进场镜头
+      S.intro = null; S.fly = null;   // 一碰就停掉进场镜头和飞行
       cv.setPointerCapture && cv.setPointerCapture(e.pointerId);
       pts[e.pointerId] = loc(e);
       if (Object.keys(pts).length === 1) moved = false;
@@ -957,6 +1007,13 @@
     raf = 0;
     if (!S.active) return;
     var t = ts / 1000;
+    if (S.fly) {
+      var fu = Math.min(1, (ts - S.fly.t0) / S.fly.ms), fe = ease(fu), fa = S.fly.from, fb = S.fly.to;
+      S.target.set(fa.x + (fb.x - fa.x) * fe, 0, fa.z + (fb.z - fa.z) * fe);
+      S.dist = fa.dist + (fb.dist - fa.dist) * fe;
+      placeCam();
+      if (fu >= 1) S.fly = null;
+    }
     if (S.intro) {
       var u = Math.min(1, (ts - S.intro.t0) / S.intro.ms), e = ease(u), a = S.intro.from, b = S.intro.to;
       S.dist = a.dist + (b.dist - a.dist) * e;
@@ -1118,12 +1175,22 @@
     select: function (x, y) { select(x, y); },
     clear: function () { select(-1, -1); },
     zoom: function (f) { S.dist /= f; placeCam(); },
-    focus: function (x, y) { S.target.set(cellX(x), 0, cellZ(y)); S.dist = Math.min(S.dist, 9); placeCam(); },
+    // 镜头平滑飞到某格
+    focus: function (x, y) {
+      S.intro = null;
+      S.fly = { t0: performance.now(), ms: 650, from: { x: S.target.x, z: S.target.z, dist: S.dist }, to: { x: cellX(x), z: cellZ(y), dist: Math.min(S.dist, 8) } };
+      kick();
+    },
+    // 「我家」：每按一次轮到下一块自己的地（家排第一）
     focusMine: function () {
-      var c = myCenter();
-      if (!c) return false;
-      S.target.set(c.x, 0, c.z); S.dist = Math.min(S.dist, 9); placeCam();
-      return true;
+      var mine = (S.plots || []).filter(function (p) { return p.owner && p.owner === S.me; });
+      if (!mine.length) return false;
+      mine.sort(function (a, b) { return (b.home ? 1 : 0) - (a.home ? 1 : 0) || (a.y - b.y) || (a.x - b.x); });
+      S.mineIdx = ((S.mineIdx == null ? -1 : S.mineIdx) + 1) % mine.length;
+      var p = mine[S.mineIdx];
+      Town3D.focus(p.x, p.y);
+      select(p.x, p.y);
+      return p;
     },
     // 格子在屏幕上的位置（飘字用）
     screenOf: function (x, y) {

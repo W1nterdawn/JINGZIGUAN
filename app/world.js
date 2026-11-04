@@ -5,47 +5,50 @@
  * 地形不存库，由坐标算法决定，前后端一致（前端直接用 payload 里的 terrain 字段）。
  */
 
-/* 荆紫关地图（按 OpenStreetMap 的真实方位简化）：
- *   丹江自北向南流，古镇在东岸，古街（北街、中街、南街）和江平行；
- *   江西岸是码头村、魏村，西北角白浪河汇入丹江，「一脚踏三省」界碑在白浪；
- *   丹江上南北各一座桥，白浪河上一座小桥。
+/* 荆紫关地图：由 scripts/gen-map.py 按 OpenStreetMap + 真实高程生成，再手工修顺。
+ * 一格 200 米，左上角 110.982°E 33.264°N，和 3D 背景的地形、卫星图严格对齐（见 GEO）。
+ *   丹江自北向南流，在第 4 行接上西边来的白浪河；古镇在东岸，古街（北街、中街、南街）紧贴东山；
+ *   江西岸是码头村、魏村，西北白浪有「一脚踏三省」界碑；丹江南北两座桥，白浪河上一座小桥。
  *   山陕会馆在古街东侧坐东向西；平浪宫在南街东侧。禹王宫、江西会馆查不到准确位置，按「都在古街上」摆放。
- *   集市、码头巷、村道是游戏里加的。一格一个字符，改地图只改这里。
+ *   集市、码头是游戏里加的。
  *
- *   ^ 山坡（便宜）   . 空地（都能种、都能盖）
- *   = 古街   + 滨江路   - 巷子/村道   # 西岸村道   G 北街口   H 桥
+ *   ^ 坡地（便宜，能买）  M 山（不能买）  . 空地（都能种、都能盖）
+ *   = 古街   + 沿江路   - 巷子/村道   G 北街口   H 桥
  *   ~ 江河   , 河滩   D 码头
- *   S 山陕会馆  Y 禹王宫  M 集市  W 江西会馆  P 平浪宫  B 一脚踏三省
+ *   S 山陕会馆  Y 禹王宫  J 集市  W 江西会馆  P 平浪宫  B 一脚踏三省
  */
+const GEO = { lon0: 110.982, lat0: 33.264, dlon: 0.00216, dlat: 0.0018, cellM: 200 };
 const MAP = [
-  '^^......,~~~,+..G.....^^',
-  '^^......,~~~,+YY=.....^^',
-  '^^BB....,~~~,+YY=.....^^',
-  '^^BB....,~~~,+..=.....^^',
-  '~~~~H~~~~~~~,+..=.....^^',
-  '^^..#...,~~~D+..=.....^^',
-  '^^..#...,~~~,+..=.....^^',
-  '^^--#---HHHHH+--=.....^^',
-  '^^..#...,~~~,+..=SS...^^',
-  '^^..#...,~~~,+MM=SS...^^',
-  '^^..#...,~~~D+MM=.....^^',
-  '^^..#...,~~~,+MM=WW...^^',
-  '^^..#...,~~~,+..=WW...^^',
-  '^^..#...,~~~,+..=PP...^^',
-  '^^..#...,~~~,+..=PP...^^',
-  '^^--#---HHHHH+--=.....^^',
-  '^^..#...,~~~D+..=.....^^',
-  '^^..#...,~~~,+..=.....^^',
-  '^^..#...,~~~,+..=.....^^',
-  '^^......,~~~,+..=.....^^'
+  '^^^^^.....~~+..^^^^^MMMM',
+  '^^^^......~~+..^^^^^^MMM',
+  '^^^^.......~~+.^^^^^^^MM',
+  '~^^^........~~-G^^^^^^^M',
+  '~~H~~~~~~~~~~~.=YY^^^^^^',
+  '^^...........~~=YY^^^^^^',
+  'M^^BB.------HH-==JJ^^^^^',
+  'MM^BB.........~.=JJ^^^^^',
+  'MM^^..........~D=SS^^^^^',
+  'MM^^........D~~.=SS^^^^^',
+  'MMM^^.........~~=WW^^^^^',
+  'MMMM^.........~~=WW^^^^.',
+  'MMMM^...-.....~D=.......',
+  'MMM^^^...--...~.==PP....',
+  'MM^^^......--~~..=PP....',
+  'MM^----------HH-==......',
+  'M--^----....~~.--...---.',
+  '--^--^^^--..~~...--...--',
+  'M--^^^^^^^-.~~.....--.-.',
+  'M-^^M^^M^^^-.~~......--.'
 ];
 
-// 地图上的村名、地名（只做标注，不影响规则）
+// 地名标注：按 OSM 里村子的真实位置（列、行）
 const PLACES = [
-  { name: '白浪', x: 5, y: 1.5, kind: 'village' },
-  { name: '码头村', x: 5, y: 9, kind: 'village' },
-  { name: '魏村', x: 5, y: 17, kind: 'village' },
-  { name: '荆紫关', x: 19.5, y: 3, kind: 'town' }
+  { name: '白浪', x: 2.9, y: 4.2, kind: 'village' },
+  { name: '码头村', x: 7.4, y: 7.7, kind: 'village' },
+  { name: '魏村', x: 10.5, y: 10.5, kind: 'village' },
+  { name: '穆营村', x: 10.2, y: 2.6, kind: 'village' },
+  { name: '白浪镇', x: 6.3, y: 16.4, kind: 'village' },
+  { name: '荆紫关', x: 20.5, y: 9.6, kind: 'town' }
 ];
 
 const W = MAP[0].length;   // 22
@@ -62,21 +65,22 @@ const LANDMARKS = {
   // 西北白浪的界碑：豫、鄂、陕三省交界
   S: { id: 'shanshan', name: '山陕会馆', desc: '晋陕商人所建，坐东向西' },
   Y: { id: 'yuwang', name: '禹王宫', desc: '古街老会馆' },
-  M: { id: 'market', name: '集市', desc: '挂单买卖，抽成 5%' },
+  J: { id: 'market', name: '集市', desc: '挂单买卖，抽成 5%' },
   W: { id: 'jiangxi', name: '江西会馆', desc: '古街老会馆' },
   P: { id: 'pinglang', name: '平浪宫', desc: '船帮会馆，求风平浪静' },
   B: { id: 'sanshengbei', name: '一脚踏三省', desc: '豫、鄂、陕三省交界' }
 };
 
 // 路的名字：古街按段分北街/中街/南街，巷子按所在行
-const LANES = { 7: '北码头巷', 15: '南码头巷' };
-const BRIDGES = { 4: '白浪桥', 7: '丹江北桥', 15: '丹江南桥' };
+const LANES = { 6: '北码头巷', 15: '南码头巷' };
+const BRIDGES = { 4: '白浪桥', 6: '丹江北桥', 15: '丹江南桥' };
 function roadName(x, y) {
   const ch = charAt(x, y);
-  if (ch === '=' || ch === 'G') return y <= 5 ? '北街' : (y <= 12 ? '中街' : '南街');
+  if (ch === '=' || ch === 'G') return y <= 7 ? '北街' : (y <= 11 ? '中街' : '南街');
   if (ch === '#') return '村道';
-  if (ch === '+') return '滨江路';
-  if (ch === '-') return x < 8 ? '村道' : (LANES[y] || '巷子');
+  if (ch === '+') return '沿江路';
+  // 江东岸古街边的短巷算码头巷，其余都是村道
+  if (ch === '-') return (x >= 13 && LANES[y]) ? LANES[y] : (x >= 15 && y < 15 ? '巷子' : '村道');
   if (ch === 'H') return BRIDGES[y] || '桥';
   return '';
 }
@@ -115,6 +119,7 @@ function frontOf(x, y) {
 function terrainAt(x, y) {
   const c = charAt(x, y);
   if (c === '^') return 'hill';
+  if (c === 'M') return 'mountain';
   if (c === '.') return frontChar(x, y) ? 'lot' : 'field';
   if (isRoadChar(c)) return 'road';
   if (isBridgeChar(c)) return 'bridge';
@@ -153,13 +158,13 @@ function landmarkList() {
 }
 
 // 集市中心：地价按离这里多远算
-const MARKET_C = { x: 14.5, y: 10 };
+const MARKET_C = { x: 17.5, y: 7 };
 function priceAt(x, y) {
   const t = terrainAt(x, y);
   if (!canBuy(x, y)) return 0;
   const d = Math.min(1, Math.hypot(x - MARKET_C.x, (y - MARKET_C.y) * 0.8) / 13);
   let p = 2400 - d * 1900;            // 集市边 2400，最远 500
-  if (x < 9) p *= 0.75;               // 江西岸的村子便宜一截
+  if (x < 13) p *= 0.75;              // 江西岸的村子便宜一截
   if (t === 'lot') p *= FRONT_RATE[frontChar(x, y)] || 1;
   else if (t === 'field') p *= 0.55;
   else if (t === 'hill') p *= 0.4;
@@ -440,7 +445,7 @@ function plotView(db, p, now, CROPS, SHOPS) {
 }
 
 module.exports = {
-  W, H, MAP, MAP_VERSION, PLACES, MAX_PLOTS, HUNGER_MAX, HUNGER_MEAL, HUNGER_DAY, NEWBIE_DAYS, HUNGER_EAT_COST,
+  W, H, GEO, MAP, MAP_VERSION, PLACES, MAX_PLOTS, HUNGER_MAX, HUNGER_MEAL, HUNGER_DAY, NEWBIE_DAYS, HUNGER_EAT_COST,
   riverRow, terrainAt, priceAt, canBuy, canBuild, frontOf, roadName, landmarkAt, landmarkList, clearPlot, blankPlots, index, plotAt, plotsOf, findFreeSpot,
   grantStarterPlot, initWorld, settleHunger, plotView
 };
