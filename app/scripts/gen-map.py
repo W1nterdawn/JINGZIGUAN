@@ -79,6 +79,27 @@ STELE = (110.9884205, 33.2538712)
 SHOW_PLACES = ['白浪', '码头村', '魏村', '穆营村', '汉王坪村', '白浪镇']
 
 
+# 高德数据（amap-data.json）：路名、真实地点（客车站、镇政府、理发店…）
+try:
+    AMAP = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'amap-data.json'), encoding='utf-8'))
+except Exception:
+    AMAP = {'roads': [], 'pois': []}
+
+
+def road_name(pts):
+    # 跟高德路径规划里带名字的那几段比：平均离得最近、又在半格以内的就是这条路的名字
+    best, bd = None, 0.5
+    dense = densify(pts, 0.3)
+    names = {}
+    for st in AMAP['roads']:
+        names.setdefault(st['name'], []).append(st['pts'])
+    for name, segs in names.items():
+        d = sum(min(line_dist(p[0], p[1], sg) for sg in segs) for p in dense) / len(dense)
+        if d < bd:
+            bd, best = d, name
+    return best
+
+
 def cell_of(lon, lat):
     return (lon - GEO['lon0']) / GEO['dlon'], (GEO['lat0'] - lat) / GEO['dlat']
 
@@ -402,6 +423,24 @@ def main(paths):
         for y in (r, r + 1):
             for x in (c, c + 1):
                 g[y][x] = 'J'
+    # 6b. 高德里的真实地点（理发店、客车站、镇政府、卫生院、小学）：放在离真实位置最近、挨着路的空地上
+    for poi in AMAP['pois']:
+        cx, cy = cell_of(*gcj2wgs(poi['lon'], poi['lat']))
+        if poi.get('cell'):      # 指定了格子就用指定的
+            cx, cy = poi['cell'][0] + .5, poi['cell'][1] + .5
+        best, bd = None, 1e9
+        for r in range(H):
+            for c in range(W):
+                if g[r][c] not in '.^':
+                    continue
+                if not any(0 <= r + dy < H and 0 <= c + dx < W and g[r + dy][c + dx] in '=+G' for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+                    continue
+                d = math.hypot(c + .5 - cx, r + .5 - cy)
+                if d < bd:
+                    bd, best = d, (c, r)
+        if best:
+            g[best[1]][best[0]] = poi['ch']
+        print('// %s -> %s（真实位置 %.1f, %.1f）' % (poi['name'], best, cx, cy), file=sys.stderr)
     # 7. 码头：古街西边紧挨江的空地，北、中、南各一个
     for want in (9, 15, 21):
         for r in sorted(range(H), key=lambda r: abs(r - want)):
@@ -415,7 +454,8 @@ def main(paths):
     print('const ROADS = [')
     print("  { kind: 'old', name: '古街', pts: %s }," % fmt(street))
     for l in tidy:
-        print("  { kind: 'main', pts: %s }," % fmt(l))
+        nm = road_name(l)
+        print("  { kind: 'main', %spts: %s }," % (("name: '%s', " % nm) if nm else '', fmt(l)))
     print('];\n')
     print('const PLACES = [')
     for nid, (lo, la, tags) in nodes.items():

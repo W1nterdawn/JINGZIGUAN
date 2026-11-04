@@ -215,7 +215,7 @@
         : t === 'far' ? P.grassDeep
           : (t === 'bank' || t === 'dock') ? P.sand
             : t === 'road' ? P.verge : P.loess;
-      box(B, null, X, -0.6, Z, 1.001, gy + 0.6, 1.001, col);
+      prism(B, cellQ(x, y), -0.6, gy, col, t === 'road' ? P.loessSide : (t === 'hill' ? P.hill2 : P.loessSide));
     }
     // 江岸石堤：陆地挨着江的那一面
     for (y = 0; y < H; y++) for (x = 0; x < W; x++) {
@@ -542,11 +542,175 @@
       quad(B, c, p1, p2, c, color);
     }
   }
+  function dehairpin(pts) {
+    pts = pts.slice();
+    for (var again = true; again && pts.length > 2;) {
+      again = false;
+      for (var i = 1; i < pts.length - 1; i++) {
+        var a = pts[i - 1], b = pts[i], c = pts[i + 1];
+        var ux = b[0] - a[0], uy = b[1] - a[1], vx = c[0] - b[0], vy = c[1] - b[1];
+        var nu = Math.hypot(ux, uy), nv = Math.hypot(vx, vy);
+        if (nu < 0.05 || nv < 0.05 || (ux * vx + uy * vy) / (nu * nv) < Math.cos(100 * Math.PI / 180)) { pts.splice(i, 1); again = true; break; }
+      }
+    }
+    return pts;
+  }
+  // 拐角倒圆：切点离拐点 R·tan(θ/2)，但不超过两边线段的 45%
+  function fillet(pts, R) {
+    if (pts.length < 3) return pts;
+    var out = [pts[0]];
+    for (var i = 1; i < pts.length - 1; i++) {
+      var a = pts[i - 1], b = pts[i], c = pts[i + 1];
+      var ux = a[0] - b[0], uy = a[1] - b[1], vx = c[0] - b[0], vy = c[1] - b[1];
+      var lu = Math.hypot(ux, uy), lv = Math.hypot(vx, vy);
+      if (lu < 1e-6 || lv < 1e-6) continue;
+      ux /= lu; uy /= lu; vx /= lv; vy /= lv;
+      var cos = Math.max(-1, Math.min(1, ux * vx + uy * vy)), th = Math.acos(cos);   // 两边的夹角
+      if (th > Math.PI - 0.05) { out.push(b); continue; }                            // 几乎直的
+      var t = Math.min(R / Math.tan(th / 2), lu * 0.45, lv * 0.45);
+      var p1 = [b[0] + ux * t, b[1] + uy * t], p2 = [b[0] + vx * t, b[1] + vy * t];
+      // 二次贝塞尔近似圆弧，按转角取点
+      var n = Math.max(3, Math.ceil((Math.PI - th) / 0.2));
+      for (var k = 0; k <= n; k++) {
+        var s = k / n, m = 1 - s;
+        out.push([m * m * p1[0] + 2 * m * s * b[0] + s * s * p2[0], m * m * p1[1] + 2 * m * s * b[1] + s * s * p2[1]]);
+      }
+    }
+    out.push(pts[pts.length - 1]);
+    return out;
+  }
   var ROADW = { old: 0.62, main: 0.74 };
-  function buildRoads(B) {
-    RC = {};
+
+  /* ---------------- 土地变形 ----------------
+   * 玩法还是一格一格的，画出来的土地不再方方正正：
+   * 格子的每个角，离路不到 1 格就吸到路边上（地沿着路长，朝着路），别处随机挪一点（田块不规整）。
+   * 挨着江、山、地标、地图边的角不动。地面、地块、篱笆、庄稼、房子都按这张网格摆。
+   */
+  var WARP = null;
+  function cornerFixed(i, j) {
+    for (var a = -1; a <= 0; a++) for (var b = -1; b <= 0; b++) {
+      var t = terr(i + a, j + b);
+      if (!t || t === 'water' || t === 'bridge' || t === 'dock' || t === 'bank' || t === 'landmark' || t === 'mountain' || t === 'far') return true;
+    }
+    return false;
+  }
+  function nearestRoad(px, py, skip) {
+    var best = null;
+    (S.net || []).forEach(function (rd, k) {
+      if (k === skip) return;
+      var n = nearestOn(rd.pts, px, py);
+      if (!best || n.d < best.d) best = { d: n.d, p: n.p, rd: rd, k: k };
+    });
+    return best;
+  }
+  function buildWarp() {
+    prepRoads();
+    var W = S.W, H = S.H, C = W + 1, L = new Array(C * (H + 1)), O = new Array(C * (H + 1));
+    for (var j = 0; j <= H; j++) for (var i = 0; i <= W; i++) {
+      var k = j * C + i, x = i, y = j;
+      O[k] = [i, j];
+      if (!cornerFixed(i, j)) {
+        var n = nearestRoad(i, j);
+        if (n && n.d < 0.95 && n.d > 1e-3) {
+          // 吸到路边：离中线 半宽 + 一点路肩
+          var td = n.rd.w / 2 + 0.07, dx = (i - n.p[0]) / n.d, dy = (j - n.p[1]) / n.d;
+          var nx = n.p[0] + dx * td, ny = n.p[1] + dy * td;
+          var o = nearestRoad(nx, ny, n.k);
+          if (!o || o.d > o.rd.w / 2 + 0.05) { x = nx; y = ny; }
+        } else if (!n || n.d > 1.25) {
+          x = i + (hash(i * 1.3, j * 0.7) - 0.5) * 0.26;
+          y = j + (hash(i * 0.9, j * 1.7) - 0.5) * 0.26;
+        }
+      }
+      L[k] = [x, y];
+    }
+    // 挪完以后哪一格被挤得太扁、翻过去了，就把它的角挪回原位
+    function area(q) { var s = 0; for (var m = 0; m < 4; m++) { var a = q[m], b = q[(m + 1) % 4]; s += a[0] * b[1] - b[0] * a[1]; } return s / 2; }
+    for (var pass = 0; pass < 3; pass++) {
+      var bad = false;
+      for (j = 0; j < H; j++) for (i = 0; i < W; i++) {
+        var ks = [j * C + i, j * C + i + 1, (j + 1) * C + i + 1, (j + 1) * C + i];
+        var q = ks.map(function (kk) { return L[kk]; });
+        var ar = area(q), t = terr(i, j);
+        if (ar < 0.35 && t !== 'road') { ks.forEach(function (kk) { L[kk] = O[kk].slice(); }); bad = true; }
+        else if (ar < 0.05) { ks.forEach(function (kk) { L[kk] = O[kk].slice(); }); bad = true; }
+      }
+      if (!bad) break;
+    }
+    WARP = { L: L, C: C };
+  }
+  // 格子角 → 变形后的位置（格子坐标）
+  function wc(i, j) {
+    if (!WARP) return [i, j];
+    i = Math.max(0, Math.min(S.W, i)); j = Math.max(0, Math.min(S.H, j));
+    return WARP.L[j * WARP.C + i];
+  }
+  // 格子里任一点 → 变形后的位置（双线性）
+  function wp(cx, cy) {
+    if (!WARP) return [cx, cy];
+    var i = Math.max(0, Math.min(S.W - 1, Math.floor(cx))), j = Math.max(0, Math.min(S.H - 1, Math.floor(cy)));
+    var u = cx - i, v = cy - j;
+    var a = wc(i, j), b = wc(i + 1, j), c = wc(i + 1, j + 1), d = wc(i, j + 1);
+    return [a[0] * (1 - u) * (1 - v) + b[0] * u * (1 - v) + c[0] * u * v + d[0] * (1 - u) * v,
+      a[1] * (1 - u) * (1 - v) + b[1] * u * (1 - v) + c[1] * u * v + d[1] * (1 - u) * v];
+  }
+  // 一格的中心（世界坐标 X、Z）
+  function cc(x, y) { var p = wp(x + 0.5, y + 0.5); return [p[0] - S.W / 2, p[1] - S.H / 2]; }
+  // 一格的四个角（格子坐标，顺时针：左上、右上、右下、左下）
+  function cellQ(x, y) { return [wc(x, y), wc(x + 1, y), wc(x + 1, y + 1), wc(x, y + 1)]; }
+  // 点在不在四边形里
+  function inQuad(px, py, q) {
+    var sgn = 0;
+    for (var m = 0; m < 4; m++) {
+      var a = q[m], b = q[(m + 1) % 4], cr = (b[0] - a[0]) * (py - a[1]) - (b[1] - a[1]) * (px - a[0]);
+      if (cr !== 0) { if (sgn === 0) sgn = cr > 0 ? 1 : -1; else if ((cr > 0 ? 1 : -1) !== sgn) return false; }
+    }
+    return true;
+  }
+  // 四边形往里缩：edges[k] 为真的边（k=0 上 1 右 2 下 3 左）缩 ins
+  function insetQ(q, edges, ins) {
+    var cx = (q[0][0] + q[1][0] + q[2][0] + q[3][0]) / 4, cy = (q[0][1] + q[1][1] + q[2][1] + q[3][1]) / 4;
+    var out = q.map(function (p) { return [p[0], p[1]]; });
+    for (var k = 0; k < 4; k++) {
+      if (!edges[k]) continue;
+      var a = q[k], b = q[(k + 1) % 4], ex = b[0] - a[0], ey = b[1] - a[1], L = Math.hypot(ex, ey) || 1;
+      var nx = -ey / L, ny = ex / L;
+      var mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+      if ((cx - mx) * nx + (cy - my) * ny < 0) { nx = -nx; ny = -ny; }
+      out[k][0] += nx * ins; out[k][1] += ny * ins;
+      out[(k + 1) % 4][0] += nx * ins; out[(k + 1) % 4][1] += ny * ins;
+    }
+    return out;
+  }
+  // 柱体：四边形（格子坐标）从 y0 到 y1，顶面 + 四个侧面
+  function prism(B, q, y0, y1, color, sideColor) {
+    var P4 = q.map(function (p) { return [p[0] - S.W / 2, p[1] - S.H / 2]; });
+    var cx = (P4[0][0] + P4[1][0] + P4[2][0] + P4[3][0]) / 4, cz = (P4[0][1] + P4[1][1] + P4[2][1] + P4[3][1]) / 4;
+    quad(B, [P4[0][0], y1, P4[0][1]], [P4[1][0], y1, P4[1][1]], [P4[2][0], y1, P4[2][1]], [P4[3][0], y1, P4[3][1]], color);
+    for (var k = 0; k < 4; k++) {
+      var a = P4[k], b = P4[(k + 1) % 4];
+      var nx = b[1] - a[1], nz = -(b[0] - a[0]);
+      var mx = (a[0] + b[0]) / 2 - cx, mz = (a[1] + b[1]) / 2 - cz;
+      var v = (nx * mx + nz * mz) >= 0
+        ? [a[0], y1, a[1], a[0], y0, a[1], b[0], y0, b[1], a[0], y1, a[1], b[0], y0, b[1], b[0], y1, b[1]]
+        : [a[0], y1, a[1], b[0], y0, b[1], a[0], y0, a[1], a[0], y1, a[1], b[0], y1, b[1], b[0], y0, b[1]];
+      var g = new T.BufferGeometry();
+      g.setAttribute('position', new T.Float32BufferAttribute(v, 3));
+      g.computeVertexNormals();
+      var nrm = g.attributes.normal;
+      if (nrm.getX(0) * mx + nrm.getZ(0) * mz < 0) {
+        v = [v[0], v[1], v[2], v[6], v[7], v[8], v[3], v[4], v[5], v[9], v[10], v[11], v[15], v[16], v[17], v[12], v[13], v[14]];
+        g.setAttribute('position', new T.Float32BufferAttribute(v, 3));
+        g.computeVertexNormals();
+      }
+      B.add(g, new T.Matrix4(), sideColor || color);
+      g.dispose();
+    }
+  }
+  // 路网：合并被隔断的同一条路、去回头点、拐角倒圆。结果缓存，地块变形和画路共用
+  function prepRoads() {
+    if (S.net) return S.net;
     var src = S.data.cfg.roads || [];
-    // 1. 路头离别的路不到 1 格：接到那条路的中线上（古街北头接泰安街这种）
     var roads = src.map(function (rd) { return { kind: rd.kind, w: ROADW[rd.kind] || 0.74, pts: rd.pts.map(function (p) { return [p[0], p[1]]; }) }; });
     // 同一种路，两头离得不到 1 格（中间被别的路隔断了）：接成一条，穿过去
     for (var merged = true; merged;) {
@@ -564,6 +728,16 @@
         }
       }
     }
+    // 平滑：先去掉来回折的点（拐角大于 100°），再把每个拐角换成半径不小于 0.9 格的圆弧。
+    // 路面、白线、路沿都是从中线往两边平移出来的，拐得太急就会自己交叉、折出疙瘩
+    roads.forEach(function (rd) { rd.pts = fillet(dehairpin(rd.pts), 0.9); });
+    return (S.net = roads);
+  }
+  function buildRoads(B) {
+    RC = {};
+    // 拷一份：下面接路口会往两头加点
+    var roads = prepRoads().map(function (r) { return { kind: r.kind, w: r.w, pts: r.pts.slice() }; });
+    // 1. 路头离别的路不到 1 格：接到那条路的中线上（古街北头接泰安街这种）
     var joins = [];
     roads.forEach(function (rd, ri) {
       [0, rd.pts.length - 1].forEach(function (k) {
@@ -866,8 +1040,102 @@
   function landmark(B, lm) {
     if (lm.id === 'market') market(B, lm);
     else if (lm.id === 'sanshengbei') stele(B, lm);
+    else if (MODERN[lm.id]) MODERN[lm.id](B, lmFrame(lm), lm);
     else guildHall(B, lm);
   }
+  // 现代建筑朝公路开门（泰安街、省道），没有公路才朝古街
+  function lmFrame(lm) {
+    var r = null, dirs = [[1, 0, Math.PI / 2], [-1, 0, -Math.PI / 2], [0, 1, 0], [0, -1, Math.PI]];
+    dirs.forEach(function (d) {
+      if (r != null) return;
+      for (var yy = lm.y; yy < lm.y + lm.h; yy++) for (var xx = lm.x; xx < lm.x + lm.w; xx++) {
+        var n = cell(xx + d[0], yy + d[1]);
+        if (n && n.terrain === 'road' && !/^(北|中|南)街$/.test(n.road || '')) { r = d[2]; return; }
+      }
+    });
+    if (r == null) r = faceOf(lm.x, lm.y, lm.w, lm.h);
+    return { x: cellX(lm.x) + (lm.w - 1) / 2, y: groundY(lm.x, lm.y), z: cellZ(lm.y) + (lm.h - 1) / 2, r: r };
+  }
+  // 平顶小楼：墙、楼层线、窗、檐口；正面朝 +Z
+  function block(B, f, x, z, w, d, floors, wall, opt) {
+    opt = opt || {};
+    var fh = 0.26, h = floors * fh;
+    box(B, f, x, 0, z, w, h, d, wall);
+    for (var k = 1; k < floors; k++) box(B, f, x, k * fh - 0.01, z, w + 0.02, 0.02, d + 0.02, opt.band || 0xd9d2c2);
+    for (k = 0; k < floors; k++) {
+      var n = Math.max(2, Math.round(w / 0.2));
+      for (var i = 0; i < n; i++) {
+        if (k === 0 && opt.door && i === Math.floor(n / 2)) continue;
+        box(B, f, x - w / 2 + (i + 0.5) * w / n, k * fh + 0.08, z + d / 2 + 0.005, w / n * 0.55, 0.11, 0.012, opt.win || 0x6f8fa3);
+        box(B, f, x - w / 2 + (i + 0.5) * w / n, k * fh + 0.08, z - d / 2 - 0.005, w / n * 0.55, 0.11, 0.012, opt.win || 0x6f8fa3);
+      }
+      // 两侧山墙也开一扇
+      box(B, f, x + w / 2 + 0.005, k * fh + 0.08, z, 0.012, 0.11, d * 0.3, opt.win || 0x6f8fa3);
+      box(B, f, x - w / 2 - 0.005, k * fh + 0.08, z, 0.012, 0.11, d * 0.3, opt.win || 0x6f8fa3);
+    }
+    if (opt.door) box(B, f, x, 0, z + d / 2 + 0.006, 0.14, 0.19, 0.014, opt.door);
+    box(B, f, x, h, z, w + 0.05, 0.04, d + 0.05, opt.cap || 0xcfc6b4);
+    return h;
+  }
+  var MODERN = {
+    // 小马顶点理发店：两层门脸，玻璃橱窗，红招牌，门口转灯
+    barber: function (B, f) {
+      box(B, f, 0, 0, 0, 0.86, 0.03, 0.86, 0xd8ceba);
+      var h = block(B, f, 0, -0.06, 0.7, 0.56, 2, 0xf6f1e8, { win: 0x88a9bb });
+      box(B, f, 0, 0.02, 0.225, 0.56, 0.2, 0.012, 0xa9d0dc);            // 落地玻璃
+      box(B, f, 0, 0.02, 0.231, 0.12, 0.2, 0.012, 0x5a4a3a);            // 门
+      box(B, f, 0, 0.28, 0.23, 0.72, 0.1, 0.04, 0xc2563a);              // 招牌
+      box(B, f, 0, 0.3, 0.255, 0.5, 0.05, 0.005, 0xfff2df);
+      // 条纹雨棚
+      for (var i = 0; i < 6; i++) box(B, f, -0.3 + i * 0.12, 0.25, 0.29, 0.12, 0.02, 0.12, i % 2 ? 0xffffff : 0xc2563a);
+      // 转灯：红白蓝一节一节，顶上一颗球
+      var px = 0.4, pz = 0.3;
+      cyl(B, f, px, 0, pz, 0.035, 0.06, 0x8c8c8c, 8);
+      for (i = 0; i < 6; i++) cyl(B, f, px, 0.06 + i * 0.045, pz, 0.028, 0.045, [0xd23a2e, 0xffffff, 0x2f5fa8][i % 3], 8);
+      ball(B, f, px, 0.36, pz, 0.035, 0xf1efe8);
+      box(B, f, 0, h, -0.06, 0.2, 0.08, 0.14, 0xb9b2a4);                 // 屋顶水箱
+    },
+    // 客车站：长条站房 + 雨棚 + 一辆客车
+    station: function (B, f) {
+      box(B, f, 0, 0, 0, 0.92, 0.03, 0.92, 0xbdb6a6);
+      block(B, f, 0, -0.22, 0.86, 0.36, 1, 0xf0ebe0, { door: 0x5a4a3a, win: 0x7d9cae });
+      box(B, f, 0, 0.27, -0.24, 0.6, 0.07, 0.03, 0x2f6fb0);
+      for (var i = -1; i <= 1; i++) cyl(B, f, i * 0.36, 0, 0.12, 0.015, 0.24, 0xb0aaa0, 6);
+      box(B, f, 0, 0.24, 0.02, 0.86, 0.025, 0.3, 0x5f7f91);              // 雨棚
+      // 客车
+      var bf = { x: f.x, y: f.y, z: f.z, r: f.r };
+      box(B, bf, 0.08, 0.03, 0.32, 0.62, 0.16, 0.2, 0xf2f0ea);
+      box(B, bf, 0.08, 0.1, 0.32, 0.6, 0.06, 0.205, 0x5b7c94);
+      box(B, bf, 0.08, 0.04, 0.32, 0.63, 0.03, 0.21, 0x3e8f5f);
+      [-0.15, 0.3].forEach(function (wx) { cyl(B, bf, wx, 0, 0.42, 0.035, 0.03, 0x333333, 8); });
+    },
+    // 镇政府：三层办公楼，台阶，门前旗杆
+    gov: function (B, f) {
+      box(B, f, 0, 0, 0, 0.92, 0.03, 0.92, 0xcfc8b8);
+      block(B, f, 0, -0.12, 0.8, 0.44, 3, 0xf3efe6, { door: 0x6a5642, win: 0x7f9fb2, cap: 0xb8afa0 });
+      box(B, f, 0, 0, 0.14, 0.3, 0.04, 0.12, 0xbfb6a6);
+      cyl(B, f, 0, 0, 0.34, 0.012, 0.75, 0xd9d9d9, 6);
+      box(B, f, 0.08, 0.6, 0.34, 0.15, 0.1, 0.008, 0xd8382a);
+      tree(B, f.x + Math.cos(f.r) * 0.33 + Math.sin(f.r) * 0.3, f.y, f.z - Math.sin(f.r) * 0.33 + Math.cos(f.r) * 0.3, 0.5, 'round');
+    },
+    // 卫生院：白楼，正面红十字
+    clinic: function (B, f) {
+      box(B, f, 0, 0, 0, 0.9, 0.03, 0.9, 0xd6d0c2);
+      var h = block(B, f, 0, -0.08, 0.74, 0.5, 2, 0xfbfaf6, { door: 0x7fa4b8, win: 0x8fb0c2 });
+      box(B, f, 0, h + 0.04, 0.12, 0.16, 0.05, 0.03, 0xd8382a);
+      box(B, f, 0, h + 0.005, 0.12, 0.05, 0.14, 0.03, 0xd8382a);
+      box(B, f, 0, h - 0.1, 0.175, 0.4, 0.06, 0.01, 0x3f8a68);
+    },
+    // 小学：教学楼 + 红色跑道 + 旗杆
+    school: function (B, f) {
+      box(B, f, 0, 0, 0, 0.94, 0.03, 0.94, 0xc7bea9);
+      block(B, f, 0, -0.26, 0.86, 0.34, 3, 0xf1e6cf, { door: 0x7a5a3e, win: 0x7f9fb2, band: 0xd9824a });
+      box(B, f, 0, 0.03, 0.2, 0.74, 0.01, 0.42, 0xc0563f);
+      box(B, f, 0, 0.035, 0.2, 0.56, 0.01, 0.26, 0x7faa5f);
+      cyl(B, f, 0.4, 0, 0.36, 0.01, 0.6, 0xdddddd, 6);
+      box(B, f, 0.46, 0.5, 0.36, 0.12, 0.08, 0.008, 0xd8382a);
+    }
+  };
 
   /* ---------------- 江面：细分网格，顶点上下起伏 ---------------- */
   function buildWater() {
@@ -953,16 +1221,45 @@
   // 同一块地的两格之间不留缝，块和块之间留一道缝：inset 只在挨着别的块的那一边
   function samePid(c, x, y) { var o = cell(x, y); return !!(o && c.pid != null && o.pid === c.pid); }
   function plate(B, c, x, y, X, gy, Z, color, h) {
-    var l = samePid(c, x - 1, y) ? 0 : 0.04, r = samePid(c, x + 1, y) ? 0 : 0.04;
-    var t = samePid(c, x, y - 1) ? 0 : 0.04, b = samePid(c, x, y + 1) ? 0 : 0.04;
-    box(B, null, X + (l - r) / 2, gy, Z + (t - b) / 2, 1.0 - l - r, h || 0.02, 1.0 - t - b, color);
+    var edges = [!samePid(c, x, y - 1), !samePid(c, x + 1, y), !samePid(c, x, y + 1), !samePid(c, x - 1, y)];
+    prism(B, insetQ(cellQ(x, y), edges, 0.04), gy - 0.01, gy + (h || 0.02), color, lerpHex(color, 0x5a4630, 0.25));
   }
   // 地块外框（世界坐标）：中心、宽、深、最高的地面
   function pbox(c) {
     var ax = c.ax != null ? c.ax : c.x, ay = c.ay != null ? c.ay : c.y, pw = c.pw || 1, ph = c.ph || 1;
     var top = 0;
     for (var dy = 0; dy < ph; dy++) for (var dx = 0; dx < pw; dx++) top = Math.max(top, groundY(ax + dx, ay + dy));
-    return { ax: ax, ay: ay, pw: pw, ph: ph, X: cellX(ax) + (pw - 1) / 2, Z: cellZ(ay) + (ph - 1) / 2, top: top };
+    var q = [wc(ax, ay), wc(ax + pw, ay), wc(ax + pw, ay + ph), wc(ax, ay + ph)];
+    var ctr = wp(ax + pw / 2, ay + ph / 2);
+    // 地块的「横向」：上下两条边的平均方向，房子跟着转
+    var ux = (q[1][0] - q[0][0]) + (q[2][0] - q[3][0]), uy = (q[1][1] - q[0][1]) + (q[2][1] - q[3][1]);
+    return { ax: ax, ay: ay, pw: pw, ph: ph, X: ctr[0] - S.W / 2, Z: ctr[1] - S.H / 2, top: top, q: q, ang: Math.atan2(uy, ux) };
+  }
+  // 地块外框上的一点（u、v 是 0~1，往里缩 ins 格），世界坐标
+  function bpt(bx, u, v, ins) {
+    var q = bx.q, a = q[0], b = q[1], c = q[2], d = q[3];
+    var x = a[0] * (1 - u) * (1 - v) + b[0] * u * (1 - v) + c[0] * u * v + d[0] * (1 - u) * v;
+    var y = a[1] * (1 - u) * (1 - v) + b[1] * u * (1 - v) + c[1] * u * v + d[1] * (1 - u) * v;
+    if (ins) {
+      var cx = (a[0] + b[0] + c[0] + d[0]) / 4, cy = (a[1] + b[1] + c[1] + d[1]) / 4, L = Math.hypot(cx - x, cy - y) || 1;
+      var k = Math.min(ins / L, 0.4);
+      x += (cx - x) * k; y += (cy - y) * k;
+    }
+    return [x - S.W / 2, y - S.H / 2];
+  }
+  // 沿地块外框画一圈：色带 + 篱笆桩
+  function fenceRing(B, bx, col, postH, top) {
+    var sides = [[0, 0, 1, 0, bx.pw], [1, 0, 1, 1, bx.ph], [1, 1, 0, 1, bx.pw], [0, 1, 0, 0, bx.ph]];
+    sides.forEach(function (sd) {
+      var a = bpt(bx, sd[0], sd[1], 0.06), b = bpt(bx, sd[2], sd[3], 0.06);
+      var dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz) || 1, nx = -dz / L * 0.035, nz = dx / L * 0.035;
+      quad(B, [a[0] - nx, top + 0.03, a[1] - nz], [a[0] + nx, top + 0.03, a[1] + nz], [b[0] + nx, top + 0.03, b[1] + nz], [b[0] - nx, top + 0.03, b[1] - nz], col);
+      var n = Math.max(2, Math.round(sd[4] * 4));
+      for (var q = 0; q < n; q++) {
+        var u = q / n;
+        box(B, null, a[0] + dx * u, top, a[1] + dz * u, 0.035, postH, 0.035, P.wall);
+      }
+    });
   }
 
   function buildPlots() {
@@ -976,7 +1273,7 @@
       if (!c) continue;
       var t = c.terrain;
       if (t !== 'lot' && t !== 'field' && t !== 'hill') continue;
-      var X = cellX(x), Z = cellZ(y), gy = groundY(x, y);
+      var cxz = cc(x, y), X = cxz[0], Z = cxz[1], gy = groundY(x, y);
       // 每一格先铺自己的地面（同块之间无缝）
       if (!c.owner) { emptyPlot(B, x, y, X, gy, Z, t, c); continue; }
       var built = c.kind === 'shop';
@@ -986,23 +1283,10 @@
       // 下面的只在锚格画一次：篱笆、旗子、房子、标记、名牌
       var bx = pbox(c), col = parseInt(String(c.ownerFg || '#888888').replace('#', ''), 16) || 0x888888;
       var mine = c.owner === S.me, hw = bx.pw / 2 - 0.045, hd = bx.ph / 2 - 0.045;
-      // 地界：外圈一条主人颜色的色带 + 篱笆桩（块内部不画）
-      box(B, null, bx.X, bx.top, bx.Z - hd, bx.pw - 0.02, 0.03, 0.07, col);
-      box(B, null, bx.X, bx.top, bx.Z + hd, bx.pw - 0.02, 0.03, 0.07, col);
-      box(B, null, bx.X - hw, bx.top, bx.Z, 0.07, 0.03, bx.ph - 0.02, col);
-      box(B, null, bx.X + hw, bx.top, bx.Z, 0.07, 0.03, bx.ph - 0.02, col);
+      // 地界：沿地块外框一圈主人颜色的色带 + 篱笆桩（块内部不画）
       var ph2 = mine ? 0.15 : 0.11;
-      for (var q = 0; q <= bx.pw * 4; q++) {
-        var ox = -hw + q * (2 * hw) / (bx.pw * 4);
-        box(B, null, bx.X + ox, bx.top, bx.Z - hd, 0.035, ph2, 0.035, P.wall);
-        box(B, null, bx.X + ox, bx.top, bx.Z + hd, 0.035, ph2, 0.035, P.wall);
-      }
-      for (q = 1; q < bx.ph * 4; q++) {
-        var oz = -hd + q * (2 * hd) / (bx.ph * 4);
-        box(B, null, bx.X - hw, bx.top, bx.Z + oz, 0.035, ph2, 0.035, P.wall);
-        box(B, null, bx.X + hw, bx.top, bx.Z + oz, 0.035, ph2, 0.035, P.wall);
-      }
-      var fh2 = mine ? 0.7 : 0.48, fx = bx.X - hw + 0.03, fz = bx.Z - hd + 0.03;
+      fenceRing(B, bx, col, ph2, bx.top);
+      var fh2 = mine ? 0.7 : 0.48, fp = bpt(bx, 0, 0, 0.09), fx = fp[0], fz = fp[1];
       cyl(B, null, fx, bx.top, fz, 0.016, fh2, P.wood, 5);
       box(B, null, fx + 0.1, bx.top + fh2 - 0.14, fz, mine ? 0.2 : 0.15, mine ? 0.13 : 0.1, 0.014, col);
       if (built) {
@@ -1038,12 +1322,12 @@
       // 临街空地：浅黄土；地块四角立石墩，一块地竖一块「待售」木牌（大块的牌子大一点）
       plate(B, c, x, y, X, gy, Z, inCore(c.ax != null ? c.ax : x, c.ay != null ? c.ay : y) ? 0xf0e4c4 : 0xdfd2a6, 0.018);
       if (first) {
-        var bx = pbox(c), hw = bx.pw / 2 - 0.1, hd = bx.ph / 2 - 0.1;
-        [[-hw, -hd], [hw, -hd], [-hw, hd], [hw, hd]].forEach(function (p) { box(B, null, bx.X + p[0], bx.top, bx.Z + p[1], 0.07, 0.07, 0.07, P.stoneDark); });
-        var big = (c.n || 1) > 1 ? 1.4 : 1;
-        cyl(B, null, bx.X + hw - 0.1, bx.top, bx.Z + hd - 0.1, 0.015, 0.28 * big, P.wood, 4);
-        box(B, null, bx.X + hw - 0.1, bx.top + 0.2 * big, bx.Z + hd - 0.1, 0.17 * big, 0.11 * big, 0.02, 0xfff7e6);
-        box(B, null, bx.X + hw - 0.1, bx.top + 0.2 * big, bx.Z + hd - 0.089, 0.11 * big, 0.03 * big, 0.005, P.red);
+        var bx = pbox(c);
+        [[0, 0], [1, 0], [1, 1], [0, 1]].forEach(function (p) { var q = bpt(bx, p[0], p[1], 0.12); box(B, null, q[0], bx.top, q[1], 0.07, 0.07, 0.07, P.stoneDark, -bx.ang); });
+        var big = (c.n || 1) > 1 ? 1.4 : 1, sp = bpt(bx, 1, 1, 0.24), sf = { x: sp[0], y: bx.top, z: sp[1], r: -bx.ang };
+        cyl(B, sf, 0, 0, 0, 0.015, 0.28 * big, P.wood, 4);
+        box(B, sf, 0, 0.2 * big, 0, 0.17 * big, 0.11 * big, 0.02, 0xfff7e6);
+        box(B, sf, 0, 0.2 * big, 0.011, 0.11 * big, 0.03 * big, 0.005, P.red);
       }
     } else if (t === 'field') {
       // 田块像卫星图里那样有深有浅：青苗、麦黄、深绿、菜畦，相邻几块成片
@@ -1091,7 +1375,7 @@
   function building(B, c, bx) {
     var r = faceOf(bx.ax, bx.ay, bx.pw, bx.ph);
     var side = Math.abs(Math.sin(r)) > 0.5;      // 朝东西：门面沿 z 方向
-    var f = { x: bx.X, y: bx.top + 0.02, z: bx.Z, r: r, sx: side ? bx.ph : bx.pw, sz: side ? bx.pw : bx.ph };
+    var f = { x: bx.X, y: bx.top + 0.02, z: bx.Z, r: r - (bx.ang || 0), sx: side ? bx.ph : bx.pw, sz: side ? bx.pw : bx.ph };
     var sc = SHOPC[c.shop] || SHOPC.home;
     box(B, f, 0, 0, 0, 0.88, 0.02, 0.88, 0xd9ccb0);
     if (c.shop === 'yard') {
@@ -1248,6 +1532,10 @@
   /* ---------------- 选中框、可收标记 ---------------- */
   function buildSel() {
     var g = new T.Group();
+    S.selMat = new T.MeshBasicMaterial({ color: 0xff6b5b, transparent: true, opacity: 0.95, depthTest: false, side: T.DoubleSide });
+    S.selFill = new T.MeshBasicMaterial({ color: 0xff6b5b, transparent: true, opacity: 0.16, depthTest: false, side: T.DoubleSide });
+    g.visible = false;
+    return g;
     var m = new T.MeshBasicMaterial({ color: 0xff6b5b, transparent: true, opacity: 0.95, depthTest: false });
     var t = 0.06;
     [[0, -0.5, 1 + t, t], [0, 0.5, 1 + t, t], [-0.5, 0, t, 1 + t], [0.5, 0, t, 1 + t]].forEach(function (a) {
@@ -1476,7 +1764,13 @@
       var t = -o.y / d.y;
       pt = { x: o.x + d.x * t, z: o.z + d.z * t };
     }
-    return { x: Math.floor(pt.x + S.W / 2), y: Math.floor(pt.z + S.H / 2) };
+    var px = pt.x + S.W / 2, py = pt.z + S.H / 2, fx = Math.floor(px), fy = Math.floor(py);
+    for (var dy = -1; dy <= 1; dy++) for (var dx = -1; dx <= 1; dx++) {
+      var gx = fx + dx, gy = fy + dy;
+      if (gx < 0 || gy < 0 || gx >= S.W || gy >= S.H) continue;
+      if (inQuad(px, py, cellQ(gx, gy))) return { x: gx, y: gy };
+    }
+    return { x: fx, y: fy };
   }
   function tap(sx, sy) {
     var hit = pickCell(sx, sy);
@@ -1500,24 +1794,35 @@
     S.selX = x; S.selY = y;
     if (x < 0) { S.sel.visible = false; S.dirty = true; return; }
     // 大块地：框住整块
-    var c = cell(x, y);
-    if (c && c.pw && (c.pw > 1 || c.ph > 1)) {
-      var bx = pbox(c);
-      S.sel.scale.set(bx.pw, 1, bx.ph);
-      S.sel.position.set(bx.X, bx.top + 0.08, bx.Z);
-      S.sel.visible = true; S.dirty = true;
-      return;
+    var c = cell(x, y) || {};
+    var bx = pbox(c.pw ? c : { x: x, y: y });
+    if (!c.pw) bx.top = groundY(x, y);
+    selShape([bpt(bx, 0, 0), bpt(bx, 1, 0), bpt(bx, 1, 1), bpt(bx, 0, 1)], bx.top + 0.08);
+  }
+  // 选中框：任意四边形，描边 + 半透明填充
+  function selShape(P4, y) {
+    var g = S.sel;
+    while (g.children.length) { var o = g.children.pop(); o.geometry.dispose(); }
+    var line = [], fill = [];
+    for (var k = 0; k < 4; k++) {
+      var a = P4[k], b = P4[(k + 1) % 4], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz) || 1, nx = -dz / L * 0.035, nz = dx / L * 0.035;
+      line.push(a[0] - nx, y, a[1] - nz, a[0] + nx, y, a[1] + nz, b[0] + nx, y, b[1] + nz, a[0] - nx, y, a[1] - nz, b[0] + nx, y, b[1] + nz, b[0] - nx, y, b[1] - nz);
     }
-    S.sel.scale.set(1, 1, 1);
-    S.sel.position.set(cellX(x), groundY(x, y) + 0.08, cellZ(y));
-    S.sel.visible = true;
+    fill.push(P4[0][0], y - 0.01, P4[0][1], P4[1][0], y - 0.01, P4[1][1], P4[2][0], y - 0.01, P4[2][1], P4[0][0], y - 0.01, P4[0][1], P4[2][0], y - 0.01, P4[2][1], P4[3][0], y - 0.01, P4[3][1]);
+    [[line, S.selMat], [fill, S.selFill]].forEach(function (a) {
+      var gg = new T.BufferGeometry();
+      gg.setAttribute('position', new T.Float32BufferAttribute(a[0], 3));
+      var m = new T.Mesh(gg, a[1]);
+      m.renderOrder = a[1] === S.selMat ? 10 : 9;
+      g.add(m);
+    });
+    g.position.set(0, 0, 0); g.scale.set(1, 1, 1);
+    g.visible = true;
     S.dirty = true;
   }
   function selectLm(lm) {
-    S.sel.scale.set(lm.w, 1, lm.h);
-    S.sel.position.set(cellX(lm.x) + (lm.w - 1) / 2, 0.1, cellZ(lm.y) + (lm.h - 1) / 2);
-    S.sel.visible = true;
-    S.dirty = true;
+    var x0 = cellX(lm.x) - 0.5, z0 = cellZ(lm.y) - 0.5;
+    selShape([[x0, z0], [x0 + lm.w, z0], [x0 + lm.w, z0 + lm.h], [x0, z0 + lm.h]], groundY(lm.x, lm.y) + 0.1);
   }
 
   /* ---------------- 时辰：光照跟着北京时间走 ----------------
@@ -1681,7 +1986,7 @@
           return true;
         });
       }
-      if (S.sel.visible) S.sel.children.forEach(function (m) { m.material.opacity = m.geometry.type === 'PlaneGeometry' ? 0.12 + Math.sin(t * 4) * 0.06 : 0.95; });
+      if (S.sel.visible && S.selFill) S.selFill.opacity = 0.14 + Math.sin(t * 4) * 0.06;
       S.renderer.render(S.scene, S.cam);
       placeLabels();
     }
@@ -1767,6 +2072,8 @@
       S.skew = d.now ? Date.now() - d.now : 0;
       if (!S.built) {
         S.built = true;
+        S.net = null;
+        buildWarp();
         var B = new Batch();
         buildStatic(B);
         S.staticMesh = B.mesh(S.mat);
@@ -1832,13 +2139,14 @@
     },
     // 格子在屏幕上的位置（飘字用）
     screenOf: function (x, y) {
-      _p.set(cellX(x), groundY(x, y) + 0.6, cellZ(y)).project(S.cam);
+      var q = cc(x, y);
+      _p.set(q[0], groundY(x, y) + 0.6, q[1]).project(S.cam);
       return { x: (_p.x + 1) / 2 * S.vw, y: (1 - _p.y) / 2 * S.vh };
     },
     // 操作反馈：一团小方块从地块上蹦出来
     burst: function (x, y, kind) {
       var colors = { gold: [0xf2c94c, 0xffe08a, 0xd9a944], build: [0xd9cfb4, 0xb5a684, 0x4f5961], plant: [0x87ad62, 0x6f9a57, 0xb9946a], buy: [0xff6b5b, 0xf2c94c, 0xffffff] }[kind] || [0xffffff];
-      var g = new T.Group(), X = cellX(x), Y = groundY(x, y) + 0.2, Z = cellZ(y);
+      var q0 = cc(x, y), g = new T.Group(), X = q0[0], Y = groundY(x, y) + 0.2, Z = q0[1];
       for (var i = 0; i < 18; i++) {
         var m = new T.Mesh(geoBox(), new T.MeshLambertMaterial({ color: colors[i % colors.length], transparent: true }));
         m.scale.setScalar(0.06 + Math.random() * 0.05);

@@ -65,6 +65,11 @@
     sell: svg('<circle cx="18" cy="26" r="11" fill="#f2c94c"/><path d="M14 22a7 7 0 0 1 6-3" stroke="#fff6cf" stroke-width="2.4"/><path d="M30 14h12M37 9l5 5-5 5" stroke="#2f9e78" stroke-width="2.6"/><path d="M30 36h12M35 31l-5 5 5 5" stroke="#e0624c" stroke-width="2.6"/>'),
     transfer: svg('<circle cx="16" cy="28" r="10" fill="#f2c94c"/><circle cx="32" cy="20" r="10" fill="#f7d978"/><path d="M26 34h14l-4-4M40 34l-4 4" stroke="#2f9e78" stroke-width="2.4"/>'),
     lock: svg('<rect x="11" y="21" width="26" height="20" rx="4" fill="#d8ccb2"/><path d="M16 21v-5a8 8 0 0 1 16 0v5" /><circle cx="24" cy="30" r="2.5" fill="#4a3420"/>'),
+    barber: svg('<rect x="19" y="8" width="10" height="32" rx="5" fill="#fff"/><path d="M19 14l10-4M19 22l10-4M19 30l10-4M19 38l10-4" stroke="#d23a2e" stroke-width="3"/><path d="M19 18l10-4M19 26l10-4M19 34l10-4" stroke="#2f5fa8" stroke-width="2"/><rect x="19" y="8" width="10" height="32" rx="5"/><rect x="17" y="5" width="14" height="4" rx="2" fill="#bdb6a6"/><rect x="17" y="39" width="14" height="4" rx="2" fill="#bdb6a6"/>'),
+    bus: svg('<rect x="8" y="12" width="32" height="24" rx="5" fill="#f2f0ea"/><rect x="12" y="16" width="24" height="9" rx="2" fill="#8fb0c2"/><path d="M8 29h32" stroke="#3e8f5f" stroke-width="3"/><circle cx="16" cy="38" r="3.5" fill="#4a3420"/><circle cx="32" cy="38" r="3.5" fill="#4a3420"/>'),
+    clinic: svg('<rect x="9" y="12" width="30" height="28" rx="4" fill="#fbfaf6"/><path d="M24 18v14M17 25h14" stroke="#d8382a" stroke-width="5"/>'),
+    school: svg('<path d="M6 20 24 10l18 10-18 10z" fill="#f1e6cf"/><path d="M14 25v9c4 4 16 4 20 0v-9" fill="#d9824a"/><path d="M40 21v10"/>'),
+    flag: svg('<path d="M14 6v36"/><path d="M15 9h20l-5 7 5 7H15z" fill="#d8382a"/>'),
     user: svg('<circle cx="24" cy="17" r="8" fill="#f1dfc0"/><path d="M9 41c1.5-8.5 7.5-13 15-13s13.5 4.5 15 13z" fill="#c2563a"/>')
   };
   window.TOWN_ICONS = I;
