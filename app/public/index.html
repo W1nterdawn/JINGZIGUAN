@@ -593,7 +593,7 @@
   .rank-row:nth-child(1) .rank-no{color:#c1962f}
   .rank-row:nth-child(2) .rank-no{color:#8d9299}
   .rank-row:nth-child(3) .rank-no{color:#b08152}
-  .rank-av{width:24px;height:24px;border-radius:8px;flex:0 0 auto;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600}
+  .rank-av{border-radius:10px!important;flex:0 0 auto}
   .rank-name{flex:1;min-width:0;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .rank-meta{font-size:10px;color:var(--faint);flex:0 0 auto;margin-right:2px}
   .rank-val{font-size:13px;font-weight:650;color:#8a6a25;font-variant-numeric:tabular-nums;flex:0 0 auto}
@@ -2256,7 +2256,7 @@
           var nm = String(r.name || '?');
           return '<div class="rank-row' + (r.id === me ? ' me' : '') + '">'
             + '<span class="rank-no">' + (i + 1) + '</span>'
-            + '<span class="rank-av" style="background:' + (r.fg || '#ddd') + ';color:#fff">' + esc(nm.slice(0, 1)) + '</span>'
+            + avatarHTML(userById(r.id) || { name: nm, bg: r.fg || '#ddd', fg: '#fff' }, 30, 'rank-av')
             + '<span class="rank-name">' + esc(nm) + '</span>'
             + '<span class="rank-meta">' + (r.plots || 0) + ' 块</span>'
             + '<span class="rank-val">' + fmtGold(r.asset) + '</span></div>';

@@ -18,7 +18,7 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, '..')
 Z = 14
-PX = 16                       # 每格多少像素（200 米 / 16 ≈ 12.5 米一像素，和影像原始精度差不多）
+PX = 12                       # 每格多少像素（100 米 / 12 ≈ 8 米一像素，接近影像原始的 10 米精度）
 URL = 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg'
 
 

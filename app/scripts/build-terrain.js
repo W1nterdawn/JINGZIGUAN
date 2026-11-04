@@ -4,18 +4,17 @@
 // 只在改地图范围时手动跑一次：node scripts/build-terrain.js
 // 数据：AWS Terrain Tiles（Terrarium 编码，源自 SRTM 等公开数据），https://registry.opendata.aws/terrain-tiles/
 //
-// 游戏地图一格约 200 米。背景是地图四周各 PAD 格，地图本身仍按 world.js 画，背景只管山和谷。
+// 游戏地图一格 100 米。背景是地图四周各 PAD 格，地图本身仍按 world.js 画，背景只管山和谷。
 
 const https = require('https');
 const zlib = require('zlib');
 const fs = require('fs');
 const path = require('path');
-const world = require('../world');
 
-const Z = 12;
-const PAD = 30;                 // 地图外每边多少格
+const Z = 13;                   // 13 级瓦片约 15 米一像素，够 100 米一格用
+const PAD = 40;                 // 地图外每边多少格（4 公里）
 // 和 scripts/gen-map.py、build-satellite.py 同一套坐标：地图左上角经纬度 + 每格跨度（约 200 米）
-const GEO = { lon0: 110.982, lat0: 33.264, dlon: 0.00216, dlat: 0.0018 };
+const GEO = { lon0: 110.984, lat0: 33.259, dlon: 0.00108, dlat: 0.0009, w: 38, h: 28, cellM: 100 };
 
 function get(url) {
   return new Promise(function (ok, bad) {
@@ -77,7 +76,7 @@ function tileXY(lon, lat) {
 }
 
 (async function () {
-  const W = world.W, H = world.H;
+  const W = GEO.w, H = GEO.h;
   const cols = W + PAD * 2, rows = H + PAD * 2;
   // 第 c 列 / 第 r 行格点（格子的角）的经纬度
   function lonOf(c) { return GEO.lon0 + (c - PAD) * GEO.dlon; }
@@ -119,7 +118,7 @@ function tileXY(lon, lat) {
   let base = Infinity;
   for (let r = PAD; r <= PAD + H; r++) for (let c = PAD; c <= PAD + W; c++) base = Math.min(base, data[r * (cols + 1) + c]);
   const out = {
-    cols: cols, rows: rows, pad: PAD, cellM: 200, base: base, geo: GEO,
+    cols: cols, rows: rows, pad: PAD, cellM: GEO.cellM, base: base, geo: GEO,
     note: '高程（米），AWS Terrain Tiles / SRTM',
     data: data
   };

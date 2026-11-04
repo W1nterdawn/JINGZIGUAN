@@ -25,6 +25,10 @@
     trunk: 0x7a5a3e, hill: 0xa9b787, hill2: 0x93a676, hill3: 0x7f9468, rock: 0xa49d8c,
     cloth: [0xc95a46, 0xd39a3a, 0x5f8f6a, 0x4f7aa0, 0xb56582]
   };
+  // 田块配色：[底色, 垄]
+  var FIELD_TONES = [
+    [0xc3cf8e, 0xa6b46e], [0xd9c983, 0xc2ae5e], [0xaebf7a, 0x8fa35a], [0xcbd59c, 0xb1bf7c], [0xb9c48a, 0x9aa96a]
+  ];
   var CROPC = {
     radish: [0x8fbf5f, 0xf2efe6], tomato: [0x5f9447, 0xd5452f],
     berry: [0x4f8a45, 0xd23a4a], melon: [0x4f8048, 0x3f6b3a]
@@ -115,7 +119,7 @@
     box(B, f, x + w * 0.49, y + rise - 0.02, z, 0.05, 0.1, 0.07, P.ridge);
   }
 
-  var VZ = 1.6;   // 真实高程的夸张倍数，山看起来更有气势
+  var VZ = 1.15;  // 真实高程的夸张倍数（一格 100 米），山看起来更有气势
 
   /* ---------------- 状态 ---------------- */
   var S = {
@@ -230,10 +234,9 @@
       }
     }
     (S.data.cfg.landmarks || []).forEach(function (lm) { landmark(B, lm); });
-    northGate(B);
+    gates(B);
     // 有真实地形就用真实地形做背景，没有就用程序生成的山
     if (!window.JZG_TERRAIN) outskirts(B);
-    else hamlets(B);
   }
 
   /* ---------------- 真实地形背景 ----------------
@@ -509,7 +512,9 @@
   }
 
   function stele(B, lm) {
-    var f = { x: cellX(lm.x) + (lm.w - 1) / 2, y: 0.03, z: cellZ(lm.y) + (lm.h - 1) / 2, r: 0 };
+    var k = Math.min(lm.w, lm.h) / 2;
+    var f = { x: cellX(lm.x) + (lm.w - 1) / 2, y: groundY(lm.x, lm.y), z: cellZ(lm.y) + (lm.h - 1) / 2, r: 0 };
+    if (k < 1) { steleSmall(B, f); return; }
     cyl(B, f, 0, 0, 0, 0.95, 0.06, P.stone, 18);
     cyl(B, f, 0, 0.06, 0, 0.7, 0.05, P.slab3, 18);
     // 三条省界线
@@ -521,6 +526,30 @@
     roof(B, f, 0, 0.73, 0, 0.9, 0.9, 0.24, P.tileDark, 0.12);
     tree(B, f.x - 1.1, 0.03, f.z - 0.2, 0.9, 'round');
     tree(B, f.x + 1.1, 0.03, f.z + 0.3, 0.8, 'round');
+  }
+
+  // 一格大小的界碑亭
+  function steleSmall(B, f) {
+    cyl(B, f, 0, 0, 0, 0.44, 0.05, P.stone, 14);
+    box(B, f, 0, 0.05, 0, 0.16, 0.06, 0.1, P.stoneDark);
+    box(B, f, 0, 0.11, 0, 0.11, 0.36, 0.05, 0x8f8a7c);
+    [[-.24, -.24], [.24, -.24], [-.24, .24], [.24, .24]].forEach(function (p) { cyl(B, f, p[0], 0.05, p[1], 0.02, 0.42, P.red, 6); });
+    roof(B, f, 0, 0.47, 0, 0.66, 0.66, 0.17, P.tileDark, 0.08);
+  }
+
+  // 古街的关门：古街上标了 G 的格子，城门楼横跨街面
+  function gates(B) {
+    for (var y = 0; y < S.H; y++) for (var x = 0; x < S.W; x++) {
+      var c = cell(x, y);
+      if (!c || c.terrain !== 'road' || !c.gate) continue;
+      var ns = isRoad(x, y - 1) || isRoad(x, y + 1);
+      var f = { x: cellX(x), y: 0, z: cellZ(y), r: ns ? 0 : Math.PI / 2 };
+      box(B, f, -0.42, 0, 0, 0.26, 0.5, 0.44, P.stone);
+      box(B, f, 0.42, 0, 0, 0.26, 0.5, 0.44, P.stone);
+      box(B, f, 0, 0.38, 0, 1.1, 0.16, 0.44, P.stone);
+      box(B, f, 0, 0.54, 0, 0.8, 0.26, 0.34, P.red);
+      roof(B, f, 0, 0.8, 0, 1.05, 0.54, 0.22, P.tileDark, 0.1);
+    }
   }
 
   function northGate(B) {
@@ -660,8 +689,14 @@
       [[-.4, -.4], [.4, -.4], [-.4, .4], [.4, .4]].forEach(function (p) { box(B, null, X + p[0], gy, Z + p[1], 0.06, 0.06, 0.06, P.stone); });
       if (hash(x, y) > .8) { ball(B, null, X + 0.2, gy + 0.05, Z - 0.15, 0.07, P.leaf2, 0.7); }
     } else if (t === 'field') {
-      box(B, null, X, gy, Z, 0.92, 0.015, 0.92, P.field);
-      for (var r = 0; r < 4; r++) box(B, null, X, gy + 0.015, Z - 0.33 + r * 0.22, 0.84, 0.035, 0.08, P.furrow);
+      // 田块像卫星图里那样有深有浅：青苗、麦黄、深绿、菜畦，相邻几块成片
+      var tone = FIELD_TONES[Math.floor(hash(Math.floor(x / 2), Math.floor(y / 2)) * FIELD_TONES.length)];
+      var rot = hash(Math.floor(x / 3), Math.floor(y / 3)) > .5;
+      box(B, null, X, gy, Z, 0.92, 0.015, 0.92, tone[0]);
+      for (var r = 0; r < 4; r++) {
+        if (rot) box(B, null, X - 0.33 + r * 0.22, gy + 0.015, Z, 0.08, 0.035, 0.84, tone[1]);
+        else box(B, null, X, gy + 0.015, Z - 0.33 + r * 0.22, 0.84, 0.035, 0.08, tone[1]);
+      }
     } else {
       if (hash(x, y) > .5) ball(B, null, X + (hash(x, y + 2) - .5) * .5, gy + 0.04, Z + (hash(x + 2, y) - .5) * .5, 0.1, P.hill3, 0.6);
       if (hash(y, x) > .6) box(B, null, X - 0.2, gy, Z + 0.2, 0.14, 0.08, 0.1, P.rock);
@@ -861,7 +896,7 @@
     if (S.intro) { S.dist = Math.max(3.2, Math.min(60, S.dist)); return; }
     S.target.x = Math.max(-b.x, Math.min(b.x, S.target.x));
     S.target.z = Math.max(-b.z, Math.min(b.z, S.target.z));
-    S.dist = Math.max(3.2, Math.min(34, S.dist));
+    S.dist = Math.max(3.2, Math.min(56, S.dist));
     S.pitch = Math.max(0.5, Math.min(1.32, S.pitch));
   }
   function placeCam() {
@@ -878,7 +913,7 @@
   function fitDist() {
     // 窄屏：看见大半个镇；宽屏：看见整张图
     var aspect = S.vw / Math.max(1, S.vh);
-    var need = aspect < 0.8 ? 9.5 : 16;
+    var need = aspect < 0.8 ? 11 : 20;
     return need / Math.tan(S.cam.fov * Math.PI / 360) / Math.max(0.9, Math.min(1.6, aspect)) * 0.62;
   }
 
@@ -1108,16 +1143,16 @@
       S.renderer.shadowMap.type = T.PCFSoftShadowMap;
       if (T.SRGBColorSpace) S.renderer.outputColorSpace = T.SRGBColorSpace;
       S.scene = new T.Scene();
-      S.scene.fog = new T.Fog(0xdde5dc, 26, 70);
-      S.cam = new T.PerspectiveCamera(38, 1, 0.1, 160);
+      S.scene.fog = new T.Fog(0xdde5dc, 40, 120);
+      S.cam = new T.PerspectiveCamera(38, 1, 0.1, 260);
       // 光：暖色天光 + 西南方向的太阳，投柔和阴影
       S.scene.add(new T.HemisphereLight(0xfff6e2, 0xa89c7e, 1.1));
       var sun = new T.DirectionalLight(0xfff0d6, 1.35);
-      sun.position.set(-9, 16, 8);
+      sun.position.set(-14, 24, 12);
       sun.castShadow = true;
       sun.shadow.mapSize.set(2048, 2048);
       var sc = sun.shadow.camera;
-      sc.left = -16; sc.right = 16; sc.top = 16; sc.bottom = -16; sc.near = 1; sc.far = 50;
+      sc.left = -24; sc.right = 24; sc.top = 24; sc.bottom = -24; sc.near = 1; sc.far = 80;
       sun.shadow.bias = -0.0008;
       sun.shadow.normalBias = 0.02;
       S.scene.add(sun);
@@ -1148,8 +1183,8 @@
         buildLabels();
         measure();
         S.dist = fitDist();
-        // 默认看江和古街之间：西岸村子、两座桥、三条街都在画面里
-        S.target.set(cellX(12.5), 0, cellZ(9.5));
+        // 默认看古街：江、丹江桥、古街和会馆都在画面里，往西拖就是村子
+        S.target.set(cellX(26), 0, cellZ(12));
         // 先从高空俯瞰，再转到街面视角
         var to = { dist: S.dist, yaw: S.yaw, pitch: S.pitch };
         S.intro = { t0: performance.now(), ms: 1800, from: { dist: to.dist * 2.1, yaw: to.yaw - 0.7, pitch: 1.3 }, to: to };
