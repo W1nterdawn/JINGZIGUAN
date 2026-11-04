@@ -159,10 +159,12 @@ function terrainAt(x, y) {
 // 商铺的地段加成：古街门面生意最好，公路边次之，巷子里略好；住宅不加成
 const SHOP_RATE = { '=': 1.5, G: 1.5, '+': 1.25, '-': 1.1, '#': 1.0, H: 1.0 };
 function shopRate(x, y) { return SHOP_RATE[frontChar(x, y)] || 1; }
+// 日入：房子的基础日入 × 地块格数（大块地盖的房子大）× 商铺的地段加成
 function shopDaily(p, SHOPS) {
   const s = SHOPS[p.shopType];
   if (!s) return 0;
-  return s.kind === 'shop' ? Math.round(s.daily * shopRate(p.x, p.y)) : s.daily;
+  const n = p.size || 1;
+  return Math.round(s.daily * n * (s.kind === 'shop' ? shopRate(p.x, p.y) : 1));
 }
 
 function canBuy(x, y) {
@@ -236,16 +238,98 @@ function plotAt(world, x, y) {
   return world.plots[index(x, y)] || null;
 }
 
+/* ---------------- 地块：几格拼成一块 ----------------
+ * 地图按格存，但买卖按「块」：1x1、1x2、2x1、2x2。world.part[格序号] = 这格所属地块的左上角格序号。
+ * 划分只做一次、存进数据，以后不再变；划分时已经有主人的格子保持一格一块，谁的地都不会被并走。
+ * 一块地的所有格子都记主人，庄稼、房子、名字这些只记在左上角那格（锚格）上。
+ */
+const PARCEL_VERSION = 1;
+function cellHash(x, y) { const h = Math.sin(x * 157.31 + y * 271.97 + 13.7) * 43758.5453; return h - Math.floor(h); }
+function buyClass(x, y) { const t = terrainAt(x, y); return (t === 'lot' || t === 'field' || t === 'hill') ? t : null; }
+function buildParcels(world) {
+  const part = new Array(W * H).fill(-1);
+  (world.plots || []).forEach(function (p, i) { if (p && p.owner && buyClass(p.x, p.y)) part[i] = i; });
+  function free(x, y, cls) {
+    return x >= 0 && y >= 0 && x < W && y < H && part[index(x, y)] < 0 && buyClass(x, y) === cls && !world.plots[index(x, y)].owner;
+  }
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = index(x, y);
+      if (part[i] >= 0) continue;
+      const cls = buyClass(x, y);
+      if (!cls) continue;
+      const r = cellHash(x, y);
+      // 临街门面多是小块；田和坡地常有大块
+      let shapes;
+      if (cls === 'lot') shapes = r < 0.16 ? [[2, 2], [2, 1], [1, 2]] : (r < 0.5 ? (r < 0.33 ? [[2, 1], [1, 2]] : [[1, 2], [2, 1]]) : []);
+      else shapes = r < 0.34 ? [[2, 2], [1, 2], [2, 1]] : (r < 0.72 ? (r < 0.53 ? [[2, 1], [1, 2]] : [[1, 2], [2, 1]]) : []);
+      let pick = [1, 1];
+      for (const sh of shapes) {
+        let ok = true;
+        for (let dy = 0; dy < sh[1] && ok; dy++) for (let dx = 0; dx < sh[0] && ok; dx++) if (!free(x + dx, y + dy, cls)) ok = false;
+        if (ok) { pick = sh; break; }
+      }
+      for (let dy = 0; dy < pick[1]; dy++) for (let dx = 0; dx < pick[0]; dx++) part[index(x + dx, y + dy)] = i;
+    }
+  }
+  return part;
+}
+// 每块地的格子列表（不进存储，按需算一次）
+const CELLS = new WeakMap();
+function parcelCells(world, a) {
+  let m = CELLS.get(world);
+  if (!m || m.part !== world.part) {
+    m = { part: world.part, map: {} };
+    (world.part || []).forEach(function (k, i) { if (k >= 0) (m.map[k] = m.map[k] || []).push(i); });
+    CELLS.set(world, m);
+  }
+  return m.map[a] || [a];
+}
+// 某格所在地块的锚格序号
+function anchorIndex(world, x, y) {
+  const i = index(x, y);
+  const k = world.part ? world.part[i] : -1;
+  return k >= 0 ? k : i;
+}
+function anchorAt(world, x, y) {
+  if (x < 0 || y < 0 || x >= W || y >= H) return null;
+  return world.plots[anchorIndex(world, x, y)] || null;
+}
+// 地块外框：左上角 + 宽高（格）
+function parcelBox(world, a) {
+  const cells = parcelCells(world, a);
+  let x0 = W, y0 = H, x1 = -1, y1 = -1;
+  cells.forEach(function (i) { const x = i % W, y = Math.floor(i / W); x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); });
+  return { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1, n: cells.length };
+}
+// 大块打折：两格九二折，四格八五折
+const PARCEL_DISCOUNT = { 1: 1, 2: 0.92, 3: 0.88, 4: 0.85 };
+function parcelPrice(world, a) {
+  const cells = parcelCells(world, a);
+  let sum = 0;
+  cells.forEach(function (i) { sum += priceAt(i % W, Math.floor(i / W)); });
+  return Math.round(sum * (PARCEL_DISCOUNT[cells.length] || 0.85) / 50) * 50;
+}
+// 整块地过户 / 收回
+function setParcelOwner(world, a, uid) {
+  parcelCells(world, a).forEach(function (i) { world.plots[i].owner = uid; });
+}
+function clearParcel(world, a) {
+  parcelCells(world, a).forEach(function (i) { clearPlot(world.plots[i]); });
+}
+
+// 某人的地（按块算，只返回锚格）
 function plotsOf(world, userId) {
-  return (world.plots || []).filter((p) => p && p.owner === userId);
+  return (world.plots || []).filter((p, i) => p && p.owner === userId && (!world.part || world.part[i] < 0 || world.part[i] === i));
 }
 
 // 从集市向外找一块可用的空地。want='build' 只要临街地，'farm' 优先田、没有再要临街地
 function findFreeSpot(world, want) {
   let best = null;
   let bestD = Infinity;
-  (world.plots || []).forEach(function (p) {
+  (world.plots || []).forEach(function (p, i) {
     if (!p || p.owner) return;
+    if (world.part && world.part[i] >= 0 && parcelCells(world, world.part[i]).length > 1) return;
     const t = terrainAt(p.x, p.y);
     if (want === 'build' ? t !== 'lot' : (t !== 'field' && t !== 'lot')) return;
     let d = Math.hypot(p.x - MARKET_C.x, (p.y - MARKET_C.y) * 0.8);
@@ -329,6 +413,12 @@ function initWorld(db, CROPS, deps) {
     // 全部搬完才清空旧字段；万一地图满了没搬完，老数据还留着
     if (moved === old.length) u.plots = [];
   });
+
+  // 地块划分：没有、尺寸不对或版本变了就重新划（有主人的格子保持一格一块）
+  if (!Array.isArray(world.part) || world.part.length !== W * H || world.partVersion !== PARCEL_VERSION) {
+    world.part = buildParcels(world);
+    world.partVersion = PARCEL_VERSION;
+  }
 
   (db.users || []).forEach(function (u) {
     if (typeof u.hunger !== 'number') u.hunger = HUNGER_MAX;
@@ -415,8 +505,9 @@ function settleHunger(db, u, now, CROPS, deps) {
 function grantStarterPlot(world, userId, now) {
   let best = null;
   let bestD = -1;
-  (world.plots || []).forEach(function (p) {
+  (world.plots || []).forEach(function (p, i) {
     if (!p || p.owner) return;
+    if (world.part && world.part[i] >= 0 && parcelCells(world, world.part[i]).length > 1) return;
     const t = terrainAt(p.x, p.y);
     if (t !== 'field' && t !== 'hill') return;
     const d = Math.hypot(p.x - MARKET_C.x, (p.y - MARKET_C.y) * 0.8);
@@ -435,12 +526,25 @@ function grantStarterPlot(world, userId, now) {
 }
 
 /* ---------------- 视图 ---------------- */
-function plotView(db, p, now, CROPS, SHOPS) {
-  const t = terrainAt(p.x, p.y);
+function plotView(db, cell, now, CROPS, SHOPS) {
+  const world = db.world;
+  const t = terrainAt(cell.x, cell.y);
+  let p = cell, box = null;
+  if (canBuy(cell.x, cell.y) && world.part) {
+    const a = anchorIndex(world, cell.x, cell.y);
+    p = world.plots[a];
+    box = parcelBox(world, a);
+  }
+  const v0 = box ? { pid: index(p.x, p.y), ax: box.x, ay: box.y, pw: box.w, ph: box.h, n: box.n, anchor: p === cell } : {};
+  const out0 = viewOf(db, p, now, CROPS, SHOPS, t, box);
+  out0.x = cell.x; out0.y = cell.y;
+  return Object.assign(out0, v0);
+}
+function viewOf(db, p, now, CROPS, SHOPS, t, box) {
   if (!p.owner) {
     const v = { x: p.x, y: p.y, terrain: t, owner: null, kind: null };
     if (canBuy(p.x, p.y)) {
-      v.price = priceAt(p.x, p.y);
+      v.price = box ? parcelPrice(db.world, index(p.x, p.y)) : priceAt(p.x, p.y);
       v.front = frontOf(p.x, p.y);
       v.shopRate = shopRate(p.x, p.y);
     } else if (t === 'road' || t === 'bridge') {
@@ -486,6 +590,7 @@ function plotView(db, p, now, CROPS, SHOPS) {
 
 module.exports = {
   W, H, GEO, MAP, ROADS, MAP_VERSION, PLACES, MAX_PLOTS, HUNGER_MAX, HUNGER_MEAL, HUNGER_DAY, NEWBIE_DAYS, HUNGER_EAT_COST,
-  riverRow, terrainAt, priceAt, canBuy, canBuild, shopRate, shopDaily, frontOf, roadName, landmarkAt, landmarkList, clearPlot, blankPlots, index, plotAt, plotsOf, findFreeSpot,
+  riverRow, terrainAt, priceAt, canBuy, canBuild, shopRate, shopDaily,
+  PARCEL_DISCOUNT, buildParcels, parcelCells, anchorIndex, anchorAt, parcelBox, parcelPrice, setParcelOwner, clearParcel, frontOf, roadName, landmarkAt, landmarkList, clearPlot, blankPlots, index, plotAt, plotsOf, findFreeSpot,
   grantStarterPlot, initWorld, settleHunger, plotView
 };

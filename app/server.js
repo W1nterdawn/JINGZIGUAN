@@ -63,7 +63,7 @@ const SHOPS = {
   grocery: { name: '杂货铺', cost: 3000, daily: 110, icon: '🏪', kind: 'shop', tone: '#e6d2ab' },
   flower: { name: '花店', cost: 5000, daily: 190, icon: '💐', kind: 'shop', tone: '#ecd0cb' },
   cafe: { name: '咖啡馆', cost: 8000, daily: 320, icon: '☕', kind: 'shop', tone: '#cdb79b' },
-  yard: { name: '四合院', cost: 16000, daily: 560, icon: '🏡', kind: 'house', tone: '#e0d3ba' }
+  yard: { name: '四合院', min: 4, cost: 4000, daily: 140, icon: '🏡', kind: 'house', tone: '#e0d3ba' }
 };
 const SHOP_SETTLE_CAP = 3;   // 最多攒 3 天收益，逼人回来看看
 const MARKET_FEE = 0.05;     // 交易手续费，回收金币抑制通胀
@@ -842,9 +842,9 @@ function townAsset(u) {
   world.plotsOf(db.world, u.id).forEach(function (p) {
     v += Math.round((p.price || 0) * 0.6);
     if (p.kind === 'shop' && SHOPS[p.shopType]) {
-      v += Math.round(SHOPS[p.shopType].cost * 0.5) + (p.pending || 0);
+      v += Math.round(SHOPS[p.shopType].cost * (p.size || 1) * 0.5) + (p.pending || 0);
     } else if (p.crop && CROPS[p.crop]) {
-      v += Math.round(CROPS[p.crop].sell * 0.5);
+      v += Math.round(CROPS[p.crop].sell * (p.size || 1) * 0.5);
     }
   });
   return v;
@@ -1530,7 +1530,7 @@ function api(req, res, url) {
   /* 给自己的地 / 房子起名，最多 8 个字；传空字符串就是去掉名字 */
   if (p === '/api/world/name' && method === 'POST') {
     return withBody(req, res, (body) => {
-      const spot = world.plotAt(db.world, Math.floor(Number(body.x)), Math.floor(Number(body.y)));
+      const spot = world.anchorAt(db.world, Math.floor(Number(body.x)), Math.floor(Number(body.y)));
       if (!spot || spot.owner !== me.id) return json(res, 400, { error: '这块地不是你的' });
       const title = clean(body.name, 8);
       if (title) spot.title = title; else delete spot.title;
@@ -1544,7 +1544,7 @@ function api(req, res, url) {
     return withBody(req, res, (body) => {
       const x = Math.floor(Number(body.x));
       const y = Math.floor(Number(body.y));
-      const spot = world.plotAt(db.world, x, y);
+      const spot = world.anchorAt(db.world, x, y);
       if (!spot) return json(res, 400, { error: '这里没有地' });
       if (spot.owner) {
         const o = db.users.find((u) => u.id === spot.owner);
@@ -1559,13 +1559,17 @@ function api(req, res, url) {
       if (mine.length >= world.MAX_PLOTS) {
         return json(res, 400, { error: '最多 ' + world.MAX_PLOTS + ' 块地，先退一块再买' });
       }
-      const freeFirst = mine.length === 0;
-      const price = freeFirst ? 0 : world.priceAt(x, y);
+      const ai = world.index(spot.x, spot.y);
+      const n = world.parcelCells(db.world, ai).length;
+      // 第一块地只有一格的才免费，大块照价
+      const freeFirst = mine.length === 0 && n === 1;
+      const price = freeFirst ? 0 : world.parcelPrice(db.world, ai);
       if ((me.gold || 0) < price) {
         return json(res, 400, { error: '金币不够，还差 ' + (price - (me.gold || 0)) });
       }
       me.gold -= price;
-      spot.owner = me.id;
+      world.setParcelOwner(db.world, ai, me.id);
+      spot.size = n;
       spot.kind = 'farm';
       spot.crop = null;
       spot.plantedAt = 0;
@@ -1574,7 +1578,7 @@ function api(req, res, url) {
       spot.boughtAt = Date.now();
       townNote(me.name + (freeFirst
         ? ' 领下了第一块地（免费）'
-        : ' 花 ' + price + ' 金币买下 (' + (x + 1) + ',' + (y + 1) + ') 的地'));
+        : ' 花 ' + price + ' 金币买下' + (n > 1 ? '一块 ' + n + ' 格的大' : '一块') + '地'));
       save();
       return json(res, 200, {
         ok: true, msg: freeFirst ? '这块地归你了' : '买下了，花了 ' + price,
@@ -1586,16 +1590,17 @@ function api(req, res, url) {
   /* 种地 */
   if (p === '/api/world/plant' && method === 'POST') {
     return withBody(req, res, (body) => {
-      const spot = world.plotAt(db.world, Math.floor(Number(body.x)), Math.floor(Number(body.y)));
+      const spot = world.anchorAt(db.world, Math.floor(Number(body.x)), Math.floor(Number(body.y)));
       if (!spot || spot.owner !== me.id) return json(res, 400, { error: '这块地不是你的' });
       if (spot.kind === 'shop') return json(res, 400, { error: '这里盖了房子，种不了' });
       if (spot.crop) return json(res, 400, { error: '地里还长着东西' });
       const c = CROPS[String(body.crop || '')];
       if (!c) return json(res, 400, { error: '没有这种作物' });
-      if ((me.gold || 0) < c.seed) {
-        return json(res, 400, { error: '买不起种子，还差 ' + (c.seed - (me.gold || 0)) });
+      const seed = c.seed * (spot.size || 1);
+      if ((me.gold || 0) < seed) {
+        return json(res, 400, { error: '买不起种子，还差 ' + (seed - (me.gold || 0)) });
       }
-      me.gold -= c.seed;
+      me.gold -= seed;
       spot.crop = String(body.crop);
       spot.plantedAt = Date.now();
       spot.readyAt = spot.plantedAt + c.grow;
@@ -1609,7 +1614,7 @@ function api(req, res, url) {
   /* 收菜 */
   if (p === '/api/world/harvest' && method === 'POST') {
     return withBody(req, res, (body) => {
-      const spot = world.plotAt(db.world, Math.floor(Number(body.x)), Math.floor(Number(body.y)));
+      const spot = world.anchorAt(db.world, Math.floor(Number(body.x)), Math.floor(Number(body.y)));
       if (!spot || spot.owner !== me.id) return json(res, 400, { error: '这块地不是你的' });
       if (!spot.crop || !CROPS[spot.crop]) return json(res, 400, { error: '这块地没有庄稼' });
       const c = CROPS[spot.crop];
@@ -1617,13 +1622,14 @@ function api(req, res, url) {
         return json(res, 400, { error: '还没熟，再等 ' + waitText(spot.readyAt - Date.now()) });
       }
       me.bag = me.bag || {};
-      me.bag[spot.crop] = (me.bag[spot.crop] || 0) + 1;
+      const got = spot.size || 1;
+      me.bag[spot.crop] = (me.bag[spot.crop] || 0) + got;
       spot.crop = null;
       spot.plantedAt = 0;
       spot.readyAt = 0;
       save();
       return json(res, 200, {
-        ok: true, msg: '收到 1 个' + c.name, town: worldPayload(me), state: statePayload(me)
+        ok: true, msg: '收到 ' + got + ' 个' + c.name, town: worldPayload(me), state: statePayload(me)
       });
     });
   }
@@ -1631,7 +1637,7 @@ function api(req, res, url) {
   /* 建房 */
   if (p === '/api/world/build' && method === 'POST') {
     return withBody(req, res, (body) => {
-      const spot = world.plotAt(db.world, Math.floor(Number(body.x)), Math.floor(Number(body.y)));
+      const spot = world.anchorAt(db.world, Math.floor(Number(body.x)), Math.floor(Number(body.y)));
       if (!spot || spot.owner !== me.id) return json(res, 400, { error: '这块地不是你的' });
       if (spot.kind === 'shop') return json(res, 400, { error: '这里已经盖了房子' });
       if (spot.crop) return json(res, 400, { error: '先把地里的庄稼收了' });
@@ -1640,10 +1646,13 @@ function api(req, res, url) {
       }
       const s = SHOPS[String(body.shop || '')];
       if (!s) return json(res, 400, { error: '没有这种房子' });
-      if ((me.gold || 0) < s.cost) {
-        return json(res, 400, { error: '金币不够，还差 ' + (s.cost - (me.gold || 0)) });
+      const size = spot.size || 1;
+      if (s.min && size < s.min) return json(res, 400, { error: s.name + '要 ' + s.min + ' 格的大块地' });
+      const cost = s.cost * size;
+      if ((me.gold || 0) < cost) {
+        return json(res, 400, { error: '金币不够，还差 ' + (cost - (me.gold || 0)) });
       }
-      me.gold -= s.cost;
+      me.gold -= cost;
       spot.kind = 'shop';
       spot.shopType = String(body.shop);
       spot.builtAt = Date.now();
@@ -1660,7 +1669,7 @@ function api(req, res, url) {
   /* 收租/收账 */
   if (p === '/api/world/collect' && method === 'POST') {
     return withBody(req, res, (body) => {
-      const spot = world.plotAt(db.world, Math.floor(Number(body.x)), Math.floor(Number(body.y)));
+      const spot = world.anchorAt(db.world, Math.floor(Number(body.x)), Math.floor(Number(body.y)));
       if (!spot || spot.owner !== me.id) return json(res, 400, { error: '这块地不是你的' });
       if (spot.kind !== 'shop') return json(res, 400, { error: '这里没有铺子' });
       settleShop(spot, Date.now());
@@ -1680,11 +1689,11 @@ function api(req, res, url) {
   /* 拆房 / 退地 */
   if (p === '/api/world/demolish' && method === 'POST') {
     return withBody(req, res, (body) => {
-      const spot = world.plotAt(db.world, Math.floor(Number(body.x)), Math.floor(Number(body.y)));
+      const spot = world.anchorAt(db.world, Math.floor(Number(body.x)), Math.floor(Number(body.y)));
       if (!spot || spot.owner !== me.id) return json(res, 400, { error: '这块地不是你的' });
       if (spot.kind === 'shop') {
         const s = SHOPS[spot.shopType] || { cost: 0, name: '房子' };
-        const back = Math.round(s.cost * 0.3);
+        const back = Math.round(s.cost * (spot.size || 1) * 0.3);
         me.gold += back;
         spot.kind = 'farm';
         spot.shopType = null;
@@ -1701,7 +1710,7 @@ function api(req, res, url) {
       if (spot.crop) return json(res, 400, { error: '先把地里的庄稼收了' });
       const back = Math.round((spot.price || 0) * 0.5);
       me.gold += back;
-      world.clearPlot(spot);
+      world.clearParcel(db.world, world.index(spot.x, spot.y));
       townNote(me.name + ' 退了一块地' + (back ? '，拿回 ' + back + ' 金币' : ''));
       save();
       return json(res, 200, {

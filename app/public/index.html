@@ -2132,7 +2132,7 @@
     // 仓库角标：可收的菜 + 待收的账；集市角标：街坊在卖的单
     var me = townMe(), todo = 0;
     (d.plots || []).forEach(function (p) {
-      if (p.owner !== me) return;
+      if (p.owner !== me || p.anchor === false) return;
       if (p.kind === 'shop' ? p.pending : (p.crop && p.ready)) todo++;
     });
     setBadge('mine', todo, true);
@@ -2204,9 +2204,9 @@
     var me = townMe(), cfg = d.cfg || {};
     var land = 0, house = 0, food = 0;
     (d.plots || []).forEach(function (p) {
-      if (p.owner !== me) return;
+      if (p.owner !== me || p.anchor === false) return;
       land += Math.round((p.price || 0) * 0.6);
-      if (p.kind === 'shop' && cfg.shops && cfg.shops[p.shop]) house += Math.round(cfg.shops[p.shop].cost * 0.5) + (p.pending || 0);
+      if (p.kind === 'shop' && cfg.shops && cfg.shops[p.shop]) house += Math.round(cfg.shops[p.shop].cost * (p.n || 1) * 0.5) + (p.pending || 0);
     });
     Object.keys(d.bag || {}).forEach(function (k) {
       var c = (cfg.crops || {})[k];
@@ -2225,7 +2225,7 @@
     var pane = $('pane-mine');
     if (!pane) return;
     var s = d.stats || {};
-    var mine = (d.plots || []).filter(function (p) { return p.owner === townMe(); });
+    var mine = (d.plots || []).filter(function (p) { return p.owner === townMe() && p.anchor !== false; });
 
     var html = assetHTML(d) + '<div class="pane-head"><h3>我的地</h3><span class="ph-hint">'
       + (s.plots || 0) + '/' + (s.limit || 8) + ' 块' + (s.daily ? ' · 日入 ' + s.daily : '') + '</span></div>';
@@ -2425,8 +2425,7 @@
         return '<div class="guide-row">' + tagHTML(r[0], 'lg') + '<div><b>' + r[1] + '</b><span>' + esc(r[2]) + '</span></div></div>';
       }).join('') + '</div>'
       + '<div class="pane-head" style="margin-top:16px"><h3>地图上怎么认</h3></div>' + legendHTML
-      + '<div class="pane-tools"><button data-close>开始逛</button></div>'
-      + '<p class="guide-credit">地图 © OpenStreetMap 贡献者 · 古建筑位置参考高德地图 · 高程 AWS Terrain Tiles</p>';
+      + '<div class="pane-tools"><button data-close>开始逛</button></div>';
   }
 
   // 在小镇里打卡：调的还是原来的打卡接口，打卡页的数据同步更新
@@ -2449,6 +2448,8 @@
   }
 
   /* ---------------- 地图 ---------------- */
+  // 地块大小：一格不提，大块写「2×1」「2×2」
+  function sizeText(p) { return (p.n || 1) > 1 ? p.pw + '×' + p.ph : ''; }
   // 地块位置：临哪条路，不临路就按地形叫
   function placeText(p) {
     if (p.front) return p.front;
@@ -2620,9 +2621,9 @@
       var p = o.p;
       ico = p.shop || p.crop || (p.terrain === 'hill' ? 'hill' : (p.owner ? 'soil' : (p.terrain === 'field' ? 'field' : 'lot')));
       if (!p.owner) {
-        var free = (s.plots || 0) === 0;
+        var free = (s.plots || 0) === 0 && (p.n || 1) === 1;
         var full = (s.plots || 0) >= (s.limit || 8);
-        title = placeText(p) + ' · 空地';
+        title = placeText(p) + (sizeText(p) ? ' · ' + sizeText(p) + ' 大块' : ' · 空地');
         sub = full ? '地满 ' + (s.limit || 8) + ' 块了' : (free ? '第一块免费' : fmtGold(p.price) + ' 金币') + (p.shopRate > 1 ? ' · 开铺子 ×' + p.shopRate : '');
         acts.push([free ? '免费拿' : '买下', 'buy', full || (!free && townData.gold < p.price)]);
       } else if (p.owner !== me) {
@@ -2718,11 +2719,11 @@
   /* ---------------- 买地 ---------------- */
   function openBuyPanel(p) {
     var s = townData.stats || {};
-    var free = (s.plots || 0) === 0;
+    var free = (s.plots || 0) === 0 && (p.n || 1) === 1;
     var price = free ? 0 : p.price;
     var left = (s.limit || 8) - (s.plots || 0);
-    var html = '<h3>' + esc(placeText(p)) + ' · 空地</h3>'
-      + '<p class="sub">能种菜，也能盖房</p>'
+    var html = '<h3>' + esc(placeText(p)) + (sizeText(p) ? ' · ' + sizeText(p) : '') + '</h3>'
+      + '<p class="sub">' + ((p.n || 1) > 1 ? p.n + ' 格大块，比单买便宜，收成和房子都按格数翻倍' : '能种菜，也能盖房') + '</p>'
       + '<div class="kv"><span>地价</span><b>' + (price ? price + ' 金币' : '免费') + '</b></div>'
       + '<div class="kv"><span>你还有</span><b>' + fmtGold(townData.gold) + ' 金币</b></div>'
       + '<div class="kv"><span>地块额度</span><b>' + (s.plots || 0) + '/' + (s.limit || 8) + '</b></div>'
@@ -2752,13 +2753,14 @@
     var gold = townData.gold || 0;
     var html = '<h3>种什么</h3><p class="sub">收成能卖也能吃</p><div class="seed-list">';
 
+    var n = p.n || 1;
     Object.keys(crops).forEach(function (k) {
       var c = crops[k];
-      html += '<button class="seed" data-crop="' + k + '"' + (gold < c.seed ? ' disabled' : '') + '>'
+      html += '<button class="seed" data-crop="' + k + '"' + (gold < c.seed * n ? ' disabled' : '') + '>'
         + tagHTML(k, 'xl')
         + '<b>' + c.name + '</b>'
-        + '<em>种子 ' + c.seed + ' 金币</em>'
-        + '<i>' + fmtSpan(c.grow) + ' · 卖 ' + c.sell + '</i></button>';
+        + '<em>种子 ' + c.seed * n + ' 金币</em>'
+        + '<i>' + fmtSpan(c.grow) + (n > 1 ? ' · 收 ' + n + ' 个' : ' · 卖 ' + c.sell) + '</i></button>';
     });
     html += '</div><button class="ghost" id="toBuild">改成盖房</button>'
       + '<button class="ghost" data-close>取消</button>';
@@ -2844,9 +2846,10 @@
       g.list.forEach(function (k) {
         var s = shops[k];
         if (!s) return;
-        html += '<button class="seed" data-shop="' + k + '"' + (gold < s.cost ? ' disabled' : '') + '>'
+        var n2 = p.n || 1, lack = s.min && n2 < s.min;
+        html += '<button class="seed" data-shop="' + k + '"' + (lack || gold < s.cost * n2 ? ' disabled' : '') + '>'
           + tagHTML(k, 'xl')
-          + '<b>' + s.name + '</b><em>' + s.cost + ' 金币</em><i>日入 ' + (s.kind === 'shop' ? Math.round(s.daily * (p.shopRate || 1)) : s.daily) + '</i></button>';
+          + '<b>' + s.name + '</b><em>' + (lack ? '要 2×2 大块' : s.cost * n2 + ' 金币') + '</em><i>日入 ' + Math.round(s.daily * n2 * (s.kind === 'shop' ? (p.shopRate || 1) : 1)) + '</i></button>';
       });
       html += '</div>';
     });

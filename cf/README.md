@@ -18,6 +18,16 @@
 - 数据已从 11-04 的备份导入；机密 `IMPORT_KEY` 已设置
 - 手动备份一次：`curl -X POST https://jingziguan.vip/__backup -H "x-import-key: 导入密钥"`
 
+## 数据回传 GitHub（可选）
+
+每天备份时顺手把 `data.json` 存到仓库的 `data` 分支（`backups/data/日期.json`），不进 `main`，不会触发正式部署。开启方法：
+
+1. GitHub → Settings → Developer settings → Fine-grained tokens → 新建，只选 `Gnep-AiJ/JINGZIGUAN`，权限 Contents 读写。
+2. Cloudflare → Worker `jingziguan` → 设置 → 变量和机密 → 添加机密 `GITHUB_TOKEN`。
+3. 手动触发一次看看：`curl -X POST https://jingziguan.vip/__backup -H "x-import-key: 导入密钥"`，返回里 `github.ok` 为 true 就好了。
+
+Cloudflare 构建默认对所有分支都跑预览构建；想省掉 `data` 分支的构建，在「构建监视路径」的排除路径里加 `backups/**`。
+
 ## 以后怎么维护
 
 改代码 → 合进 GitHub 的 `main` → Cloudflare 自动部署（连好 GitHub 之后）。

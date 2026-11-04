@@ -67,8 +67,44 @@ export class Town extends DurableObject {
     const old = await bucket.list({ prefix: 'data/' });
     const keys = old.objects.map((o) => o.key).sort();
     while (keys.length > 30) await bucket.delete(keys.shift());
-    console.log('[backup] ' + day + '，新图片 ' + media + ' 张');
-    return { ok: true, day: day, media: media };
+    const gh = await this.backupGitHub(day).catch((e) => ({ ok: false, error: e.message }));
+    console.log('[backup] ' + day + '，新图片 ' + media + ' 张，GitHub ' + (gh.ok ? '已存' : (gh.skipped ? '未配置' : '失败：' + gh.error)));
+    return { ok: true, day: day, media: media, github: gh };
+  }
+
+  // 数据同时存一份到 GitHub：单独的 data 分支（不进 main，不会触发正式部署），backups/data/日期.json
+  // 需要 Worker 机密 GITHUB_TOKEN（GitHub 细粒度令牌，只给这个仓库的 Contents 读写）
+  async backupGitHub(day) {
+    const token = this.env.GITHUB_TOKEN;
+    if (!token) return { ok: false, skipped: true };
+    const repo = this.env.GITHUB_REPO || 'Gnep-AiJ/JINGZIGUAN';
+    const branch = this.env.GITHUB_BRANCH || 'data';
+    const api = 'https://api.github.com/repos/' + repo;
+    const h = { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', 'User-Agent': 'jingziguan-backup', 'Content-Type': 'application/json' };
+    async function gh(method, path, body) {
+      const r = await fetch(api + path, { method: method, headers: h, body: body ? JSON.stringify(body) : undefined });
+      const j = await r.json().catch(() => ({}));
+      return { status: r.status, body: j };
+    }
+    // 没有 data 分支就从 main 拉一个
+    let ref = await gh('GET', '/git/ref/heads/' + branch);
+    if (ref.status === 404) {
+      const main = await gh('GET', '/git/ref/heads/main');
+      if (main.status !== 200) throw new Error('读不到 main：' + main.status);
+      const mk = await gh('POST', '/git/refs', { ref: 'refs/heads/' + branch, sha: main.body.object.sha });
+      if (mk.status !== 201) throw new Error('建分支失败：' + mk.status);
+    } else if (ref.status !== 200) throw new Error('读分支失败：' + ref.status);
+    const path = 'backups/data/' + day + '.json';
+    const cur = await gh('GET', '/contents/' + path + '?ref=' + branch);
+    const body = {
+      message: 'data backup ' + day,
+      content: Buffer.from(fs.readFileSync('/app/data.json')).toString('base64'),
+      branch: branch
+    };
+    if (cur.status === 200 && cur.body.sha) body.sha = cur.body.sha;
+    const put = await gh('PUT', '/contents/' + path, body);
+    if (put.status !== 200 && put.status !== 201) throw new Error('写入失败：' + put.status + ' ' + (put.body.message || ''));
+    return { ok: true, path: path, branch: branch };
   }
 
   // Worker 调用：看 cookie 是谁（视频直传前验身份）
@@ -92,9 +128,22 @@ export class Town extends DurableObject {
     try { return new Uint8Array(fs.readFileSync('/app/' + key)); } catch (e) { return null; }
   }
 
+  // 首页、分享页用的模板：部署后静态资源先更新，这里 30 秒内跟上
+  async refreshPages() {
+    if (Date.now() - (this.pagesAt || 0) < 30000) return;
+    this.pagesAt = Date.now();
+    for (const f of ['index.html', 'manifest.webmanifest']) {
+      try {
+        const r = await this.env.ASSETS.fetch(new Request('https://assets.local/' + f));
+        if (r.ok) fs.__putMemory('/app/public/' + f, new Uint8Array(await r.arrayBuffer()));
+      } catch (e) {}
+    }
+  }
+
   async fetch(request) {
     await this.ready;
     const url = new URL(request.url);
+    if (!url.pathname.startsWith('/api/')) await this.refreshPages();
     // 手动备份一次（要带导入密钥）
     if (url.pathname === '/__backup' && request.method === 'POST') {
       if (!this.env.IMPORT_KEY || request.headers.get('x-import-key') !== this.env.IMPORT_KEY) {

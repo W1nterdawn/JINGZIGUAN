@@ -72,6 +72,7 @@
     if (frame) {
       m.makeRotationY(frame.r || 0);
       m.setPosition(frame.x, frame.y || 0, frame.z);
+      if (frame.sx || frame.sz) m.multiply(new T.Matrix4().makeScale(frame.sx || 1, 1, frame.sz || 1));
     }
     _e.set(0, lr || 0, 0);
     _q.setFromEuler(_e);
@@ -635,7 +636,7 @@
     box(B, f, 0, 0.86, hz, w * 0.42, 0.16, d * 0.26, P.redDark);
     roof(B, f, 0, 1.0, hz, w * 0.56, d * 0.38, 0.24, P.tileDark, 0.12);
     // 院里的树和香炉
-    tree(B, f.x + Math.cos(r) * (-w * 0.3) + Math.sin(r) * (d * 0.28), 0.1, f.z - Math.sin(r) * (-w * 0.3) + Math.cos(r) * (d * 0.28), 0.8, 'round');
+    tree(B, f.x + Math.cos(r) * (-w * 0.3) + Math.sin(r) * (d * 0.28), f.y + 0.08, f.z - Math.sin(r) * (-w * 0.3) + Math.cos(r) * (d * 0.28), 0.8, 'round');
     cyl(B, f, w * 0.22, 0.08, d * 0.25, 0.07, 0.14, 0x6c5d4a, 6);
     return f;
   }
@@ -682,8 +683,8 @@
     box(B, f, 0, 0.19, 0, 0.18, 0.5, 0.07, 0x8f8a7c);
     [[-.32, -.32], [.32, -.32], [-.32, .32], [.32, .32]].forEach(function (p) { cyl(B, f, p[0], 0.11, p[1], 0.03, 0.62, P.red, 6); });
     roof(B, f, 0, 0.73, 0, 0.9, 0.9, 0.24, P.tileDark, 0.12);
-    tree(B, f.x - 1.1, 0.03, f.z - 0.2, 0.9, 'round');
-    tree(B, f.x + 1.1, 0.03, f.z + 0.3, 0.8, 'round');
+    tree(B, f.x - 1.1, f.y, f.z - 0.2, 0.9, 'round');
+    tree(B, f.x + 1.1, f.y, f.z + 0.3, 0.8, 'round');
   }
 
   // 一格大小的界碑亭
@@ -825,6 +826,21 @@
   }
 
   /* ---------------- 玩家地块 ---------------- */
+  // 同一块地的两格之间不留缝，块和块之间留一道缝：inset 只在挨着别的块的那一边
+  function samePid(c, x, y) { var o = cell(x, y); return !!(o && c.pid != null && o.pid === c.pid); }
+  function plate(B, c, x, y, X, gy, Z, color, h) {
+    var l = samePid(c, x - 1, y) ? 0 : 0.04, r = samePid(c, x + 1, y) ? 0 : 0.04;
+    var t = samePid(c, x, y - 1) ? 0 : 0.04, b = samePid(c, x, y + 1) ? 0 : 0.04;
+    box(B, null, X + (l - r) / 2, gy, Z + (t - b) / 2, 1.0 - l - r, h || 0.02, 1.0 - t - b, color);
+  }
+  // 地块外框（世界坐标）：中心、宽、深、最高的地面
+  function pbox(c) {
+    var ax = c.ax != null ? c.ax : c.x, ay = c.ay != null ? c.ay : c.y, pw = c.pw || 1, ph = c.ph || 1;
+    var top = 0;
+    for (var dy = 0; dy < ph; dy++) for (var dx = 0; dx < pw; dx++) top = Math.max(top, groundY(ax + dx, ay + dy));
+    return { ax: ax, ay: ay, pw: pw, ph: ph, X: cellX(ax) + (pw - 1) / 2, Z: cellZ(ay) + (ph - 1) / 2, top: top };
+  }
+
   function buildPlots() {
     var B = new Batch();
     var now = Date.now() - (S.skew || 0);
@@ -837,51 +853,66 @@
       var t = c.terrain;
       if (t !== 'lot' && t !== 'field' && t !== 'hill') continue;
       var X = cellX(x), Z = cellZ(y), gy = groundY(x, y);
-      if (!c.owner) { emptyPlot(B, x, y, X, gy, Z, t); continue; }
-      var col = parseInt(String(c.ownerFg || '#888888').replace('#', ''), 16) || 0x888888;
-      var mine = c.owner === S.me;
-      // 地界：地面一圈主人颜色的色带 + 一圈篱笆桩，远远就看得出是谁家的
-      box(B, null, X, gy, Z - 0.455, 0.98, 0.03, 0.07, col);
-      box(B, null, X, gy, Z + 0.455, 0.98, 0.03, 0.07, col);
-      box(B, null, X - 0.455, gy, Z, 0.07, 0.03, 0.98, col);
-      box(B, null, X + 0.455, gy, Z, 0.07, 0.03, 0.98, col);
-      for (var q = 0; q < 5; q++) {
-        var o = -0.44 + q * 0.22, ph = mine ? 0.15 : 0.11;
-        box(B, null, X + o, gy, Z - 0.455, 0.035, ph, 0.035, P.wall);
-        box(B, null, X + o, gy, Z + 0.455, 0.035, ph, 0.035, P.wall);
-        box(B, null, X - 0.455, gy, Z + o, 0.035, ph, 0.035, P.wall);
-        box(B, null, X + 0.455, gy, Z + o, 0.035, ph, 0.035, P.wall);
+      // 每一格先铺自己的地面（同块之间无缝）
+      if (!c.owner) { emptyPlot(B, x, y, X, gy, Z, t, c); continue; }
+      var built = c.kind === 'shop';
+      plate(B, c, x, y, X, gy, Z, built ? 0xd9ccb0 : P.soil, 0.025);
+      if (!built && c.crop) crop(B, c, X, gy, Z, now, c.anchor !== false);
+      if (c.anchor === false) continue;
+      // 下面的只在锚格画一次：篱笆、旗子、房子、标记、名牌
+      var bx = pbox(c), col = parseInt(String(c.ownerFg || '#888888').replace('#', ''), 16) || 0x888888;
+      var mine = c.owner === S.me, hw = bx.pw / 2 - 0.045, hd = bx.ph / 2 - 0.045;
+      // 地界：外圈一条主人颜色的色带 + 篱笆桩（块内部不画）
+      box(B, null, bx.X, bx.top, bx.Z - hd, bx.pw - 0.02, 0.03, 0.07, col);
+      box(B, null, bx.X, bx.top, bx.Z + hd, bx.pw - 0.02, 0.03, 0.07, col);
+      box(B, null, bx.X - hw, bx.top, bx.Z, 0.07, 0.03, bx.ph - 0.02, col);
+      box(B, null, bx.X + hw, bx.top, bx.Z, 0.07, 0.03, bx.ph - 0.02, col);
+      var ph2 = mine ? 0.15 : 0.11;
+      for (var q = 0; q <= bx.pw * 4; q++) {
+        var ox = -hw + q * (2 * hw) / (bx.pw * 4);
+        box(B, null, bx.X + ox, bx.top, bx.Z - hd, 0.035, ph2, 0.035, P.wall);
+        box(B, null, bx.X + ox, bx.top, bx.Z + hd, 0.035, ph2, 0.035, P.wall);
       }
-      // 角上一面旗：自己的旗更高更大
-      var fh2 = mine ? 0.7 : 0.48;
-      cyl(B, null, X - 0.43, gy, Z - 0.43, 0.016, fh2, P.wood, 5);
-      box(B, null, X - 0.33, gy + fh2 - 0.14, Z - 0.43, mine ? 0.2 : 0.15, mine ? 0.13 : 0.1, 0.014, col);
-      if (c.kind === 'shop' && c.pending) S.markers.push({ x: X, y: gy + 1.15, z: Z, kind: 'coin' });
-      if (c.kind === 'shop') building(B, c, x, y, X, gy, Z);
-      else {
-        // 自家的地：一整块深一点的熟土，空着时不画垄
-        box(B, null, X, gy, Z, 0.86, 0.025, 0.86, P.soil);
-        if (c.crop) crop(B, c, X, gy, Z, now);
+      for (q = 1; q < bx.ph * 4; q++) {
+        var oz = -hd + q * (2 * hd) / (bx.ph * 4);
+        box(B, null, bx.X - hw, bx.top, bx.Z + oz, 0.035, ph2, 0.035, P.wall);
+        box(B, null, bx.X + hw, bx.top, bx.Z + oz, 0.035, ph2, 0.035, P.wall);
       }
-      if (c.home || c.title) homeLabel(c, X, gy, Z);
-      if (mine) minePin(c, x, y, X, gy, Z);
+      var fh2 = mine ? 0.7 : 0.48, fx = bx.X - hw + 0.03, fz = bx.Z - hd + 0.03;
+      cyl(B, null, fx, bx.top, fz, 0.016, fh2, P.wood, 5);
+      box(B, null, fx + 0.1, bx.top + fh2 - 0.14, fz, mine ? 0.2 : 0.15, mine ? 0.13 : 0.1, 0.014, col);
+      if (built) {
+        // 房子按地块大小拉伸：一格是小屋，两格是长屋/两间门脸，四格是大院
+        building(B, c, bx);
+        if (c.pending) S.markers.push({ x: bx.X, y: bx.top + 1.15, z: bx.Z, kind: 'coin' });
+      }
+      if (c.home || c.title) homeLabel(c, bx.X, bx.top, bx.Z);
+      if (mine) minePin(c, c.ax != null ? c.ax : x, c.ay != null ? c.ay : y, bx.X, bx.top, bx.Z);
     }
     return B.mesh(S.mat);
   }
 
-  function emptyPlot(B, x, y, X, gy, Z, t) {
+  function emptyPlot(B, x, y, X, gy, Z, t, c) {
+    c = c || {};
+    var first = c.anchor !== false;
     if (t === 'lot') {
-      // 临街空地：浅黄土、四角石墩，竖一块「待售」木牌
-      box(B, null, X, gy, Z, 0.9, 0.018, 0.9, 0xf0e4c4);
-      [[-.4, -.4], [.4, -.4], [-.4, .4], [.4, .4]].forEach(function (p) { box(B, null, X + p[0], gy, Z + p[1], 0.07, 0.07, 0.07, P.stoneDark); });
-      cyl(B, null, X + 0.3, gy, Z + 0.3, 0.015, 0.28, P.wood, 4);
-      box(B, null, X + 0.3, gy + 0.2, Z + 0.3, 0.17, 0.11, 0.02, 0xfff7e6);
-      box(B, null, X + 0.3, gy + 0.2, Z + 0.311, 0.11, 0.03, 0.005, P.red);
+      // 临街空地：浅黄土；地块四角立石墩，一块地竖一块「待售」木牌（大块的牌子大一点）
+      plate(B, c, x, y, X, gy, Z, 0xf0e4c4, 0.018);
+      if (first) {
+        var bx = pbox(c), hw = bx.pw / 2 - 0.1, hd = bx.ph / 2 - 0.1;
+        [[-hw, -hd], [hw, -hd], [-hw, hd], [hw, hd]].forEach(function (p) { box(B, null, bx.X + p[0], bx.top, bx.Z + p[1], 0.07, 0.07, 0.07, P.stoneDark); });
+        var big = (c.n || 1) > 1 ? 1.4 : 1;
+        cyl(B, null, bx.X + hw - 0.1, bx.top, bx.Z + hd - 0.1, 0.015, 0.28 * big, P.wood, 4);
+        box(B, null, bx.X + hw - 0.1, bx.top + 0.2 * big, bx.Z + hd - 0.1, 0.17 * big, 0.11 * big, 0.02, 0xfff7e6);
+        box(B, null, bx.X + hw - 0.1, bx.top + 0.2 * big, bx.Z + hd - 0.089, 0.11 * big, 0.03 * big, 0.005, P.red);
+      }
     } else if (t === 'field') {
       // 田块像卫星图里那样有深有浅：青苗、麦黄、深绿、菜畦，相邻几块成片
-      var tone = FIELD_TONES[Math.floor(hash(Math.floor(x / 2), Math.floor(y / 2)) * FIELD_TONES.length)];
+      // 一块田一个颜色（按地块算），相邻的块颜色不同
+      var tx = c.ax != null ? c.ax : x, ty = c.ay != null ? c.ay : y;
+      var tone = FIELD_TONES[Math.floor(hash(tx * 1.7, ty * 2.3) * FIELD_TONES.length)];
       // 整块平整的田面，不画垄；只在上面零星点几簇苗，看着像庄稼地又不晃眼
-      box(B, null, X, gy, Z, 0.92, 0.02, 0.92, tone[0]);
+      plate(B, c, x, y, X, gy, Z, tone[0], 0.02);
       for (var r = 0; r < 3; r++) {
         if (hash(x * 3 + r, y * 5) < .55) continue;
         ball(B, null, X + (hash(x + r, y * 2) - .5) * 0.6, gy + 0.03, Z + (hash(x * 2, y + r) - .5) * 0.6, 0.05, tone[1], 0.6);
@@ -892,7 +923,7 @@
     }
   }
 
-  function crop(B, c, X, gy, Z, now) {
+  function crop(B, c, X, gy, Z, now, mark) {
     var cc = CROPC[c.crop] || CROPC.radish;
     var left = Math.max(0, (c.readyAt || 0) - now);
     var pc = left <= 0 ? 1 : Math.max(0.05, 1 - left / (c.grow || 1));
@@ -915,12 +946,13 @@
         if (st === 3) ball(B, null, px, gy + 0.02, pz, 0.035, cc[1]);
       }
     }
-    if (st === 3) S.markers.push({ x: X, y: gy + 0.55, z: Z });
+    if (st === 3 && mark !== false) { var bx = pbox(c); S.markers.push({ x: bx.X, y: bx.top + 0.55, z: bx.Z }); }
   }
 
-  function building(B, c, x, y, X, gy, Z) {
-    var r = faceOf(x, y);
-    var f = { x: X, y: gy + 0.02, z: Z, r: r };
+  function building(B, c, bx) {
+    var r = faceOf(bx.ax, bx.ay, bx.pw, bx.ph);
+    var side = Math.abs(Math.sin(r)) > 0.5;      // 朝东西：门面沿 z 方向
+    var f = { x: bx.X, y: bx.top + 0.02, z: bx.Z, r: r, sx: side ? bx.ph : bx.pw, sz: side ? bx.pw : bx.ph };
     var sc = SHOPC[c.shop] || SHOPC.home;
     box(B, f, 0, 0, 0, 0.88, 0.02, 0.88, 0xd9ccb0);
     if (c.shop === 'yard') {
@@ -1328,6 +1360,15 @@
   function select(x, y) {
     S.selX = x; S.selY = y;
     if (x < 0) { S.sel.visible = false; S.dirty = true; return; }
+    // 大块地：框住整块
+    var c = cell(x, y);
+    if (c && c.pw && (c.pw > 1 || c.ph > 1)) {
+      var bx = pbox(c);
+      S.sel.scale.set(bx.pw, 1, bx.ph);
+      S.sel.position.set(bx.X, bx.top + 0.08, bx.Z);
+      S.sel.visible = true; S.dirty = true;
+      return;
+    }
     S.sel.scale.set(1, 1, 1);
     S.sel.position.set(cellX(x), groundY(x, y) + 0.08, cellZ(y));
     S.sel.visible = true;
