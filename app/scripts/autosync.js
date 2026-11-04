@@ -48,29 +48,44 @@ function start(opts) {
   let lastPush = 0;
   let busy = false;
   let fails = 0;
+  let retry = 0;
 
   console.log('[autosync] 已启动，源码变更后自动推送到 GitHub');
+
+  function sync() {
+    busy = true;
+    const snap = fingerprint();
+    pushSource.run().then(function (r) {
+      last = snap;
+      lastPush = Date.now();
+      fails = 0;
+      retry = 0;
+      if (r && r.ok) {
+        console.log('[autosync] 已同步 ' + r.files + ' 个文件 · ' + String(r.commit).slice(0, 7));
+      }
+    }).catch(function (e) {
+      const msg = String((e && e.message) || '');
+      // 和手动 push-source 撞车了：HEAD 已经往前走，隔几秒拿新 HEAD 再推一次
+      if (/not a fast forward|fast forward/i.test(msg) && retry < 2) {
+        retry++;
+        console.log('[autosync] 与手动推送撞车，' + (4 * retry) + ' 秒后重试');
+        setTimeout(function () { busy = false; sync(); }, 4000 * retry);
+        return;
+      }
+      fails++;
+      retry = 0;
+      console.log('[autosync] 同步失败（第 ' + fails + ' 次）：' + msg);
+    }).then(function () {
+      if (!retry) busy = false;
+    });
+  }
 
   setInterval(function () {
     if (busy) return;
     const now = fingerprint();
     if (now === last) return;
     if (Date.now() - lastPush < MIN_GAP) return;
-
-    busy = true;
-    pushSource.run().then(function (r) {
-      last = now;
-      lastPush = Date.now();
-      fails = 0;
-      if (r && r.ok) {
-        console.log('[autosync] 已同步 ' + r.files + ' 个文件 · ' + String(r.commit).slice(0, 7));
-      }
-    }).catch(function (e) {
-      fails++;
-      console.log('[autosync] 同步失败（第 ' + fails + ' 次）：' + e.message);
-    }).then(function () {
-      busy = false;
-    });
+    sync();
   }, TICK_MS).unref();
 }
 
