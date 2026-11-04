@@ -1107,6 +1107,10 @@
   .tc-bar i{background:linear-gradient(90deg,#8fc27a,#4f9a63)}
   .tc-acts button:disabled{opacity:1;background:#efe7d8;color:#a4937a;box-shadow:none}
 
+  .inv-box{margin:16px 0 18px;padding:18px 12px;border-radius:18px;background:#fbf4e7;border:1px dashed #d9c39b;text-align:center}
+  .inv-box b{display:block;font-size:34px;letter-spacing:8px;font-weight:800;color:#b8432e;font-family:ui-monospace,Menlo,Consolas,monospace}
+  .inv-box span{display:block;margin-top:6px;font-size:12px;color:#8b7b66}
+
   /* 游客：只逛小镇，金币、饱食度、回我的地都不显示，右上角换成登录 */
   .chip.login{display:none;cursor:pointer;border:0;font:inherit;gap:6px;background:#c2563a;color:#fff}
   .chip.login b{color:#fff}
@@ -1503,6 +1507,7 @@
         (claimable.length
           ? '<label class="field"><span>身份</span><select class="sel" id="rgClaim"><option value="">我是新成员</option>' + opts + '</select></label>'
           : '')
+        + (setupInfo && setupInfo.invite ? '<label class="field"><span>邀请码</span><input id="rgInvite" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="找管理员要，6 位" style="letter-spacing:3px;text-transform:uppercase"></label>' : '')
         + '<label class="field"><span>昵称</span><input id="rgName" maxlength="14" placeholder="群里怎么称呼你"></label>'
         + '<label class="field"><span>用户名</span><input id="rgUser" autocomplete="username" placeholder="3-20 位字母或数字"></label>'
         + '<label class="field"><span>密码</span><input id="rgPass" type="password" autocomplete="new-password" placeholder="至少 6 位"></label>'
@@ -1556,11 +1561,13 @@
     if (!claim && !name) return authError('昵称不能为空');
     if (!/^[a-zA-Z0-9_]{3,20}$/.test(u)) return authError('用户名需 3-20 位字母、数字或下划线');
     if (p.length < 6) return authError('密码至少 6 位');
+    var inv = $('rgInvite') ? $('rgInvite').value.trim().toUpperCase() : '';
+    if ($('rgInvite') && inv.length < 6) return authError('要填邀请码，找管理员要');
 
     var btn = $('rgBtn');
     btn.disabled = true;
     authError('');
-    api('/api/auth/register', { username: u, password: p, name: name || undefined, claimId: claim || undefined })
+    api('/api/auth/register', { username: u, password: p, name: name || undefined, claimId: claim || undefined, invite: inv || undefined })
       .then(function (data) {
         applyState(data);
         showApp();
@@ -3491,6 +3498,7 @@
       + '<button class="mi" data-act="password">修改密码<span class="arrow">›</span></button>'
       + (admin ? '<button class="mi" data-act="group">修改店名<span class="arrow">›</span></button>' : '')
       + (admin ? '<button class="mi" data-act="admin">成员管理<span class="arrow">›</span></button>' : '')
+      + (admin ? '<button class="mi" data-act="invite">邀请码<span class="arrow">›</span></button>' : '')
       + (admin ? '<button class="mi" data-act="backup">数据备份<span class="arrow">›</span></button>' : '')
       + '<button class="mi danger" data-act="logout">退出登录<span class="arrow">›</span></button>'
     );
@@ -3503,6 +3511,8 @@
     var g = sheet.querySelector('[data-act="group"]');
     if (g) g.addEventListener('click', openGroupName);
 
+    var iv = sheet.querySelector('[data-act="invite"]');
+    if (iv) iv.addEventListener('click', openInvite);
     var a = sheet.querySelector('[data-act="admin"]');
     if (a) a.addEventListener('click', openAdmin);
 
@@ -3765,6 +3775,42 @@
   }
 
   /* 管理面板 */
+  /* 邀请码：只有管理员看得到。每 24 小时自动换，也可以手动换一个（旧的立刻作废） */
+  var inviteTimer = null;
+  function openInvite() {
+    openModal('<h3>邀请码</h3><p class="sub">新人注册、老成员认领都要填。每 24 小时自动换一次</p>'
+      + '<div class="inv-box"><b id="invCode">······</b><span id="invLeft">加载中…</span></div>'
+      + '<button class="primary" id="invCopy">复制邀请码</button>'
+      + '<button class="ghost" id="invNew">换一个（旧码立刻作废）</button>'
+      + '<button class="ghost" data-close>关闭</button>');
+    var data = null;
+    function show(d) {
+      data = d;
+      $('invCode').textContent = d.code.slice(0, 3) + ' ' + d.code.slice(3);
+      tickLeft();
+    }
+    function tickLeft() {
+      var el = $('invLeft');
+      if (!el || !data) { clearInterval(inviteTimer); return; }
+      var ms = data.expiresAt - Date.now();
+      if (ms <= 0) { clearInterval(inviteTimer); api('/api/admin/invite').then(show); return; }
+      var h = Math.floor(ms / 3600000), m = Math.floor(ms % 3600000 / 60000);
+      el.textContent = (h ? h + ' 小时 ' : '') + m + ' 分钟后自动换';
+    }
+    clearInterval(inviteTimer);
+    inviteTimer = setInterval(tickLeft, 30000);
+    api('/api/admin/invite').then(show).catch(function (e) { $('invLeft').textContent = e.message; });
+    $('invCopy').addEventListener('click', function () {
+      if (!data) return;
+      var txt = data.code;
+      (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(function () { toast('已复制：' + txt); }, function () { toast('邀请码：' + txt); });
+    });
+    $('invNew').addEventListener('click', function () {
+      if (!confirm('换一个新码？已经发出去的旧码会立刻失效。')) return;
+      api('/api/admin/invite', {}).then(function (d) { show(d); toast('已换新码'); }).catch(function (e) { toast(e.message); });
+    });
+  }
+
   function openAdmin() {
     openModal('<h3>成员管理</h3><div id="adminList" style="margin-top:14px"><div class="empty-row">加载中…</div></div>'
       + '<button class="primary" id="addUser" style="margin-top:18px">新建账号</button>'

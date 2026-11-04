@@ -240,6 +240,30 @@ def tidy_roads(lines, street, W, H):
     return join_dangling(res, street, W, H)
 
 
+# 平浪宫：330 省道到这里被古街截成南北两段、两头都并到古街上，路口很乱。
+# 改成「工」字：省道从平浪宫东边绕过去连成一条，和古街各走各的；两条路之间用一条小巷接上。
+GONG_BYPASS = [[31.76, 16.24], [32.9, 17.0], [33.6, 18.4], [33.6, 20.3], [33.12, 23.44]]
+GONG_LANE = {'name': '平浪巷', 'pts': [[31.22, 19.75], [33.6, 19.75]]}
+
+
+def gong_shape(tidy):
+    near = lambda p, q: math.hypot(p[0] - q[0], p[1] - q[1]) < 0.3
+    north = [i for i, l in enumerate(tidy) if near(l[0], (31.17, 18.46)) or near(l[-1], (31.17, 18.46))]
+    south = [i for i, l in enumerate(tidy) if near(l[0], (31.25, 19.16)) or near(l[-1], (31.25, 19.16))]
+    if not north or not south:
+        return tidy, []
+    n, so = tidy[north[0]], tidy[south[0]]
+    if near(n[0], (31.17, 18.46)):
+        n = n[::-1]                       # 北段：从北往南
+    if not near(so[0], (31.25, 19.16)):
+        so = so[::-1]                     # 南段：从北往南
+    keep_n = [p for p in n if p[1] < GONG_BYPASS[0][1] - 0.05]
+    keep_s = [p for p in so if p[1] > GONG_BYPASS[-1][1] + 0.05]
+    merged = keep_n + [tuple(p) for p in GONG_BYPASS] + keep_s
+    out = [l for i, l in enumerate(tidy) if i not in (north[0], south[0])] + [merged]
+    return out, [GONG_LANE]
+
+
 def dehairpin(pts, deg=110):
     # 100 米一格看不清盘山路的急弯：拐角超过 110° 的点去掉，留下顺的走向
     pts = list(pts)
@@ -365,12 +389,15 @@ def main(paths):
     global WET
     WET = lambda x, y: 0 <= int(y) < H and 0 <= int(x) < W and g[int(y)][int(x)] == '~'
     tidy = tidy_roads(main_roads, street, W, H)
+    tidy, lanes = gong_shape(tidy)
     for r in range(H):
         for c in range(W):
             if g[r][c] != '.':
                 continue
             if any(line_dist(c + .5, r + .5, l) < 0.5 for l in tidy):
                 g[r][c] = '+'
+            elif any(line_dist(c + .5, r + .5, l['pts']) < 0.45 for l in lanes):
+                g[r][c] = '-'
     # 5. 山：比江面高 40 米是坡地，高 100 米以上是山
     for r in range(H):
         for c in range(W):
@@ -456,6 +483,8 @@ def main(paths):
     for l in tidy:
         nm = road_name(l)
         print("  { kind: 'main', %spts: %s }," % (("name: '%s', " % nm) if nm else '', fmt(l)))
+    for l in lanes:
+        print("  { kind: 'lane', name: '%s', pts: %s }," % (l['name'], fmt(l['pts'])))
     print('];\n')
     print('const PLACES = [')
     for nid, (lo, la, tags) in nodes.items():

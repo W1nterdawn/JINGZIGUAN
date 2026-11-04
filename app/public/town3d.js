@@ -454,8 +454,13 @@
     return roadCorner(i, j) * (1 - u) * (1 - v) + roadCorner(i + 1, j) * u * (1 - v) +
       roadCorner(i, j + 1) * (1 - u) * v + roadCorner(i + 1, j + 1) * u * v;
   }
-  function baseH(cx, cy) { var h = roadCellH(Math.floor(cx), Math.floor(cy)); return h == null ? 0 : h; }
-  function isWet(cx, cy) { var t = terr(Math.floor(cx), Math.floor(cy)); return t === 'water' || t === 'bridge'; }
+  function baseH(cx, cy) {
+    var t = terr(Math.floor(cx), Math.floor(cy));
+    if (t === 'water') return -0.12;          // 堤脚落到水面
+    var h = roadCellH(Math.floor(cx), Math.floor(cy)); return h == null ? 0 : h;
+  }
+  // 只有桥那几格算过江（画栏杆、桥墩）；路贴着江边走、压到一点水面的，画成堤
+  function isWet(cx, cy) { return terr(Math.floor(cx), Math.floor(cy)) === 'bridge'; }
   function segNear(px, py, a, b) {
     var dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy || 1;
     var u = Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / L));
@@ -502,25 +507,39 @@
   // 路面上一点的世界坐标：每个顶点各自按高度场取高，相邻、相交的路自然贴合
   function rv(x, y, lift) { return [wx(x), roadH(x, y) + lift, wz(y)]; }
   // 沿折线铺一条带子：w 宽、lift 离地高度、off 横向偏移；colorAt(i) 给每一段上色（返回 null 跳过）
+  // 沿中线平移出一条边：弯道内侧平移出来的点会往回走（这就是折叠、扇形疙瘩的来源），
+  // 往回走的点并到上一个点上，弯里那一侧就收成一个尖，不会翻过去
+  function offsetLine(P2, o) {
+    var out = [], last = null;
+    for (var i = 0; i < P2.length; i++) {
+      var p = P2[i], q = [p.x + p.nx * o, p.y + p.ny * o];
+      if (last && i > 0) {
+        var tx = P2[i].x - P2[i - 1].x, ty = P2[i].y - P2[i - 1].y;
+        if ((q[0] - last[0]) * tx + (q[1] - last[1]) * ty <= 0) q = last;
+      }
+      out.push(q); last = q;
+    }
+    return out;
+  }
   function strip(B, P2, w, lift, colorAt, off) {
     off = off || 0;
+    var L1 = offsetLine(P2, off - w / 2), L2 = offsetLine(P2, off + w / 2);
     for (var i = 0; i < P2.length - 1; i++) {
       var a = P2[i], b = P2[i + 1];
       var c = colorAt(i, a, b);
       if (c == null) continue;
-      var o1 = off - w / 2, o2 = off + w / 2;
-      quad(B,
-        rv(a.x + a.nx * o1, a.y + a.ny * o1, lift), rv(a.x + a.nx * o2, a.y + a.ny * o2, lift),
-        rv(b.x + b.nx * o2, b.y + b.ny * o2, lift), rv(b.x + b.nx * o1, b.y + b.ny * o1, lift), c);
+      quad(B, rv(L1[i][0], L1[i][1], lift), rv(L2[i][0], L2[i][1], lift), rv(L2[i + 1][0], L2[i + 1][1], lift), rv(L1[i + 1][0], L1[i + 1][1], lift), c);
     }
   }
   // 路两边的路基：路面边往下到那一格的地面，路比地高时不悬空
   function skirt(B, P2, w, lift, color, skip) {
     [-w / 2, w / 2].forEach(function (o) {
+      var OL = offsetLine(P2, o);
       for (var i = 0; i < P2.length - 1; i++) {
         var a = P2[i], b = P2[i + 1];
         if (a.wet || b.wet || (skip && skip(i, o))) continue;
-        var ax = a.x + a.nx * o, ay = a.y + a.ny * o, bx = b.x + b.nx * o, by = b.y + b.ny * o;
+        var ax = OL[i][0], ay = OL[i][1], bx = OL[i + 1][0], by = OL[i + 1][1];
+        if (ax === bx && ay === by) continue;
         var at = roadH(ax, ay) + lift, bt = roadH(bx, by) + lift, ab = baseH(ax, ay) - 0.05, bb = baseH(bx, by) - 0.05;
         if (at - ab < 0.1 && bt - bb < 0.1) continue;
         var A = [wx(ax), at, wz(ay)], Bt = [wx(bx), bt, wz(by)], Bb = [wx(bx), bb, wz(by)], Ab = [wx(ax), ab, wz(ay)];
@@ -555,6 +574,28 @@
     }
     return pts;
   }
+  // 整条路一起顺：先按 0.2 格加密，再反复做「每点往前后两点的中点挪一半」（两头不动）。
+  // 不到一格的小折、小抖会被抹平，长的走向基本不变；比逐个拐角倒圆稳，短线段上也不会拐出急弯
+  function smoothLine(pts) {
+    if (pts.length < 3) return pts;
+    var d = [];
+    for (var i = 0; i < pts.length - 1; i++) {
+      var a = pts[i], b = pts[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(L / 0.2));
+      for (var k = 0; k < n; k++) d.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]);
+    }
+    d.push(pts[pts.length - 1].slice());
+    for (var it = 0; it < 45; it++) {
+      var nd = [d[0]];
+      for (i = 1; i < d.length - 1; i++) nd.push([d[i][0] * 0.5 + (d[i - 1][0] + d[i + 1][0]) * 0.25, d[i][1] * 0.5 + (d[i - 1][1] + d[i + 1][1]) * 0.25]);
+      nd.push(d[d.length - 1]);
+      d = nd;
+    }
+    // 抽稀回原来大概的点数，后面 resample 会再按 0.2 取
+    var out = [d[0]];
+    for (i = 1; i < d.length - 1; i++) if (Math.hypot(d[i][0] - out[out.length - 1][0], d[i][1] - out[out.length - 1][1]) >= 0.25) out.push(d[i]);
+    out.push(d[d.length - 1]);
+    return out;
+  }
   // 拐角倒圆：切点离拐点 R·tan(θ/2)，但不超过两边线段的 45%
   function fillet(pts, R) {
     if (pts.length < 3) return pts;
@@ -579,7 +620,7 @@
     out.push(pts[pts.length - 1]);
     return out;
   }
-  var ROADW = { old: 0.62, main: 0.74 };
+  var ROADW = { old: 0.62, main: 0.74, lane: 0.42 };
 
   /* ---------------- 土地变形 ----------------
    * 玩法还是一格一格的，画出来的土地不再方方正正：
@@ -591,6 +632,14 @@
     for (var a = -1; a <= 0; a++) for (var b = -1; b <= 0; b++) {
       var t = terr(i + a, j + b);
       if (!t || t === 'water' || t === 'bridge' || t === 'dock' || t === 'bank' || t === 'landmark' || t === 'mountain' || t === 'far') return true;
+    }
+    return false;
+  }
+  // 格子角附近（两圈以内）有坡、山、地标、江岸
+  function nearFeature(i, j) {
+    for (var a = -2; a <= 1; a++) for (var b = -2; b <= 1; b++) {
+      var t = terr(i + a, j + b);
+      if (t === 'hill' || t === 'mountain' || t === 'landmark' || t === 'bank' || t === 'water') return true;
     }
     return false;
   }
@@ -617,23 +666,36 @@
           var nx = n.p[0] + dx * td, ny = n.p[1] + dy * td;
           var o = nearestRoad(nx, ny, n.k);
           if (!o || o.d > o.rd.w / 2 + 0.05) { x = nx; y = ny; }
-        } else if (!n || n.d > 1.25) {
-          x = i + (hash(i * 1.3, j * 0.7) - 0.5) * 0.26;
-          y = j + (hash(i * 0.9, j * 1.7) - 0.5) * 0.26;
+        } else if ((n && n.d < 2.3) || nearFeature(i, j)) {
+          // 路边第二排、山脚、建筑旁边：随地势歪一点；大片田里保持方正
+          x = i + (hash(i * 1.3, j * 0.7) - 0.5) * 0.3;
+          y = j + (hash(i * 0.9, j * 1.7) - 0.5) * 0.3;
         }
       }
       L[k] = [x, y];
     }
     // 挪完以后哪一格被挤得太扁、翻过去了，就把它的角挪回原位
+    // 四个拐弯同一个方向才是凸的；扭成蝴蝶结的格子底下会露出江面
+    function convex(q) {
+      var sg = 0;
+      for (var m = 0; m < 4; m++) {
+        var a = q[m], b = q[(m + 1) % 4], c = q[(m + 2) % 4];
+        var cr = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+        if (Math.abs(cr) < 1e-6) continue;
+        if (!sg) sg = cr > 0 ? 1 : -1; else if ((cr > 0 ? 1 : -1) !== sg) return false;
+      }
+      return true;
+    }
     function area(q) { var s = 0; for (var m = 0; m < 4; m++) { var a = q[m], b = q[(m + 1) % 4]; s += a[0] * b[1] - b[0] * a[1]; } return s / 2; }
-    for (var pass = 0; pass < 3; pass++) {
+    for (var pass = 0; pass < 6; pass++) {
       var bad = false;
       for (j = 0; j < H; j++) for (i = 0; i < W; i++) {
         var ks = [j * C + i, j * C + i + 1, (j + 1) * C + i + 1, (j + 1) * C + i];
         var q = ks.map(function (kk) { return L[kk]; });
         var ar = area(q), t = terr(i, j);
-        if (ar < 0.35 && t !== 'road') { ks.forEach(function (kk) { L[kk] = O[kk].slice(); }); bad = true; }
-        else if (ar < 0.05) { ks.forEach(function (kk) { L[kk] = O[kk].slice(); }); bad = true; }
+        if ((ar < 0.35 && t !== 'road') || ar < 0.12 || !convex(q)) {
+          ks.forEach(function (kk) { if (L[kk][0] !== O[kk][0] || L[kk][1] !== O[kk][1]) { L[kk] = O[kk].slice(); bad = true; } });
+        }
       }
       if (!bad) break;
     }
@@ -730,7 +792,7 @@
     }
     // 平滑：先去掉来回折的点（拐角大于 100°），再把每个拐角换成半径不小于 0.9 格的圆弧。
     // 路面、白线、路沿都是从中线往两边平移出来的，拐得太急就会自己交叉、折出疙瘩
-    roads.forEach(function (rd) { rd.pts = fillet(dehairpin(rd.pts), 0.9); });
+    roads.forEach(function (rd) { rd.pts = smoothLine(dehairpin(rd.pts)); });
     return (S.net = roads);
   }
   function buildRoads(B) {
@@ -763,14 +825,20 @@
     }
     roads.forEach(function (rd, ri) {
       var old = rd.kind === 'old', P2 = rd.P2, w = rd.w;
-      var lift = old ? 0.036 : 0.03 + ri * 0.0008;      // 古街压在公路上面；公路之间也错开一点，免得闪
+      var lane = rd.kind === 'lane';
+      var lift = old ? 0.036 : (lane ? 0.026 : 0.03 + ri * 0.0008);      // 古街压在公路上面，小巷垫在两头的路下面；公路之间也错开一点，免得闪
       var inJ = P2.map(function (p) { return !!onOther(ri, p.x, p.y, 0.02); });
       var edgeIn = function (i, o) {
         var a = P2[i], b = P2[i + 1];
         return !!(onOther(ri, a.x + a.nx * o, a.y + a.ny * o, 0.04) || onOther(ri, b.x + b.nx * o, b.y + b.ny * o, 0.04));
       };
       skirt(B, P2, w, lift, old ? P.stoneDark : P.loessSide, edgeIn);
-      if (old) {
+      if (lane) {
+        // 青石小巷：窄，石板深浅交替，两边矮路沿，不挂灯笼
+        strip(B, P2, w, lift, function (i) { return [P.slab2, P.slab3, P.slab][(i * 5 + 1) % 3]; }, 0);
+        strip(B, P2, 0.04, lift + 0.01, function (i) { return edgeIn(i, -w / 2) ? null : P.curb; }, -w / 2);
+        strip(B, P2, 0.04, lift + 0.01, function (i) { return edgeIn(i, w / 2) ? null : P.curb; }, w / 2);
+      } else if (old) {
         // 古街伸进公路的那一截不画：公路路面完整，古街到路边为止
         var cut = function (i) { return inJ[i] && inJ[i + 1]; };
         strip(B, P2, w, lift, function (i) { return cut(i) ? null : [P.slab, P.slab2, P.slab3][(i * 7 + 3) % 3]; }, 0);
@@ -941,7 +1009,7 @@
     // 牌坊：立在临古街那一边，面朝街
     var fr = faceOf(lm.x, lm.y, lm.w, lm.h);
     var half = (fr === 0 || fr === Math.PI) ? lm.h / 2 : lm.w / 2;
-    var pf = { x: f.x + Math.sin(fr) * (half - 0.05), y: f.y, z: f.z + Math.cos(fr) * (half - 0.05), r: fr };
+    var pf = { x: f.x + Math.sin(fr) * (half - 0.3), y: f.y, z: f.z + Math.cos(fr) * (half - 0.3), r: fr };
     [-0.6, -0.2, 0.2, 0.6].forEach(function (px) { box(B, pf, px, 0, 0, 0.08, px * px > .1 ? 0.62 : 0.8, 0.08, P.red); });
     box(B, pf, 0, 0.62, 0, 1.4, 0.08, 0.1, P.redDark);
     roof(B, pf, 0, 0.8, 0, 0.7, 0.22, 0.12, P.tileDark, 0.06);
@@ -1323,8 +1391,13 @@
       plate(B, c, x, y, X, gy, Z, inCore(c.ax != null ? c.ax : x, c.ay != null ? c.ay : y) ? 0xf0e4c4 : 0xdfd2a6, 0.018);
       if (first) {
         var bx = pbox(c);
-        [[0, 0], [1, 0], [1, 1], [0, 1]].forEach(function (p) { var q = bpt(bx, p[0], p[1], 0.12); box(B, null, q[0], bx.top, q[1], 0.07, 0.07, 0.07, P.stoneDark, -bx.ang); });
-        var big = (c.n || 1) > 1 ? 1.4 : 1, sp = bpt(bx, 1, 1, 0.24), sf = { x: sp[0], y: bx.top, z: sp[1], r: -bx.ang };
+        var far = null, fd = -1;
+        [[0, 0], [1, 0], [1, 1], [0, 1]].forEach(function (p) {
+          var q = bpt(bx, p[0], p[1], 0.12), n = nearestRoad(q[0] + S.W / 2, q[1] + S.H / 2), d = n ? n.d - n.rd.w / 2 : 9;
+          if (d > 0.08) box(B, null, q[0], bx.top, q[1], 0.07, 0.07, 0.07, P.stoneDark, -bx.ang);
+          if (d > fd) { fd = d; far = p; }
+        });
+        var big = (c.n || 1) > 1 ? 1.4 : 1, sp = bpt(bx, far[0], far[1], 0.26), sf = { x: sp[0], y: bx.top, z: sp[1], r: -bx.ang };
         cyl(B, sf, 0, 0, 0, 0.015, 0.28 * big, P.wood, 4);
         box(B, sf, 0, 0.2 * big, 0, 0.17 * big, 0.11 * big, 0.02, 0xfff7e6);
         box(B, sf, 0, 0.2 * big, 0.011, 0.11 * big, 0.03 * big, 0.005, P.red);
