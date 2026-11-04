@@ -46,3 +46,7 @@ SITE_ORIGIN = "https://jingziguan.vip"
 
 [observability]
 enabled = true
+
+# 部署版本：Town 发现自己比入口旧（刚部署完还在跑旧代码）就自己重启
+[version_metadata]
+binding = "VERSION"

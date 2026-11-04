@@ -10,6 +10,32 @@ const MEDIA = { avatar: 'avatars', cover: 'covers', img: 'uploads', video: 'vide
 const MAX_VIDEO = 60 * 1024 * 1024;
 
 function town(env) { return env.TOWN.get(env.TOWN.idFromName('jingziguan')); }
+// 刚部署完，Town 可能还是旧实例（旧代码没有新加的方法）。带上本版本的部署时间去敲一下，
+// 旧实例看到比自己新就退出；再调一次就是新代码了
+function verHeaders(env, h) {
+  const out = new Headers(h || undefined);
+  if (env.VERSION && env.VERSION.timestamp) out.set('x-worker-ts', env.VERSION.timestamp);
+  return out;
+}
+async function kick(env) {
+  try { await town(env).fetch(new Request('https://town.local/api/health', { headers: verHeaders(env) })); } catch (e) {}
+}
+async function rpc(env, fn) {
+  try { return await fn(town(env)); } catch (e) {
+    // 只有「旧实例没这个方法 / 实例刚重启」才重试，别的错误照常抛出去
+    if (!/not implement|abort|新版本|reset|connection lost|Durable Object/i.test(String(e && e.message))) throw e;
+    await kick(env);
+    return fn(town(env));
+  }
+}
+async function toTown(request, env) {
+  const req = new Request(request, { headers: verHeaders(env, request.headers) });
+  try { return await town(env).fetch(req); } catch (e) {
+    // 旧实例刚退出：读请求重试一次；写请求的内容已经发出去了，让页面重试
+    if (request.method === 'GET' || request.method === 'HEAD') return town(env).fetch(new Request(request, { headers: verHeaders(env, request.headers) }));
+    return json(503, { error: '小镇刚更新，请再试一次' });
+  }
+}
 function json(code, obj) {
   return new Response(JSON.stringify(obj), { status: code, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
 }
@@ -34,7 +60,7 @@ async function serveMedia(request, env, ctx, kind, name) {
   if (!obj && !isVideo) {
     // 老图片还没进 R2：从 Town 拿，补进去。刚部署完旧实例还没换新代码时，退回让 Town 自己发
     let buf;
-    try { buf = await town(env).media(key); } catch (e) { return town(env).fetch(request); }
+    try { buf = await rpc(env, (t) => t.media(key)); } catch (e) { return toTown(request, env); }
     if (!buf) return new Response('not found', { status: 404 });
     if (env.MEDIA) ctx.waitUntil(env.MEDIA.put(key, buf, { httpMetadata: { contentType: typeOf(name) } }));
     const res = new Response(buf, { headers: headers });
@@ -57,7 +83,7 @@ async function serveMedia(request, env, ctx, kind, name) {
 // 视频直传：验身份 -> 原样存进 R2 -> 在 Town 登记。不转码，手机拍的 mp4 / mov 直接播
 async function uploadVideo(request, env) {
   let me;
-  try { me = await town(env).who(request.headers.get('cookie') || ''); } catch (e) { return json(503, { error: '小镇刚更新，过一分钟再传' }); }
+  try { me = await rpc(env, (t) => t.who(request.headers.get('cookie') || '')); } catch (e) { return json(503, { error: '小镇刚更新，过一分钟再传' }); }
   if (!me) return json(401, { error: '请先登录' });
   if (me.muted) return json(403, { error: '你正在禁言中，暂时不能发视频' });
   const len = Number(request.headers.get('content-length') || 0);
@@ -67,18 +93,18 @@ async function uploadVideo(request, env) {
   const hex = Array.from(crypto.getRandomValues(new Uint8Array(8))).map((b) => b.toString(16).padStart(2, '0')).join('');
   const id = 'v_' + hex;
   await env.MEDIA.put('videos/' + id + '.mp4', request.body, { httpMetadata: { contentType: request.headers.get('content-type') || 'video/mp4' } });
-  await town(env).videoAdd(id, me.id, len);
+  await rpc(env, (t) => t.videoAdd(id, me.id, len));
   return json(200, { ok: true, id: id, needPoster: true });
 }
 
 // 视频封面：手机浏览器截第一帧传上来
 async function uploadPoster(request, env, id) {
   let me;
-  try { me = await town(env).who(request.headers.get('cookie') || ''); } catch (e) { return json(503, { error: '小镇刚更新，过一分钟再传' }); }
+  try { me = await rpc(env, (t) => t.who(request.headers.get('cookie') || '')); } catch (e) { return json(503, { error: '小镇刚更新，过一分钟再传' }); }
   if (!me) return json(401, { error: '请先登录' });
   const len = Number(request.headers.get('content-length') || 0);
   if (!len || len > 2 * 1024 * 1024) return json(400, { error: '封面太大' });
-  if (!(await town(env).videoPoster(id, me.id))) return json(404, { error: '视频不在了，请重新上传' });
+  if (!(await rpc(env, (t) => t.videoPoster(id, me.id)))) return json(404, { error: '视频不在了，请重新上传' });
   await env.MEDIA.put('videos/' + id + '.jpg', request.body, { httpMetadata: { contentType: 'image/jpeg' } });
   return json(200, { ok: true });
 }
@@ -113,7 +139,7 @@ async function exportData(request, env) {
   const key = request.headers.get('x-import-key');
   const ok = (env.IMPORT_KEY && key === env.IMPORT_KEY) || (auth && await githubOk(auth).catch(() => false));
   if (!ok) return new Response('forbidden', { status: 403 });
-  return json(200, await town(env).exportData());
+  return json(200, await rpc(env, (t) => t.exportData()));
 }
 
 export default {
@@ -130,10 +156,10 @@ export default {
       const r = await env.ASSETS.fetch(request);
       if (r.status !== 404) return r;
     }
-    return town(env).fetch(request);
+    return toTown(request, env);
   },
   // 定时备份：叫 Town 把数据写到 R2
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(town(env).backup());
+    ctx.waitUntil(rpc(env, (t) => t.backup()));
   }
 };

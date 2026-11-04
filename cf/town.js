@@ -94,6 +94,10 @@ export class Town extends DurableObject {
   }
 
   async fetch(request) {
+    // 入口比自己新（刚部署完，这个实例还是旧代码）：自己退出，下一个请求会用新代码起来
+    const ts = request.headers.get('x-worker-ts');
+    const mine = this.env.VERSION && this.env.VERSION.timestamp;
+    if (ts && mine && Date.parse(ts) > Date.parse(mine)) this.ctx.abort('新版本已部署');
     await this.ready;
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/api/')) await this.refreshPages();

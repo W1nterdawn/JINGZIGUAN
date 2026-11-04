@@ -8,7 +8,7 @@
 | `http.createServer` | `cf/shim-http.js` 把请求转成 Node 风格的 req/res |
 | 网页文件 `app/public/` | Workers 静态资源直接发 |
 | ffmpeg 转码视频 | 没有 ffmpeg，**视频上传先关掉**（发图片、文字照常） |
-| 自动推源码、GitHub 数据备份 | 不跑；改成每天北京时间 04:17 备份到 R2（`jingziguan-backup`：`data/日期.json` 留 30 天，图片在 `media/`） |
+| 自动推源码、GitHub 数据备份 | 不推源码；每天北京时间 04:17 备份到 R2（`jingziguan-backup`：`data/日期.json` 留 30 天），04:30 GitHub 工作流再备份到 `data` 分支 |
 
 整站一个实例、请求串行处理，和原来一台机器一个 Node 进程一样。
 
@@ -18,15 +18,19 @@
 - 数据已从 11-04 的备份导入；机密 `IMPORT_KEY` 已设置
 - 手动备份一次：`curl -X POST https://jingziguan.vip/__backup -H "x-import-key: 导入密钥"`
 
-## 数据回传 GitHub（可选）
+## 数据回传 GitHub
 
-每天备份时顺手把 `data.json` 存到仓库的 `data` 分支（`backups/data/日期.json`），不进 `main`，不会触发正式部署。开启方法：
+GitHub 工作流「数据备份」（`.github/workflows/data-backup.yml`）每天北京时间 04:30 从 `https://jingziguan.vip/__export` 取数据，
+写进仓库的 `data` 分支（`latest.json`、`backups/data/日期.json` 留 60 天、`media/` 图片）。不进 `main`，不触发部署。
 
-1. GitHub → Settings → Developer settings → Fine-grained tokens → 新建，只选 `Gnep-AiJ/JINGZIGUAN`，权限 Contents 读写。
-2. Cloudflare → Worker `jingziguan` → 设置 → 变量和机密 → 添加机密 `GITHUB_TOKEN`。
-3. 手动触发一次看看：`curl -X POST https://jingziguan.vip/__backup -H "x-import-key: 导入密钥"`，返回里 `github.ok` 为 true 就好了。
+- 不用配任何密钥：工作流用 GitHub 自带的身份令牌（OIDC），线上用 GitHub 公钥验证是这个仓库才给数据。
+- 本地拿数据：`cd app && node scripts/pull-data.js`。
+- 想马上备份一次：GitHub → Actions → 数据备份 → Run workflow。
+- Cloudflare 构建只需要 `main`：Worker → 设置 → 构建 → 关掉「非生产分支构建」，`data` 分支就不会跑预览构建。
 
-Cloudflare 构建默认对所有分支都跑预览构建；想省掉 `data` 分支的构建，在「构建监视路径」的排除路径里加 `backups/**`。
+## 部署后旧实例
+
+每次部署后，Town 可能还在跑旧代码。入口会把本次部署的时间带给 Town，Town 发现自己更旧就自动重启，不用手动处理。
 
 ## 以后怎么维护
 
@@ -39,7 +43,7 @@ Cloudflare 构建默认对所有分支都跑预览构建；想省掉 `data` 分�
    根目录留空，构建命令留空，部署命令用默认的 `npx wrangler deploy`（会读仓库根目录的 `wrangler.toml`）。
    以后往这个分支推代码，Cloudflare 自动重新部署。
 2. **设导入密钥**：Worker → 设置 → 变量和机密 → 添加机密 `IMPORT_KEY`，值随便一串长随机字符。
-3. **导入数据**：主站先开维护模式停写，导出最新数据（或解压 `backups/salon-日期.zip`），然后：
+3. **导入数据**：主站先开维护模式停写，导出最新数据（或用 `data` 分支里的 `latest.json`），然后：
    ```bash
    IMPORT_KEY=刚才那串 node cf/import.js ./数据目录 https://jingziguan.你的子域.workers.dev
    ```

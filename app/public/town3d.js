@@ -447,19 +447,52 @@
       for (var k = 0; k < n; k++) out.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]);
     }
     out.push(pts[pts.length - 1]);
-    var hs = out.map(function (p) { return roadGround(p[0], p[1]); });
-    // 高度做两遍滑动平均，台阶变成坡
+    var nn = out.map(function (p, i) {
+      var a = out[Math.max(0, i - 1)], b = out[Math.min(out.length - 1, i + 1)];
+      var dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
+      return [-dy / L, dx / L];
+    });
+    // 每点取路面整个宽度下最高的地（台地边上路不会陷进去），也记下最低的（下面补路基）
+    var lo = [];
+    var hs = out.map(function (p, i) {
+      var m = -1e9, l = 1e9;
+      [-0.45, 0, 0.45].forEach(function (o) {
+        var g = roadGround(p[0] + nn[i][0] * o, p[1] + nn[i][1] * o);
+        m = Math.max(m, g); l = Math.min(l, g);
+      });
+      lo.push(l);
+      return m;
+    });
+    // 先取附近最高、再滑动平均：台阶变成坡，坡面始终不低于脚下的地
+    var mx = hs.map(function (h, i) { var m = h; for (var d = -3; d <= 3; d++) { var j = i + d; if (j >= 0 && j < hs.length) m = Math.max(m, hs[j]); } return m; });
+    hs = mx;
     for (var pass = 0; pass < 2; pass++) {
       hs = hs.map(function (h, i) {
         var s = 0, c = 0;
         for (var d = -3; d <= 3; d++) { var j = i + d; if (j >= 0 && j < hs.length) { s += hs[j]; c++; } }
-        return isWet(out[i][0], out[i][1]) ? Math.max(h, s / c) : s / c;
+        return Math.max(h * 0.5 + s / c * 0.5, s / c);
       });
     }
     return out.map(function (p, i) {
-      var a = out[Math.max(0, i - 1)], b = out[Math.min(out.length - 1, i + 1)];
-      var dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
-      return { x: p[0], y: p[1], h: hs[i], nx: -dy / L, ny: dx / L, wet: isWet(p[0], p[1]) };
+      return { x: p[0], y: p[1], h: hs[i], lo: Math.min(lo[i], hs[i]), nx: nn[i][0], ny: nn[i][1], wet: isWet(p[0], p[1]) };
+    });
+  }
+  // 路两边的路基：从路面边往下到脚下的地，路高出地面时不悬空
+  function skirt(B, P2, w, lift, color) {
+    [-w / 2, w / 2].forEach(function (o) {
+      for (var i = 0; i < P2.length - 1; i++) {
+        var a = P2[i], b = P2[i + 1];
+        if (a.wet || b.wet || (a.h - a.lo < 0.02 && b.h - b.lo < 0.02)) continue;
+        var ax = wx(a.x + a.nx * o), az = wz(a.y + a.ny * o), bx = wx(b.x + b.nx * o), bz = wz(b.y + b.ny * o);
+        var g = new T.BufferGeometry();
+        var v = [ax, a.h + lift, az, bx, b.h + lift, bz, bx, b.lo - 0.05, bz, ax, a.h + lift, az, bx, b.lo - 0.05, bz, ax, a.lo - 0.05, az];
+        // 两面都画，免得从另一边看是空的
+        v = v.concat([ax, a.h + lift, az, bx, b.lo - 0.05, bz, bx, b.h + lift, bz, ax, a.h + lift, az, ax, a.lo - 0.05, az, bx, b.lo - 0.05, bz]);
+        g.setAttribute('position', new T.Float32BufferAttribute(v, 3));
+        g.computeVertexNormals();
+        B.add(g, new T.Matrix4(), color);
+        g.dispose();
+      }
     });
   }
   var _qa = new T.Vector3(), _qb = new T.Vector3(), _qc = new T.Vector3();
@@ -499,6 +532,7 @@
       var old = rd.kind === 'old';
       var P2 = resample(rd.pts, 0.2);
       var w = old ? 0.62 : 0.74;
+      skirt(B, P2, w + (old ? 0.06 : 0), old ? 0.05 : 0.03, old ? P.stoneDark : P.loessSide);
       if (old) {
         // 石板：沿路每段深浅交替，横向两排错缝
         strip(B, P2, w, 0.035, function (i) { return [P.slab, P.slab2, P.slab3][(i * 7 + 3) % 3]; }, 0);
@@ -786,22 +820,39 @@
     a.needsUpdate = true;
   }
 
-  // 丹江的中线：每一行取最宽那段水面的中点（S 形的江也能顺着走）
+  // 丹江的中线：从北边进镇那段水开始，一行一行接着找离上一行最近的那段水面（支流、河汊不跟），再顺一下
   function riverPath() {
-    var c = [];
+    var c = [], prev = null;
     for (var y = 0; y < S.H; y++) {
-      var best = null, run = null;
+      var runs = [], run = null;
       for (var x = 0; x <= S.W; x++) {
         var t = x < S.W ? terr(x, y) : '';
-        var wet = t === 'water' || t === 'bridge';
-        if (wet) { if (!run) run = [x, x]; else run[1] = x; }
-        else if (run) { if (!best || run[1] - run[0] > best[1] - best[0]) best = run; run = null; }
+        var wet = t === 'water' || t === 'bridge' || t === 'dock';
+        if (wet && t !== 'dock') { if (!run) run = [x, x]; else run[1] = x; }
+        else if (run) { runs.push(run); run = null; }
       }
-      c.push(best ? { x: (best[0] + best[1] + 1) / 2, w: best[1] - best[0] + 1 } : null);
+      var best = null, bd = 1e9, ref = prev ? prev.x : S.W * 0.6;
+      runs.forEach(function (r) {
+        var m = (r[0] + r[1] + 1) / 2, d = Math.abs(m - ref) - (prev ? 0 : (r[1] - r[0]) * 0.5);
+        if (d < bd) { bd = d; best = r; }
+      });
+      if (best && prev && bd > 3) best = null;           // 离得太远就不是同一条江
+      var v = best ? { x: (best[0] + best[1] + 1) / 2, w: best[1] - best[0] + 1, lo: best[0], hi: best[1] + 1 } : null;
+      c.push(v); if (v) prev = v;
     }
-    // 没水的行（不会有）用上一行补上
-    for (var i = 0; i < c.length; i++) if (!c[i]) c[i] = c[i - 1] || { x: S.W / 2, w: 1 };
-    return c;
+    for (var i = 0; i < c.length; i++) if (!c[i]) c[i] = c[i - 1] || c.find(function (q) { return q; }) || { x: S.W / 2, w: 1, lo: S.W / 2 - .5, hi: S.W / 2 + .5 };
+    // 中线顺一下，再夹回这一行的水面里，免得转弯时切过岸
+    return c.map(function (q, i) {
+      var a = c[Math.max(0, i - 1)], b = c[Math.min(c.length - 1, i + 1)];
+      var x = (a.x + q.x * 2 + b.x) / 4;
+      x = Math.max(q.lo + 0.3, Math.min(q.hi - 0.3, x));
+      return { x: x, w: q.w, lo: q.lo, hi: q.hi };
+    });
+  }
+  // 船所在那一格是不是水（不是就藏起来）
+  function wetAt(fx, fy) {
+    var t = terr(Math.floor(fx), Math.floor(fy));
+    return t === 'water' || t === 'bridge' || t === 'dock';
   }
   function riverAt(path, fy) {
     var i = Math.max(0, Math.min(path.length - 1, Math.floor(fy))), j = Math.min(path.length - 1, i + 1), u = fy - Math.floor(fy);
@@ -892,12 +943,27 @@
     return B.mesh(S.mat);
   }
 
+  // 镇上（古街两边三格内）的空地是铺过的浅黄土；村里路边的空地颜色压一压，和田连成片，不花
+  function inCore(x, y) {
+    var old = (S.data.cfg.roads || []).filter(function (r) { return r.kind === 'old'; });
+    if (!old.length) return true;
+    var px = x + 0.5, py = y + 0.5, best = 1e9;
+    old.forEach(function (r) {
+      for (var i = 1; i < r.pts.length; i++) {
+        var a = r.pts[i - 1], b = r.pts[i], dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy || 1;
+        var u = Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / L));
+        best = Math.min(best, Math.hypot(px - a[0] - dx * u, py - a[1] - dy * u));
+      }
+    });
+    return best < 3.2;
+  }
+
   function emptyPlot(B, x, y, X, gy, Z, t, c) {
     c = c || {};
     var first = c.anchor !== false;
     if (t === 'lot') {
       // 临街空地：浅黄土；地块四角立石墩，一块地竖一块「待售」木牌（大块的牌子大一点）
-      plate(B, c, x, y, X, gy, Z, 0xf0e4c4, 0.018);
+      plate(B, c, x, y, X, gy, Z, inCore(c.ax != null ? c.ax : x, c.ay != null ? c.ay : y) ? 0xf0e4c4 : 0xdfd2a6, 0.018);
       if (first) {
         var bx = pbox(c), hw = bx.pw / 2 - 0.1, hd = bx.ph / 2 - 0.1;
         [[-hw, -hd], [hw, -hd], [-hw, hd], [hw, hd]].forEach(function (p) { box(B, null, bx.X + p[0], bx.top, bx.Z + p[1], 0.07, 0.07, 0.07, P.stoneDark); });
@@ -1505,7 +1571,9 @@
         b.rotation.y = Math.atan2(r2.x - r.x, 0.3);
         // 快到两头时缩小消失，免得一下跳回去
         var e = Math.min(fy, S.H - 1 - fy);
-        b.scale.setScalar(Math.max(0.01, Math.min(1, e / 1.2)));
+        var ok = wetAt(r.x + lane - 0.15, fy) && wetAt(r.x + lane + 0.15, fy) && wetAt(r.x + lane, fy + 0.4) && wetAt(r.x + lane, Math.max(0, fy - 0.4));
+        d.vis = Math.max(0, Math.min(1, (d.vis == null ? 1 : d.vis) + (ok ? 0.08 : -0.2)));
+        b.scale.setScalar(Math.max(0.01, Math.min(1, e / 1.2) * d.vis));
       });
       if (S.birds && S.birds.visible) S.birds.children.forEach(function (b) {
         var d = b.userData, a = t * d.sp + d.ph;

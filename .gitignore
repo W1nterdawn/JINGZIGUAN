@@ -2,7 +2,7 @@
 .wrangler/
 .dev.vars
 node_modules/
-# 业务数据和密钥永远不进仓库（数据快照走 backups/*.zip）
+# 业务数据和密钥永远不进仓库（数据每天备份到 data 分支）
 app/data.json
 app/backup-config.json
 app/site-config.json
@@ -12,3 +12,6 @@ app/covers/
 app/uploads/
 app/videos/
 app/logs/
+# 旧的打包快照（现在数据在 data 分支，代码就是 main 本身）
+/backups/
+/code/

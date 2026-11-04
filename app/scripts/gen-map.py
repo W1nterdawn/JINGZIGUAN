@@ -116,6 +116,161 @@ def line_dist(px, py, pts):
     return min(seg_dist(px, py, pts[i], pts[i + 1]) for i in range(len(pts) - 1)) if len(pts) > 1 else 1e9
 
 
+def fmt(pts):
+    return '[' + ','.join('[%.2f,%.2f]' % (x, y) for x, y in pts) + ']'
+
+
+def simplify(pts, tol):
+    # Douglas-Peucker：去掉几乎在一条直线上的点
+    if len(pts) < 3:
+        return pts
+    a, b = pts[0], pts[-1]
+    dmax, k = 0, 0
+    for i in range(1, len(pts) - 1):
+        d = seg_dist(pts[i][0], pts[i][1], a, b)
+        if d > dmax:
+            dmax, k = d, i
+    if dmax <= tol:
+        return [a, b]
+    return simplify(pts[:k + 1], tol)[:-1] + simplify(pts[k:], tol)
+
+
+def clip_box(pts, W, H, m=0.3):
+    # 裁到地图范围内，出界的部分断开（不往地图外的山里画）
+    out, cur = [], []
+    for p in pts:
+        if -m <= p[0] <= W + m and -m <= p[1] <= H + m:
+            cur.append(p)
+        else:
+            if len(cur) >= 2:
+                out.append(cur)
+            cur = []
+    if len(cur) >= 2:
+        out.append(cur)
+    return out
+
+
+def length(pts):
+    return sum(math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]) for i in range(len(pts) - 1))
+
+
+def densify(pts, step=0.25):
+    out = []
+    for i in range(len(pts) - 1):
+        a, b = pts[i], pts[i + 1]
+        n = max(1, int(math.ceil(math.hypot(b[0] - a[0], b[1] - a[1]) / step)))
+        for k in range(n):
+            out.append((a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n))
+    out.append(pts[-1])
+    return out
+
+
+def tidy_roads(lines, street, W, H):
+    # 1. 裁到地图里、加密成等距点
+    pieces = []
+    for l in lines:
+        for c in clip_box(l, W, H):
+            pieces.append(densify(c))
+    # 2. 长的先放；后来的点要是落在已经放好的路上（0.4 格内），就剪掉那一段 -> 不会两条路叠在一起
+    pieces.sort(key=length, reverse=True)
+    kept = [densify(street)]
+    out = []
+    for pc in pieces:
+        cur = []
+        for p in pc:
+            near = any(line_dist(p[0], p[1], k) < 0.4 for k in kept)
+            if near:
+                if len(cur) >= 2:
+                    out.append(cur)
+                cur = []
+            else:
+                cur.append(p)
+        if len(cur) >= 2:
+            out.append(cur)
+        kept.extend(o for o in out if o not in kept)
+    # 3. 太短的碎段不要；端点离别的路不到 0.9 格就吸附过去，路口接上
+    def edge(p):
+        return min(p[0], p[1], W - p[0], H - p[1])
+    # 地图角上贴边的小碎段（一头在边上、又不长）不要；连桥、连古街的短段留着
+    out = [o for o in out if length(o) >= 1.5 and not (length(o) < 3.5 and min(edge(o[0]), edge(o[-1])) < 0.8)]
+    allr = [densify(street)] + out
+
+    def snap(p, self_i):
+        best, bd = None, 0.9
+        for j, r in enumerate(allr):
+            if j == self_i + 1:
+                continue
+            for q in r:
+                d = math.hypot(q[0] - p[0], q[1] - p[1])
+                if d < bd:
+                    bd, best = d, q
+        return best
+    res = []
+    for i, o in enumerate(out):
+        o = list(o)
+        a = snap(o[0], i)
+        b = snap(o[-1], i)
+        if a:
+            o.insert(0, a)
+        if b:
+            o.append(b)
+        res.append(dehairpin(simplify(o, 0.3)))
+    # 4. 悬空的路头（不在图边、也没接上别的路）：两个这样的路头离得不远、中间不过江，就连起来
+    return join_dangling(res, street, W, H)
+
+
+def dehairpin(pts, deg=110):
+    # 100 米一格看不清盘山路的急弯：拐角超过 110° 的点去掉，留下顺的走向
+    pts = list(pts)
+    changed = True
+    while changed and len(pts) > 2:
+        changed = False
+        for i in range(1, len(pts) - 1):
+            a, b, c = pts[i - 1], pts[i], pts[i + 1]
+            u = (b[0] - a[0], b[1] - a[1]); v = (c[0] - b[0], c[1] - b[1])
+            nu, nv = math.hypot(*u), math.hypot(*v)
+            if nu < 1e-6 or nv < 1e-6 or (u[0] * v[0] + u[1] * v[1]) / (nu * nv) < math.cos(math.radians(deg)):
+                del pts[i]
+                changed = True
+                break
+    return pts
+
+
+WET = None
+
+
+def join_dangling(res, street, W, H):
+    allr = [densify(street)] + [densify(r) for r in res]
+
+    def loose(p, i):
+        if min(p[0], p[1], W - p[0], H - p[1]) < 0.8:
+            return False
+        return not any(line_dist(p[0], p[1], r) < 0.9 for j, r in enumerate(allr) if j != i + 1)
+    ends = []
+    for i, r in enumerate(res):
+        for k in (0, -1):
+            if loose(r[k], i):
+                ends.append((i, k))
+    used = set()
+    for a in range(len(ends)):
+        for b in range(a + 1, len(ends)):
+            (i, ki), (j, kj) = ends[a], ends[b]
+            if i == j or i in used or j in used:
+                continue
+            p, q = res[i][ki], res[j][kj]
+            if math.hypot(p[0] - q[0], p[1] - q[1]) > 9:
+                continue
+            if WET and any(WET(x, y) for x, y in densify([p, q], 0.3)):
+                continue
+            ri = res[i] if ki == -1 else res[i][::-1]
+            rj = res[j] if kj == 0 else res[j][::-1]
+            res[i] = ri + rj
+            res[j] = None
+            used.update((i, j))
+    # 连起来以后再顺一遍：单条路里拐角超过 80° 的折点不要（路口在两条路之间，不受影响）
+    return [dehairpin(simplify(r, 0.3), 80) for r in res if r]
+
+
 def load_dem():
     f = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'public', 'terrain.js')
     if not os.path.exists(f):
@@ -185,12 +340,15 @@ def main(paths):
             if g[r][c] == '.' and line_dist(c + .5, r + .5, street) < 0.55:
                 g[r][c] = '='
                 on_street.add((c, r))
-    # 4. 省道（泰安街 / S330）和村道
+    # 4. 主路（泰安街 / 白寺路）：按整理过的路（去重、合并、裁边）标路格
+    global WET
+    WET = lambda x, y: 0 <= int(y) < H and 0 <= int(x) < W and g[int(y)][int(x)] == '~'
+    tidy = tidy_roads(main_roads, street, W, H)
     for r in range(H):
         for c in range(W):
             if g[r][c] != '.':
                 continue
-            if any(line_dist(c + .5, r + .5, l) < 0.5 for l in main_roads):
+            if any(line_dist(c + .5, r + .5, l) < 0.5 for l in tidy):
                 g[r][c] = '+'
     # 5. 山：比江面高 40 米是坡地，高 100 米以上是山
     for r in range(H):
@@ -253,19 +411,11 @@ def main(paths):
                 break
 
     print("const MAP = [\n" + ',\n'.join("  '" + ''.join(row) + "'" for row in g) + "\n];\n")
-    def clip(pts, m=3):
-        out = [p for p in pts if -m <= p[0] <= W + m and -m <= p[1] <= H + m]
-        return out
-
-    def fmt(pts):
-        return '[' + ','.join('[%.2f,%.2f]' % (x, y) for x, y in pts) + ']'
-    print('// 道路中心线（格子坐标）：古街按高德古建筑连线，主路和桥来自 OSM')
+    print('// 道路中心线（格子坐标）：古街按高德古建筑连线，主路和桥来自 OSM（去重、合并、路口吸附、裁到地图内）')
     print('const ROADS = [')
     print("  { kind: 'old', name: '古街', pts: %s }," % fmt(street))
-    for l in main_roads:
-        c = clip(l)
-        if len(c) >= 2:
-            print("  { kind: 'main', pts: %s }," % fmt(c))
+    for l in tidy:
+        print("  { kind: 'main', pts: %s }," % fmt(l))
     print('];\n')
     print('const PLACES = [')
     for nid, (lo, la, tags) in nodes.items():
