@@ -2206,6 +2206,7 @@ function api(req, res, url) {
 
 /* ---------------- 静态文件 ---------------- */
 const MIME = {
+  '.mp3': 'audio/mpeg',
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -2251,6 +2252,20 @@ function serveStatic(req, res, url) {
   if (!filePath.startsWith(PUBLIC_DIR)) {
     res.writeHead(403);
     return res.end('forbidden');
+  }
+  // 本地调试放背景音乐：mp3 支持 Range（拖动、接下一首前跳到结尾都要）
+  if (/^\/music\/[a-z0-9-]+\.mp3$/.test(p)) {
+    return fs.readFile(filePath, (err, buf) => {
+      if (err) { res.writeHead(404); return res.end('not found'); }
+      const m = /bytes=(\d*)-(\d*)/.exec(String(req.headers.range || ''));
+      const head = { 'Content-Type': 'audio/mpeg', 'Accept-Ranges': 'bytes', 'Cache-Control': 'public, max-age=86400' };
+      if (!m) { head['Content-Length'] = buf.length; res.writeHead(200, head); return res.end(buf); }
+      const start = m[1] ? +m[1] : buf.length - (+m[2]), end = m[1] && m[2] ? Math.min(+m[2], buf.length - 1) : buf.length - 1;
+      head['Content-Range'] = 'bytes ' + start + '-' + end + '/' + buf.length;
+      head['Content-Length'] = end - start + 1;
+      res.writeHead(206, head);
+      return res.end(buf.subarray(start, end + 1));
+    });
   }
   fs.readFile(filePath, (err, buf) => {
     if (err) {

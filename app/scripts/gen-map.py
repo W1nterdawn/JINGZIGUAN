@@ -244,6 +244,8 @@ def tidy_roads(lines, street, W, H):
 # 改成「工」字：省道从平浪宫东边绕过去连成一条，和古街各走各的；两条路之间用一条小巷接上。
 GONG_BYPASS = [[31.76, 16.24], [32.9, 17.0], [33.6, 18.4], [33.6, 20.3], [33.12, 23.44]]
 GONG_LANE = {'name': '平浪巷', 'pts': [[31.22, 19.75], [33.6, 19.75]]}
+# 古街南头（古关门）也接到省道上：工字的下面一横
+GONG_LANE2 = {'name': '南关巷', 'pts': [[31.15, 21.85], [33.36, 21.85]]}
 
 
 def gong_shape(tidy):
@@ -261,7 +263,146 @@ def gong_shape(tidy):
     keep_s = [p for p in so if p[1] > GONG_BYPASS[-1][1] + 0.05]
     merged = keep_n + [tuple(p) for p in GONG_BYPASS] + keep_s
     out = [l for i, l in enumerate(tidy) if i not in (north[0], south[0])] + [merged]
-    return out, [GONG_LANE]
+    return out, [GONG_LANE, GONG_LANE2]
+
+
+def village_lanes(src, existing, W, H, g):
+    # 和 tidy_roads 一个思路：长的先放，落在已有路上（0.45 格内）的那段剪掉；
+    # 压到江面（不是桥）就断开；太短的不要；两头离别的路不到 0.9 格就接过去
+    def wet(p):
+        x, y = int(p[0]), int(p[1])
+        return 0 <= y < H and 0 <= x < W and g[y][x] == '~'
+    pieces = []
+    for l in src:
+        for c in clip_box(l, W, H):
+            pieces.append(densify(c))
+    pieces.sort(key=length, reverse=True)
+    kept = [densify(e) for e in existing]
+    out = []
+    for pc in pieces:
+        cur = []
+        for p in pc:
+            if wet(p) or any(line_dist(p[0], p[1], k) < 0.75 for k in kept):
+                if len(cur) >= 2 and length(cur) >= 1.5:
+                    out.append(cur); kept.append(cur)
+                cur = []
+            else:
+                cur.append(p)
+        if len(cur) >= 2 and length(cur) >= 1.5:
+            out.append(cur); kept.append(cur)
+    res = []
+    for o in out:
+        o = list(o)
+        for k in (0, -1):
+            best, bd = None, 0.9
+            for r in kept:
+                if r is o:
+                    continue
+                for q in r:
+                    dd = math.hypot(q[0] - o[k][0], q[1] - o[k][1])
+                    if 0.05 < dd < bd:
+                        bd, best = dd, q
+            if best:
+                if k == 0: o.insert(0, best)
+                else: o.append(best)
+        o = dehairpin(simplify(o, 0.35), 100)
+        mx = sum(p[0] for p in o) / len(o)
+        res.append({'kind': 'lane' if mx >= 26 else 'track', 'pts': o})
+    res = connect_all(res, existing, W, H, wet)
+    return village_cross(res, existing, W, H, g, wet)
+
+
+def village_cross(res, existing, W, H, g, wet):
+    # 每个村：穿过村中心的那条村道升成「村里的主街」，再在村中心垂直拉一条小路，成十字
+    def blocked(p):
+        x, y = int(p[0]), int(p[1])
+        return not (0 <= y < H and 0 <= x < W) or g[y][x] in '~M' or wet(p)
+    for v in AMAP.get('villages', []):
+        cx, cy = cell_of(*gcj2wgs(v['lon'], v['lat']))
+        best, bd = None, 2.5
+        for r in res:
+            if r['kind'] != 'track':
+                continue
+            d = line_dist(cx, cy, r['pts'])
+            if d < bd:
+                bd, best = d, r
+        if not best:
+            print('// %s：附近没有村道，不加主街' % v['name'], file=sys.stderr)
+            continue
+        best['kind'] = 'vmain'
+        best['name'] = v['name'] + '街'
+        # 主街上离村中心最近的点和那里的走向
+        dense = densify(best['pts'], 0.2)
+        k = min(range(len(dense)), key=lambda i: math.hypot(dense[i][0] - cx, dense[i][1] - cy))
+        a, b = dense[max(0, k - 3)], dense[min(len(dense) - 1, k + 3)]
+        tx, ty = b[0] - a[0], b[1] - a[1]
+        L = math.hypot(tx, ty) or 1
+        nx, ny = -ty / L, tx / L
+        o = dense[k]
+        arm = []
+        nets = [densify(e, 0.3) for e in existing] + [densify(r['pts'], 0.3) for r in res if r is not best]
+        for sgn in (-1, 1):
+            pts = []
+            t = 0.4
+            # 一直往外走，碰到别的路就接上停下；碰到江、山就停在岸边、山脚
+            end = 'open'
+            while t <= 9.0:
+                p = (o[0] + nx * t * sgn, o[1] + ny * t * sgn)
+                if blocked(p):
+                    end = 'bank'
+                    break
+                hit = None
+                for e in nets:
+                    for q in e:
+                        if math.hypot(q[0] - p[0], q[1] - p[1]) < 0.35:
+                            hit = q
+                            break
+                    if hit:
+                        break
+                if hit:
+                    pts.append(hit)
+                    end = 'road'
+                    break
+                pts.append(p)
+                t += 0.2
+            # 走到头既没接上路、也没到江边山脚：这一头不要（十字变丁字），不留断头路
+            arm.append(pts if end != 'open' else [])
+        cross = arm[0][::-1] + [tuple(o)] + arm[1]
+        if length(cross) >= 1.5:
+            res.append({'kind': 'track', 'name': v['name'] + '巷', 'pts': simplify(cross, 0.05)})
+        print('// %s：主街 + 十字小路 %.1f 格' % (v['name'], length(cross)), file=sys.stderr)
+    return res
+
+
+def connect_all(res, existing, W, H, wet):
+    # 每条村道的两头都要接到别的路上（地图边上的除外）：
+    # 接不上就往最近的路拉一段（不过江、不超过 5 格）；拉不上又很短的就不要了
+    def edge(p):
+        return min(p[0], p[1], W - p[0], H - p[1]) < 0.6
+    for _ in range(3):
+        others = lambda i: [densify(e) for e in existing] + [densify(r['pts']) for j, r in enumerate(res) if j != i]
+        drop = set()
+        for i, r in enumerate(res):
+            for k in (0, -1):
+                e = r['pts'][k]
+                if edge(e):
+                    continue
+                best, bd = None, 1e9
+                for line in others(i):
+                    for q in line:
+                        d = math.hypot(q[0] - e[0], q[1] - e[1])
+                        if d < bd:
+                            bd, best = d, q
+                if bd < 0.15:
+                    continue
+                link = densify([e, best], 0.2) if best else []
+                if best and bd <= 7 and not any(wet(p) for p in link):
+                    if k == 0: r['pts'].insert(0, best)
+                    else: r['pts'].append(best)
+                elif length(r['pts']) < 6:
+                    drop.add(i)
+        res = [r for i, r in enumerate(res) if i not in drop]
+    return res
 
 
 def dehairpin(pts, deg=110):
@@ -390,13 +531,17 @@ def main(paths):
     WET = lambda x, y: 0 <= int(y) < H and 0 <= int(x) < W and g[int(y)][int(x)] == '~'
     tidy = tidy_roads(main_roads, street, W, H)
     tidy, lanes = gong_shape(tidy)
+    # 4b. 村道、街巷：OSM 的乡道/居民区道路 + 高德村与村之间的步行路线，去掉和已有路重合的部分
+    src = [pts_of(refs) for tags, refs in ways.values() if tags.get('highway') in ('unclassified', 'residential', 'track')]
+    src += [[tuple(p) for p in l['pts']] for l in AMAP.get('lanes', [])]
+    lanes += village_lanes(src, [street] + tidy + [l['pts'] for l in lanes], W, H, g)
     for r in range(H):
         for c in range(W):
             if g[r][c] != '.':
                 continue
             if any(line_dist(c + .5, r + .5, l) < 0.5 for l in tidy):
                 g[r][c] = '+'
-            elif any(line_dist(c + .5, r + .5, l['pts']) < 0.45 for l in lanes):
+            elif any(line_dist(c + .5, r + .5, l['pts']) < (0.45 if l.get('name') else 0.38) for l in lanes):
                 g[r][c] = '-'
     # 5. 山：比江面高 40 米是坡地，高 100 米以上是山
     for r in range(H):
@@ -484,7 +629,10 @@ def main(paths):
         nm = road_name(l)
         print("  { kind: 'main', %spts: %s }," % (("name: '%s', " % nm) if nm else '', fmt(l)))
     for l in lanes:
-        print("  { kind: 'lane', name: '%s', pts: %s }," % (l['name'], fmt(l['pts'])))
+        if l.get('name'):
+            print("  { kind: '%s', name: '%s', pts: %s }," % (l.get('kind', 'lane'), l['name'], fmt(l['pts'])))
+        else:
+            print("  { kind: '%s', pts: %s }," % (l.get('kind', 'lane'), fmt(l['pts'])))
     print('];\n')
     print('const PLACES = [')
     for nid, (lo, la, tags) in nodes.items():

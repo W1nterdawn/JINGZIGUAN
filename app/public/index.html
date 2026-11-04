@@ -4004,6 +4004,7 @@
     try { localStorage.setItem('jzg-music', on ? 'on' : 'off'); } catch (e) {}
     setMusicIcon(on);
     toast(on ? '音乐开' : '音乐关');
+    if (on) setTimeout(function () { var n = TownMusic.nowPlaying && TownMusic.nowPlaying(); if (n) toast('正在放：肖邦 ' + n); }, 1200);
   });
   var viewIdx = 0;
   $('mtView').addEventListener('click', function () {

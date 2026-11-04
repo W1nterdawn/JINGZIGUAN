@@ -620,7 +620,7 @@
     out.push(pts[pts.length - 1]);
     return out;
   }
-  var ROADW = { old: 0.62, main: 0.74, lane: 0.42 };
+  var ROADW = { old: 0.62, main: 0.74, vmain: 0.58, lane: 0.42, track: 0.4 };
 
   /* ---------------- 土地变形 ----------------
    * 玩法还是一格一格的，画出来的土地不再方方正正：
@@ -782,8 +782,13 @@
         if (A.kind !== Bq.kind) continue;
         var ea = [A.pts[0], A.pts[A.pts.length - 1]], eb = [Bq.pts[0], Bq.pts[Bq.pts.length - 1]];
         for (var u = 0; u < 2 && !merged; u++) for (var v = 0; v < 2 && !merged; v++) {
-          if (Math.hypot(ea[u][0] - eb[v][0], ea[u][1] - eb[v][1]) > 1.0) continue;
+          if (Math.hypot(ea[u][0] - eb[v][0], ea[u][1] - eb[v][1]) > 1.3) continue;
           var pa = u === 1 ? A.pts : A.pts.slice().reverse(), pb = v === 0 ? Bq.pts : Bq.pts.slice().reverse();
+          // 只接「顺着走」的：前一条的走向和后一条的走向夹角小于 70°，不然接出来是个回头弯
+          var pA1 = pa[pa.length - 2], pA2 = pa[pa.length - 1], pB1 = pb[0], pB2 = pb[1];
+          var ux = pA2[0] - pA1[0], uy = pA2[1] - pA1[1], vx = pB2[0] - pB1[0], vy = pB2[1] - pB1[1];
+          var cs = (ux * vx + uy * vy) / ((Math.hypot(ux, uy) * Math.hypot(vx, vy)) || 1);
+          if (cs < Math.cos(70 * Math.PI / 180)) continue;
           A.pts = pa.concat(pb);
           roads.splice(b2, 1);
           merged = true;
@@ -825,15 +830,22 @@
     }
     roads.forEach(function (rd, ri) {
       var old = rd.kind === 'old', P2 = rd.P2, w = rd.w;
-      var lane = rd.kind === 'lane';
-      var lift = old ? 0.036 : (lane ? 0.026 : 0.03 + ri * 0.0008);      // 古街压在公路上面，小巷垫在两头的路下面；公路之间也错开一点，免得闪
+      var lane = rd.kind === 'lane', track = rd.kind === 'track';
+      var lift = old ? 0.036 : (lane || track ? 0.026 - (track ? 0.002 : 0) : 0.03 + ri * 0.0008);      // 古街压在公路上面，小巷垫在两头的路下面；公路之间也错开一点，免得闪
       var inJ = P2.map(function (p) { return !!onOther(ri, p.x, p.y, 0.02); });
       var edgeIn = function (i, o) {
         var a = P2[i], b = P2[i + 1];
         return !!(onOther(ri, a.x + a.nx * o, a.y + a.ny * o, 0.04) || onOther(ri, b.x + b.nx * o, b.y + b.ny * o, 0.04));
       };
-      skirt(B, P2, w, lift, old ? P.stoneDark : P.loessSide, edgeIn);
-      if (lane) {
+      skirt(B, P2, w, lift, old ? P.stoneDark : (track ? 0xa8936a : P.loessSide), edgeIn);
+      if (track) {
+        // 村道：压实的黄土路，中间两道车辙，两边一溜草
+        strip(B, P2, w, lift, function (i) { return i % 7 < 4 ? 0xc9b48a : 0xc2ac80; }, 0);
+        strip(B, P2, 0.05, lift + 0.003, function () { return 0xb39a6c; }, -0.09);
+        strip(B, P2, 0.05, lift + 0.003, function () { return 0xb39a6c; }, 0.09);
+        strip(B, P2, 0.05, lift + 0.004, function (i) { return edgeIn(i, -w / 2) ? null : 0x9fae6a; }, -w / 2);
+        strip(B, P2, 0.05, lift + 0.004, function (i) { return edgeIn(i, w / 2) ? null : 0x9fae6a; }, w / 2);
+      } else if (lane) {
         // 青石小巷：窄，石板深浅交替，两边矮路沿，不挂灯笼
         strip(B, P2, w, lift, function (i) { return [P.slab2, P.slab3, P.slab][(i * 5 + 1) % 3]; }, 0);
         strip(B, P2, 0.04, lift + 0.01, function (i) { return edgeIn(i, -w / 2) ? null : P.curb; }, -w / 2);
@@ -872,13 +884,24 @@
       }
       strip(B, P2, w + 0.04, 0.0, function (i, a) { return a.wet ? P.stoneDark : null; }, 0);
     });
+    // 断头路：路头铺一个圆，不留方方的切口
+    roads.forEach(function (rd, ri) {
+      [rd.pts[0], rd.pts[rd.pts.length - 1]].forEach(function (e) {
+        if (e[0] < 0.3 || e[1] < 0.3 || e[0] > S.W - 0.3 || e[1] > S.H - 0.3) return;
+        if (onOther(ri, e[0], e[1], 0.1)) return;
+        var k = rd.kind, col = k === 'old' ? P.slab : (k === 'track' ? 0xc9b48a : (k === 'lane' ? P.slab2 : P.concrete));
+        pad(B, e[0], e[1], rd.w / 2, k === 'old' ? 0.036 : (k === 'main' || k === 'vmain' ? 0.03 : 0.024), col);
+      });
+    });
     // 3. 路口：按穿过去的那条路的材质铺一块圆，补齐两条路之间的缝
     // 只在穿过去的那条路中段铺（半径等于它的半宽，藏在它路面底下，只补拐弯处的缺口）
     joins.forEach(function (j) {
       var thru = roads[j.b], tp = thru.pts, e0 = tp[0], e1 = tp[tp.length - 1];
       if (Math.hypot(j.x - e0[0], j.y - e0[1]) < thru.w || Math.hypot(j.x - e1[0], j.y - e1[1]) < thru.w) return;
-      var oldThru = thru.kind === 'old';
-      pad(B, j.x, j.y, thru.w / 2 - 0.01, oldThru ? 0.0355 : 0.0295, oldThru ? P.slab : P.concrete);
+      var k = thru.kind;
+      var col = k === 'old' ? P.slab : (k === 'track' ? 0xc9b48a : (k === 'lane' ? P.slab2 : P.concrete));
+      var lf = k === 'old' ? 0.0355 : (k === 'main' || k === 'vmain' ? 0.0295 : 0.0225);
+      pad(B, j.x, j.y, thru.w / 2 - 0.01, lf, col);
     });
   }
 
@@ -1389,7 +1412,7 @@
     if (t === 'lot') {
       // 临街空地：浅黄土；地块四角立石墩，一块地竖一块「待售」木牌（大块的牌子大一点）
       plate(B, c, x, y, X, gy, Z, inCore(c.ax != null ? c.ax : x, c.ay != null ? c.ay : y) ? 0xf0e4c4 : 0xdfd2a6, 0.018);
-      if (first) {
+      if (first && inCore(c.ax != null ? c.ax : x, c.ay != null ? c.ay : y)) {
         var bx = pbox(c);
         var far = null, fd = -1;
         [[0, 0], [1, 0], [1, 1], [0, 1]].forEach(function (p) {

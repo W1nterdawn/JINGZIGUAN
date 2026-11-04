@@ -109,6 +109,23 @@ async function serveMediaRaw(request, env, ctx, kind, name) {
   return res;
 }
 
+// 背景音乐（公有领域录音，放在 R2 的 music/ 下）：谁都能听，支持拖动（Range），浏览器长期缓存
+async function serveMusic(request, env, ctx, name) {
+  if (!env.MEDIA) return new Response('not found', { status: 404 });
+  const ranged = request.headers.has('range');
+  const obj = await env.MEDIA.get('music/' + name, ranged ? { range: request.headers } : undefined);
+  if (!obj) return new Response('not found', { status: 404 });
+  const headers = new Headers({ 'Content-Type': 'audio/mpeg', 'Cache-Control': 'public, max-age=31536000, immutable', 'Accept-Ranges': 'bytes' });
+  if (obj.range && ranged) {
+    const r = obj.range, start = r.offset || 0, end = (r.length != null ? start + r.length : obj.size) - 1;
+    headers.set('Content-Range', 'bytes ' + start + '-' + end + '/' + obj.size);
+    headers.set('Content-Length', String(end - start + 1));
+    return new Response(request.method === 'HEAD' ? null : obj.body, { status: 206, headers: headers });
+  }
+  headers.set('Content-Length', String(obj.size));
+  return new Response(request.method === 'HEAD' ? null : obj.body, { headers: headers });
+}
+
 // 视频直传：验身份 -> 原样存进 R2 -> 在 Town 登记。不转码，手机拍的 mp4 / mov 直接播
 async function uploadVideo(request, env) {
   let me;
@@ -179,6 +196,8 @@ export default {
     if (request.method === 'POST' && p === '/api/upload/video' && env.MEDIA) return uploadVideo(request, env);
     const pm = /^\/api\/upload\/video\/(v_[a-f0-9]{16})\/poster$/.exec(p);
     if (pm && request.method === 'POST' && env.MEDIA) return uploadPoster(request, env, pm[1]);
+    const mu = /^\/music\/([a-z0-9-]{1,40}\.mp3)$/.exec(p);
+    if (mu && (request.method === 'GET' || request.method === 'HEAD')) return serveMusic(request, env, ctx, mu[1]);
     const mm = /^\/(avatar|cover|img|video)\/([^/]+)$/.exec(p);
     if (mm && (request.method === 'GET' || request.method === 'HEAD')) return serveMedia(request, env, ctx, mm[1], decodeURIComponent(mm[2]));
     if (!DYNAMIC.test(p) && (request.method === 'GET' || request.method === 'HEAD')) {
