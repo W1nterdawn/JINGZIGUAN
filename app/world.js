@@ -5,8 +5,39 @@
  * 地形不存库，由坐标算法决定，前后端一致（前端直接用 payload 里的 terrain 字段）。
  */
 
-const W = 15;          // 横向格数
-const H = 11;          // 纵向格数
+/* 荆紫关地图：丹江在东，古街南北贯穿，后街在西，滨江路沿江，三条码头巷东西横穿。
+ * 一格一个字符，改地图只改这里。
+ *   ^ 西山坡地（只能种）   . 空地（临路能盖房，不临路是田，只能种）
+ *   = 古街   # 后街   + 滨江路   - 码头巷   G 北门
+ *   ~ 丹江   , 河滩   D 码头   e 对岸（湖北）
+ *   S 山陕会馆  Y 禹王宫  M 集市  W 万寿宫  P 平浪宫  B 三省碑
+ */
+const MAP = [
+  '^^..#......G....+,~~~e',
+  '^^..#....SS=....+,~~~e',
+  '^^..#....SS=....+,~~~e',
+  '^^..#......=....+,~~~e',
+  '^^--#------=----+D~~~e',
+  '^^..#......=....+,~~~e',
+  '^^..#......=YY..+~~~~e',
+  '^^..#......=YY..+~~~~e',
+  '^^..#......=....+,~~~e',
+  '^^--#------=----+D~~~e',
+  '^^..#......=MMMM+,~~~e',
+  '^^..#WW....=MMMM+,~~~e',
+  '^^..#WW....=....+,~~~e',
+  '^^..#......=....+,~~~e',
+  '^^--#------=----+D~~~e',
+  '^^..#......=..PP+,~~~e',
+  '^^^.#......=..PP+~~~~e',
+  '^^^^#......=....+~~~~e',
+  '^^^^#......BBB..+,~~~e',
+  '^^^^^......BBB..+,~~~e'
+];
+
+const W = MAP[0].length;   // 22
+const H = MAP.length;      // 20
+const MAP_VERSION = 2;     // 15x11 平地是 1，这版是荆紫关古镇
 const MAX_PLOTS = 8;   // 每人最多持有几块地
 const NEWBIE_DAYS = 3; // 新成员保护期（这几天不扣口粮）
 const HUNGER_MAX = 100;
@@ -14,32 +45,115 @@ const HUNGER_MEAL = 45;   // 吃一份回多少
 const HUNGER_DAY = 40;    // 没粮每天掉多少（约 3 天见底）
 const HUNGER_EAT_COST = 1; // 每天吃掉几份
 
-// 河道走向：横向一条曲线，南北摆动
-function riverRow(x) {
-  return 10.4 + Math.sin((x / W) * Math.PI * 1.6) * 0.12;
+const LANDMARKS = {
+  S: { id: 'shanshan', name: '山陕会馆', desc: '陕西、山西商帮修的会馆，看戏议事的地方' },
+  Y: { id: 'yuwang', name: '禹王宫', desc: '湖北商帮的会馆，供着大禹' },
+  M: { id: 'market', name: '集市', desc: '街坊在这里挂单买卖，成交抽 5%' },
+  W: { id: 'wanshou', name: '万寿宫', desc: '江西商帮的会馆' },
+  P: { id: 'pinglang', name: '平浪宫', desc: '船帮会馆，祈求丹江风平浪静' },
+  B: { id: 'sanshengbei', name: '三省碑', desc: '一脚踏三省：豫、鄂、陕在这里交界' }
+};
+
+// 路的名字：古街按段分北街/中街/南街，巷子按所在行
+const LANES = { 4: '上码头巷', 9: '中码头巷', 14: '下码头巷' };
+function roadName(x, y) {
+  const ch = charAt(x, y);
+  if (ch === '=' || ch === 'G') return y <= 5 ? '北街' : (y <= 12 ? '中街' : '南街');
+  if (ch === '#') return '后街';
+  if (ch === '+') return '滨江路';
+  if (ch === '-') return LANES[y] || '巷子';
+  return '';
+}
+// 临哪条路决定地价倍数，挑最值钱的那条
+const FRONT_RATE = { '=': 1.5, G: 1.5, '+': 1.25, '-': 1.1, '#': 1.0 };
+
+function charAt(x, y) {
+  if (x < 0 || y < 0 || x >= W || y >= H) return '';
+  return MAP[y][x];
+}
+function isRoadChar(c) { return c === '=' || c === '#' || c === '+' || c === '-' || c === 'G'; }
+
+// 临街：上下左右挨着路。返回最值钱那条路的字符
+function frontChar(x, y) {
+  let best = '';
+  [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (d) {
+    const c = charAt(x + d[0], y + d[1]);
+    if (isRoadChar(c) && (!best || FRONT_RATE[c] > FRONT_RATE[best])) best = c;
+  });
+  return best;
+}
+function frontOf(x, y) {
+  let best = '', bx = 0, by = 0;
+  [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (d) {
+    const c = charAt(x + d[0], y + d[1]);
+    if (isRoadChar(c) && (!best || FRONT_RATE[c] > FRONT_RATE[best])) { best = c; bx = x + d[0]; by = y + d[1]; }
+  });
+  return best ? roadName(bx, by) : '';
 }
 
+/* 地形：
+ *   lot 临街空地（能种能盖）  field 田（只能种）  hill 坡地（只能种，便宜）
+ *   road 路  water 江  bank 河滩  dock 码头  far 对岸  landmark 地标
+ */
 function terrainAt(x, y) {
-  // 河：曲线两侧各一格半是水面
-  if (Math.abs(y - riverRow(x)) < 1.15) return 'water';
-  // 老街：最上面一行是石板街，不可买卖；第二行是街边，贵一点
-  if (y <= 0) return 'street';
-  // 山脚：两端靠下是坡地，便宜但只能种
-  if ((x <= 1 || x >= W - 2) && y >= H - 3) return 'hill';
-  return 'grass';
+  const c = charAt(x, y);
+  if (c === '^') return 'hill';
+  if (c === '.') return frontChar(x, y) ? 'lot' : 'field';
+  if (isRoadChar(c)) return 'road';
+  if (c === '~') return 'water';
+  if (c === ',') return 'bank';
+  if (c === 'D') return 'dock';
+  if (c === 'e') return 'far';
+  if (LANDMARKS[c]) return 'landmark';
+  return 'far';
+}
+function canBuy(x, y) {
+  const t = terrainAt(x, y);
+  return t === 'lot' || t === 'field' || t === 'hill';
+}
+function canBuild(x, y) { return terrainAt(x, y) === 'lot'; }
+function landmarkAt(x, y) {
+  const l = LANDMARKS[charAt(x, y)];
+  return l ? l.id : null;
 }
 
+// 地标的外框（给前端画图用）
+function landmarkList() {
+  const out = [];
+  Object.keys(LANDMARKS).forEach(function (k) {
+    let x0 = W, y0 = H, x1 = -1, y1 = -1;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      if (MAP[y][x] !== k) continue;
+      x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+    }
+    if (x1 < 0) return;
+    const l = LANDMARKS[k];
+    out.push({ id: l.id, name: l.name, desc: l.desc, x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 });
+  });
+  return out;
+}
+
+// 集市中心：地价按离这里多远算
+const MARKET_C = { x: 13.5, y: 10.5 };
 function priceAt(x, y) {
-  const cx = (W - 1) / 2;
-  const cy = (H - 1) / 2;
-  const dx = (x - cx) / cx;
-  const dy = ((y - cy) / cy) * 0.85;
-  const d = Math.min(1, Math.hypot(dx, dy));
-  // 离镇中心越近越贵：中心 3000，最边上 500
-  let p = 3000 - Math.round((d * 2500) / 50) * 50;
-  if (y === 1) p = Math.round((p * 1.3) / 50) * 50;   // 临街
-  if (terrainAt(x, y) === 'hill') p = Math.round((p * 0.8) / 50) * 50;
-  return p;
+  const t = terrainAt(x, y);
+  if (!canBuy(x, y)) return 0;
+  const d = Math.min(1, Math.hypot(x - MARKET_C.x, (y - MARKET_C.y) * 0.8) / 13);
+  let p = 2400 - d * 1900;            // 集市边 2400，最远 500
+  if (t === 'lot') p *= FRONT_RATE[frontChar(x, y)] || 1;
+  else if (t === 'field') p *= 0.55;
+  else if (t === 'hill') p *= 0.4;
+  return Math.max(200, Math.round(p / 50) * 50);
+}
+
+// 兼容老代码：河道已经不是横的了，这个函数只留着不报错
+function riverRow() { return H + 10; }
+
+// 把一格恢复成没人要的空地
+function clearPlot(p) {
+  p.owner = null; p.kind = null; p.crop = null;
+  p.plantedAt = 0; p.readyAt = 0; p.price = 0; p.boughtAt = 0;
+  delete p.shopType; delete p.builtAt; delete p.lastSettle; delete p.pending; delete p.starter;
 }
 
 function blankPlots() {
@@ -66,16 +180,16 @@ function plotsOf(world, userId) {
   return (world.plots || []).filter((p) => p && p.owner === userId);
 }
 
-// 从中心向外找一块可用的空地
-function findFreeSpot(world) {
-  const cx = (W - 1) / 2;
-  const cy = (H - 1) / 2;
+// 从集市向外找一块可用的空地。want='build' 只要临街地，'farm' 优先田、没有再要临街地
+function findFreeSpot(world, want) {
   let best = null;
   let bestD = Infinity;
   (world.plots || []).forEach(function (p) {
     if (!p || p.owner) return;
-    if (terrainAt(p.x, p.y) !== 'grass') return;
-    const d = Math.hypot(p.x - cx, (p.y - cy) * 0.9);
+    const t = terrainAt(p.x, p.y);
+    if (want === 'build' ? t !== 'lot' : (t !== 'field' && t !== 'lot')) return;
+    let d = Math.hypot(p.x - MARKET_C.x, (p.y - MARKET_C.y) * 0.8);
+    if (want !== 'build' && t === 'lot') d += 50;   // 种地的先占田，别把门面占了
     if (d < bestD) { bestD = d; best = p; }
   });
   return best;
@@ -84,21 +198,45 @@ function findFreeSpot(world) {
 /* ---------------- 迁移：老数据 -> 世界地图 ---------------- */
 function initWorld(db, CROPS, deps) {
   const now = Date.now();
-  if (!db.world || !Array.isArray(db.world.plots) || db.world.plots.length !== W * H) {
-    db.world = { w: W, h: H, plots: blankPlots(), since: now };
+  // 地图换版（尺寸或布局变了）：先把每个人手上的地连同庄稼、房子记下来，换完图再按原样安置
+  let carry = [];
+  const stale = !db.world || !Array.isArray(db.world.plots) || db.world.plots.length !== W * H
+    || (db.world.version || 1) !== MAP_VERSION;
+  if (stale) {
+    if (db.world && Array.isArray(db.world.plots)) {
+      carry = db.world.plots.filter(function (p) { return p && p.owner; });
+    }
+    db.world = { w: W, h: H, version: MAP_VERSION, plots: blankPlots(), since: now };
   }
   const world = db.world;
   world.w = W;
   world.h = H;
+  world.version = MAP_VERSION;
   if (!world.since) world.since = now;
 
   // 补齐缺省字段
   world.plots.forEach(function (p, i) {
     if (!p) { world.plots[i] = { x: i % W, y: Math.floor(i / W), owner: null, kind: null }; return; }
-    if (typeof p.x !== 'number') p.x = i % W;
-    if (typeof p.y !== 'number') p.y = Math.floor(i / W);
+    p.x = i % W;
+    p.y = Math.floor(i / W);
     if (p.owner === undefined) p.owner = null;
     if (p.kind === undefined) p.kind = null;
+    // 不能买的格子上不该有主人（地图改过以后可能残留）
+    if (p.owner && !canBuy(p.x, p.y)) carry.push(Object.assign({}, p));
+  });
+  world.plots.forEach(function (p) {
+    if (p.owner && !canBuy(p.x, p.y)) clearPlot(p);
+  });
+
+  // 搬家：房子先挑临街地，庄稼和空地优先进田；地价按原价记，退地时不吃亏
+  carry.sort(function (a, b) { return (b.kind === 'shop') - (a.kind === 'shop'); });
+  carry.forEach(function (old) {
+    const spot = findFreeSpot(world, old.kind === 'shop' ? 'build' : 'farm');
+    if (!spot) return;
+    const keep = Object.assign({}, old);
+    delete keep.x; delete keep.y;
+    Object.assign(spot, keep);
+    if (spot.kind === 'shop' && !canBuild(spot.x, spot.y)) spot.kind = 'farm';
   });
 
   // 老的每人 plots[] -> 地图上的空地
@@ -110,7 +248,7 @@ function initWorld(db, CROPS, deps) {
     if (plotsOf(world, u.id).length) { u.plots = []; return; }
     let moved = 0;
     old.forEach(function (op) {
-      const spot = findFreeSpot(world);
+      const spot = findFreeSpot(world, op.kind === 'shop' ? 'build' : 'farm');
       if (!spot) return;
       moved++;
       spot.owner = u.id;
@@ -194,11 +332,7 @@ function settleHunger(db, u, now, CROPS, deps) {
     u.deaths = (u.deaths || 0) + 1;
     // 土地全部释放
     (db.world.plots || []).forEach(function (p) {
-      if (p && p.owner === u.id) {
-        p.owner = null; p.kind = null; p.crop = null;
-        p.plantedAt = 0; p.readyAt = 0; p.price = 0;
-        delete p.shopType; delete p.builtAt; delete p.lastSettle; delete p.pending;
-      }
+      if (p && p.owner === u.id) clearPlot(p);
     });
     db.market = (db.market || []).filter((m) => m.sellerId !== u.id);
     // 从零开始也得有块地，否则复活后连萝卜都种不上
@@ -219,14 +353,13 @@ function settleHunger(db, u, now, CROPS, deps) {
  * 送最边上的一块（地价最低的地段），能立刻种萝卜把日子转起来。
  */
 function grantStarterPlot(world, userId, now) {
-  const cx = (W - 1) / 2;
-  const cy = (H - 1) / 2;
   let best = null;
   let bestD = -1;
   (world.plots || []).forEach(function (p) {
     if (!p || p.owner) return;
-    if (terrainAt(p.x, p.y) !== 'grass') return;
-    const d = Math.hypot(p.x - cx, (p.y - cy) * 0.9);
+    const t = terrainAt(p.x, p.y);
+    if (t !== 'field' && t !== 'hill') return;
+    const d = Math.hypot(p.x - MARKET_C.x, (p.y - MARKET_C.y) * 0.8);
     if (d > bestD) { bestD = d; best = p; }
   });
   if (!best) return null;
@@ -245,14 +378,18 @@ function grantStarterPlot(world, userId, now) {
 function plotView(db, p, now, CROPS, SHOPS) {
   const t = terrainAt(p.x, p.y);
   if (!p.owner) {
-    return {
-      x: p.x, y: p.y, terrain: t, owner: null, kind: null,
-      price: priceAt(p.x, p.y), free: false
-    };
+    const v = { x: p.x, y: p.y, terrain: t, owner: null, kind: null };
+    if (canBuy(p.x, p.y)) {
+      v.price = priceAt(p.x, p.y);
+      v.front = frontOf(p.x, p.y);
+    } else if (t === 'road') v.road = roadName(p.x, p.y);
+    else if (t === 'landmark') v.landmark = landmarkAt(p.x, p.y);
+    return v;
   }
   const owner = (db.users || []).find((u) => u.id === p.owner);
   const out = {
-    x: p.x, y: p.y, terrain: t, owner: p.owner,
+    x: p.x, y: p.y, terrain: t, owner: p.owner, front: frontOf(p.x, p.y),
+    starter: !!p.starter,
     ownerName: owner ? owner.name : '已注销',
     ownerFg: owner ? owner.fg : '#888',
     kind: p.kind || 'farm', price: p.price || 0, boughtAt: p.boughtAt || 0
@@ -283,7 +420,7 @@ function plotView(db, p, now, CROPS, SHOPS) {
 }
 
 module.exports = {
-  W, H, MAX_PLOTS, HUNGER_MAX, HUNGER_MEAL, HUNGER_DAY, NEWBIE_DAYS,
-  riverRow, terrainAt, priceAt, blankPlots, index, plotAt, plotsOf, findFreeSpot,
+  W, H, MAP, MAP_VERSION, MAX_PLOTS, HUNGER_MAX, HUNGER_MEAL, HUNGER_DAY, NEWBIE_DAYS, HUNGER_EAT_COST,
+  riverRow, terrainAt, priceAt, canBuy, canBuild, frontOf, roadName, landmarkAt, landmarkList, clearPlot, blankPlots, index, plotAt, plotsOf, findFreeSpot,
   grantStarterPlot, initWorld, settleHunger, plotView
 };

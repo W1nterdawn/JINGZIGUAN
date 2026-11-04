@@ -335,100 +335,122 @@
 
   /* ---------- 小镇地图卡 ---------- */
   #view-town{max-width:780px;margin:0 auto}
+  /* 地图卡：导览图铺满，上面浮着状态条、缩放按钮和选中地块的信息卡 */
   .map-card{
     position:relative;border-radius:22px;overflow:hidden;margin-bottom:13px;
-    background:linear-gradient(180deg,#eef4f2 0%,#f1f0e3 40%,#f8f2e0 100%);
-    border:1px solid #e8dfc8;
-    box-shadow:0 16px 36px rgba(96,78,44,.10);
+    background:#ebe4d0;border:1px solid #e2d6b8;
+    box-shadow:0 16px 36px rgba(96,78,44,.12);
   }
-  .map-head{display:flex;align-items:center;gap:11px;padding:14px 16px 8px;position:relative;z-index:3}
-  .map-logo{width:38px;height:38px;border-radius:11px;flex:0 0 auto;box-shadow:0 4px 10px rgba(120,90,40,.16)}
-  .map-tag{min-width:0;flex:1}
-  .map-tag h2{font-size:16px;font-weight:650;letter-spacing:.3px;margin:0;line-height:1.2}
-  .map-tag p{font-size:10.5px;color:#a0917a;margin:3px 0 0;letter-spacing:.2px}
-  .map-gold{display:flex;align-items:baseline;gap:4px;flex:0 0 auto}
-  .map-gold b{font-size:20px;font-variant-numeric:tabular-nums;color:#8a6a25;letter-spacing:.4px;line-height:1}
+  .map-head{
+    position:absolute;left:0;right:0;top:0;z-index:4;display:flex;align-items:center;gap:10px;
+    padding:10px 12px;pointer-events:none;
+  }
+  .map-head > *{pointer-events:auto}
+  .map-title{
+    display:flex;align-items:center;gap:8px;min-width:0;
+    background:rgba(251,248,240,.93);border:1px solid rgba(214,200,166,.8);
+    border-radius:14px;padding:5px 10px 5px 5px;box-shadow:0 4px 14px rgba(90,70,30,.10);
+    backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);
+  }
+  .map-logo{width:30px;height:30px;border-radius:9px;flex:0 0 auto}
+  .map-tag{min-width:0}
+  .map-tag h2{font-size:14px;font-weight:700;letter-spacing:.5px;margin:0;line-height:1.2;color:#3b3a36;white-space:nowrap}
+  .map-tag p{font-size:10px;color:#9a8a6c;margin:1px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .map-gold{
+    margin-left:auto;display:flex;align-items:baseline;gap:3px;flex:0 0 auto;
+    background:rgba(251,248,240,.93);border:1px solid rgba(214,200,166,.8);
+    border-radius:12px;padding:6px 10px;box-shadow:0 4px 14px rgba(90,70,30,.10);
+  }
+  .map-gold b{font-size:16px;font-variant-numeric:tabular-nums;color:#8a6a25;letter-spacing:.3px;line-height:1}
   .map-gold em{font-style:normal;font-size:10px;color:#a0917a}
 
-  .stage{position:relative;height:382px;margin-top:-4px}
-  .stage:before,.stage:after{
-    content:'';position:absolute;left:0;right:0;height:30px;z-index:1;pointer-events:none;
-  }
-  .stage:before{top:0;background:linear-gradient(180deg,#eff3f0 0%,rgba(239,243,240,.30) 55%,rgba(239,243,240,0) 100%)}
-  .stage:after{bottom:0;height:26px;background:linear-gradient(0deg,rgba(248,242,224,.55),rgba(248,242,224,0))}
-  #townCanvas{display:block;width:100%;height:100%;touch-action:pan-y}
-  /* 无 WebGL 时的 2D 降级：同一张地图，格子直接点 */
-  .stage2d{
-    position:absolute;inset:0;z-index:2;display:grid;box-sizing:border-box;
-    grid-template-columns:repeat(15,1fr);grid-template-rows:repeat(11,1fr);
-    gap:2px;padding:16px 12px 42px;
-  }
-  .stage2d i{display:block;border-radius:3px;position:relative;transition:transform .12s}
-  .stage2d i:active{transform:scale(.88)}
-  .stage2d i.t-water{background:#b7d4e2;border-radius:6px}
-  .stage2d i.t-street{background:#d6cfc0}
-  .stage2d i.t-hill{background:#dbd0b2}
-  .stage2d i.t-grass{background:#d9e0be;border:1px solid #c6cfa8}
-  .stage2d i.own{background:#e7e2c8;border:1.5px solid currentColor}
-  .stage2d i.own.mine{background:#efe4bd}
-  .stage2d i.own.crop:after,.stage2d i.own.ready:after,.stage2d i.own.shop:after{
-    content:'';position:absolute;left:50%;top:50%;border-radius:50%;
-  }
-  .stage2d i.own.crop:after{width:6px;height:6px;margin:-3px 0 0 -3px;background:#c9a878}
-  .stage2d i.own.ready:after{
-    width:7px;height:7px;margin:-3.5px 0 0 -3.5px;background:#4cb391;
-    box-shadow:0 0 0 2px rgba(76,179,145,.22);
-  }
-  .stage2d i.own.shop:after{width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:2px;background:#8d7a5c}
-  .stage-mask{
-    position:absolute;inset:0;z-index:4;display:flex;align-items:center;justify-content:center;
-    background:rgba(248,246,236,.88);color:#a0917a;font-size:12px;letter-spacing:.6px;
-    transition:opacity .35s;
-  }
-  .stage-mask.off{opacity:0;pointer-events:none}
-  .stage-tip{
-    position:absolute;left:50%;bottom:9px;transform:translateX(-50%);z-index:3;
-    font-size:10px;color:#8b8069;background:rgba(255,253,246,.82);
-    padding:4px 10px;border-radius:9px;white-space:nowrap;pointer-events:none;
-    transition:opacity .3s;backdrop-filter:blur(3px);
-  }
-  .stage-tip.off{opacity:0}
-  .stage-legend{
-    position:absolute;left:10px;bottom:9px;display:flex;gap:8px;z-index:3;
-    font-size:9px;color:#7e7460;pointer-events:none;
-    background:rgba(255,253,246,.74);padding:4px 8px;border-radius:8px;
-    border:1px solid rgba(232,222,200,.7);
-  }
-  .stage-legend span{display:flex;align-items:center;gap:3px}
-  .stage-legend .d{width:6px;height:6px;border-radius:2px;display:block}
-  .stage-legend .d-free{background:#c2caa6;border:1px solid #a9b189}
-  .stage-legend .d-grow{background:#c9a878;border:1px solid #ad8b5c}
-  .stage-legend .d-ready{background:#4cb391;border:1px solid #359a79}
-  .stage-legend .d-mine{background:#e8ddbd;border:1px solid #b6ab8c}
-  .stage-hud{
-    position:absolute;left:10px;top:10px;z-index:3;display:none;max-width:64%;
-    background:rgba(255,253,246,.92);border:1px solid rgba(230,220,198,.9);
-    border-radius:11px;padding:7px 10px;font-size:10.5px;color:#6b5f49;line-height:1.5;
-    box-shadow:0 4px 12px rgba(120,100,60,.08);
-  }
-  .stage-hud.on{display:block}
-  .stage-hud b{font-size:11.5px;color:#4a3f2a}
+  .stage{position:relative;height:min(68vh,600px);min-height:430px}
+  #townMap{position:absolute;inset:0;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+  #townMap:active{cursor:grabbing}
+  .tm-svg{display:block}
+  .tm-lm{cursor:pointer}
+  .tm-pulse{animation:tmPulse 1.6s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+  @keyframes tmPulse{0%,100%{opacity:.9;transform:scale(1)}50%{opacity:.15;transform:scale(1.25)}}
+  @media (prefers-reduced-motion:reduce){.tm-pulse{animation:none}}
 
-  .map-foot{display:flex;align-items:center;gap:10px;padding:9px 16px 13px;position:relative;z-index:3}
-  .mf-stats{display:flex;gap:17px;flex:1;min-width:0;align-items:center;overflow:hidden}
+  .map-tools{position:absolute;right:10px;top:58px;z-index:4;display:flex;flex-direction:column;gap:6px}
+  .map-tools button{
+    width:34px;height:34px;border-radius:11px;border:1px solid rgba(214,200,166,.9);
+    background:rgba(251,248,240,.95);color:#5a4a2a;font-size:16px;line-height:1;cursor:pointer;
+    box-shadow:0 3px 10px rgba(90,70,30,.10);display:grid;place-items:center;font-weight:600;
+  }
+  .map-tools button:active{transform:scale(.93)}
+  .map-tools button:focus-visible{outline:2px solid #ff6b5b;outline-offset:2px}
+  .map-tools .mt-home{font-size:11px;letter-spacing:0;width:auto;padding:0 8px;white-space:nowrap}
+
+  .stage-legend{
+    position:absolute;left:10px;top:58px;display:flex;flex-direction:column;gap:4px;z-index:3;
+    font-size:9.5px;color:#6f6a5e;pointer-events:none;
+    background:rgba(251,248,240,.88);padding:6px 8px;border-radius:10px;
+    border:1px solid rgba(214,200,166,.7);
+  }
+  .stage-legend span{display:flex;align-items:center;gap:5px;white-space:nowrap}
+  .stage-legend .d{width:10px;height:10px;border-radius:3px;display:block;flex:0 0 auto}
+  .stage-legend .d-lot{background:#f4efe2;border:1px dashed #b9a57d}
+  .stage-legend .d-field{background:repeating-linear-gradient(0deg,#dfe2c0 0 2px,#c8cd9f 2px 4px)}
+  .stage-legend .d-hill{background:#c9cfa6}
+  .stage-legend .d-mine{background:#fff;border:2px solid #ff6b5b}
+  .stage-legend.off{display:none}
+
+  /* 选中地块的信息卡，贴在地图底部 */
+  .tile-card{
+    position:absolute;left:10px;right:10px;bottom:10px;z-index:5;
+    background:rgba(255,253,248,.97);border:1px solid #e4d8bc;border-radius:18px;
+    box-shadow:0 12px 30px rgba(80,60,25,.18);padding:12px 12px 12px 14px;
+    display:flex;align-items:center;gap:12px;transform:translateY(12px);opacity:0;pointer-events:none;
+    transition:transform .2s ease,opacity .2s ease;
+  }
+  .tile-card.on{transform:none;opacity:1;pointer-events:auto}
+  .tile-card .tc-ico{width:40px;height:40px;border-radius:12px;flex:0 0 auto;display:grid;place-items:center;color:#fff;font-weight:700;font-size:15px}
+  .tile-card .tc-main{flex:1;min-width:0}
+  .tile-card .tc-main b{display:block;font-size:14px;color:#3b3a36;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tile-card .tc-main span{display:block;font-size:11px;color:#8a8070;margin-top:2px;line-height:1.4}
+  .tile-card .tc-bar{height:4px;border-radius:2px;background:#eee6d4;overflow:hidden;margin-top:6px}
+  .tile-card .tc-bar i{display:block;height:100%;background:linear-gradient(90deg,#e3b75f,#d6a64b);border-radius:2px}
+  .tile-card .tc-acts{display:flex;flex-direction:column;gap:6px;flex:0 0 auto}
+  .tile-card .tc-acts button{
+    border:none;border-radius:11px;padding:9px 14px;font-size:12.5px;font-weight:650;cursor:pointer;white-space:nowrap;
+    background:#ff6b5b;color:#fff;font-family:inherit;
+  }
+  .tile-card .tc-acts button.ghost{background:#f3ede0;color:#6b5f49;font-weight:550}
+  .tile-card .tc-acts button:disabled{opacity:.45;cursor:not-allowed}
+  .tile-card .tc-x{
+    position:absolute;right:6px;top:4px;border:none;background:transparent;color:#b5aa94;font-size:16px;
+    width:26px;height:26px;cursor:pointer;line-height:1;
+  }
+
+  .map-foot{
+    display:flex;align-items:center;gap:14px;padding:11px 14px 12px;position:relative;z-index:3;
+    background:#fbf8f0;border-top:1px solid #e8dec7;
+  }
+  .mf-stats{display:flex;gap:16px;flex:1;min-width:0;align-items:center;overflow:hidden}
   .mf-stat{display:flex;flex-direction:column;gap:1px;min-width:0}
-  .mf-stat b{font-size:13px;font-variant-numeric:tabular-nums;line-height:1.15;color:#5a4a2a}
-  .mf-stat em{font-style:normal;font-size:9.5px;color:#a0917a;letter-spacing:.2px}
-  .mf-hunger{display:flex;flex-direction:column;gap:3px;flex:1;min-width:72px;max-width:150px}
-  .mf-hunger .mh-bar{height:4px;border-radius:2px;background:#ece6d8;overflow:hidden}
-  .mf-hunger .mh-bar i{display:block;height:100%;border-radius:2px;background:linear-gradient(90deg,#8fce9f,#4cb391);transition:width .4s}
+  .mf-stat b{font-size:14px;font-variant-numeric:tabular-nums;line-height:1.15;color:#5a4a2a}
+  .mf-stat em{font-style:normal;font-size:10px;color:#a0917a;letter-spacing:.2px}
+  .mf-hunger{display:flex;flex-direction:column;gap:4px;flex:1;min-width:72px;max-width:160px}
+  .mf-hunger em{font-style:normal;font-size:10px;color:#8a7d64}
+  .mf-hunger .mh-bar{height:5px;border-radius:3px;background:#ece6d8;overflow:hidden}
+  .mf-hunger .mh-bar i{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,#8fce9f,#4cb391);transition:width .4s}
   .mf-hunger.low .mh-bar i{background:linear-gradient(90deg,#e8b06a,#d9773f)}
   .mf-hunger.crit .mh-bar i{background:linear-gradient(90deg,#e08a6a,#c2563a)}
   .tw-move{
-    border:1px solid #eddfc4;background:#fff;color:#8a6a25;font-size:11px;padding:6px 10px;
-    border-radius:9px;cursor:pointer;white-space:nowrap;flex:0 0 auto;transition:.16s;
+    border:1px solid #eddfc4;background:#fff;color:#8a6a25;font-size:11.5px;padding:7px 11px;
+    border-radius:10px;cursor:pointer;white-space:nowrap;flex:0 0 auto;transition:.16s;font-family:inherit;
   }
   .tw-move:hover{background:#fffaf0}
+
+  /* 怎么赚金币 */
+  .earn{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
+  .earn-item{display:flex;align-items:center;gap:9px;background:#fff;border:1px solid var(--line);border-radius:13px;padding:9px 11px}
+  .earn-item b{font-size:14px;font-variant-numeric:tabular-nums;color:#2f9e78;min-width:38px}
+  .earn-item.bad b{color:#c2563a}
+  .earn-item span{font-size:11.5px;color:#6b5f49;line-height:1.35}
+  .earn-item span em{display:block;font-style:normal;font-size:10px;color:var(--faint)}
 
   /* ---------- 分页 ---------- */
   .town-tabs{display:flex;gap:5px;margin:0 0 12px;background:#f1ede2;padding:4px;border-radius:13px}
@@ -818,19 +840,22 @@
     .sheet{padding-bottom:calc(20px + env(safe-area-inset-bottom))}
     .toast{bottom:calc(22px + env(safe-area-inset-bottom))}
 
-    /* 小镇：窄屏收紧，别让地图吃掉一屏 */
-    .stage{height:318px}
-    .stage-tip{display:none}
-    .stage-legend{left:8px;bottom:7px;gap:7px;font-size:8.5px;padding:3px 7px}
-    .map-head{padding:12px 13px 6px;gap:9px}
-    .map-logo{width:34px;height:34px}
-    .map-tag h2{font-size:15px}
-    .map-tag p{font-size:9.5px;margin-top:2px}
-    .map-gold b{font-size:18px}
-    .map-foot{padding:8px 13px 12px;gap:8px}
+    /* 小镇：窄屏地图贴边、高一点，好拖好点 */
+    #view-town .map-card{margin-left:-6px;margin-right:-6px;border-radius:18px}
+    .stage{height:64vh;min-height:400px;max-height:620px}
+    .stage-legend{font-size:9px;padding:5px 7px;gap:3px}
+    .map-head{padding:9px 10px;gap:8px}
+    .map-logo{width:28px;height:28px}
+    .map-tag h2{font-size:13.5px}
+    .map-tag p{font-size:9.5px;max-width:150px}
+    .map-gold b{font-size:15px}
+    .map-tools{right:8px;top:54px}
+    .stage-legend{left:8px;top:54px}
+    .map-foot{padding:9px 12px 11px;gap:8px}
     .mf-stats{gap:12px}
-    .mf-hunger{max-width:92px}
-    .mf-stat b{font-size:12.5px}
+    .mf-hunger{max-width:96px}
+    .mf-stat b{font-size:13px}
+    .tile-card{left:8px;right:8px;bottom:8px;padding:11px 10px 11px 12px;gap:10px}
     .town-tabs button{font-size:11.5px;padding:7px 0}
     .plot-card{padding:10px 11px;gap:9px}
     .plot-card .pc-ico{width:33px;height:33px;font-size:13px}
@@ -1035,26 +1060,30 @@
 
     <section id="view-town" class="hidden">
       <div class="map-card" id="mapCard">
-        <div class="map-head">
-          <img class="map-logo" src="/assets/jzg-mark.png" srcset="/assets/jzg-mark@2x.png 2x" alt="荆紫关" width="38" height="38">
-          <div class="map-tag">
-            <h2>荆紫关 · 小镇</h2>
-            <p id="mapSub">一脚踏三省 · 丹江边的沙盘</p>
-          </div>
-          <div class="map-gold"><b id="townGold">0</b><em>金币</em></div>
-        </div>
-
         <div class="stage" id="townStage">
-          <canvas id="townCanvas"></canvas>
-          <div class="stage-hud" id="stageHud"></div>
-          <div class="stage-tip" id="stageHint">拖动转视角 · 点地块经营</div>
-          <div class="stage-legend">
-            <span><i class="d d-free"></i>荒地</span>
-            <span><i class="d d-mine"></i>已开垦</span>
-            <span><i class="d d-grow"></i>生长</span>
-            <span><i class="d d-ready"></i>可收</span>
+          <div id="townMap"></div>
+          <div class="map-head">
+            <div class="map-title">
+              <img class="map-logo" src="/assets/jzg-mark.png" srcset="/assets/jzg-mark@2x.png 2x" alt="荆紫关" width="30" height="30">
+              <div class="map-tag">
+                <h2>荆紫关</h2>
+                <p id="mapSub">一脚踏三省 · 丹江边的古镇</p>
+              </div>
+            </div>
+            <div class="map-gold"><b id="townGold">0</b><em>金币</em></div>
           </div>
-          <div class="stage-mask" id="stageLoading">小镇开张中…</div>
+          <div class="stage-legend" id="stageLegend">
+            <span><i class="d d-lot"></i>临街地 · 能盖房</span>
+            <span><i class="d d-field"></i>田 · 只能种</span>
+            <span><i class="d d-hill"></i>坡地 · 便宜</span>
+            <span><i class="d d-mine"></i>我的地</span>
+          </div>
+          <div class="map-tools">
+            <button id="mtIn" aria-label="放大">+</button>
+            <button id="mtOut" aria-label="缩小">−</button>
+            <button id="mtHome" class="mt-home" aria-label="回到我的地">我家</button>
+          </div>
+          <div class="tile-card" id="tileCard" role="dialog" aria-live="polite"></div>
         </div>
 
         <div class="map-foot">
@@ -1122,8 +1151,7 @@
 <div class="modal" id="modal"><div class="sheet" id="sheet"></div></div>
 <div class="toast" id="toast"></div>
 
-<script src="/vendor/three.min.js" defer></script>
-<script src="/town3d.js" defer></script>
+<script src="/townmap.js"></script>
 <script>
 (function () {
   'use strict';
@@ -1912,10 +1940,8 @@
 
   /* ---------------- 小镇 ---------------- */
   var townTab = 'mine';
-  var use3D = false;
-  var stageTipOff = false;
-  var d3Retry = 0;
-  var townSig = '';
+  var mapReady = false;
+  var tileSel = null;   // 当前选中的格子 {x,y} 或地标 {lm}
 
   function fmtSpan(ms) {
     if (ms <= 0) return '已成熟';
@@ -1967,7 +1993,7 @@
     if (sub) {
       var open = 0;
       (d.plots || []).forEach(function (p) { if (p.owner) open++; });
-      sub.textContent = '一脚踏三省 · ' + open + ' 块已开垦 · 每天吃 1 份粮';
+      sub.textContent = '一脚踏三省 · ' + open + ' 块有主 · 每天吃 1 份粮';
     }
     var box = $('townStats');
     if (!box) return;
@@ -1984,12 +2010,12 @@
   /* ---------------- 我的地 ---------------- */
   function plotCardHTML(p) {
     var icon, bg, title, sub, go, ready = false, bar = '';
-    var pos = '(' + (p.x + 1) + ',' + (p.y + 1) + ')';
+    var pos = placeText(p);
 
     if (p.kind === 'shop') {
       var t = TOWNTAG[p.shop] || TOWNTAG.home;
       icon = t[0]; bg = t[1];
-      title = p.name + (p.pending ? ' · 待收 ' + p.pending : '');
+      title = (p.home ? '我家 · ' : '') + p.name + (p.pending ? ' · 待收 ' + p.pending : '');
       sub = pos + ' · 日入 ' + p.daily + (p.pending ? ' · 攒着 ' + p.pending + ' 金币' : '');
       go = p.pending ? '收账' : '看看';
       ready = !!p.pending;
@@ -2007,7 +2033,7 @@
     } else {
       icon = '田'; bg = '#b9ab8c';
       title = '空地';
-      sub = pos + ' · 还没种东西';
+      sub = pos + (p.terrain === 'lot' ? ' · 能种能盖房' : ' · 还没种东西');
       go = '去种';
     }
     return '<div class="plot-card' + (ready ? ' ready' : '') + '" data-x="' + p.x + '" data-y="' + p.y + '">'
@@ -2036,6 +2062,23 @@
     }).join('') + '</div>';
   }
 
+  function earnHTML(d) {
+    var g = (d.cfg && d.cfg.gold) || {};
+    var cap = (d.cfg && d.cfg.goldCap) || {};
+    var rows = [
+      ['+' + (g.checkin || 30), '每天打卡', '连签 7 天再 +' + (g.checkinStreak7 || 10) + '，30 天 +' + (g.checkinStreak30 || 30)],
+      ['+' + (g.post || 8), '广场发帖', '每天前 ' + (cap.post || 5) + ' 条'],
+      ['+' + (g.likeGot || 3), '帖子被赞', '每个赞一次'],
+      ['+' + (g.comment || 4), '评论别人', '每天前 ' + (cap.comment || 12) + ' 条'],
+      ['+' + (g.commentGot || 2), '帖子收到评论', ''],
+      ['−' + (g.muteFine || 200), '被联名禁言', '罚款，扣到 0 为止', 1]
+    ];
+    return '<div class="earn">' + rows.map(function (r) {
+      return '<div class="earn-item' + (r[3] ? ' bad' : '') + '"><b>' + r[0] + '</b><span>' + r[1]
+        + (r[2] ? '<em>' + r[2] + '</em>' : '') + '</span></div>';
+    }).join('') + '</div>';
+  }
+
   function renderMinePane(d) {
     var pane = $('pane-mine');
     if (!pane) return;
@@ -2046,7 +2089,7 @@
       + (s.plots || 0) + '/' + (s.limit || 8) + ' 块 · 点图上的空地就能买</span></div>';
 
     if (!mine.length) {
-      html += '<div class="pane-empty"><b>还没有一寸地</b>第一块免费，在地图上点一块草地试试</div>';
+      html += '<div class="pane-empty"><b>还没有一寸地</b>第一块免费：在地图上点一块空地。临街的能盖房，田只能种</div>';
     } else {
       mine.sort(function (a, b) { return (a.y - b.y) || (a.x - b.x); });
       html += '<div class="plot-list">' + mine.map(plotCardHTML).join('') + '</div>';
@@ -2055,12 +2098,15 @@
     html += '<div class="pane-head" style="margin-top:16px"><h3>粮仓</h3>'
       + '<span class="ph-hint">每天自动吃 1 份 · 断粮 3 天会饿死</span></div>' + bagHTML(d);
 
+    html += '<div class="pane-head" style="margin-top:16px"><h3>怎么挣金币</h3>'
+      + '<span class="ph-hint">打卡、广场都有奖励</span></div>' + earnHTML(d);
+
     pane.innerHTML = html;
 
     pane.querySelectorAll('.plot-card').forEach(function (el) {
       el.addEventListener('click', function () {
         var p = plotAt(Number(el.getAttribute('data-x')), Number(el.getAttribute('data-y')));
-        if (p) openPlotPanel(p);
+        if (p) focusPlot(p);
       });
     });
     pane.querySelectorAll('[data-eat]').forEach(function (b) {
@@ -2197,7 +2243,7 @@
     townData = d;
     renderGold(d.gold);
     renderTownHead(d);
-    ensure3D(d);
+    ensureMap(d);
     renderMinePane(d);
     renderMarketPane(d);
     renderRankPane(d);
@@ -2205,132 +2251,169 @@
     if (view === 'town') startTownTick();
   }
 
-  function townSignature(d) {
-    var parts = [];
-    (d.plots || []).forEach(function (p) {
-      if (!p.owner) return;
-      parts.push(p.x + ',' + p.y + ',' + p.owner + ',' + (p.kind || '') + ',' + (p.shop || p.crop || '') + ',' + (p.ready ? 1 : 0));
-    });
-    return parts.join('|');
+  /* ---------------- 地图 ---------------- */
+  var TERRAIN_NAME = { lot: '临街地', field: '田', hill: '西山坡地' };
+  function placeText(p) {
+    var t = TERRAIN_NAME[p.terrain] || '地';
+    return p.front ? '临' + p.front + '的' + t.replace('临街', '') : t;
+  }
+  function placeLine(p) {
+    var s = placeText(p);
+    if (p.terrain === 'lot') s += ' · 能盖房';
+    else s += ' · 只能种';
+    return s;
   }
 
-  /* ---------------- 3D ---------------- */
-  function hideStageTip() {
-    var t = $('stageHint');
-    if (t) t.classList.add('off');
-    stageTipOff = true;
-  }
-
-  function fallback2D() {
-    var card = $('mapCard');
-    if (card) card.classList.add('no3d');
-    var mask = $('stageLoading');
-    if (mask) mask.classList.add('off');
-    var stage = $('townStage');
-    if (!stage) return;
-    var box = stage.querySelector('.stage2d');
-    if (!box) {
-      box = document.createElement('div');
-      box.className = 'stage2d';
-      box.addEventListener('click', function (e) {
-        var c = e.target.closest('i[data-x]');
-        if (!c) return;
-        hideStageTip();
-        plotClick({ x: +c.getAttribute('data-x'), y: +c.getAttribute('data-y') });
+  function ensureMap(d) {
+    if (!window.TownMap) return false;
+    if (!mapReady) {
+      mapReady = TownMap.init({
+        el: $('townMap'),
+        onPick: function (hit) { plotClick(hit); },
+        onLandmark: function (lm) { landmarkClick(lm); }
       });
-      stage.appendChild(box);
-    }
-    var tip = $('stageHint');
-    if (tip) tip.textContent = '点格子看详情';
-    if (townData) render2D(townData, box);
-  }
-
-  // 没有 WebGL 的设备（部分安卓机）看这张方格地图，点格子的操作和 3D 完全一致
-  function render2D(d, box) {
-    box = box || document.querySelector('.stage2d');
-    if (!box || !d || !d.plots) return;
-    var me = townMe();
-    var html = '';
-    d.plots.forEach(function (p) {
-      var cls = ['t-' + (p.terrain || 'grass')];
-      var style = '';
-      if (p.owner) {
-        cls.push('own');
-        if (p.owner === me) cls.push('mine');
-        if (p.kind === 'shop' || p.shop) cls.push('shop');
-        else if (p.crop) { cls.push('crop'); if (p.ready) cls.push('ready'); }
-        if (p.ownerFg) style = ' style="color:' + esc(p.ownerFg) + '"';
-      }
-      html += '<i class="' + cls.join(' ') + '" data-x="' + p.x + '" data-y="' + p.y + '"' + style + '></i>';
-    });
-    box.innerHTML = html;
-  }
-
-  function stageText(hit) {
-    if (!hit) return '拖动转视角 · 点地块经营';
-    var p = plotAt(hit.x, hit.y);
-    if (!p) return '';
-    var pos = '(' + (hit.x + 1) + ',' + (hit.y + 1) + ')';
-    if (!p.owner) return pos + ' 荒地 · ' + p.price + ' 金币';
-    if (p.kind === 'shop') return pos + ' ' + p.name + ' · ' + p.ownerName;
-    if (p.crop) return pos + ' ' + p.name + ' · ' + p.ownerName + (p.ready ? ' · 可收' : '');
-    return pos + ' 空地 · ' + p.ownerName;
-  }
-
-  function ensure3D(d) {
-    if (!window.Town3D) {
-      fallback2D();
-      if (d3Retry < 6) {
-        d3Retry++;
-        setTimeout(function () { if (view === 'town' && townData) ensure3D(townData); }, 700 * d3Retry);
-      }
-      return false;
-    }
-    if (!Town3D.available) { fallback2D(); return false; }
-
-    if (!use3D) {
-      var ok = false;
-      try {
-        ok = Town3D.init({
-          canvas: $('townCanvas'),
-          container: $('townStage'),
-          onPick: function (hit) { hideStageTip(); plotClick(hit); },
-          onHover: function (hit) {
-            var hud = $('stageHud');
-            if (!hud) return;
-            if (!hit) { hud.classList.remove('on'); return; }
-            var p = plotAt(hit.x, hit.y);
-            if (!p) { hud.classList.remove('on'); return; }
-            hud.innerHTML = '<b>' + esc(stageText(hit)) + '</b>';
-            hud.classList.add('on');
-          }
-        });
-      } catch (e) { ok = false; }
-      if (!ok) { fallback2D(); return false; }
-      use3D = true;
-      var mask = $('stageLoading');
-      if (mask) mask.classList.add('off');
-      setTimeout(hideStageTip, 5600);
-      window.addEventListener('resize', function () {
-        if (use3D && window.Town3D) Town3D.resize();
+      $('mtIn').addEventListener('click', function () { TownMap.zoom(1.35); });
+      $('mtOut').addEventListener('click', function () { TownMap.zoom(1 / 1.35); });
+      $('mtHome').addEventListener('click', function () {
+        if (!TownMap.focusMine()) toast('你还没有地，点一块空地买下吧');
       });
+      // 看过一会儿图例就收起，给地图腾地方
+      setTimeout(function () { var l = $('stageLegend'); if (l) l.classList.add('off'); }, 9000);
     }
-
-    var sig = townSignature(d);
-    if (sig !== townSig) {
-      townSig = sig;
-      Town3D.setWorld(d);
-    }
-    Town3D.setActive(view === 'town');
+    TownMap.setWorld(d, townMe());
+    if (tileSel) refreshTile();
     return true;
   }
 
   function plotClick(hit) {
     var p = plotAt(hit.x, hit.y);
     if (!p) return;
-    if (!p.owner) return openBuyPanel(p);
-    if (p.owner === townMe()) return openPlotPanel(p);
-    return openOtherPanel(p);
+    if (hit.info) {
+      // 点到路、江、码头：只报个名字
+      var nm = { road: p.road || '路', water: '丹江', bank: '河滩', dock: '码头', far: '对岸 · 湖北' }[p.terrain] || '';
+      if (nm) showTile({ info: p, name: nm });
+      return;
+    }
+    tileSel = { x: hit.x, y: hit.y };
+    refreshTile();
+  }
+
+  function landmarkClick(lm) {
+    tileSel = { lm: lm };
+    refreshTile();
+  }
+
+  function hideTile() {
+    tileSel = null;
+    var c = $('tileCard');
+    if (c) c.classList.remove('on');
+    if (window.TownMap && mapReady) TownMap.clear();
+  }
+
+  function refreshTile() {
+    if (!tileSel) return;
+    if (tileSel.lm) return showTile({ lm: tileSel.lm });
+    var p = plotAt(tileSel.x, tileSel.y);
+    if (p) showTile({ p: p });
+  }
+
+  // 底部信息卡：一眼看清这块地是什么、该做什么
+  function showTile(o) {
+    var box = $('tileCard');
+    if (!box) return;
+    var me = townMe();
+    var s = townData.stats || {};
+    var ico = '', bg = '#b9ab8c', title = '', sub = '', bar = '', acts = [];
+
+    if (o.info) {
+      ico = o.name.slice(0, 1); bg = '#9fb7b2'; title = o.name;
+      sub = o.info.terrain === 'road' ? '镇上的路，两旁的空地能买' : '这里不能买';
+    } else if (o.lm) {
+      var lm = o.lm;
+      ico = lm.name.slice(0, 1); bg = lm.id === 'market' ? '#b3452f' : '#4b5660';
+      title = lm.name; sub = lm.desc;
+      if (lm.id === 'market') {
+        var n = (townData.market || []).length;
+        sub = n ? n + ' 单在售 · 成交抽 5%' : '还没人挂单 · 把粮仓里的东西挂出来';
+        acts.push(['去集市', 'market']);
+      }
+    } else {
+      var p = o.p;
+      var tag = TOWNTAG[p.shop || p.crop] || ['田', '#b9ab8c', '#fff'];
+      ico = tag[0]; bg = tag[1];
+      if (!p.owner) {
+        var free = (s.plots || 0) === 0;
+        var full = (s.plots || 0) >= (s.limit || 8);
+        ico = p.terrain === 'lot' ? '地' : (p.terrain === 'hill' ? '坡' : '田');
+        bg = p.terrain === 'lot' ? '#c8a96b' : '#9aa86f';
+        title = (free ? '免费' : fmtGold(p.price) + ' 金币') + ' · ' + placeText(p);
+        sub = (p.terrain === 'lot' ? '能种能盖房' : '只能种庄稼') + (full ? ' · 你的地满 ' + (s.limit || 8) + ' 块了' : '');
+        acts.push([free ? '收下' : '买下', 'buy', full || (!free && townData.gold < p.price)]);
+      } else if (p.owner !== me) {
+        title = p.ownerName + (p.home ? '家' : '的' + (p.kind === 'shop' ? p.name : (p.crop ? p.name + '地' : '地')));
+        sub = placeText(p) + (p.kind === 'shop' ? ' · 日入 ' + p.daily : (p.crop ? (p.ready ? ' · 熟了' : ' · 还差 ' + fmtSpan(p.left)) : ' · 空着'));
+        ico = String(p.ownerName || '?').slice(0, 1); bg = p.ownerFg || '#888';
+      } else if (p.kind === 'shop') {
+        title = (p.home ? '我家 · ' : '') + p.name;
+        sub = placeText(p) + ' · 日入 ' + p.daily + (p.pending ? ' · 攒了 ' + p.pending : '');
+        if (p.pending) acts.push(['收 ' + p.pending, 'collect']);
+        acts.push(['管理', 'manage', false, true]);
+      } else if (p.crop) {
+        var c = (townData.cfg.crops || {})[p.crop] || {};
+        title = (c.name || p.name) + (p.ready ? ' · 熟了' : '');
+        sub = placeText(p) + (p.ready ? ' · 卖 ' + (c.sell || p.sell) + ' · 吃回 ' + (c.food || 30) : ' · 还差 ' + fmtSpan(p.left));
+        if (!p.ready && p.grow) {
+          bar = '<div class="tc-bar"><i style="width:' + Math.max(4, Math.round((1 - p.left / p.grow) * 100)) + '%"></i></div>';
+        }
+        if (p.ready) acts.push(['收菜', 'harvest']);
+        else acts.push(['详情', 'manage', false, true]);
+      } else {
+        ico = '空'; bg = '#c8a96b';
+        title = '我的空地';
+        sub = placeLine(p);
+        acts.push(['种菜', 'plant']);
+        if (p.terrain === 'lot') acts.push(['盖房', 'build', false, true]);
+      }
+    }
+
+    box.innerHTML = '<div class="tc-ico" style="background:' + bg + '">' + esc(ico) + '</div>'
+      + '<div class="tc-main"><b>' + esc(title) + '</b><span>' + esc(sub) + '</span>' + bar + '</div>'
+      + (acts.length ? '<div class="tc-acts">' + acts.map(function (a) {
+        return '<button data-act="' + a[1] + '"' + (a[3] ? ' class="ghost"' : '') + (a[2] ? ' disabled' : '') + '>' + esc(a[0]) + '</button>';
+      }).join('') + '</div>' : '')
+      + '<button class="tc-x" aria-label="关闭">×</button>';
+    box.classList.add('on');
+    box.querySelector('.tc-x').addEventListener('click', hideTile);
+    box.querySelectorAll('[data-act]').forEach(function (b) {
+      b.addEventListener('click', function () { tileAct(b.getAttribute('data-act'), o); });
+    });
+  }
+
+  function tileAct(act, o) {
+    var p = o.p;
+    if (act === 'market') {
+      hideTile();
+      switchTownTab('market');
+      var t = $('townTabs');
+      if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+    if (!p) return;
+    if (act === 'buy') return openBuyPanel(p);
+    if (act === 'collect') return townAct('/api/world/collect', { x: p.x, y: p.y });
+    if (act === 'harvest') return townAct('/api/world/harvest', { x: p.x, y: p.y });
+    if (act === 'plant') return openPlantPanel(p);
+    if (act === 'build') return openBuildPanel(p);
+    if (act === 'manage') return openPlotPanel(p);
+  }
+
+  // 从列表里点一块地：地图跟过去并选中
+  function focusPlot(p) {
+    if (mapReady) { TownMap.select(p.x, p.y); TownMap.focus(p.x, p.y); }
+    tileSel = { x: p.x, y: p.y };
+    refreshTile();
+    var m = $('mapCard');
+    if (m && m.getBoundingClientRect().top < 0) m.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   /* ---------------- 买地 ---------------- */
@@ -2339,14 +2422,15 @@
     var free = (s.plots || 0) === 0;
     var price = free ? 0 : p.price;
     var left = (s.limit || 8) - (s.plots || 0);
-    var tname = p.terrain === 'hill' ? '坡地' : '草地';
-
-    var html = '<h3>(' + (p.x + 1) + ',' + (p.y + 1) + ') · ' + tname + '</h3>'
-      + '<p class="sub">' + (free ? '第一块地不要钱' : '离镇中心越近越贵，越远越便宜') + '</p>'
+    var html = '<h3>' + esc(placeText(p)) + '</h3>'
+      + '<p class="sub">' + (free ? '第一块地不要钱 · ' : '') + (p.terrain === 'lot'
+        ? '临街的地能种也能盖房，古街门面最贵'
+        : '不临街，只能种庄稼，价钱便宜') + '</p>'
       + '<div class="kv"><span>地价</span><b>' + (price ? price + ' 金币' : '免费') + '</b></div>'
       + '<div class="kv"><span>你还有</span><b>' + fmtGold(townData.gold) + ' 金币</b></div>'
       + '<div class="kv"><span>地块额度</span><b>' + (s.plots || 0) + '/' + (s.limit || 8) + '</b></div>'
       + (left <= 0 ? '<p class="sub" style="color:#b0563f">地已经满了，先退一块再买</p>' : '')
+      + (!free && townData.gold < price ? '<p class="sub" style="color:#b0563f">还差 ' + fmtGold(price - townData.gold) + ' 金币，打卡、发帖、种菜都能挣</p>' : '')
       + '<button class="pri" id="doBuy"' + (left <= 0 || townData.gold < price ? ' disabled' : '') + '>'
       + (price ? '买下，花 ' + price : '收下这块地') + '</button>'
       + '<button class="ghost" data-close>再想想</button>';
@@ -2369,7 +2453,7 @@
   function openPlantPanel(p) {
     var crops = townData.cfg.crops || {};
     var gold = townData.gold || 0;
-    var html = '<h3>种点什么</h3><p class="sub">(' + (p.x + 1) + ',' + (p.y + 1) + ') · '
+    var html = '<h3>种点什么</h3><p class="sub">' + esc(placeText(p)) + ' · '
       + '种子先花钱，收成能卖也能吃</p><div class="seed-list">';
 
     Object.keys(crops).forEach(function (k) {
@@ -2380,7 +2464,9 @@
         + '<em>种子 ' + c.seed + ' 金币</em>'
         + '<i>' + fmtSpan(c.grow) + ' · 卖 ' + c.sell + '</i></button>';
     });
-    html += '</div><button class="ghost" id="toBuild">不种了，在这儿盖房子</button>'
+    html += '</div>' + (p.terrain === 'lot'
+      ? '<button class="ghost" id="toBuild">不种了，在这儿盖房子</button>'
+      : '<p class="sub">这块不临街，只能种庄稼</p>')
       + '<button class="ghost" data-close>取消</button>';
     openModal(html);
 
@@ -2400,7 +2486,7 @@
     var pc = ready ? 100 : Math.max(1, Math.round((1 - p.left / p.grow) * 100));
 
     var html = '<h3>' + (c.name || p.name) + '</h3>'
-      + '<p class="sub">(' + (p.x + 1) + ',' + (p.y + 1) + ') · '
+      + '<p class="sub">' + esc(placeText(p)) + ' · '
       + (ready ? '熟了，可以收了' : '还差 ' + fmtSpan(p.left)) + '</p>'
       + '<div class="grow-bar"><i style="width:' + pc + '%"></i></div>'
       + '<div class="kv"><span>卖给别人</span><b>' + (c.sell || p.sell) + ' 金币</b></div>'
@@ -2427,7 +2513,7 @@
   function openShopPanel(p) {
     var s = (townData.cfg.shops || {})[p.shop] || {};
     var html = '<h3>' + esc(p.name) + '</h3>'
-      + '<p class="sub">(' + (p.x + 1) + ',' + (p.y + 1) + ') · 每天进账 ' + (p.daily || s.daily || 0)
+      + '<p class="sub">' + esc(placeText(p)) + (p.home ? ' · 这是你家' : '') + ' · 每天进账 ' + (p.daily || s.daily || 0)
       + ' 金币，最多攒 3 天</p>'
       + '<div class="kv"><span>待收</span><b>' + (p.pending || 0) + ' 金币</b></div>';
 
@@ -2456,7 +2542,7 @@
       { key: 'house', title: '住人的', list: ['home', 'yard'] },
       { key: 'shop', title: '做买卖的', list: ['grocery', 'flower', 'cafe'] }
     ];
-    var html = '<h3>在这块地上建房</h3><p class="sub">(' + (p.x + 1) + ',' + (p.y + 1) + ') · 房子每天自动进账</p>';
+    var html = '<h3>在这块地上建房</h3><p class="sub">' + esc(placeText(p)) + ' · 房子每天自动进账，第一座住宅就是你家</p>';
 
     groups.forEach(function (g) {
       html += '<div class="build-group">' + g.title + '</div><div class="seed-list">';
@@ -2481,8 +2567,8 @@
   }
 
   function openOtherPanel(p) {
-    var html = '<h3>' + esc(p.ownerName) + ' 的地</h3>'
-      + '<p class="sub">(' + (p.x + 1) + ',' + (p.y + 1) + ')</p>';
+    var html = '<h3>' + esc(p.ownerName) + (p.home ? '家' : ' 的地') + '</h3>'
+      + '<p class="sub">' + esc(placeText(p)) + '</p>';
 
     if (p.kind === 'shop') {
       html += '<div class="kv"><span>房子</span><b>' + esc(p.name) + '</b></div>'
@@ -2598,6 +2684,11 @@
         return;
       }
       var now = Date.now();
+      if (mapReady) TownMap.tick();
+      if (tileSel && !tileSel.lm) {
+        var sp = plotAt(tileSel.x, tileSel.y);
+        if (sp && sp.crop && !sp.ready) { sp.left = Math.max(0, sp.readyAt - now); refreshTile(); }
+      }
       var pane = $('pane-mine');
       if (!pane) return;
       var stale = false;
@@ -2641,14 +2732,9 @@
     $('view-profile').classList.toggle('hidden', v !== 'profile');
     $('seg').classList.toggle('hidden', v === 'profile');
     if (v === 'town') {
-      // 停掉的渲染循环要接上；容器刚显示，尺寸下一帧才准
-      if (window.Town3D) {
-        if (use3D) window.Town3D.setActive(true);
-        setTimeout(function () { if (use3D) window.Town3D.resize(); }, 30);
-      }
+      // 容器刚显示，尺寸下一帧才准
+      if (mapReady) setTimeout(function () { TownMap.resize(); }, 30);
       loadTown();
-    } else if (window.Town3D) {
-      window.Town3D.setActive(false);
     }
     // 两个视图共用同一根文档流，不重置滚动的话，在打卡页滑到底再点广场，
     // 会直接落在广场中段，看起来就像「自己跳到下面去了」
@@ -3909,6 +3995,8 @@
       if (view === 'checkin') {
         renderHeader(); renderHero(); renderMembers(); renderHeat(); renderBoard();
       }
+      // 小镇是共享地图，街坊买地盖房要能看到
+      if (view === 'town') loadTown();
       patchFeed();
       renderMuteBar();
       if (state.me) renderGold(state.me.gold);
@@ -3939,14 +4027,8 @@
       document.addEventListener('visibilitychange', function () {
         if (document.visibilityState === 'visible') {
           polling();
-          if (window.Town3D && view === 'town' && use3D) window.Town3D.setActive(true);
-        } else if (window.Town3D) {
-          window.Town3D.setActive(false);
+          if (view === 'town') loadTown();
         }
-      });
-      // three.min.js 是 defer 加载的，进页面就切到小镇时它可能还没就绪，补一次
-      window.addEventListener('load', function () {
-        if (view === 'town' && townData && window.Town3D && !use3D) renderTown(townData);
       });
     })
     .catch(function () {

@@ -39,6 +39,7 @@ const GOLD_RATE = {
   checkin: 30,      // 打卡：权重最高
   checkinStreak7: 10,   // 连签满 7 天额外
   checkinStreak30: 30,  // 连签满 30 天额外
+  muteFine: 200,    // 被联名禁言罚款（不够就扣到 0）
   post: 8,          // 发帖
   likeGot: 3,       // 帖子被赞（每个赞一次）
   comment: 4,       // 自己评论
@@ -390,6 +391,14 @@ function migrate(d) {
   });
   if (!Array.isArray(d.market)) d.market = [];
   if (!Array.isArray(d.townLog)) d.townLog = [];
+  // 换地图之前留一份原样存档，万一搬家出问题还能回去
+  if ((!d.world || (d.world.version || 1) !== world.MAP_VERSION) && fs.existsSync(DATA_FILE)) {
+    try {
+      fs.mkdirSync(BACKUP_DIR, { recursive: true });
+      const dest = path.join(BACKUP_DIR, 'data-before-map' + world.MAP_VERSION + '-' + Date.now() + '.json');
+      fs.copyFileSync(DATA_FILE, dest);
+    } catch (e) {}
+  }
   world.initWorld(d, CROPS, { dateKey: dateKey });
   return d;
 }
@@ -871,6 +880,17 @@ function worldPayload(me) {
   const plots = db.world.plots.map(function (p) {
     return world.plotView(db, p, now, CROPS, SHOPS);
   });
+  // 每个人的家：最早落成的那座住宅；没有住宅就用最早的铺子
+  const homes = {};
+  plots.forEach(function (v, i) {
+    if (!v.owner || v.kind !== 'shop') return;
+    const cur = homes[v.owner];
+    const rank = v.buildKind === 'house' ? 0 : 1;
+    if (!cur || rank < cur.rank || (rank === cur.rank && v.builtAt < cur.at)) {
+      homes[v.owner] = { i: i, rank: rank, at: v.builtAt };
+    }
+  });
+  Object.keys(homes).forEach(function (k) { plots[homes[k].i].home = true; });
 
   let daily = 0;
   let pending = 0;
@@ -924,6 +944,9 @@ function worldPayload(me) {
     cfg: {
       crops: CROPS, shops: SHOPS,
       w: world.W, h: world.H,
+      mapVersion: world.MAP_VERSION,
+      landmarks: world.landmarkList(),
+      gold: GOLD_RATE, goldCap: GOLD_CAP,
       maxPlots: world.MAX_PLOTS,
       hungerMax: world.HUNGER_MAX,
       hungerMeal: world.HUNGER_MEAL,
@@ -1400,6 +1423,7 @@ function api(req, res, url) {
       db.posts.splice(idx, 1);
     }
     let mutedNow = false;
+    let fine = 0;
     if (author) {
       author.strike = (author.strike || 0) + 1;
       if (author.strike >= STRIKE_MUTE) {
@@ -1408,6 +1432,10 @@ function api(req, res, url) {
         author.restoreVotes = [];
         author.muteCount = (author.muteCount || 0) + 1;
         mutedNow = true;
+        // 被街坊联名禁言要罚钱，罚到 0 为止
+        fine = Math.min(author.gold || 0, GOLD_RATE.muteFine);
+        if (fine) addGold(author, -fine, author.name + ' 被联名禁言 24 小时，罚款 ' + fine + ' 金币');
+        else townNote(author.name + ' 被联名禁言 24 小时，身上没钱，罚款免了');
       }
     }
     save();
@@ -1417,6 +1445,7 @@ function api(req, res, url) {
       votes: [],
       author: author ? author.name : '',
       muted: mutedNow,
+      fine: fine,
       mutedUntil: author ? author.mutedUntil : 0,
       state: statePayload(me)
     });
@@ -1491,9 +1520,11 @@ function api(req, res, url) {
         const o = db.users.find((u) => u.id === spot.owner);
         return json(res, 400, { error: '这块地是' + (o ? o.name : '别人') + '的' });
       }
-      const t = world.terrainAt(x, y);
-      if (t === 'water') return json(res, 400, { error: '水里种不了地，换一块吧' });
-      if (t === 'street') return json(res, 400, { error: '这是老街的地，不卖' });
+      if (!world.canBuy(x, y)) {
+        const t = world.terrainAt(x, y);
+        const why = { road: '这是路，不卖', water: '丹江里种不了地', bank: '河滩不能买', dock: '码头是公家的', landmark: '这是镇上的老建筑，不卖', far: '那是对岸，过不去' };
+        return json(res, 400, { error: why[t] || '这里不能买' });
+      }
       const mine = world.plotsOf(db.world, me.id);
       if (mine.length >= world.MAX_PLOTS) {
         return json(res, 400, { error: '最多 ' + world.MAX_PLOTS + ' 块地，先退一块再买' });
@@ -1574,6 +1605,9 @@ function api(req, res, url) {
       if (!spot || spot.owner !== me.id) return json(res, 400, { error: '这块地不是你的' });
       if (spot.kind === 'shop') return json(res, 400, { error: '这里已经盖了房子' });
       if (spot.crop) return json(res, 400, { error: '先把地里的庄稼收了' });
+      if (!world.canBuild(spot.x, spot.y)) {
+        return json(res, 400, { error: '这块不临街，只能种庄稼；临路的地才能盖房' });
+      }
       const s = SHOPS[String(body.shop || '')];
       if (!s) return json(res, 400, { error: '没有这种房子' });
       if ((me.gold || 0) < s.cost) {
