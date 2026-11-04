@@ -64,7 +64,8 @@
     eat: svg('<path d="M6 24h36a18 18 0 0 1-36 0z" fill="#fff3df"/><path d="M6 24h36" /><path d="M14 20c2-4 6-6 10-6s8 2 10 6" fill="#f6f2e8" stroke-width="1.8"/><path d="M28 6l10 14M33 5l8 13" stroke="#9a6440"/>'),
     sell: svg('<circle cx="18" cy="26" r="11" fill="#f2c94c"/><path d="M14 22a7 7 0 0 1 6-3" stroke="#fff6cf" stroke-width="2.4"/><path d="M30 14h12M37 9l5 5-5 5" stroke="#2f9e78" stroke-width="2.6"/><path d="M30 36h12M35 31l-5 5 5 5" stroke="#e0624c" stroke-width="2.6"/>'),
     transfer: svg('<circle cx="16" cy="28" r="10" fill="#f2c94c"/><circle cx="32" cy="20" r="10" fill="#f7d978"/><path d="M26 34h14l-4-4M40 34l-4 4" stroke="#2f9e78" stroke-width="2.4"/>'),
-    lock: svg('<rect x="11" y="21" width="26" height="20" rx="4" fill="#d8ccb2"/><path d="M16 21v-5a8 8 0 0 1 16 0v5" /><circle cx="24" cy="30" r="2.5" fill="#4a3420"/>')
+    lock: svg('<rect x="11" y="21" width="26" height="20" rx="4" fill="#d8ccb2"/><path d="M16 21v-5a8 8 0 0 1 16 0v5" /><circle cx="24" cy="30" r="2.5" fill="#4a3420"/>'),
+    user: svg('<circle cx="24" cy="17" r="8" fill="#f1dfc0"/><path d="M9 41c1.5-8.5 7.5-13 15-13s13.5 4.5 15 13z" fill="#c2563a"/>')
   };
   window.TOWN_ICONS = I;
   window.TownIcon = function (k) { return I[k] || ''; };

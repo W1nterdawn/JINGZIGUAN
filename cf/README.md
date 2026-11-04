@@ -4,7 +4,7 @@
 
 | 原来（Node） | Cloudflare 上 |
 |---|---|
-| `data.json`、头像、封面、帖子图片写本地文件 | 写进一个 Durable Object 的存储（`cf/shim-fs.js`） |
+| `data.json`、头像、封面、帖子图片写本地文件 | 写进一个 Durable Object 的存储（`cf/shim-fs.js`，超过 1MB 的文件自动分块；图片不常驻内存） |
 | `http.createServer` | `cf/shim-http.js` 把请求转成 Node 风格的 req/res |
 | 网页文件 `app/public/` | Workers 静态资源直接发 |
 | ffmpeg 转码视频 | 没有 ffmpeg，**视频上传先关掉**（发图片、文字照常） |
@@ -24,7 +24,7 @@ GitHub 工作流「数据备份」（`.github/workflows/data-backup.yml`）每�
 写进仓库的 `data` 分支（`latest.json`、`backups/data/日期.json` 留 60 天、`media/` 图片）。不进 `main`，不触发部署。
 
 - 不用配任何密钥：工作流用 GitHub 自带的身份令牌（OIDC），线上用 GitHub 公钥验证是这个仓库才给数据。
-- 本地拿数据：`cd app && node scripts/pull-data.js`。
+- 本地拿数据：`cd app && node scripts/pull-data.js`（要此刻的数据加 `--live`，带 `IMPORT_KEY`）。
 - 想马上备份一次：GitHub → Actions → 数据备份 → Run workflow。
 - Cloudflare 构建只需要 `main`：Worker → 设置 → 构建 → 关掉「非生产分支构建」，`data` 分支就不会跑预览构建。
 

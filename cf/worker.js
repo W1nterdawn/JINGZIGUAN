@@ -44,8 +44,37 @@ function typeOf(name) {
   return { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm' }[ext] || 'application/octet-stream';
 }
 
-// 头像、封面、帖子图片、视频：先看边缘缓存，再看 R2，最后从 Town 的存储里补（顺手写进 R2）
+// 头像、封面、帖子图片、视频是群里的内容：登录的人才能看（GitHub 备份工作流带身份令牌也行）。
+// 同一个 cookie 一分钟内只问 Town 一次
+const seen = new Map();
+async function mediaAllowed(request, env) {
+  const cookie = request.headers.get('cookie') || '';
+  if (/salon_session=/.test(cookie)) {
+    const hit = seen.get(cookie);
+    if (hit && hit.at > Date.now() - 60000) return hit.ok;
+    let ok = false;
+    try { ok = !!(await rpc(env, (t) => t.who(cookie))); } catch (e) { ok = false; }
+    if (seen.size > 500) seen.clear();
+    seen.set(cookie, { ok: ok, at: Date.now() });
+    if (ok) return true;
+  }
+  if (env.IMPORT_KEY && request.headers.get('x-import-key') === env.IMPORT_KEY) return true;   // 维护时拉线上数据
+  const auth = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  return !!(auth && await githubOk(auth).catch(() => false));
+}
+
+// 先看边缘缓存，再看 R2，最后从 Town 的存储里补（顺手写进 R2）
 async function serveMedia(request, env, ctx, kind, name) {
+  if (!(await mediaAllowed(request, env))) {
+    return new Response('login required', { status: 401, headers: { 'Cache-Control': 'no-store' } });
+  }
+  const res = await serveMediaRaw(request, env, ctx, kind, name);
+  // 浏览器自己可以长期缓存，但别让中间的公共缓存存下来
+  const out = new Response(res.body, res);
+  if (out.headers.has('Cache-Control')) out.headers.set('Cache-Control', 'private, max-age=31536000, immutable');
+  return out;
+}
+async function serveMediaRaw(request, env, ctx, kind, name) {
   if (!/^[A-Za-z0-9_-]{1,40}\.(png|jpe?g|webp|gif|mp4|jpg)$/.test(name)) return new Response('not found', { status: 404 });
   const key = MEDIA[kind] + '/' + name;
   const isVideo = kind === 'video' && /\.mp4$/.test(name);

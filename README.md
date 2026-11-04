@@ -10,7 +10,6 @@
 | `cf/` | Cloudflare 适配层，让 `server.js` 原样跑在 Workers 上，说明见 `cf/README.md` |
 | `wrangler.toml` | Cloudflare 部署配置 |
 | `.github/workflows/data-backup.yml` | 每天把线上数据备份到 `data` 分支 |
-| `backups/`、`code/` | 搬上 Cloudflare 之前的历史快照，留作存档 |
 
 ## 维护流程
 
@@ -19,7 +18,8 @@
 ```bash
 git clone https://github.com/Gnep-AiJ/JINGZIGUAN.git     # 第一次；以后 git pull
 cd JINGZIGUAN/app
-node scripts/pull-data.js        # 把线上最新数据拉到本地（来自 data 分支）
+node scripts/pull-data.js        # 拉数据到本地：来自 data 分支（每天 04:30 的备份，最多晚一天）
+# 要此刻的线上数据：IMPORT_KEY=导入密钥 node scripts/pull-data.js --live
 node server.js                   # 打开 http://localhost:3000 本地调试，零依赖
 ```
 
@@ -33,3 +33,12 @@ git add -A && git commit -m "说明改了什么" && git push origin main
 
 - 本地的 `data.json`、图片不会进仓库（`.gitignore` 挡住了），本地改的数据也不会传回线上。
 - 想马上备份一次线上数据：GitHub → Actions →「数据备份」→ Run workflow。
+- 改了数据结构（比如给帖子加字段）：在 `server.js` 读数据的地方给老数据补默认值。线上启动时会照样跑一遍，老数据自动升级。
+- 首页直接进小镇，不登录也能逛（只读）；打卡、广场、图片和小镇里的操作都要登录。
+
+## 数据会不会越来越大
+
+- 地图固定 38×28 格，小镇动态只留最近几百条，这两块不会涨。
+- 帖子、打卡记录会一直累积：一条帖子约 0.5KB，一年几千条也就几 MB。线上存储会把大文件自动分块，单个文件不再受 2MB 限制；总空间是 GB 级，按现在的速度很多年都够用。
+- 图片在实例存储和 R2 各一份，视频只在 R2；R2 按用量计费，量很小。
+- 备份：R2 留 30 天；`data` 分支留 60 天的每日快照，图片只增量下载。

@@ -26,27 +26,66 @@ function enoent(p) {
   return e;
 }
 
+// 存储里一个值最多 2MB：大文件（data.json 越来越大、手机原图）切成 1MB 一块存，
+// 'f:路径' 里只放 { chunks, size }，块存在 'c:路径:序号'
+const CHUNK = 1024 * 1024;
+function kvRead(p) {
+  const v = kv.get('f:' + p);
+  if (v === undefined) return undefined;
+  if (v && typeof v === 'object' && !(v instanceof Uint8Array) && !(v instanceof ArrayBuffer) && v.chunks != null) {
+    const out = new Uint8Array(v.size);
+    for (let i = 0, off = 0; i < v.chunks; i++) {
+      const c = toU8(kv.get('c:' + p + ':' + i));
+      out.set(c, off); off += c.length;
+    }
+    return out;
+  }
+  return toU8(v);
+}
+function kvChunks(p) {
+  const v = kv.get('f:' + p);
+  return v && typeof v === 'object' && v.chunks != null ? v.chunks : 0;
+}
+function kvWrite(p, u) {
+  const old = kvChunks(p);
+  if (u.length <= CHUNK) {
+    kv.put('f:' + p, u);
+  } else {
+    const n = Math.ceil(u.length / CHUNK);
+    for (let i = 0; i < n; i++) kv.put('c:' + p + ':' + i, u.slice(i * CHUNK, (i + 1) * CHUNK));
+    kv.put('f:' + p, { chunks: n, size: u.length });
+    for (let i = n; i < old; i++) kv.delete('c:' + p + ':' + i);
+    return;
+  }
+  for (let i = 0; i < old; i++) kv.delete('c:' + p + ':' + i);
+}
+function kvDelete(p) {
+  const old = kvChunks(p);
+  kv.delete('f:' + p);
+  for (let i = 0; i < old; i++) kv.delete('c:' + p + ':' + i);
+}
+
+// 头像、图片、视频不常驻内存（越传越多会把实例内存撑爆），每次从存储读；data.json 这类常驻
 function get(p) {
   p = norm(p);
   if (mem.has(p)) return mem.get(p);
   if (!kv || isMemOnly(p)) return undefined;
-  const v = kv.get('f:' + p);
-  if (v === undefined) return undefined;
-  const u = toU8(v);
-  mem.set(p, u);
+  const u = kvRead(p);
+  if (u === undefined) return undefined;
+  if (!MEDIA.test(p)) mem.set(p, u);
   return u;
 }
 function put(p, data) {
   p = norm(p);
   const u = toU8(data);
-  mem.set(p, u);
-  if (kv && !isMemOnly(p)) kv.put('f:' + p, u);
+  if (!MEDIA.test(p) || !kv) mem.set(p, u);
+  if (kv && !isMemOnly(p)) kvWrite(p, u);
   if (mirror && MEDIA.test(p)) mirror('put', p.slice(5), u);
 }
 function del(p) {
   p = norm(p);
   mem.delete(p);
-  if (kv) kv.delete('f:' + p);
+  if (kv) kvDelete(p);
   if (mirror && MEDIA.test(p)) mirror('del', p.slice(5));
 }
 function list(dir) {

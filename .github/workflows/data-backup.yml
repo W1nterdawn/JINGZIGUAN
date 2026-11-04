@@ -1,6 +1,6 @@
 # 每天把线上数据备份回 GitHub 的 data 分支（不进 main，不会触发 Cloudflare 正式部署）。
 # 不需要配置任何密钥：用 GitHub 自带的身份令牌（OIDC）向线上证明「我是这个仓库」。
-# 维护时在本地跑 node scripts/pull-data.js，就能拿到这里的最新数据。
+# 维护时在本地跑 node scripts/pull-data.js，就能拿到这里的最新数据（要当下最新的用 --live）。
 name: 数据备份
 
 on:
@@ -54,13 +54,16 @@ jobs:
           # 只留最近 60 天
           ls backups/data/*.json | sort | head -n -60 | xargs -r git rm -q
           URL=$(printf '%s' https://jingziguan.vip)
+          # 图片要登录才能看：再要一张身份令牌，下载时带上
+          TOKEN=$(curl -s -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=jingziguan-export" | jq -r .value)
+          echo "::add-mask::$TOKEN"
           while read -r f; do
             [ -z "$f" ] && continue
             [ -f "media/$f" ] && continue
             dir=${f%%/*}; name=${f#*/}
             case "$dir" in avatars) p=avatar;; covers) p=cover;; uploads) p=img;; *) continue;; esac
             mkdir -p "media/$dir"
-            curl -sf "$URL/$p/$name" -o "media/$f" || rm -f "media/$f"
+            curl -sf -H "Authorization: Bearer $TOKEN" "$URL/$p/$name" -o "media/$f" || rm -f "media/$f"
           done < media.txt
           git add -A
           if git diff --cached --quiet; then echo "没有变化"; exit 0; fi

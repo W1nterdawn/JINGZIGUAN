@@ -872,6 +872,48 @@ function townRank() {
     .slice(0, 12);
 }
 
+// 小镇的固定配置（地图、作物、价格），登录和游客都一样
+function townCfg() {
+  return {
+    crops: CROPS, shops: SHOPS,
+    w: world.W, h: world.H,
+    mapVersion: world.MAP_VERSION,
+    landmarks: world.landmarkList(),
+    places: world.PLACES,
+    roads: world.ROADS,
+    gold: GOLD_RATE, goldCap: GOLD_CAP,
+    maxPlots: world.MAX_PLOTS,
+    hungerMax: world.HUNGER_MAX,
+    hungerMeal: world.HUNGER_MEAL,
+    newbieDays: world.NEWBIE_DAYS,
+    fee: MARKET_FEE, sellRate: SELL_TO_SHOP, settleCap: SHOP_SETTLE_CAP
+  };
+}
+
+/* 游客看小镇：地图、房子、庄稼、地名照常显示；谁家的地、金币、集市、排行、动态都不给 */
+function guestWorldPayload() {
+  const now = Date.now();
+  const plots = db.world.plots.map(function (p) {
+    const v = world.plotView(db, p, now, CROPS, SHOPS);
+    if (v.owner) {
+      v.owner = '_';
+      v.ownerName = '镇民';
+      v.ownerFg = '#9a8f7d';
+      delete v.pending;
+      delete v.price;
+      delete v.boughtAt;
+    }
+    return v;
+  });
+  return {
+    ok: true, guest: true, gold: 0, bag: {}, plots: plots, mine: [],
+    stats: { plots: 0, limit: world.MAX_PLOTS, daily: 0, pending: 0, growing: 0, food: 0, hunger: 100, deaths: 0, eatPerDay: world.HUNGER_EAT_COST, starving: false },
+    market: [], rank: [], log: [],
+    cfg: townCfg(),
+    now: now
+  };
+}
+
 function worldPayload(me) {
   const now = Date.now();
   const mine = settleMe(me, now);
@@ -948,20 +990,7 @@ function worldPayload(me) {
     }),
     rank: townRank(),
     log: db.townLog.slice(0, 40),
-    cfg: {
-      crops: CROPS, shops: SHOPS,
-      w: world.W, h: world.H,
-      mapVersion: world.MAP_VERSION,
-      landmarks: world.landmarkList(),
-      places: world.PLACES,
-      roads: world.ROADS,
-      gold: GOLD_RATE, goldCap: GOLD_CAP,
-      maxPlots: world.MAX_PLOTS,
-      hungerMax: world.HUNGER_MAX,
-      hungerMeal: world.HUNGER_MEAL,
-      newbieDays: world.NEWBIE_DAYS,
-      fee: MARKET_FEE, sellRate: SELL_TO_SHOP, settleCap: SHOP_SETTLE_CAP
-    },
+    cfg: townCfg(),
     now: now
   };
 }
@@ -1096,6 +1125,11 @@ function api(req, res, url) {
   if (method === 'POST' && p === '/api/auth/logout') {
     setCookie(res, '', 0, req);
     return json(res, 200, { ok: true });
+  }
+
+  // 小镇谁都能逛（只读）；打卡、广场和小镇里的所有操作都要登录
+  if (method === 'GET' && p === '/api/town' && !me) {
+    return json(res, 200, guestWorldPayload());
   }
 
   /* --- 以下全部需要登录 --- */
@@ -2320,7 +2354,7 @@ function serveVideo(req, res, name) {
     }
     const isJpg = /\.jpg$/.test(name);
     const type = isJpg ? 'image/jpeg' : 'video/mp4';
-    const base = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'public, max-age=31536000, immutable' };
+    const base = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, max-age=31536000, immutable' };
     const range = req.headers.range;
     if (!isJpg && range) {
       const m = /bytes=(\d*)-(\d*)/.exec(String(range));
@@ -2429,33 +2463,15 @@ function serveSharePage(req, res, url, kind, id) {
   const outSuffix = SITE_ORIGIN ? '' : suffix;
 
   let title = db.group.name;
-  let desc = '群内打卡与广场';
+  let desc = '登录后查看';
   let image = '/og-default.png';
   let target = '/';
 
-  if (kind === 'u') {
-    const u = db.users.find((x) => x.id === id);
-    if (u) {
-      const days = Object.keys(db.checkins).filter((d) => (db.checkins[d] || []).indexOf(u.id) > -1).length;
-      const posts = db.posts.filter((p) => p.userId === u.id).length;
-      title = u.name + ' · ' + db.group.name;
-      desc = (u.bio && u.bio.trim()) || ('打卡 ' + days + ' 天 · ' + posts + ' 条动态');
-      if (u.avatar && String(u.avatar).indexOf('data:') !== 0) {
-        image = '/avatar/' + u.avatar + '?v=' + (u.avatarAt || 0);
-      }
-      target = '/#/u/' + u.id;
-    }
-  } else {
-    const p = db.posts.find((x) => x.id === id);
-    if (p) {
-      const u = db.users.find((x) => x.id === p.userId);
-      title = (u ? u.name : '群友') + ' 的动态 · ' + db.group.name;
-      desc = (p.text || '').slice(0, 80) || '发了一张图';
-      const files = postImages(p);
-      if (files.length) image = '/img/' + files[0];
-      target = '/#/p/' + p.id;
-    }
-  }
+  // 广场的内容只给登录的人看：分享卡片（微信等爬虫读的 meta）一律不带帖子文字、图片和人名，
+  // 点开后先登录，再落到那条帖子 / 那个人
+  desc = '登录后查看';
+  if (kind === 'u' && db.users.some((x) => x.id === id)) target = '/#/u/' + id;
+  if (kind === 'p' && db.posts.some((x) => x.id === id)) target = '/#/p/' + id;
 
   fs.readFile(path.join(PUBLIC_DIR, 'index.html'), 'utf8', (err, html) => {
     if (err) { res.writeHead(500); return res.end('not found'); }
@@ -2626,6 +2642,11 @@ const server = http.createServer((req, res) => {
     }
   }
 
+  // 头像、封面、帖子图片、视频都是群里的内容：没登录不给
+  if (/^\/(video|avatar|img|cover)\//.test(url.pathname) && !currentUser(req)) {
+    res.writeHead(401, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+    return res.end('login required');
+  }
   if (url.pathname.indexOf('/video/') === 0) {
     return serveVideo(req, res, decodeURIComponent(url.pathname.slice(7)));
   }
@@ -2646,7 +2667,7 @@ const server = http.createServer((req, res) => {
       const ext = '.' + name.split('.').pop().toLowerCase();
       send(res, 200, buf, {
         'Content-Type': MIME[ext] || 'image/jpeg',
-        'Cache-Control': 'public, max-age=31536000, immutable'
+        'Cache-Control': 'private, max-age=31536000, immutable'
       });
     });
   }

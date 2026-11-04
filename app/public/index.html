@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#f6f4ef">
+<meta name="theme-color" content="#f4ecdf">
 <meta name="description" content="小马顶点发型理发店 · 群内打卡与广场">
 <meta property="og:site_name" content="小马顶点发型理发店">
 <meta property="og:title" content="小马顶点发型理发店">
@@ -1009,6 +1009,82 @@
     *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
     .punch:not(.done){animation:none}
   }
+
+  /* ================= 理发店（打卡、广场）主题：和小镇一个调子 =================
+   * 宣纸底、墨褐字、朱砂印、青绿点缀；标题用宋体。只改外观，结构和逻辑不动。
+   */
+  :root{
+    --bg:#f4ecdf; --card:#fffbf4; --ink:#3a2a1c; --muted:#8b7b66; --faint:#b9ab95;
+    --accent:#b8432e; --green:#3f8a68; --line:rgba(92,64,38,.11);
+    --shadow:0 8px 24px rgba(92,64,38,.07);
+    --serif:"Songti SC","STSong","Noto Serif SC","Source Han Serif SC","Noto Serif CJK SC","SimSun",serif;
+  }
+  body{background:var(--bg) linear-gradient(180deg,#f7f0e5 0,#f4ecdf 320px);color:var(--ink)}
+  .g1{background:radial-gradient(circle,rgba(226,186,140,.38) 0%,rgba(236,206,170,.16) 46%,rgba(236,206,170,0) 72%)}
+  .g2{background:radial-gradient(circle,rgba(160,190,165,.30) 0%,rgba(190,210,190,.14) 46%,rgba(190,210,190,0) 74%)}
+  .brand h1,.sec-head h2,.card-head h3,.auth-card h1,.prof-name{font-family:var(--serif);font-weight:700;letter-spacing:.5px}
+  .brand h1{font-size:19px}
+  .logo,.auth-logo{background:#fffbf4;box-shadow:0 6px 18px rgba(92,64,38,.10),inset 0 0 0 1px rgba(184,67,46,.16)}
+  .card,.mcard,.auth-card{background:var(--card);border-color:var(--line)}
+  .card{box-shadow:var(--shadow)}
+  .auth-card{box-shadow:0 20px 50px rgba(92,64,38,.12)}
+  .me-btn,.gold-pill{background:#fffbf4;border-color:var(--line)}
+
+  /* 顶部切换：木牌 */
+  .seg,.auth-tabs{background:#ebe0cd;box-shadow:inset 0 1px 2px rgba(92,64,38,.08)}
+  .seg button,.auth-tabs button{color:#8b7b66}
+  .seg button.active,.auth-tabs button.active{background:#fffbf4;color:var(--accent);box-shadow:0 2px 8px rgba(92,64,38,.12)}
+
+  /* 打卡：朱砂印章。没打卡是一方红印；打过了是盖在纸上的印痕 */
+  .hero::before{background:radial-gradient(circle at 50% 0%,#fbf1e2 0%,rgba(255,251,244,0) 62%)}
+  .hero::after{background:linear-gradient(90deg,transparent,#c9933a 20%,#b8432e 50%,#c9933a 80%,transparent);opacity:.55}
+  .chip{background:#f1e7d6;color:#7a6a55}
+  .punch-wrap::before{border-color:#e2d2b8}
+  .punch{
+    border-radius:30px;transform:rotate(-3deg);
+    background:linear-gradient(160deg,#c9553b,#a83a27);color:#fff7ea;
+    box-shadow:0 14px 30px rgba(168,58,39,.30),inset 0 0 0 5px #b8432e,inset 0 0 0 7px rgba(255,240,220,.85);
+  }
+  .punch::after{inset:12px;border-radius:22px;border:1px solid rgba(255,240,220,.35)}
+  .punch:hover{transform:rotate(-3deg) translateY(-3px) scale(1.03)}
+  .punch:active{transform:rotate(-3deg) scale(.97)}
+  @keyframes breathe{0%,100%{transform:rotate(-3deg) scale(1)}50%{transform:rotate(-3deg) scale(1.035)}}
+  .p-txt{font-family:var(--serif);font-size:30px;font-weight:700;letter-spacing:6px;padding-left:6px}
+  .punch.done{
+    background:rgba(184,67,46,.04);color:#b8432e;animation:none;transform:rotate(-6deg);
+    box-shadow:inset 0 0 0 3px #b8432e,inset 0 0 0 6px rgba(255,251,244,1),inset 0 0 0 7px rgba(184,67,46,.55);
+  }
+  .punch.done::after{border-color:rgba(184,67,46,.18)}
+  .punch.done .p-txt{font-size:20px;letter-spacing:2px;padding-left:2px;white-space:nowrap}
+  .p-txt{white-space:nowrap}
+  .p-sub{color:#9a6a50}
+  .dots .av.on{box-shadow:0 0 0 2px #fffbf4,0 0 0 3.5px var(--green)}
+
+  /* 成员、榜单、出勤 */
+  .mcard.on{background:#f2f6ef;border-color:#cfdfcf;box-shadow:0 6px 16px rgba(63,138,104,.08)}
+  .mcard.on .st{background:var(--green);border-color:var(--green)}
+  .st{border-color:#dccfb9}
+  .heat i{background:#ece3d3}
+  .row .bar{background:#efe6d6}
+
+  /* 广场：发帖框、帖子、按钮 */
+  .composer:focus-within{border-color:rgba(184,67,46,.28);box-shadow:0 10px 26px rgba(168,58,39,.08)}
+  .send,.primary{background:linear-gradient(135deg,#c9553b,#a83a27);box-shadow:0 8px 18px rgba(168,58,39,.24)}
+  .send:hover,.primary:hover{box-shadow:0 10px 22px rgba(168,58,39,.30)}
+  .send:disabled,.primary:disabled{background:#ebe2d3;color:#b3a48c}
+  .act.like.on,.act.like:hover,.del:hover{color:#b8432e}
+  .badge{background:#b8432e}
+  .p-who b{color:var(--ink)}
+  .p-text{color:#3a2a1c}
+
+  /* 游客：只逛小镇，金币、饱食度、回我的地都不显示，右上角换成登录 */
+  .chip.login{display:none;cursor:pointer;border:0;font:inherit;gap:6px;background:#c2563a;color:#fff}
+  .chip.login b{color:#fff}
+  body.guest .chip.login{display:inline-flex}
+  body.guest #hudGold,body.guest #hudFood,body.guest #mtHome{display:none}
+  .auth-town{display:none;margin:18px auto 0;align-items:center;gap:8px;border:0;background:none;color:#8a6a3a;font:inherit;font-size:14px;cursor:pointer;padding:8px 12px;border-radius:999px}
+  .auth-town:hover{background:rgba(138,106,58,.08)}
+  body.guest .auth-town{display:flex}
 </style>
 </head>
 <body>
@@ -1037,6 +1113,7 @@
       <div id="authForm"></div>
     </div>
     <p class="auth-note" id="authNote"></p>
+    <button class="auth-town" id="authTown"><img src="/assets/jzg-mark.png" alt="" width="20" height="20">先去小镇逛逛</button>
   </div>
 </div>
 
@@ -1096,7 +1173,7 @@
       <div class="card heat-card">
         <div class="card-head"><h3>近 14 天出勤</h3><span class="hint" id="heatHint"></span></div>
         <div class="heat" id="heat"></div>
-        <div class="heat-legend"><span>冷清</span><i style="background:#eeebe4"></i><i style="background:#cfe9dc"></i><i style="background:#9ad6bc"></i><i style="background:#4cb391"></i><span>全员</span></div>
+        <div class="heat-legend"><span>冷清</span><i style="background:#ece3d3"></i><i style="background:#d2e1d3"></i><i style="background:#93bfa5"></i><i style="background:#3f8a68"></i><span>全员</span></div>
       </div>
 
       <div class="sec-head"><h2>本周数据榜</h2><span class="hint">近 7 天</span></div>
@@ -1156,6 +1233,7 @@
               <b>荆紫关</b>
             </div>
             <div class="hud-res">
+              <button class="chip login" id="hudLogin"><span class="ti sm" data-icon="user"></span><b>登录</b></button>
               <div class="chip" id="hudGold" title="金币"><span class="ti sm" data-icon="coin"></span><b id="townGold">0</b></div>
               <div class="chip food" id="hudFood" title="饱食度"><span class="ti sm" data-icon="bowl"></span><i class="fbar"><i id="hudFoodBar"></i></i><b id="hudFoodNum">100</b></div>
             </div>
@@ -1351,6 +1429,7 @@
   function showAuth() {
     $('authScreen').classList.remove('hidden');
     $('app').classList.add('hidden');
+    if (!state) document.body.classList.add('guest');
     renderAuth();
   }
   function showApp() {
@@ -1431,6 +1510,7 @@
         applyState(data);
         showApp();
         render();
+        enterAfterLogin();
         afterAuth();
         toast('欢迎回来');
       })
@@ -1455,6 +1535,7 @@
         applyState(data);
         showApp();
         render();
+        enterAfterLogin();
         afterAuth();
         toast(data.me.isAdmin ? '已创建，你是管理员' : '注册成功');
       })
@@ -1567,7 +1648,7 @@
       var list = state.checkins[k] || [];
       total += list.length;
       var r = state.users.length ? list.length / state.users.length : 0;
-      var bg = r === 0 ? '#eeebe4' : (r <= .4 ? '#cfe9dc' : (r <= .8 ? '#9ad6bc' : '#4cb391'));
+      var bg = r === 0 ? '#ece3d3' : (r <= .4 ? '#d2e1d3' : (r <= .8 ? '#93bfa5' : '#3f8a68'));
       return '<i style="background:' + bg + '" title="' + k + ' · ' + list.length + ' 人"></i>';
     }).join('');
     $('heatHint').textContent = '共 ' + total + ' 人次';
@@ -1625,8 +1706,8 @@
         .sort(function (a, b) { return b.v - a.v || (a.id < b.id ? -1 : 1); });
     };
 
-    $('rankCheck').innerHTML = rows(sortBy(checkCount), 7, 'linear-gradient(90deg,#9ad6bc,#4cb391)');
-    $('rankLike').innerHTML = rows(sortBy(likeCount), 0, 'linear-gradient(90deg,#ffb59c,#ff7a5f)');
+    $('rankCheck').innerHTML = rows(sortBy(checkCount), 7, 'linear-gradient(90deg,#93bfa5,#3f8a68)');
+    $('rankLike').innerHTML = rows(sortBy(likeCount), 0, 'linear-gradient(90deg,#e0a46f,#b8432e)');
   }
 
   function renderComposer() {
@@ -2083,6 +2164,7 @@
   }
 
   function townAct(path, body, cb) {
+    if (!state) { askLogin('town', '登录后买地、种菜、盖房'); return Promise.resolve(); }
     var before = townData ? townData.gold : 0;
     var bag0 = townData ? Object.assign({}, townData.bag || {}) : {};
     var x = body && body.x, y = body && body.y;
@@ -2395,6 +2477,7 @@
   var PANES = { guide: renderGuidePane, mine: renderMinePane, market: renderMarketPane, rank: renderRankPane, log: renderLogPane };
   function renderPane(t) { if (PANES[t] && townData) PANES[t](townData); }
   function openPane(t) {
+    if (!state && t !== 'guide') { askLogin('town', '登录后经营你的地'); return; }
     hideTile();
     townPane = t;
     openModal('<div class="town-pane" id="pane-' + t + '"></div>');
@@ -2610,12 +2693,13 @@
       title = lm.name; sub = lm.desc;
       if (lm.id === 'market') {
         var n = (townData.market || []).length;
-        sub = n ? n + ' 单在卖' : '还没人挂单';
+        sub = !state ? '登录后来赶集' : (n ? n + ' 单在卖' : '还没人挂单');
         acts.push(['去集市', 'market', false, false, 'go']);
       } else if (lm.id === 'pinglang') {
           var done = checkedToday();
         sub = done ? '今天打过卡了' : '来上炷香，打个卡';
-        if (!done) acts.push(['打卡', 'checkin', false, false, 'go']);
+        if (!state) sub = '登录后来上炷香、打个卡';
+        else if (!done) acts.push(['打卡', 'checkin', false, false, 'go']);
       }
     } else {
       var p = o.p;
@@ -2625,7 +2709,8 @@
         var full = (s.plots || 0) >= (s.limit || 8);
         title = placeText(p) + (sizeText(p) ? ' · ' + sizeText(p) + ' 大块' : ' · 空地');
         sub = full ? '地满 ' + (s.limit || 8) + ' 块了' : (free ? '第一块免费' : fmtGold(p.price) + ' 金币') + (p.shopRate > 1 ? ' · 开铺子 ×' + p.shopRate : '');
-        acts.push([free ? '免费拿' : '买下', 'buy', full || (!free && townData.gold < p.price)]);
+        if (!state) { sub = fmtGold(p.price) + ' 金币' + (p.shopRate > 1 ? ' · 开铺子 ×' + p.shopRate : ''); acts.push(['登录后买地', 'login', false, false, 'go']); }
+        else acts.push([free ? '免费拿' : '买下', 'buy', full || (!free && townData.gold < p.price)]);
       } else if (p.owner !== me) {
         title = p.title || (p.ownerName + (p.home ? '家' : '的' + (p.kind === 'shop' ? p.name : (p.crop ? p.name : '地'))));
         if (p.title) sub = p.ownerName + ' · ';
@@ -2695,6 +2780,7 @@
 
   function tileAct(act, o) {
     var p = o.p;
+    if (act === 'login' || !state) { askLogin('town', '登录后买地、种菜、盖房'); return; }
     if (act === 'market') { openPane('market'); return; }
     if (act === 'checkin') { hideTile(); townCheckin(); return; }
     if (act === 'rename') return openRename(p);
@@ -3026,7 +3112,10 @@
     if (fs && !document.fullscreenElement && window.matchMedia('(pointer:coarse)').matches) {
       try { var pr = fs.call(el, { navigationUI: 'hide' }); if (pr && pr.catch) pr.catch(function () {}); } catch (e) {}
     }
-    if (location.hash !== '#/town') history.pushState({ town: 1 }, '', '#/town');
+    if (location.hash !== '#/town') {
+      if (townFrom === 'boot') history.replaceState({ town: 1 }, '', '#/town');
+      else history.pushState({ town: 1 }, '', '#/town');
+    }
   }
   function leaveTownUI() {
     document.body.classList.remove('town-on');
@@ -3036,9 +3125,36 @@
     townFrom = null;
   }
   function leaveTown() {
-    var back = townFrom || 'checkin';
+    // 没登录：离开小镇就是要进理发店（打卡、广场），先登录
+    if (!state) { askLogin('checkin', '登录后进理发店打卡、逛广场'); return; }
+    var back = townFrom && townFrom !== 'boot' ? townFrom : 'checkin';
     leaveTownUI();
     switchView(back);
+  }
+
+  /* ---------------- 游客 ----------------
+   * 首页直接进小镇，不登录也能逛（只读）。打卡、广场、小镇里的任何操作都要先登录。
+   */
+  var authReturn = 'checkin';
+  function askLogin(ret, sub) {
+    authReturn = ret || 'checkin';
+    hideTile();
+    if (modal.classList.contains('open')) closeModal();
+    if (document.body.classList.contains('town-on')) leaveTownUI();
+    showAuth();
+    if (sub) $('authSub').textContent = sub;
+  }
+  function backToTownAsGuest() {
+    $('authScreen').classList.add('hidden');
+    showApp();
+    townFrom = 'boot';
+    view = '';
+    switchView('town');
+  }
+  function enterAfterLogin() {
+    document.body.classList.remove('guest');
+    if (authReturn === 'town') { townFrom = 'boot'; view = ''; switchView('town'); }
+    else if (view === 'town' || !view) switchView('checkin');
   }
 
   function switchView(v) {
@@ -3810,8 +3926,14 @@
     if (document.visibilityState === 'hidden') TownMusic.stop(); else TownMusic.start();
   });
   $('townBack').addEventListener('click', function () {
-    if (location.hash === '#/town') history.back(); else leaveTown();
+    if (location.hash === '#/town' && townFrom !== 'boot') history.back(); else leaveTown();
   });
+  $('hudLogin').addEventListener('click', function () { askLogin('town', '登录后经营你的地'); });
+  $('authTown').addEventListener('click', backToTownAsGuest);
+  // 首页直接进小镇时还没点过屏幕，浏览器不让出声：第一次点按时把音乐接上
+  document.addEventListener('pointerdown', function () {
+    if (document.body.classList.contains('town-on') && window.TownMusic && musicPref()) { TownMusic.start(); setMusicIcon(TownMusic.playing()); }
+  }, { once: true, capture: true });
   $('townDock').addEventListener('click', function (e) {
     var b = e.target.closest('[data-pane]');
     if (b) openPane(b.getAttribute('data-pane'));
@@ -4366,7 +4488,7 @@
 
   /* 轮询 */
   function polling() {
-    if (!state) return;
+    if (!state) { if (view === 'town' && document.visibilityState === 'visible') loadTown(); return; }
     if (document.visibilityState !== 'visible') return;
     if (document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) return;
     if (modal.classList.contains('open')) return;
@@ -4400,13 +4522,21 @@
     .then(function (r) { return r.json(); })
     .then(function (info) {
       setupInfo = info || { first: true, claimable: [] };
+      var shared = /^#\/(u|p)\//.test(location.hash || '');
       if (info && info.me && info.state) {
         applyState({ state: info.state });
         showApp();
         render();
         afterAuth();
-      } else {
+        if (!shared) { townFrom = 'boot'; switchView('town'); }
+      } else if (shared) {
         showAuth();
+        $('authSub').textContent = '登录后查看';
+      } else {
+        document.body.classList.add('guest');
+        showApp();
+        townFrom = 'boot';
+        switchView('town');
       }
       setInterval(polling, 10000);
       // 切回页面时立即刷新一次，避免等下一个周期
@@ -4419,7 +4549,10 @@
     })
     .catch(function () {
       setupInfo = { first: true, claimable: [] };
-      showAuth();
+      document.body.classList.add('guest');
+      showApp();
+      townFrom = 'boot';
+      switchView('town');
     });
 })();
 </script>

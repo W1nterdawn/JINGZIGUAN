@@ -423,10 +423,13 @@
    * 过江的那段自动抬成桥：桥面、栏杆、桥墩。古街是石板路，两侧挂灯笼；主路是水泥路，白边线。
    */
   // 地图坐标 (列, 行) 处的地面高度：取所在格，水格取两岸
-  function roadGround(cx, cy) {
-    var x = Math.floor(cx), y = Math.floor(cy);
+  /* ---------------- 路网 ----------------
+   * 所有路共用一张「路面高度」：格子四角取周围四格里最高的地，格内双线性插值。
+   * 两条路在同一个点高度一定相同，路口不会一高一低；路面也不会低于脚下那格地。
+   */
+  function roadCellH(x, y) {
     var t = terr(x, y);
-    if (!t) return 0.03;
+    if (!t) return null;
     if (t === 'water' || t === 'bridge') {
       var m = 0.06;
       for (var dx = -2; dx <= 2; dx++) for (var dy = -2; dy <= 2; dy++) {
@@ -438,8 +441,35 @@
     if (t === 'mountain') return Math.min(groundY(x, y), 1.4);
     return groundY(x, y);
   }
+  var RC = null;
+  function roadCorner(i, j) {
+    var k = i + ',' + j;
+    if (RC[k] != null) return RC[k];
+    var m = -1e9;
+    for (var a = -1; a <= 0; a++) for (var b = -1; b <= 0; b++) { var h = roadCellH(i + a, j + b); if (h != null) m = Math.max(m, h); }
+    return (RC[k] = m > -1e8 ? m : 0.03);
+  }
+  function roadH(cx, cy) {
+    var i = Math.floor(cx), j = Math.floor(cy), u = cx - i, v = cy - j;
+    return roadCorner(i, j) * (1 - u) * (1 - v) + roadCorner(i + 1, j) * u * (1 - v) +
+      roadCorner(i, j + 1) * (1 - u) * v + roadCorner(i + 1, j + 1) * u * v;
+  }
+  function baseH(cx, cy) { var h = roadCellH(Math.floor(cx), Math.floor(cy)); return h == null ? 0 : h; }
   function isWet(cx, cy) { var t = terr(Math.floor(cx), Math.floor(cy)); return t === 'water' || t === 'bridge'; }
-  // 折线按固定步长重新取点，算好每点的高度（平滑）和法向
+  function segNear(px, py, a, b) {
+    var dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy || 1;
+    var u = Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / L));
+    return [a[0] + dx * u, a[1] + dy * u];
+  }
+  function nearestOn(pts, px, py) {
+    var best = null, bd = 1e9;
+    for (var i = 1; i < pts.length; i++) {
+      var q = segNear(px, py, pts[i - 1], pts[i]), d = Math.hypot(q[0] - px, q[1] - py);
+      if (d < bd) { bd = d; best = q; }
+    }
+    return { p: best, d: bd };
+  }
+  // 折线按固定步长重新取点，带法向
   function resample(pts, step) {
     var out = [];
     for (var i = 0; i < pts.length - 1; i++) {
@@ -447,52 +477,10 @@
       for (var k = 0; k < n; k++) out.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]);
     }
     out.push(pts[pts.length - 1]);
-    var nn = out.map(function (p, i) {
+    return out.map(function (p, i) {
       var a = out[Math.max(0, i - 1)], b = out[Math.min(out.length - 1, i + 1)];
       var dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
-      return [-dy / L, dx / L];
-    });
-    // 每点取路面整个宽度下最高的地（台地边上路不会陷进去），也记下最低的（下面补路基）
-    var lo = [];
-    var hs = out.map(function (p, i) {
-      var m = -1e9, l = 1e9;
-      [-0.45, 0, 0.45].forEach(function (o) {
-        var g = roadGround(p[0] + nn[i][0] * o, p[1] + nn[i][1] * o);
-        m = Math.max(m, g); l = Math.min(l, g);
-      });
-      lo.push(l);
-      return m;
-    });
-    // 先取附近最高、再滑动平均：台阶变成坡，坡面始终不低于脚下的地
-    var mx = hs.map(function (h, i) { var m = h; for (var d = -3; d <= 3; d++) { var j = i + d; if (j >= 0 && j < hs.length) m = Math.max(m, hs[j]); } return m; });
-    hs = mx;
-    for (var pass = 0; pass < 2; pass++) {
-      hs = hs.map(function (h, i) {
-        var s = 0, c = 0;
-        for (var d = -3; d <= 3; d++) { var j = i + d; if (j >= 0 && j < hs.length) { s += hs[j]; c++; } }
-        return Math.max(h * 0.5 + s / c * 0.5, s / c);
-      });
-    }
-    return out.map(function (p, i) {
-      return { x: p[0], y: p[1], h: hs[i], lo: Math.min(lo[i], hs[i]), nx: nn[i][0], ny: nn[i][1], wet: isWet(p[0], p[1]) };
-    });
-  }
-  // 路两边的路基：从路面边往下到脚下的地，路高出地面时不悬空
-  function skirt(B, P2, w, lift, color) {
-    [-w / 2, w / 2].forEach(function (o) {
-      for (var i = 0; i < P2.length - 1; i++) {
-        var a = P2[i], b = P2[i + 1];
-        if (a.wet || b.wet || (a.h - a.lo < 0.02 && b.h - b.lo < 0.02)) continue;
-        var ax = wx(a.x + a.nx * o), az = wz(a.y + a.ny * o), bx = wx(b.x + b.nx * o), bz = wz(b.y + b.ny * o);
-        var g = new T.BufferGeometry();
-        var v = [ax, a.h + lift, az, bx, b.h + lift, bz, bx, b.lo - 0.05, bz, ax, a.h + lift, az, bx, b.lo - 0.05, bz, ax, a.lo - 0.05, az];
-        // 两面都画，免得从另一边看是空的
-        v = v.concat([ax, a.h + lift, az, bx, b.lo - 0.05, bz, bx, b.h + lift, bz, ax, a.h + lift, az, ax, a.lo - 0.05, az, bx, b.lo - 0.05, bz]);
-        g.setAttribute('position', new T.Float32BufferAttribute(v, 3));
-        g.computeVertexNormals();
-        B.add(g, new T.Matrix4(), color);
-        g.dispose();
-      }
+      return { x: p[0], y: p[1], h: roadH(p[0], p[1]), nx: -dy / L, ny: dx / L, wet: isWet(p[0], p[1]) };
     });
   }
   var _qa = new T.Vector3(), _qb = new T.Vector3(), _qc = new T.Vector3();
@@ -511,45 +499,122 @@
   }
   function wx(cx) { return cx - S.W / 2; }
   function wz(cy) { return cy - S.H / 2; }
-  // 沿折线铺一条带子：w 宽、lift 离地高度、off 横向偏移；colorAt(i) 给每一段上色
+  // 路面上一点的世界坐标：每个顶点各自按高度场取高，相邻、相交的路自然贴合
+  function rv(x, y, lift) { return [wx(x), roadH(x, y) + lift, wz(y)]; }
+  // 沿折线铺一条带子：w 宽、lift 离地高度、off 横向偏移；colorAt(i) 给每一段上色（返回 null 跳过）
   function strip(B, P2, w, lift, colorAt, off) {
     off = off || 0;
     for (var i = 0; i < P2.length - 1; i++) {
       var a = P2[i], b = P2[i + 1];
-      var c = colorAt(i, a);
+      var c = colorAt(i, a, b);
       if (c == null) continue;
       var o1 = off - w / 2, o2 = off + w / 2;
       quad(B,
-        [wx(a.x + a.nx * o1), a.h + lift, wz(a.y + a.ny * o1)],
-        [wx(a.x + a.nx * o2), a.h + lift, wz(a.y + a.ny * o2)],
-        [wx(b.x + b.nx * o2), b.h + lift, wz(b.y + b.ny * o2)],
-        [wx(b.x + b.nx * o1), b.h + lift, wz(b.y + b.ny * o1)], c);
+        rv(a.x + a.nx * o1, a.y + a.ny * o1, lift), rv(a.x + a.nx * o2, a.y + a.ny * o2, lift),
+        rv(b.x + b.nx * o2, b.y + b.ny * o2, lift), rv(b.x + b.nx * o1, b.y + b.ny * o1, lift), c);
     }
   }
+  // 路两边的路基：路面边往下到那一格的地面，路比地高时不悬空
+  function skirt(B, P2, w, lift, color, skip) {
+    [-w / 2, w / 2].forEach(function (o) {
+      for (var i = 0; i < P2.length - 1; i++) {
+        var a = P2[i], b = P2[i + 1];
+        if (a.wet || b.wet || (skip && skip(i, o))) continue;
+        var ax = a.x + a.nx * o, ay = a.y + a.ny * o, bx = b.x + b.nx * o, by = b.y + b.ny * o;
+        var at = roadH(ax, ay) + lift, bt = roadH(bx, by) + lift, ab = baseH(ax, ay) - 0.05, bb = baseH(bx, by) - 0.05;
+        if (at - ab < 0.1 && bt - bb < 0.1) continue;
+        var A = [wx(ax), at, wz(ay)], Bt = [wx(bx), bt, wz(by)], Bb = [wx(bx), bb, wz(by)], Ab = [wx(ax), ab, wz(ay)];
+        var g = new T.BufferGeometry();
+        var v = [].concat(A, Bt, Bb, A, Bb, Ab, A, Bb, Bt, A, Ab, Bb);
+        g.setAttribute('position', new T.Float32BufferAttribute(v, 3));
+        g.computeVertexNormals();
+        B.add(g, new T.Matrix4(), color);
+        g.dispose();
+      }
+    });
+  }
+  // 路口铺一块圆形路面，把两条路之间的楔形缝补上
+  function pad(B, cx, cy, r, lift, color) {
+    var n = 14;
+    for (var i = 0; i < n; i++) {
+      var a1 = i / n * Math.PI * 2, a2 = (i + 1) / n * Math.PI * 2;
+      var p1 = rv(cx + Math.cos(a1) * r, cy + Math.sin(a1) * r, lift), p2 = rv(cx + Math.cos(a2) * r, cy + Math.sin(a2) * r, lift), c = rv(cx, cy, lift);
+      quad(B, c, p1, p2, c, color);
+    }
+  }
+  var ROADW = { old: 0.62, main: 0.74 };
   function buildRoads(B) {
-    var roads = S.data.cfg.roads || [];
-    roads.forEach(function (rd) {
-      var old = rd.kind === 'old';
-      var P2 = resample(rd.pts, 0.2);
-      var w = old ? 0.62 : 0.74;
-      skirt(B, P2, w + (old ? 0.06 : 0), old ? 0.05 : 0.03, old ? P.stoneDark : P.loessSide);
+    RC = {};
+    var src = S.data.cfg.roads || [];
+    // 1. 路头离别的路不到 1 格：接到那条路的中线上（古街北头接泰安街这种）
+    var roads = src.map(function (rd) { return { kind: rd.kind, w: ROADW[rd.kind] || 0.74, pts: rd.pts.map(function (p) { return [p[0], p[1]]; }) }; });
+    // 同一种路，两头离得不到 1 格（中间被别的路隔断了）：接成一条，穿过去
+    for (var merged = true; merged;) {
+      merged = false;
+      for (var a = 0; a < roads.length && !merged; a++) for (var b2 = a + 1; b2 < roads.length && !merged; b2++) {
+        var A = roads[a], Bq = roads[b2];
+        if (A.kind !== Bq.kind) continue;
+        var ea = [A.pts[0], A.pts[A.pts.length - 1]], eb = [Bq.pts[0], Bq.pts[Bq.pts.length - 1]];
+        for (var u = 0; u < 2 && !merged; u++) for (var v = 0; v < 2 && !merged; v++) {
+          if (Math.hypot(ea[u][0] - eb[v][0], ea[u][1] - eb[v][1]) > 1.0) continue;
+          var pa = u === 1 ? A.pts : A.pts.slice().reverse(), pb = v === 0 ? Bq.pts : Bq.pts.slice().reverse();
+          A.pts = pa.concat(pb);
+          roads.splice(b2, 1);
+          merged = true;
+        }
+      }
+    }
+    var joins = [];
+    roads.forEach(function (rd, ri) {
+      [0, rd.pts.length - 1].forEach(function (k) {
+        var e = rd.pts[k], best = null;
+        roads.forEach(function (o, oi) {
+          if (oi === ri) return;
+          var n = nearestOn(o.pts, e[0], e[1]);
+          if (n.d < 1.0 && (!best || n.d < best.d)) best = { d: n.d, p: n.p, o: oi };
+        });
+        if (!best) return;
+        if (best.d > 0.03) { if (k === 0) rd.pts.unshift(best.p); else rd.pts.push(best.p); }
+        joins.push({ x: best.p[0], y: best.p[1], a: ri, b: best.o });
+      });
+    });
+    roads.forEach(function (rd) { rd.P2 = resample(rd.pts, 0.2); });
+    // 2. 这一点是不是落在别的路面上（路口里不画路沿、白线、路基、灯笼）
+    function onOther(ri, x, y, extra) {
+      for (var j = 0; j < roads.length; j++) {
+        if (j === ri) continue;
+        if (nearestOn(roads[j].pts, x, y).d < roads[j].w / 2 + extra) return roads[j];
+      }
+      return null;
+    }
+    roads.forEach(function (rd, ri) {
+      var old = rd.kind === 'old', P2 = rd.P2, w = rd.w;
+      var lift = old ? 0.036 : 0.03 + ri * 0.0008;      // 古街压在公路上面；公路之间也错开一点，免得闪
+      var inJ = P2.map(function (p) { return !!onOther(ri, p.x, p.y, 0.02); });
+      var edgeIn = function (i, o) {
+        var a = P2[i], b = P2[i + 1];
+        return !!(onOther(ri, a.x + a.nx * o, a.y + a.ny * o, 0.04) || onOther(ri, b.x + b.nx * o, b.y + b.ny * o, 0.04));
+      };
+      skirt(B, P2, w, lift, old ? P.stoneDark : P.loessSide, edgeIn);
       if (old) {
-        // 石板：沿路每段深浅交替，横向两排错缝
-        strip(B, P2, w, 0.035, function (i) { return [P.slab, P.slab2, P.slab3][(i * 7 + 3) % 3]; }, 0);
-        strip(B, P2, 0.012, 0.042, function (i) { return i % 2 ? P.slab2 : null; }, 0);
-        strip(B, P2, 0.06, 0.05, function () { return P.curb; }, -w / 2);
-        strip(B, P2, 0.06, 0.05, function () { return P.curb; }, w / 2);
-        // 灯笼：每隔约 1.6 格，两侧交错
+        // 古街伸进公路的那一截不画：公路路面完整，古街到路边为止
+        var cut = function (i) { return inJ[i] && inJ[i + 1]; };
+        strip(B, P2, w, lift, function (i) { return cut(i) ? null : [P.slab, P.slab2, P.slab3][(i * 7 + 3) % 3]; }, 0);
+        strip(B, P2, 0.012, lift + 0.006, function (i) { return i % 2 && !inJ[i] ? P.slab2 : null; }, 0);
+        strip(B, P2, 0.06, lift + 0.014, function (i) { return edgeIn(i, -w / 2) ? null : P.curb; }, -w / 2);
+        strip(B, P2, 0.06, lift + 0.014, function (i) { return edgeIn(i, w / 2) ? null : P.curb; }, w / 2);
         for (var i = 4; i < P2.length; i += 8) {
           var p = P2[i];
           if (p.wet) continue;
           var side = (i / 8) % 2 ? 1 : -1;
-          lantern(B, wx(p.x + p.nx * side * 0.42), p.h, wz(p.y + p.ny * side * 0.42));
+          var lx = p.x + p.nx * side * 0.42, ly = p.y + p.ny * side * 0.42;
+          if (onOther(ri, lx, ly, 0.15) || onOther(ri, p.x, p.y, 0.3)) continue;
+          lantern(B, wx(lx), roadH(lx, ly), wz(ly));
         }
       } else {
-        strip(B, P2, w, 0.03, function (i, a) { return a.wet ? P.stone : (i % 6 < 3 ? P.concrete : P.concrete2); }, 0);
-        strip(B, P2, 0.03, 0.036, function (i, a) { return a.wet ? null : 0xf2eee4; }, -w / 2 + 0.06);
-        strip(B, P2, 0.03, 0.036, function (i, a) { return a.wet ? null : 0xf2eee4; }, w / 2 - 0.06);
+        strip(B, P2, w, lift, function (i, a) { return a.wet ? P.stone : (i % 6 < 3 ? P.concrete : P.concrete2); }, 0);
+        strip(B, P2, 0.03, lift + 0.006, function (i, a) { return a.wet || edgeIn(i, -w / 2 + 0.06) ? null : 0xf2eee4; }, -w / 2 + 0.06);
+        strip(B, P2, 0.03, lift + 0.006, function (i, a) { return a.wet || edgeIn(i, w / 2 - 0.06) ? null : 0xf2eee4; }, w / 2 - 0.06);
       }
       // 过江的那几段：栏杆和桥墩
       for (var k = 0; k < P2.length; k++) {
@@ -563,8 +628,15 @@
         if (k % 2) strip(B, P2.slice(k - 1, k + 1), 0.04, 0.12, function () { return P.stone; }, w / 2 - 0.02);
         if (k % 6 === 0) box(B, null, wx(q.x), -0.6, wz(q.y), 0.16, q.h + 0.6, w * 0.8, P.stoneDark);
       }
-      // 桥面下面一层厚板，侧面看得出是座桥
       strip(B, P2, w + 0.04, 0.0, function (i, a) { return a.wet ? P.stoneDark : null; }, 0);
+    });
+    // 3. 路口：按穿过去的那条路的材质铺一块圆，补齐两条路之间的缝
+    // 只在穿过去的那条路中段铺（半径等于它的半宽，藏在它路面底下，只补拐弯处的缺口）
+    joins.forEach(function (j) {
+      var thru = roads[j.b], tp = thru.pts, e0 = tp[0], e1 = tp[tp.length - 1];
+      if (Math.hypot(j.x - e0[0], j.y - e0[1]) < thru.w || Math.hypot(j.x - e1[0], j.y - e1[1]) < thru.w) return;
+      var oldThru = thru.kind === 'old';
+      pad(B, j.x, j.y, thru.w / 2 - 0.01, oldThru ? 0.0355 : 0.0295, oldThru ? P.slab : P.concrete);
     });
   }
 
@@ -852,11 +924,12 @@
   // 船所在那一格是不是水（不是就藏起来）
   function wetAt(fx, fy) {
     var t = terr(Math.floor(fx), Math.floor(fy));
-    return t === 'water' || t === 'bridge' || t === 'dock';
+    return t === 'water' || t === 'bridge';
   }
   function riverAt(path, fy) {
     var i = Math.max(0, Math.min(path.length - 1, Math.floor(fy))), j = Math.min(path.length - 1, i + 1), u = fy - Math.floor(fy);
-    return { x: path[i].x + (path[j].x - path[i].x) * u, w: path[i].w + (path[j].w - path[i].w) * u };
+    var A = path[i], Bq = path[j];
+    return { x: A.x + (Bq.x - A.x) * u, w: A.w + (Bq.w - A.w) * u, lo: Math.max(A.lo, Bq.lo) * 1, hi: Math.min(A.hi, Bq.hi) };
   }
 
   // 江上的船：沿江的中线慢慢顺水漂
@@ -1564,15 +1637,22 @@
       waveWater(t);
       if (!S.river) S.river = riverPath();
       S.boats.forEach(function (b, i) {
-        var d = b.userData, fy = (d.s0 + t * d.speed) % (S.H - 1);
-        var r = riverAt(S.river, fy), r2 = riverAt(S.river, Math.min(S.H - 1.01, fy + 0.3));
-        var lane = d.lane * Math.max(0, r.w - 1) * 0.5;
-        b.position.set(r.x - S.W / 2 + lane, -0.08 + Math.sin(t * 2 + i) * 0.01, fy - S.H / 2);
-        b.rotation.y = Math.atan2(r2.x - r.x, 0.3);
+        var d = b.userData, fy = 0.3 + (d.s0 + t * d.speed) % (S.H - 0.6);
+        // 中线第 i 个点在第 i 行的正中（fy = i + 0.5）
+        var r = riverAt(S.river, fy - 0.5), r2 = riverAt(S.river, Math.min(S.H - 0.51, fy - 0.2));
+        var x = r.x + d.lane * Math.max(0, r.w - 1) * 0.5;
+        x = Math.max(r.lo + 0.22, Math.min(r.hi - 0.22, x));
+        var ang = Math.atan2(r2.x - r.x, 0.3);
+        b.position.set(x - S.W / 2, -0.08 + Math.sin(t * 2 + i) * 0.01, fy - S.H / 2);
+        b.rotation.y = ang;
         // 快到两头时缩小消失，免得一下跳回去
-        var e = Math.min(fy, S.H - 1 - fy);
-        var ok = wetAt(r.x + lane - 0.15, fy) && wetAt(r.x + lane + 0.15, fy) && wetAt(r.x + lane, fy + 0.4) && wetAt(r.x + lane, Math.max(0, fy - 0.4));
-        d.vis = Math.max(0, Math.min(1, (d.vis == null ? 1 : d.vis) + (ok ? 0.08 : -0.2)));
+        var e = Math.min(fy - 0.3, S.H - 0.3 - fy);
+        // 船身四个角都得在水面上，压到岸、码头就慢慢隐去
+        var sa = Math.sin(ang), ca = Math.cos(ang), ok = true;
+        [[-0.13, -0.4], [0.13, -0.4], [-0.13, 0.4], [0.13, 0.4]].forEach(function (c) {
+          if (!wetAt(x + c[0] * ca + c[1] * sa, fy - c[0] * sa + c[1] * ca)) ok = false;
+        });
+        d.vis = Math.max(0, Math.min(1, (d.vis == null ? 1 : d.vis) + (ok ? 0.08 : -0.25)));
         b.scale.setScalar(Math.max(0.01, Math.min(1, e / 1.2) * d.vis));
       });
       if (S.birds && S.birds.visible) S.birds.children.forEach(function (b) {

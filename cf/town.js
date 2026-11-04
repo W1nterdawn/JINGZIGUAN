@@ -71,6 +71,27 @@ export class Town extends DurableObject {
     return { ok: true, day: day, media: media };
   }
 
+  // Worker 调用：看 cookie 是谁（视频直传、看图片前验身份）
+  async who(cookie) {
+    await this.ready;
+    return globalThis.__salonWho ? globalThis.__salonWho(cookie) : null;
+  }
+  // Worker 把视频存进 R2 后来登记，发帖时据此核对
+  async videoAdd(id, uid, size) {
+    await this.ready;
+    globalThis.__salonVideoAdd(id, uid, size);
+    return true;
+  }
+  async videoPoster(id, uid) {
+    await this.ready;
+    return globalThis.__salonVideoPoster(id, uid);
+  }
+  // R2 里还没有的老图片：从存储里取一份给 Worker（顺手补进 R2）
+  async media(key) {
+    await this.ready;
+    try { return new Uint8Array(fs.readFileSync('/app/' + key)); } catch (e) { return null; }
+  }
+
   // 导出数据给 GitHub 工作流备份：data.json + 媒体文件清单（文件本身工作流从公开地址下载）
   async exportData() {
     await this.ready;
