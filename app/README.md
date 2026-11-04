@@ -157,6 +157,21 @@ node scripts/pull-source.js     # 从 app/ 拉回源码（--dry 只看差异）
 
 两个备份脚本都要读 `backup-config.json` 里的 token。**这个包里的 `backup-config.json` 是脱敏模板**（token 已抹掉），要恢复备份能力，去 GitHub 生成一个新的 fine-grained token（仓库 Contents 读写权限）填进去即可。
 
+### 暂停进站（维护模式）
+
+升级前把门关上，数据一条不动：
+
+```bash
+echo '{"on":true,"key":"自己定一串"}' > maintenance.json   # 开门营业 → 关门
+rm maintenance.json                                       # 恢复营业
+```
+
+- 开门后外人拿到 **503** + 「小镇正在翻修」页，业务数据不写一次盘。
+- 业主自己进去看：`https://域名/?peek=那串key`，会种一个 30 天的 cookie，之后直接进。
+- 本机 `127.0.0.1` 访问与 `/api/health` 永远放行，巡检不会误报。
+- 改 `maintenance.json` **不用重启**，2 秒内生效（读文件带缓存）。
+- `maintenance.json` 不在推送白名单里，key 不会进仓库。
+
 ### 换台机器继续开发
 
 仓库里的 `app/` 是一份可直接运行的源码目录：
