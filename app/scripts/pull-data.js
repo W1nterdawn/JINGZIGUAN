@@ -32,7 +32,7 @@ fs.writeFileSync(dataFile, git(['show', 'origin/data:latest.json']));
 
 // 图片：media/avatars → avatars/，media/covers → covers/，media/uploads → uploads/
 let n = 0;
-const list = git(['ls-tree', '-r', '--name-only', 'origin/data', 'media']).toString().split('\n').filter(Boolean);
+const list = git(['ls-tree', '-r', '--name-only', '--full-tree', 'origin/data', 'media']).toString().split('\n').filter(Boolean);
 for (const f of list) {
   const rel = f.replace(/^media\//, '');
   const dst = path.join(APP, rel);
