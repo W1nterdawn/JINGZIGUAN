@@ -120,7 +120,7 @@
     var Wp = st.W * C, Hp = st.H * C;
     el('rect', { x: -C, y: -C, width: Wp + 2 * C, height: Hp + 2 * C, fill: PAL.ground }, g);
 
-    // 西山：每行山宽不同，连成一道山脚线
+    // 西山（东山在下面单独画）：每行山宽不同，连成一道山脚线
     var pts = [];
     for (var y = 0; y < st.H; y++) {
       var n = rowSpan(y, function (t) { return t === 'hill'; });
@@ -134,32 +134,19 @@
       el('path', { d: 'M' + (-C + 4) + ' ' + (cy + 10) + ' q 18 -16 36 -2 q 14 -12 30 0', stroke: PAL.hillRidge, 'stroke-width': 1.4, fill: 'none', opacity: .7 }, g);
     }
 
-    // 丹江：从每行第一格水开始，到对岸为止
-    var left = [], right = [];
-    for (y = 0; y < st.H; y++) {
-      var x0 = st.W;
-      for (var x = 0; x < st.W; x++) { var t = terr(x, y); if (t === 'water' || t === 'dock') { x0 = x; break; } }
-      if (terr(x0, y) === 'dock') x0++;
-      var x1 = rowSpan(y, function (t) { return t === 'far'; }, true);
-      left.push([x0 * C + 4, y * C], [x0 * C + 4, (y + 1) * C]);
-      right.push([x1 * C + 10, y * C], [x1 * C + 10, (y + 1) * C]);
+    // 江河：按格子画，河滩先铺一层沙
+    for (y = 0; y < st.H; y++) for (var x = 0; x < st.W; x++) {
+      var t = terr(x, y);
+      if (t === 'bank' || t === 'dock') el('rect', { x: x * C, y: y * C, width: C, height: C, fill: PAL.bank }, g);
+      if (t === 'water' || t === 'bridge') el('rect', { x: x * C - .5, y: y * C - .5, width: C + 1, height: C + 1, fill: 'url(#tmWater)' }, g);
     }
-    left.unshift([left[0][0], -C]); left.push([left[left.length - 1][0], Hp + C]);
-    right.unshift([right[0][0], -C]); right.push([right[right.length - 1][0], Hp + C]);
-    // 河滩
-    var bankL = left.map(function (p) { return [p[0] - 16, p[1]]; });
-    el('path', { d: smoothEdge(bankL) + ' L' + (Wp + C) + ' ' + (Hp + C) + ' L' + (Wp + C) + ' ' + (-C) + 'Z', fill: PAL.bank }, g);
-    var riverD = smoothEdge(left) + ' L' + right[right.length - 1][0] + ' ' + right[right.length - 1][1]
-      + smoothEdge(right.slice().reverse()).replace(/^M/, ' L') + 'Z';
-    el('path', { d: riverD, fill: 'url(#tmWater)' }, g);
-    // 对岸
-    el('path', { d: smoothEdge(right) + ' L' + (Wp + C) + ' ' + (Hp + C) + ' L' + (Wp + C) + ' ' + (-C) + 'Z', fill: PAL.far }, g);
-    // 水纹
-    for (y = 0; y < st.H; y += 2) {
-      var wx = left[y + 1][0] + 18 + (y % 4) * 6;
-      el('path', { d: 'M' + wx + ' ' + (y * C + 26) + ' q 7 -5 14 0 t 14 0', stroke: PAL.wave, 'stroke-width': 1.6, fill: 'none', 'stroke-linecap': 'round', opacity: .9 }, g);
+    for (y = 1; y < st.H; y += 3) for (x = 0; x < st.W; x++) {
+      if (terr(x, y) === 'water' && hash2(x, y) > .55) {
+        el('path', { d: 'M' + (x * C + 8) + ' ' + (y * C + 22) + ' q 6 -5 12 0 t 12 0', stroke: PAL.wave, 'stroke-width': 1.6, fill: 'none', 'stroke-linecap': 'round', opacity: .9 }, g);
+      }
     }
   }
+  function hash2(x, y) { var h = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return h - Math.floor(h); }
 
   function drawRoads(g) {
     for (var y = 0; y < st.H; y++) for (var x = 0; x < st.W; x++) {
@@ -182,6 +169,18 @@
     }
     el('path', { d: edge, stroke: PAL.roadEdge, 'stroke-width': 1.4, fill: 'none' }, g);
 
+    // 桥：石桥面 + 两侧栏杆
+    for (y = 0; y < st.H; y++) for (x = 0; x < st.W; x++) {
+      if (terr(x, y) !== 'bridge') continue;
+      var ew = terr(x - 1, y) === 'bridge' || terr(x + 1, y) === 'bridge' || terr(x - 1, y) === 'road' || terr(x + 1, y) === 'road';
+      if (ew) {
+        el('rect', { x: x * C - .5, y: y * C + 8, width: C + 1, height: C - 16, fill: PAL.road }, g);
+        el('path', { d: 'M' + x * C + ' ' + (y * C + 8) + 'h' + C + 'M' + x * C + ' ' + (y * C + C - 8) + 'h' + C, stroke: '#9a927f', 'stroke-width': 2.5 }, g);
+      } else {
+        el('rect', { x: x * C + 8, y: y * C - .5, width: C - 16, height: C + 1, fill: PAL.road }, g);
+        el('path', { d: 'M' + (x * C + 8) + ' ' + y * C + 'v' + C + 'M' + (x * C + C - 8) + ' ' + y * C + 'v' + C, stroke: '#9a927f', 'stroke-width': 2.5 }, g);
+      }
+    }
     // 码头：木栈桥伸进江里，系一条小船
     for (y = 0; y < st.H; y++) for (x = 0; x < st.W; x++) {
       if (terr(x, y) !== 'dock') continue;
@@ -234,9 +233,12 @@
     for (var x2 = 0; x2 < st.W; x2++) if (terr(x2, 3) === 'water') { rx = x2; break; }
     vtxt(g, (rx + 1.6) * C, Hp * 0.28, '丹江', 22, { fill: '#5d8f8c', 'font-weight': 700, opacity: .7, 'font-family': 'serif' });
     vtxt(g, (rx + 1.6) * C, Hp * 0.72, '丹江', 22, { fill: '#5d8f8c', 'font-weight': 700, opacity: .55, 'font-family': 'serif' });
-    vtxt(g, C * 0.55, Hp * 0.5, '陕西', 15, { fill: '#7f8a5c', 'font-weight': 700, opacity: .75, 'font-family': 'serif' });
-    vtxt(g, C * 0.55, Hp * 0.16, '西山', 12, { fill: '#7f8a5c', 'font-weight': 600, opacity: .6 });
-    vtxt(g, (st.W - .45) * C, Hp * 0.5, '湖北', 15, { fill: '#7f8a5c', 'font-weight': 700, opacity: .75, 'font-family': 'serif' });
+    vtxt(g, C * 0.55, Hp * 0.12, '陕西', 13, { fill: '#7f8a5c', 'font-weight': 700, opacity: .75, 'font-family': 'serif' });
+    vtxt(g, C * 0.55, Hp * 0.75, '湖北', 13, { fill: '#7f8a5c', 'font-weight': 700, opacity: .75, 'font-family': 'serif' });
+    vtxt(g, (st.W - .5) * C, Hp * 0.5, '河南', 13, { fill: '#7f8a5c', 'font-weight': 700, opacity: .75, 'font-family': 'serif' });
+    ((st.data.cfg && st.data.cfg.places) || []).forEach(function (pl) {
+      txt(g, pl.x * C, pl.y * C, pl.name, { 'font-size': pl.kind === 'town' ? 17 : 14, fill: pl.kind === 'town' ? '#8f3322' : '#4a3f2a', 'font-weight': 800, 'letter-spacing': 3, 'font-family': 'serif', opacity: .85 });
+    });
     // 指北针
     var nx = (st.W - 1.8) * C, ny = 24;
     el('circle', { cx: nx, cy: ny, r: 13, fill: PAL.paper, opacity: .85, stroke: '#9fb7b2', 'stroke-width': 1 }, g);

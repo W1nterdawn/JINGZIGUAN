@@ -123,25 +123,33 @@
   };
 
   function cellX(x) { return x - S.W / 2 + 0.5; }
+  // 丹江最西那一列（取地图中段那一行）
+  function riverX() {
+    var y = Math.floor(S.H / 2);
+    for (var x = 0; x < S.W; x++) if (terr(x, y) === 'water') return x;
+    return 0;
+  }
   function cellZ(y) { return y - S.H / 2 + 0.5; }
   function cell(x, y) {
     if (!S.data || x < 0 || y < 0 || x >= S.W || y >= S.H) return null;
     return S.plots[y * S.W + x] || null;
   }
-  function terr(x, y) { var c = cell(x, y); return c ? c.terrain : (x < 0 ? 'hill' : ''); }
+  function terr(x, y) { var c = cell(x, y); return c ? c.terrain : ''; }
   function isRoad(x, y) { return terr(x, y) === 'road'; }
   function hash(x, y) { var h = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return h - Math.floor(h); }
 
   // 西山坡地越往西越高
   function hillH(x, y) {
     if (terr(x, y) !== 'hill') return 0;
-    var n = 0; while (terr(x + n + 1, y) === 'hill') n++;
-    return 0.12 + n * 0.16 + hash(x, y) * 0.05;
+    // 离地图边越近越高（西山往西高，东山往东高）
+    var e = Math.min(x, S.W - 1 - x);
+    return 0.12 + Math.max(0, 1 - e) * 0.18 + hash(x, y) * 0.05;
   }
   function groundY(x, y) {
     var t = terr(x, y);
     if (t === 'hill') return hillH(x, y);
     if (t === 'water') return -0.2;
+    if (t === 'bridge') return 0.06;
     if (t === 'bank' || t === 'dock') return -0.05;
     if (t === 'road') return 0;
     return 0.03;
@@ -169,7 +177,7 @@
     // 地基：每格一块，江里的格子只铺河床
     for (y = 0; y < H; y++) for (x = 0; x < W; x++) {
       t = terr(x, y); X = cellX(x); Z = cellZ(y);
-      if (t === 'water') { box(B, null, X, -0.6, Z, 1, 0.4, 1, P.bed); continue; }
+      if (t === 'water' || t === 'bridge') { box(B, null, X, -0.6, Z, 1, 0.4, 1, P.bed); continue; }
       gy = groundY(x, y);
       var col = t === 'hill' ? (hash(x, y) > .5 ? P.hill : P.hill2)
         : t === 'far' ? P.grassDeep
@@ -180,14 +188,18 @@
     // 江岸石堤：陆地挨着江的那一面
     for (y = 0; y < H; y++) for (x = 0; x < W; x++) {
       t = terr(x, y);
-      if (t === 'water' || t === 'far') continue;
+      if (t === 'water' || t === 'far' || t === 'bridge') continue;
       if (terr(x + 1, y) === 'water') box(B, null, cellX(x) + 0.47, -0.32, cellZ(y), 0.08, 0.3 + groundY(x, y), 1, P.stone);
+      if (terr(x - 1, y) === 'water') box(B, null, cellX(x) - 0.47, -0.32, cellZ(y), 0.08, 0.3 + groundY(x, y), 1, P.stone);
+      if (terr(x, y - 1) === 'water') box(B, null, cellX(x), -0.32, cellZ(y) - 0.47, 1, 0.3 + groundY(x, y), 0.08, P.stone);
+      if (terr(x, y + 1) === 'water') box(B, null, cellX(x), -0.32, cellZ(y) + 0.47, 1, 0.3 + groundY(x, y), 0.08, P.stone);
     }
 
     for (y = 0; y < H; y++) for (x = 0; x < W; x++) {
       c = cell(x, y); t = c.terrain; X = cellX(x); Z = cellZ(y); gy = groundY(x, y);
       if (t === 'road') road(B, x, y, c);
-      else if (t === 'dock') dock(B, X, Z);
+      else if (t === 'bridge') bridge(B, x, y);
+      else if (t === 'dock') dock(B, X, Z, terr(x - 1, y) === 'water' ? -1 : 1);
       else if (t === 'far') { if (hash(x, y) > .3) tree(B, X + (hash(y, x) - .5) * .5, 0.03, Z, 0.9 + hash(x, y + 3) * .4, 'pine'); }
       else if (t === 'bank') { if (hash(x, y) > .55) tree(B, X - 0.1, -0.05, Z + (hash(y, x) - .5) * .5, 0.8, 'willow'); }
       else if (t === 'hill' && !c.owner && hash(x, y) > .72) tree(B, X + (hash(x + 1, y) - .5) * .4, gy, Z + (hash(x, y + 1) - .5) * .4, 0.75, 'pine');
@@ -205,7 +217,106 @@
     }
     (S.data.cfg.landmarks || []).forEach(function (lm) { landmark(B, lm); });
     northGate(B);
-    outskirts(B);
+    // 有真实地形就用真实地形做背景，没有就用程序生成的山
+    if (!window.JZG_TERRAIN) outskirts(B);
+    else hamlets(B);
+  }
+
+  /* ---------------- 真实地形背景 ----------------
+   * terrain.js 是荆紫关一带的高程（米），一格 200 米，地图四周各 pad 格。
+   * 地图里面不画（地图自己有地面），靠近地图边慢慢压平，丹江的河道在地图南北两头接上。
+   */
+  var VZ = 1.6;   // 高度夸张倍数，山看起来更有气势
+  function demHeight(T0, c, r) {
+    var e = T0.data[r * (T0.cols + 1) + c] - T0.base;
+    return e / T0.cellM * VZ;
+  }
+  function buildTerrain() {
+    var T0 = window.JZG_TERRAIN;
+    if (!T0) return null;
+    var pad = T0.pad, C1 = T0.cols + 1, R1 = T0.rows + 1;
+    var pos = new Float32Array(C1 * R1 * 3), col = new Float32Array(C1 * R1 * 3);
+    var rx = riverX(), c0 = new T.Color();
+    var hs = [];
+    for (var r = 0; r < R1; r++) for (var c = 0; c < C1; c++) {
+      // 格点在地图坐标里的位置（格子的角）
+      var mx = c - pad, my = r - pad;
+      var dx = Math.max(0, -mx, mx - S.W), dy = Math.max(0, -my, my - S.H);
+      var d = Math.max(dx, dy);
+      var h = demHeight(T0, c, r);
+      if (h < 0.04) h = -0.3;                  // 江面以下：挖成河床
+      // 靠近地图边：压到地面高度，四格内渐变
+      var wgt = Math.min(1, Math.max(0, (d - 0.5) / 4));
+      wgt = wgt * wgt * (3 - 2 * wgt);
+      var edge = 0.03;
+      var ex = Math.min(S.W - 1, Math.max(0, Math.floor(mx))), ey = Math.min(S.H - 1, Math.max(0, Math.floor(my)));
+      var et = terr(ex, ey);
+      if (et === 'hill') edge = 0.4;
+      if (et === 'water' || et === 'bridge') edge = -0.3;
+      // 地图南北两头：丹江河道延伸出去，宽度渐收
+      if (dy > 0 && dx === 0 && mx >= rx - 0.5 && mx <= rx + 3.5) edge = -0.3;
+      // 西边：白浪河往西延伸
+      if (dx > 0 && mx < 0 && my >= 4 && my <= 5) edge = -0.3;
+      var hh = edge + (h - edge) * wgt;
+      if (dy > 0 && dx === 0 && mx >= rx - 0.2 && mx <= rx + 3.2 && d < 10) hh = Math.min(hh, -0.3 + d * 0.02);
+      if (dx > 0 && mx < 0 && my >= 4 && my <= 5 && d < 8) hh = Math.min(hh, -0.3);
+      hs.push(hh);
+      var i3 = (r * C1 + c) * 3;
+      pos[i3] = mx - S.W / 2; pos[i3 + 1] = hh; pos[i3 + 2] = my - S.H / 2;
+      // 颜色：河床 / 谷底田 / 山坡林 / 高处岩
+      if (hh < -0.1) c0.setHex(P.bed);
+      else if (hh < 0.35) c0.setHex(hash(c, r) > .5 ? P.field : P.grass);
+      else if (hh < 2.2) c0.setHex(hash(c, r) > .5 ? P.hill : P.hill2);
+      else if (hh < 4.2) c0.setHex(P.hill3);
+      else c0.setHex(hash(c, r) > .4 ? 0x8f8f7c : P.rock);
+      col[i3] = c0.r; col[i3 + 1] = c0.g; col[i3 + 2] = c0.b;
+    }
+    // 三角形：地图里面的格子跳过
+    var idx = [];
+    for (r = 0; r < R1 - 1; r++) for (c = 0; c < C1 - 1; c++) {
+      var mx2 = c - pad, my2 = r - pad;
+      if (mx2 >= 0 && mx2 < S.W && my2 >= 0 && my2 < S.H) continue;
+      var a = r * C1 + c, b = a + 1, e2 = a + C1, f2 = e2 + 1;
+      idx.push(a, e2, b, b, e2, f2);
+    }
+    var g = new T.BufferGeometry();
+    g.setAttribute('position', new T.BufferAttribute(pos, 3));
+    g.setAttribute('color', new T.BufferAttribute(col, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    var mesh = new T.Mesh(g, S.mat);
+    mesh.receiveShadow = true;
+    // 山坡上撒树：离地图越近越密，远处稀
+    var B = new Batch();
+    for (r = 1; r < R1 - 1; r++) for (c = 1; c < C1 - 1; c++) {
+      var mx3 = c - pad, my3 = r - pad;
+      var d3 = Math.max(0, -mx3, mx3 - S.W, -my3, my3 - S.H);
+      if (d3 < 1 || d3 > 16) continue;
+      var h3 = hs[r * C1 + c];
+      if (h3 < 0.25 || h3 > 4.5) continue;
+      if (hash(c * 3, r * 7) < 0.62 + d3 * 0.018) continue;
+      tree(B, mx3 - S.W / 2 + (hash(c, r + 5) - .5) * .6, h3 - 0.05, my3 - S.H / 2 + (hash(c + 5, r) - .5) * .6, 1.1 + hash(r, c) * .5, h3 > 1.2 ? 'pine' : 'round');
+    }
+    var trees = B.mesh(S.mat);
+    trees.receiveShadow = false;
+    var grp = new T.Group();
+    grp.add(mesh); grp.add(trees);
+    return grp;
+  }
+
+  // 地图西边外面的几户人家：码头村、魏村、白浪往山里延伸
+  function hamlets(B) {
+    // 贴着地图西边（地形在这里压到了坡地高度），避开白浪河那一行
+    var spots = [[-0.9, 0.6], [-1.0, 2.4], [-0.9, 6.6], [-1.0, 8.4], [-0.9, 10.3], [-1.0, 12.6], [-0.9, 14.4], [-1.0, 16.8], [-0.9, 18.6]];
+    spots.forEach(function (p, i) {
+      var X = cellX(0) - 0.5 + p[0], Z = cellZ(0) - 0.5 + p[1];
+      var f = { x: X, y: 0.38, z: Z, r: Math.PI / 2 + (hash(i, 3) - .5) * 0.4 };
+      hall(B, f, 0, 0, 0.6, 0.42, 0.26, { wall: i % 3 ? P.wall : P.wallWarm });
+      box(B, f, 0.45, 0, 0.1, 0.05, 0.14, 0.6, P.plaster);
+      if (i % 2) tree(B, X - 0.2, 0.38, Z - 0.45, 0.9, 'round');
+      // 屋前一小块菜地
+      box(B, f, 0, 0, 0.6, 0.6, 0.02, 0.3, P.soil);
+    });
   }
 
   function road(B, x, y, c) {
@@ -236,13 +347,43 @@
     ball(B, null, x + 0.05, y + 0.43, z, 0.055, P.red, 1.25);
   }
 
-  function dock(B, X, Z) {
-    // 栈桥伸进江里
-    for (var i = 0; i < 5; i++) box(B, null, X + 0.1 + i * 0.3, -0.06, Z, 0.27, 0.05, 0.5, i % 2 ? P.woodLight : 0xa47b52);
+  // 码头：木栈桥朝江那边伸出去，dir=-1 往西
+  function dock(B, X, Z, dir) {
+    dir = dir || 1;
+    for (var i = 0; i < 5; i++) box(B, null, X + dir * (0.1 + i * 0.3), -0.06, Z, 0.27, 0.05, 0.5, i % 2 ? P.woodLight : 0xa47b52);
     for (i = 0; i < 4; i++) {
-      cyl(B, null, X + 0.25 + i * 0.4, -0.35, Z - 0.26, 0.035, 0.36, P.wood, 5);
-      cyl(B, null, X + 0.25 + i * 0.4, -0.35, Z + 0.26, 0.035, 0.36, P.wood, 5);
+      cyl(B, null, X + dir * (0.25 + i * 0.4), -0.35, Z - 0.26, 0.035, 0.36, P.wood, 5);
+      cyl(B, null, X + dir * (0.25 + i * 0.4), -0.35, Z + 0.26, 0.035, 0.36, P.wood, 5);
     }
+  }
+
+  // 石拱桥：桥面、栏杆，桥墩落在河床上。桥的走向看两头接的是哪边
+  function bridge(B, x, y) {
+    var X = cellX(x), Z = cellZ(y);
+    var ew = terr(x - 1, y) === 'bridge' || terr(x + 1, y) === 'bridge' || terr(x - 1, y) === 'road' || terr(x + 1, y) === 'road';
+    var f = { x: X, y: 0, z: Z, r: ew ? 0 : Math.PI / 2 };
+    var first = ew ? terr(x - 1, y) !== 'bridge' : terr(x, y - 1) !== 'bridge';
+    var last = ew ? terr(x + 1, y) !== 'bridge' : terr(x, y + 1) !== 'bridge';
+    // 桥面：中间拱起一点
+    var n = 0, k = x, total = 0;
+    if (ew) { while (terr(k - 1, y) === 'bridge') { k--; n++; } k = x; total = n; while (terr(k + 1, y) === 'bridge') { k++; total++; } }
+    else { k = y; while (terr(x, k - 1) === 'bridge') { k--; n++; } k = y; total = n; while (terr(x, k + 1) === 'bridge') { k++; total++; } }
+    var mid = total / 2, arch = total ? 0.14 * (1 - Math.pow((n - mid) / (mid || 1), 2)) : 0;
+    box(B, f, 0, -0.02 + arch, 0, 1.01, 0.08, 0.62, P.stone);
+    box(B, f, 0, 0.06 + arch, 0, 1.01, 0.012, 0.56, P.slab3);
+    // 栏杆
+    box(B, f, 0, 0.06 + arch, -0.3, 1.01, 0.14, 0.04, P.stoneDark);
+    box(B, f, 0, 0.06 + arch, 0.3, 1.01, 0.14, 0.04, P.stoneDark);
+    for (var i = -1; i <= 1; i += 2) {
+      box(B, f, i * 0.45, 0.06 + arch, -0.3, 0.07, 0.2, 0.07, P.stone);
+      box(B, f, i * 0.45, 0.06 + arch, 0.3, 0.07, 0.2, 0.07, P.stone);
+    }
+    // 桥墩和拱洞
+    if (!first && !last) {
+      box(B, f, 0.5, -0.6, 0, 0.18, 0.58 + arch, 0.6, P.stoneDark);
+      cyl(B, { x: X + (ew ? 0 : 0), y: 0, z: Z, r: f.r }, 0, -0.3, 0, 0.001, 0.001, P.stone, 3);
+    }
+    if (first || last) box(B, f, first ? -0.45 : 0.45, -0.6, 0, 0.12, 0.62, 0.66, P.stoneDark);
   }
 
   function tree(B, x, y, z, s, kind) {
@@ -370,22 +511,23 @@
     var W = S.W, H = S.H, x, y;
     // 西边远山
     for (y = -4; y < H + 4; y++) for (x = -7; x < 0; x++) {
+      if (y >= 0 && y < H && terr(0, y) === 'water') { box(B, null, cellX(x), -0.6, cellZ(y), 1.001, 0.4, 1.001, P.bed); continue; }
       var d = -x, h = 0.3 + d * 0.32 + Math.sin(y * 0.7 + x) * 0.25 + hash(x, y) * 0.3;
       box(B, null, cellX(x), -0.6, cellZ(y), 1.001, h + 0.6, 1.001, d > 4 ? P.hill3 : (hash(x, y) > .5 ? P.hill : P.hill2));
       if (hash(y, x) > .55) tree(B, cellX(x) + (hash(x, y + 9) - .5) * .5, h, cellZ(y), 0.8 + hash(x, y) * .5, 'pine');
     }
-    // 对岸（湖北）
+    // 东山：古镇背后的山
     for (y = -4; y < H + 4; y++) for (x = W; x < W + 6; x++) {
-      var e = x - W, h2 = 0.05 + e * 0.22 + Math.sin(y * 0.5) * 0.15 + hash(x, y) * 0.2;
-      box(B, null, cellX(x), -0.6, cellZ(y), 1.001, h2 + 0.6, 1.001, e > 3 ? P.hill2 : P.grassDeep);
-      if (hash(x, y) > .5) tree(B, cellX(x), h2, cellZ(y) + (hash(y, x) - .5) * .5, 0.8, e > 2 ? 'pine' : 'round');
+      var e = x - W + 1, h2 = 0.35 + e * 0.3 + Math.sin(y * 0.5) * 0.2 + hash(x, y) * 0.25;
+      box(B, null, cellX(x), -0.6, cellZ(y), 1.001, h2 + 0.6, 1.001, e > 3 ? P.hill3 : (hash(x, y) > .5 ? P.hill : P.hill2));
+      if (hash(x, y) > .45) tree(B, cellX(x), h2, cellZ(y) + (hash(y, x) - .5) * .5, 0.85, 'pine');
     }
     // 南北延伸：江继续流，岸上是田
     [[-4, 0], [H, H + 4]].forEach(function (span) {
       for (y = span[0]; y < span[1]; y++) for (x = 0; x < W; x++) {
         var ref = y < 0 ? 0 : H - 1;
         var t = terr(x, ref);
-        if (t === 'water') { box(B, null, cellX(x), -0.6, cellZ(y), 1, 0.4, 1, P.bed); continue; }
+        if (t === 'water' || t === 'bridge') { box(B, null, cellX(x), -0.6, cellZ(y), 1, 0.4, 1, P.bed); continue; }
         var hh = t === 'hill' ? hillH(x, ref) : 0.02;
         box(B, null, cellX(x), -0.6, cellZ(y), 1.001, hh + 0.6, 1.001, t === 'hill' ? P.hill2 : (t === 'far' ? P.grassDeep : P.grass));
         if (t !== 'hill' && t !== 'far' && t !== 'bank' && t !== 'dock') {
@@ -403,13 +545,12 @@
 
   /* ---------------- 江面：细分网格，顶点上下起伏 ---------------- */
   function buildWater() {
-    var W = S.W, H = S.H, x0 = W, y;
-    for (y = 0; y < H; y++) for (var x = 0; x < W; x++) if (terr(x, y) === 'water') { x0 = Math.min(x0, x); break; }
-    var xs = cellX(x0) - 0.5 - 0.2, xe = cellX(W - 1) + 0.6;
-    var g = new T.PlaneGeometry(xe - xs, H + 8, 18, 60);
+    var Tt = window.JZG_TERRAIN;
+    var w = Tt ? Tt.cols : S.W + 16, h = Tt ? Tt.rows : S.H + 10;
+    var g = new T.PlaneGeometry(w, h, 60, 56);
     g.rotateX(-Math.PI / 2);
-    g.translate((xs + xe) / 2, -0.09, 0);
-    var m = new T.MeshPhongMaterial({ color: P.water, shininess: 70, specular: 0x9fd2cf, transparent: true, opacity: 0.86, flatShading: true });
+    g.translate(0, -0.09, 0);
+    var m = new T.MeshPhongMaterial({ color: P.water, shininess: 70, specular: 0x9fd2cf, transparent: true, opacity: 0.88, flatShading: true });
     var mesh = new T.Mesh(g, m);
     mesh.receiveShadow = true;
     S.waterBase = g.attributes.position.array.slice();
@@ -428,8 +569,7 @@
   // 江上的船：慢慢顺水漂
   function buildBoats() {
     var list = [];
-    var x0 = S.W;
-    for (var x = 0; x < S.W; x++) if (terr(x, 5) === 'water') { x0 = x; break; }
+    var x0 = riverX();
     for (var i = 0; i < 3; i++) {
       var B = new Batch();
       box(B, null, 0, 0, 0, 0.26, 0.08, 0.8, P.wood);
@@ -437,7 +577,7 @@
       box(B, null, 0, 0.08, 0.05, 0.2, 0.14, 0.26, 0xd8c7a0);
       if (i === 1) { cyl(B, null, 0, 0.1, -0.15, 0.015, 0.7, P.wood, 4); box(B, null, 0.12, 0.25, -0.15, 0.22, 0.44, 0.01, 0xeee4cc); }
       var m = B.mesh(S.mat);
-      m.position.set(cellX(x0) + 0.7 + i * 0.9, -0.08, cellZ(3 + i * 6));
+      m.position.set(cellX(x0) + 0.2 + (i % 3) * 0.8, -0.08, cellZ(2 + i * 6));
       m.userData = { speed: 0.12 + i * 0.05, z0: m.position.z };
       list.push(m);
     }
@@ -475,7 +615,7 @@
         if (c.crop) crop(B, c, X, gy, Z, now);
         else for (var r = 0; r < 4; r++) box(B, null, X, gy + 0.025, Z - 0.3 + r * 0.2, 0.8, 0.03, 0.07, P.soilDark);
       }
-      if (c.home) homeLabel(c, X, gy, Z);
+      if (c.home || c.title) homeLabel(c, X, gy, Z);
     }
     return B.mesh(S.mat);
   }
@@ -568,7 +708,9 @@
     return l;
   }
   function homeLabel(c, X, gy, Z) {
-    var l = addLabel(String(c.ownerName || '').slice(0, 4) + '家', X, gy + 0.85, Z, 'home', 0);
+    // 起了名就显示名字，没起名的家显示「某某家」
+    var text = c.title || (String(c.ownerName || '').slice(0, 4) + '家');
+    var l = addLabel(text, X, gy + (c.kind === 'shop' ? 0.85 : 0.45), Z, 'home' + (c.home ? '' : ' named'), c.home ? 0 : 0.85);
     l.el.style.background = c.ownerFg || '#888';
     S.labels.pop();
     S.homeLabels.push(l);
@@ -577,14 +719,14 @@
     var segs = {};
     for (var y = 0; y < S.H; y++) for (var x = 0; x < S.W; x++) {
       var c = cell(x, y);
-      if (!c || c.terrain !== 'road' || !c.road) continue;
+      if (!c || (c.terrain !== 'road' && c.terrain !== 'bridge') || !c.road) continue;
       var k = c.road;
       var s = segs[k] || (segs[k] = { xs: [], ys: [] });
       s.xs.push(x); s.ys.push(y);
     }
     Object.keys(segs).forEach(function (k) {
       var s = segs[k];
-      if (s.xs.length < 3) return;
+      if (s.xs.length < 3 && !/桥$/.test(k)) return;
       // 取路段中间、又不在路口的那一格
       var idx = Math.floor(s.xs.length / 2), best = idx;
       for (var j = 0; j < s.xs.length; j++) {
@@ -592,18 +734,23 @@
         var cross = (isRoad(a - 1, b) || isRoad(a + 1, b)) && (isRoad(a, b - 1) || isRoad(a, b + 1));
         if (!cross && Math.abs(j - idx) < Math.abs(best - idx) + (cross ? 99 : 0)) best = j;
       }
-      addLabel(k, cellX(s.xs[best]), 0.12, cellZ(s.ys[best]), /街$/.test(k) && k !== '后街' ? 'road main' : 'road', 0.9);
+      if (k === '村道' || k === '滨江路') { if (s.xs.length < 6) return; }
+      var cls = /^(北|中|南)街$/.test(k) ? 'road main' : (/桥$/.test(k) ? 'road bridge' : 'road');
+      addLabel(k, cellX(s.xs[best]), 0.3, cellZ(s.ys[best]), cls, /桥$/.test(k) ? 0.7 : 0.9);
     });
     (S.data.cfg.landmarks || []).forEach(function (lm) {
       addLabel(lm.name, cellX(lm.x) + (lm.w - 1) / 2, lm.id === 'market' ? 0.9 : 1.45, cellZ(lm.y) + (lm.h - 1) / 2, 'lm' + (lm.id === 'market' ? ' hot' : ''), 0);
     });
-    var rx = S.W;
-    for (var x2 = 0; x2 < S.W; x2++) if (terr(x2, 8) === 'water') { rx = x2; break; }
-    addLabel('丹江', cellX(rx) + 1.6, 0, cellZ(4), 'river', 0);
-    addLabel('丹江', cellX(rx) + 1.6, 0, cellZ(15), 'river', 0.8);
-    addLabel('陕西', cellX(-3), 1.8, cellZ(9), 'prov', 0);
-    addLabel('湖北', cellX(S.W + 2), 1.2, cellZ(9), 'prov', 0);
-    addLabel('河南 · 荆紫关', cellX(8), 0.2, cellZ(S.H + 1.5), 'prov', 0);
+    var rx = riverX();
+    addLabel('丹江', cellX(rx) + 1, 0, cellZ(11.5), 'river', 0);
+    addLabel('丹江', cellX(rx) + 1, 0, cellZ(1.5), 'river', 0.9);
+    addLabel('白浪河', cellX(1.5), 0, cellZ(4), 'road', 0.9);
+    (S.data.cfg.places || []).forEach(function (pl) {
+      addLabel(pl.name, cellX(pl.x), 0.5, cellZ(pl.y), 'place ' + (pl.kind || ''), 0);
+    });
+    addLabel('陕西', cellX(-3), 1.8, cellZ(1), 'prov', 0);
+    addLabel('湖北', cellX(-3), 1.8, cellZ(14), 'prov', 0);
+    addLabel('河南', cellX(S.W + 2), 1.8, cellZ(9), 'prov', 0);
   }
 
   var _p = new T.Vector3();
@@ -661,9 +808,10 @@
   function bounds() { return { x: S.W / 2 + 1, z: S.H / 2 + 1 }; }
   function clamp() {
     var b = bounds();
+    if (S.intro) { S.dist = Math.max(3.2, Math.min(60, S.dist)); return; }
     S.target.x = Math.max(-b.x, Math.min(b.x, S.target.x));
     S.target.z = Math.max(-b.z, Math.min(b.z, S.target.z));
-    S.dist = Math.max(3.2, Math.min(30, S.dist));
+    S.dist = Math.max(3.2, Math.min(34, S.dist));
     S.pitch = Math.max(0.5, Math.min(1.32, S.pitch));
   }
   function placeCam() {
@@ -700,6 +848,7 @@
     }
     cv.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     cv.addEventListener('pointerdown', function (e) {
+      S.intro = null;   // 一碰就停掉进场镜头
       cv.setPointerCapture && cv.setPointerCapture(e.pointerId);
       pts[e.pointerId] = loc(e);
       if (Object.keys(pts).length === 1) moved = false;
@@ -803,10 +952,19 @@
 
   /* ---------------- 渲染循环 ---------------- */
   var raf = 0, lastT = 0;
+  function ease(u) { return 1 - Math.pow(1 - u, 3); }
   function loop(ts) {
     raf = 0;
     if (!S.active) return;
     var t = ts / 1000;
+    if (S.intro) {
+      var u = Math.min(1, (ts - S.intro.t0) / S.intro.ms), e = ease(u), a = S.intro.from, b = S.intro.to;
+      S.dist = a.dist + (b.dist - a.dist) * e;
+      S.yaw = a.yaw + (b.yaw - a.yaw) * e;
+      S.pitch = a.pitch + (b.pitch - a.pitch) * e;
+      placeCam();
+      if (u >= 1) S.intro = null;
+    }
     if (t - lastT > 1 / 32) {
       lastT = t;
       waveWater(t);
@@ -862,7 +1020,7 @@
         var pc = 1 - left / p.grow;
         st = left <= 0 ? 3 : (pc > .6 ? 2 : (pc > .25 ? 1 : 0));
       }
-      s.push(p.x + ',' + p.y + ',' + p.owner + ',' + (p.kind || '') + ',' + (p.shop || p.crop || '') + ',' + (p.home ? 1 : 0) + ',' + st);
+      s.push(p.x + ',' + p.y + ',' + p.owner + ',' + (p.kind || '') + ',' + (p.shop || p.crop || '') + ',' + (p.home ? 1 : 0) + ',' + st + ',' + (p.title || ''));
     });
     return s.join('|');
   }
@@ -893,8 +1051,8 @@
       S.renderer.shadowMap.type = T.PCFSoftShadowMap;
       if (T.SRGBColorSpace) S.renderer.outputColorSpace = T.SRGBColorSpace;
       S.scene = new T.Scene();
-      S.scene.fog = new T.Fog(0xdfe6dc, 22, 48);
-      S.cam = new T.PerspectiveCamera(38, 1, 0.1, 120);
+      S.scene.fog = new T.Fog(0xdde5dc, 26, 70);
+      S.cam = new T.PerspectiveCamera(38, 1, 0.1, 160);
       // 光：暖色天光 + 西南方向的太阳，投柔和阴影
       S.scene.add(new T.HemisphereLight(0xfff6e2, 0xa89c7e, 1.1));
       var sun = new T.DirectionalLight(0xfff0d6, 1.35);
@@ -926,13 +1084,19 @@
         S.scene.add(S.staticMesh);
         S.water = buildWater();
         S.scene.add(S.water);
+        var dem = buildTerrain();
+        if (dem) S.scene.add(dem);
         S.boats = buildBoats();
         S.boats.forEach(function (b) { S.scene.add(b); });
         buildLabels();
         measure();
         S.dist = fitDist();
-        var c = myCenter();
-        S.target.set(c ? c.x : 1.5, 0, c ? c.z : 0.5);
+        // 默认看江和古街之间：西岸村子、两座桥、三条街都在画面里
+        S.target.set(cellX(12.5), 0, cellZ(9.5));
+        // 先从高空俯瞰，再转到街面视角
+        var to = { dist: S.dist, yaw: S.yaw, pitch: S.pitch };
+        S.intro = { t0: performance.now(), ms: 1800, from: { dist: to.dist * 2.1, yaw: to.yaw - 0.7, pitch: 1.3 }, to: to };
+        S.dist = S.intro.from.dist; S.yaw = S.intro.from.yaw; S.pitch = S.intro.from.pitch;
         placeCam();
       }
       var sig = signature(d);

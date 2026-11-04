@@ -63,7 +63,7 @@ function allowed(rel) {
 function backupSrc() {
   const dir = path.join(ROOT, 'backups', 'src-' + stamp());
   fs.mkdirSync(dir, { recursive: true });
-  ['server.js', 'public', 'scripts'].forEach(function (t) {
+  ['server.js', 'world.js', 'public', 'scripts'].forEach(function (t) {
     const abs = path.join(ROOT, t);
     if (!fs.existsSync(abs)) return;
     fs.cpSync(abs, path.join(dir, t), { recursive: true });
@@ -95,6 +95,8 @@ async function run() {
   const same = [];
   const skip = [];
 
+  // 先把要覆盖的文件全下载下来比对，有变化才动手；动手之前先快照旧源码，出问题能回滚
+  const todo = [];
   for (const f of files) {
     const rel = f.path.slice(PREFIX.length);
     const abs = path.join(ROOT, rel);
@@ -104,14 +106,17 @@ async function run() {
     const old = fs.existsSync(abs) ? fs.readFileSync(abs) : null;
     if (old && md5(old) === md5(buf)) { same.push(rel); continue; }
     (old ? changed : added).push(rel);
-    if (!DRY) {
-      fs.mkdirSync(path.dirname(abs), { recursive: true });
-      fs.writeFileSync(abs, buf);
-    }
+    todo.push({ abs: abs, buf: buf });
   }
 
   let snap = null;
-  if (!DRY && (changed.length || added.length)) snap = backupSrc();
+  if (!DRY && todo.length) {
+    snap = backupSrc();
+    todo.forEach(function (t) {
+      fs.mkdirSync(path.dirname(t.abs), { recursive: true });
+      fs.writeFileSync(t.abs, t.buf);
+    });
+  }
 
   return {
     ok: true, dry: DRY, commit: headSha.slice(0, 7),

@@ -370,7 +370,7 @@
   .hud-res{margin-left:auto;display:flex;flex-direction:column;gap:6px;align-items:flex-end}
   .chip{display:flex;align-items:center;gap:6px;background:rgba(255,251,242,.95);border:1px solid rgba(205,186,146,.8);
     border-radius:20px;padding:4px 11px 4px 5px;box-shadow:0 4px 12px rgba(90,70,30,.14)}
-  .chip svg{width:22px;height:22px;display:block;flex:0 0 auto}
+  .chip .ti{width:24px;height:24px}
   .chip b{font-size:15px;font-weight:800;color:#6b4c12;font-variant-numeric:tabular-nums;min-width:30px;text-align:right}
   .chip.bump{animation:bump .5s ease}
   @keyframes bump{30%{transform:scale(1.15)}}
@@ -386,7 +386,7 @@
   .map-tools button{width:38px;height:38px;border-radius:12px;border:1px solid rgba(205,186,146,.9);
     background:rgba(255,251,242,.95);color:#5a4a2a;font-size:19px;line-height:1;cursor:pointer;
     box-shadow:0 3px 10px rgba(90,70,30,.14);display:grid;place-items:center;font-weight:700;font-family:inherit}
-  .map-tools button svg{width:20px;height:20px}
+  .map-tools button .ti{width:24px;height:24px}
   .map-tools button:active,.dock button:active{transform:scale(.92)}
   .map-tools button:focus-visible,.dock button:focus-visible{outline:2px solid #ff6b5b;outline-offset:2px}
 
@@ -398,8 +398,9 @@
   .dock button{position:relative;border:none;background:transparent;width:58px;padding:5px 0 4px;border-radius:15px;cursor:pointer;
     display:flex;flex-direction:column;align-items:center;gap:2px;font-family:inherit;transition:background .15s}
   .dock button:hover{background:#f4ead6}
-  .dock button svg{width:28px;height:28px;display:block}
-  .dock button span{font-size:11px;font-weight:700;color:#6b5a3e;letter-spacing:1px}
+  .dock button .ti{width:32px;height:32px}
+  .dock button > span:not(.ti){font-size:11px;font-weight:700;color:#6b5a3e;letter-spacing:1px}
+
   .badge{position:absolute;top:1px;right:8px;min-width:17px;height:17px;padding:0 5px;border-radius:9px;background:#ff6b5b;color:#fff;
     font-size:10px;font-style:normal;font-weight:800;line-height:17px;text-align:center;box-shadow:0 0 0 2px #fffbf2}
   .badge:empty{display:none}
@@ -412,20 +413,23 @@
     display:flex;align-items:center;gap:12px;transform:translateY(24px) scale(.96);opacity:0;pointer-events:none;
     transition:transform .22s cubic-bezier(.2,.9,.3,1.25),opacity .18s}
   .tile-card.on{transform:none;opacity:1;pointer-events:auto}
-  .tc-ico{width:46px;height:46px;border-radius:14px;flex:0 0 auto;display:grid;place-items:center;color:#fff;font-weight:800;font-size:18px;
-    box-shadow:inset 0 -3px 0 rgba(0,0,0,.15)}
+  .tc-ico{width:56px;height:56px;border-radius:16px;flex:0 0 auto;display:grid;place-items:center;
+    background:linear-gradient(180deg,#fffaf0,#f3e9d4);box-shadow:inset 0 0 0 1px #eadcbc}
   .tc-main{flex:1;min-width:0}
   .tc-main b{display:block;font-size:15px;font-weight:800;color:#33291c;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:16px}
   .tc-main span{display:block;font-size:12px;color:#8a7c64;margin-top:2px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .tc-bar{height:6px;border-radius:3px;background:#eee4cf;overflow:hidden;margin-top:6px}
   .tc-bar i{display:block;height:100%;background:linear-gradient(90deg,#f0c75e,#dfa53f);border-radius:3px;transition:width 1s linear}
   .tc-acts{display:flex;gap:6px;flex:0 0 auto;padding-top:10px}
-  .tc-acts button{border:none;border-radius:13px;padding:10px 14px;font-size:13.5px;font-weight:800;cursor:pointer;white-space:nowrap;
+  .tc-acts button{display:inline-flex;align-items:center;gap:5px;border:none;border-radius:13px;padding:9px 13px 9px 10px;font-size:13.5px;font-weight:800;cursor:pointer;white-space:nowrap;
     background:linear-gradient(180deg,#ff8a6b,#f2593f);color:#fff;font-family:inherit;box-shadow:0 3px 0 #c8432d;letter-spacing:1px}
   .tc-acts button:active{transform:translateY(2px);box-shadow:0 1px 0 #c8432d}
   .tc-acts button.ghost{background:#f3ead8;color:#6b5a3e;box-shadow:0 3px 0 #ddcda9}
   .tc-acts button.go{background:linear-gradient(180deg,#52c08f,#2f9e78);box-shadow:0 3px 0 #1f7a5a}
   .tc-acts button:disabled{opacity:.45;cursor:not-allowed}
+  .tc-pen{position:absolute;right:30px;top:3px;border:none;background:transparent;width:26px;height:26px;cursor:pointer;padding:2px;opacity:.85}
+  .tc-acts .ti.sm{width:20px;height:20px}
+  .tc-acts button .ti svg *{vector-effect:non-scaling-stroke}
   .tc-x{position:absolute;right:4px;top:2px;border:none;background:transparent;color:#bfb29a;font-size:18px;width:28px;height:28px;cursor:pointer}
 
   /* 飘字：+金币、收成 */
@@ -439,19 +443,40 @@
     100%{opacity:0;transform:translate(-50%,-260%) scale(1)}}
   @media (prefers-reduced-motion:reduce){.tfx,.tm-pulse,.chip.food.crit{animation:none}}
 
+
+  /* 进小镇的加载页 */
+  .town-load{position:absolute;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;
+    background:radial-gradient(120% 90% at 50% 30%,#f6f0e0 0%,#e9dfc6 60%,#d9cca9 100%);transition:opacity .5s ease,visibility .5s}
+  .town-load.off{opacity:0;visibility:hidden}
+  .town-load img{width:72px;height:72px;border-radius:20px;box-shadow:0 10px 26px rgba(120,80,30,.25);animation:tlFloat 2.4s ease-in-out infinite}
+  .town-load b{margin-top:10px;font-size:24px;font-weight:800;letter-spacing:8px;color:#3b3226;padding-left:8px}
+  .town-load span{font-size:12px;letter-spacing:4px;color:#8a7a5c;padding-left:4px}
+  .tl-bar{display:block;width:160px;height:6px;border-radius:3px;background:rgba(120,90,40,.15);overflow:hidden;margin-top:18px}
+  .tl-bar i{display:block;height:100%;width:30%;border-radius:3px;background:linear-gradient(90deg,#f0b65a,#d9773f);animation:tlRun 1.1s ease-in-out infinite}
+  .town-load em{font-style:normal;font-size:11.5px;color:#9a8a6c;margin-top:4px}
+  @keyframes tlRun{0%{transform:translateX(-110%)}100%{transform:translateX(360%)}}
+  @keyframes tlFloat{50%{transform:translateY(-6px)}}
+
+  .t3-label.place{font-size:15px;color:#4a3f2a;letter-spacing:4px;font-family:"Songti SC","STSong","Noto Serif SC",serif;font-weight:800}
+  .t3-label.place.town{font-size:17px;color:#8f3322}
+  .t3-label.road.bridge{font-size:11px;color:#5a6670;background:rgba(255,253,246,.8);padding:2px 6px;border-radius:5px;text-shadow:none}
+  .t3-label.home.named{font-size:10.5px;padding:2px 7px;opacity:.95}
+
+  /* 指南 */
+  .guide-hero{display:flex;gap:14px;align-items:center;background:linear-gradient(160deg,#fbf3df,#f1e3c2);border-radius:18px;padding:14px 16px;margin-bottom:12px}
+  .guide-hero b{display:block;font-size:20px;font-weight:800;letter-spacing:4px;color:#3b3226}
+  .guide-hero span{display:block;font-size:12.5px;color:#7a6b52;line-height:1.6;margin-top:3px}
+  .guide-list{display:flex;flex-direction:column;gap:8px}
+  .guide-row{display:flex;gap:12px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:15px;padding:10px 12px}
+  .guide-row b{display:block;font-size:14px;color:#3b3226}
+  .guide-row span{display:block;font-size:12px;color:#857a66;line-height:1.5;margin-top:1px}
+
   /* 小镇面板（在弹层里） */
   .town-pane .pane-head h3{font-size:16px;color:#3b3226}
   .pane-tools{display:flex;gap:8px;margin-top:14px}
-  .pane-tools button{flex:1;border:none;border-radius:13px;padding:11px 0;font-size:13.5px;font-weight:700;cursor:pointer;
+  .pane-tools button{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;border:none;border-radius:13px;padding:11px 0;font-size:13.5px;font-weight:700;cursor:pointer;
     background:#f3ead8;color:#6b5a3e;font-family:inherit;box-shadow:0 3px 0 #ddcda9}
 
-  /* 怎么赚金币 */
-  .earn{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
-  .earn-item{display:flex;align-items:center;gap:9px;background:#fff;border:1px solid var(--line);border-radius:13px;padding:9px 11px}
-  .earn-item b{font-size:14px;font-variant-numeric:tabular-nums;color:#2f9e78;min-width:38px}
-  .earn-item.bad b{color:#c2563a}
-  .earn-item span{font-size:11.5px;color:#6b5f49;line-height:1.35}
-  .earn-item span em{display:block;font-style:normal;font-size:10px;color:var(--faint)}
 
   /* ---------- 分页 ---------- */
   .town-tabs{display:flex;gap:5px;margin:0 0 12px;background:#f1ede2;padding:4px;border-radius:13px}
@@ -480,10 +505,10 @@
   }
   .plot-card:hover{border-color:#e0d8c4;box-shadow:0 4px 14px rgba(120,100,60,.06)}
   .plot-card .pc-ico{
-    width:36px;height:36px;border-radius:11px;flex:0 0 auto;
-    display:flex;align-items:center;justify-content:center;
-    font-size:14px;font-weight:600;color:#fff;letter-spacing:0;
+    width:48px;height:48px;border-radius:14px;flex:0 0 auto;display:grid;place-items:center;
+    background:linear-gradient(180deg,#fffaf0,#f3e9d4);box-shadow:inset 0 0 0 1px #eadcbc;
   }
+  .plot-card .pc-ico .ti.lg{width:40px;height:40px}
   .plot-card .pc-main{flex:1;min-width:0}
   .plot-card .pc-main b{display:block;font-size:12.5px;font-weight:600;line-height:1.3}
   .plot-card .pc-sub{display:block;font-size:10.5px;color:var(--muted);margin-top:2px;line-height:1.4}
@@ -494,7 +519,15 @@
   .plot-card.ready .pc-go{color:#2f9e78}
 
   /* ---------- 背包 ---------- */
-  .bag{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:9px}
+  /* 粮仓：一行一种，左边图标和数量，右边三个按钮 */
+  .bag{display:flex;flex-direction:column;gap:8px}
+  .bag-item{display:flex;align-items:center;gap:10px}
+  .bag-item .bi-top{margin-bottom:0!important;flex:1;min-width:0}
+  .bag-item .bi-top b{font-size:14px!important;font-weight:700!important;color:#3b3226}
+  .bag-item .bi-top em{margin-left:6px!important;font-size:13px!important;font-weight:700;color:#8a6a25!important}
+  .bag-ops{display:flex!important;gap:6px!important;flex:0 0 auto}
+  .bag-ops button{display:inline-flex!important;align-items:center;gap:3px;white-space:nowrap;padding:6px 9px!important;font-size:12px!important;font-weight:700}
+  .bag-ops .ti.sm{width:18px;height:18px}
   .bag-item{background:#fff;border:1px solid var(--line);border-radius:14px;padding:11px 12px}
   .bag-item .bi-top{display:flex;align-items:center;gap:7px;margin-bottom:9px}
   .bag-item .bi-top b{font-size:12px;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -571,7 +604,13 @@
   .log-row.good .log-x:before{content:'';display:inline-block;width:5px;height:5px;border-radius:50%;background:#5aa37c;margin-right:5px;vertical-align:2px}
   .log-row.bad .log-t{color:#d3a292}
 
-  /* ---------- 汉字图标 ---------- */
+  /* ---------- 小镇图标 ---------- */
+  .ti{display:inline-grid;place-items:center;flex:0 0 auto;width:30px;height:30px}
+  .ti svg{width:100%;height:100%;display:block}
+  .ti.sm{width:22px;height:22px}
+  .ti.lg{width:44px;height:44px}
+  .ti.xl{width:56px;height:56px}
+  /* 汉字图标（没有 SVG 的兜底） */
   .tg{
     display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;
     width:26px;height:26px;border-radius:8px;font-size:13px;font-weight:600;line-height:1;
@@ -847,7 +886,7 @@
     .dock button{width:54px}
     .town-tabs button{font-size:11.5px;padding:7px 0}
     .plot-card{padding:10px 11px;gap:9px}
-    .plot-card .pc-ico{width:33px;height:33px;font-size:13px}
+    .plot-card .pc-ico{width:44px;height:44px}
     .plot-card .pc-main b{font-size:12px}
     .log-list{max-height:300px}
   }
@@ -1057,18 +1096,25 @@
               <b>荆紫关</b>
             </div>
             <div class="hud-res">
-              <div class="chip" id="hudGold" title="金币"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="#f2c94c" stroke="#b8860b" stroke-width="1.6"/><path d="M9 9.5h6M9 12h6M12 9.5V17" stroke="#8a6212" stroke-width="1.6" stroke-linecap="round"/></svg><b id="townGold">0</b></div>
-              <div class="chip food" id="hudFood" title="饱食度"><svg viewBox="0 0 24 24"><path d="M3.5 11h17a8.5 8.5 0 0 1-17 0z" fill="#fff3df" stroke="#a5662f" stroke-width="1.6"/><path d="M8 8c0-2 2-2 2-4M12 8c0-2 2-2 2-4" stroke="#c9a27a" stroke-width="1.4" fill="none" stroke-linecap="round"/></svg><i class="fbar"><i id="hudFoodBar"></i></i><b id="hudFoodNum">100</b></div>
+              <div class="chip" id="hudGold" title="金币"><span class="ti sm" data-icon="coin"></span><b id="townGold">0</b></div>
+              <div class="chip food" id="hudFood" title="饱食度"><span class="ti sm" data-icon="bowl"></span><i class="fbar"><i id="hudFoodBar"></i></i><b id="hudFoodNum">100</b></div>
             </div>
           </div>
           <div class="map-tools">
             <button id="mtIn" aria-label="放大">+</button>
             <button id="mtOut" aria-label="缩小">−</button>
-            <button id="mtHome" aria-label="回到我的地"><svg viewBox="0 0 24 24"><path d="M4 11l8-6 8 6v8a1 1 0 0 1-1 1h-4v-5H9v5H5a1 1 0 0 1-1-1z" fill="#ff6b5b"/></svg></button>
+            <button id="mtHome" aria-label="回到我的地"><span class="ti sm" data-icon="pin"></span></button>
           </div>
           <div class="tile-card" id="tileCard" role="dialog" aria-live="polite"></div>
-          <nav class="dock" id="townDock"><button data-pane="mine" aria-label="仓库"><svg viewBox="0 0 24 24"><path d="M4 9l8-5 8 5v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z" fill="#f6e7c8" stroke="#8a6a3a" stroke-width="1.6" stroke-linejoin="round"/><path d="M9 20v-6h6v6" fill="#c9a27a" stroke="#8a6a3a" stroke-width="1.6"/></svg><span>仓库</span><em class="badge" id="badge-mine"></em></button><button data-pane="market" aria-label="集市"><svg viewBox="0 0 24 24"><path d="M3 9l2-5h14l2 5z" fill="#e0624c" stroke="#9c3a2a" stroke-width="1.5" stroke-linejoin="round"/><path d="M5 12v8h14v-8" fill="#f6e7c8" stroke="#8a6a3a" stroke-width="1.6"/><path d="M3 9c0 1.6 1.3 2.5 3 2.5S9 10.6 9 9c0 1.6 1.3 2.5 3 2.5s3-.9 3-2.5c0 1.6 1.3 2.5 3 2.5S21 10.6 21 9" fill="#fff" stroke="#9c3a2a" stroke-width="1.5"/></svg><span>集市</span><em class="badge" id="badge-market"></em></button><button data-pane="rank" aria-label="排行"><svg viewBox="0 0 24 24"><path d="M7 4h10v5a5 5 0 0 1-10 0z" fill="#f2c94c" stroke="#b8860b" stroke-width="1.6"/><path d="M7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4M12 14v3M8 20h8l-1-3H9z" fill="none" stroke="#b8860b" stroke-width="1.6" stroke-linejoin="round"/></svg><span>排行</span><em class="badge" id="badge-rank"></em></button><button data-pane="log" aria-label="动态"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2" fill="#fbf3df" stroke="#8a6a3a" stroke-width="1.6"/><path d="M8.5 8h7M8.5 12h7M8.5 16h4" stroke="#b39a72" stroke-width="1.6" stroke-linecap="round"/></svg><span>动态</span><em class="badge" id="badge-log"></em></button><button data-pane="earn" aria-label="赚钱"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="#dff1e6" stroke="#2f9e78" stroke-width="1.6"/><path d="M12 7v10M8.5 10.5L12 7l3.5 3.5" stroke="#2f9e78" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><span>赚钱</span><em class="badge" id="badge-earn"></em></button></nav>
+          <nav class="dock" id="townDock"><button data-pane="guide" aria-label="指南"><span class="ti" data-icon="guide"></span><span>指南</span><em class="badge" id="badge-guide"></em></button><button data-pane="mine" aria-label="仓库"><span class="ti" data-icon="barn"></span><span>仓库</span><em class="badge" id="badge-mine"></em></button><button data-pane="market" aria-label="集市"><span class="ti" data-icon="market"></span><span>集市</span><em class="badge" id="badge-market"></em></button><button data-pane="rank" aria-label="排行"><span class="ti" data-icon="trophy"></span><span>排行</span><em class="badge" id="badge-rank"></em></button><button data-pane="log" aria-label="动态"><span class="ti" data-icon="scroll"></span><span>动态</span><em class="badge" id="badge-log"></em></button></nav>
           <div class="fx-layer" id="townFx"></div>
+          <div class="town-load" id="townLoad">
+            <img src="/assets/jzg-mark@2x.png" alt="" width="72" height="72">
+            <b>荆紫关</b>
+            <span>一脚踏三省</span>
+            <i class="tl-bar"><i></i></i>
+            <em id="townLoadTip">正在搭古街…</em>
+          </div>
         </div>
       </div>
     </section>
@@ -1119,7 +1165,9 @@
 <div class="modal" id="modal"><div class="sheet" id="sheet"></div></div>
 <div class="toast" id="toast"></div>
 
+<script src="/townicons.js"></script>
 <script src="/vendor/three.min.js"></script>
+<script src="/terrain.js"></script>
 <script src="/town3d.js"></script>
 <script src="/townmap.js"></script>
 <script>
@@ -1909,7 +1957,10 @@
     flower: ['花', '#c06b84', '#fff'], cafe: ['咖', '#6b5240', '#fff'],
     yard: ['院', '#8a6a3a', '#fff']
   };
+  // 小镇物品图标：优先用 SVG，没有的退回汉字色块
   function tagHTML(key, size) {
+    var sv = window.TownIcon ? TownIcon(key) : '';
+    if (sv) return '<span class="ti' + (size ? ' ' + size : '') + '">' + sv + '</span>';
     var t = TOWNTAG[key] || ['田', '#b9ab8c', '#fff'];
     return '<span class="tg' + (size ? ' ' + size : '') + '" style="background:' + t[1] + ';color:' + t[2] + '">' + t[0] + '</span>';
   }
@@ -1936,6 +1987,10 @@
   function plotAt(x, y) {
     if (!townData || !townData.plots) return null;
     return townData.plots[y * townW() + x] || null;
+  }
+
+  function userById(id) {
+    return ((state && state.users) || []).filter(function (u) { return u.id === id; })[0] || null;
   }
 
   function loadTown() {
@@ -2020,6 +2075,7 @@
       if (p.kind === 'shop' ? p.pending : (p.crop && p.ready)) todo++;
     });
     setBadge('mine', todo, true);
+
     setBadge('market', (d.market || []).filter(function (m) { return !m.mine; }).length);
   }
   function setBadge(k, n, ok) {
@@ -2035,15 +2091,13 @@
     var pos = placeText(p);
 
     if (p.kind === 'shop') {
-      var t = TOWNTAG[p.shop] || TOWNTAG.home;
-      icon = t[0]; bg = t[1];
-      title = (p.home ? '我家 · ' : '') + p.name + (p.pending ? ' · 待收 ' + p.pending : '');
+      icon = p.shop || 'home';
+      title = (p.title ? p.title + ' · ' : (p.home ? '我家 · ' : '')) + p.name + (p.pending ? ' · 待收 ' + p.pending : '');
       sub = pos + ' · 日入 ' + p.daily + (p.pending ? ' · 攒着 ' + p.pending + ' 金币' : '');
       go = p.pending ? '收账' : '看看';
       ready = !!p.pending;
     } else if (p.crop) {
-      var tc = TOWNTAG[p.crop] || ['田', '#b9ab8c', '#fff'];
-      icon = tc[0]; bg = tc[1];
+      icon = p.crop;
       ready = !!p.ready;
       title = p.name + (ready ? ' · 可以收了' : ' · 还差 ' + fmtSpan(p.left));
       sub = pos + ' · 卖掉值 ' + p.sell;
@@ -2053,13 +2107,13 @@
         bar = '<div class="pc-bar"><i style="width:' + pc + '%"></i></div>';
       }
     } else {
-      icon = '田'; bg = '#b9ab8c';
-      title = '空地';
+      icon = 'soil';
+      title = p.title || '空地';
       sub = pos + ' · 空着';
       go = '去种';
     }
     return '<div class="plot-card' + (ready ? ' ready' : '') + '" data-x="' + p.x + '" data-y="' + p.y + '">'
-      + '<div class="pc-ico" style="background:' + bg + '">' + icon + '</div>'
+      + '<div class="pc-ico">' + tagHTML(icon, 'lg') + '</div>'
       + '<div class="pc-main"><b>' + esc(title) + '</b><span class="pc-sub">' + esc(sub) + '</span>' + bar + '</div>'
       + '<span class="pc-go">' + go + '</span></div>';
   }
@@ -2077,27 +2131,10 @@
       return '<div class="bag-item">'
         + '<div class="bi-top">' + tagHTML(k) + '<b>' + esc(c.name) + '</b><em>×' + n + '</em></div>'
         + '<div class="bag-ops">'
-        + '<button data-eat="' + k + '"' + (full ? ' disabled' : '') + '>吃掉</button>'
-        + '<button data-sell="' + k + '">卖 ' + base + '</button>'
-        + '<button class="pri" data-list="' + k + '">挂单</button>'
+        + '<button data-eat="' + k + '"' + (full ? ' disabled' : '') + '>' + tagHTML('eat', 'sm') + '吃</button>'
+        + '<button data-sell="' + k + '">' + tagHTML('sell', 'sm') + base + '</button>'
+        + '<button class="pri" data-list="' + k + '">' + tagHTML('market', 'sm') + '挂单</button>'
         + '</div></div>';
-    }).join('') + '</div>';
-  }
-
-  function earnHTML(d) {
-    var g = (d.cfg && d.cfg.gold) || {};
-    var cap = (d.cfg && d.cfg.goldCap) || {};
-    var rows = [
-      ['+' + (g.checkin || 30), '每天打卡', '连签 7 天再 +' + (g.checkinStreak7 || 10) + '，30 天 +' + (g.checkinStreak30 || 30)],
-      ['+' + (g.post || 8), '广场发帖', '每天前 ' + (cap.post || 5) + ' 条'],
-      ['+' + (g.likeGot || 3), '帖子被赞', '每个赞一次'],
-      ['+' + (g.comment || 4), '评论别人', '每天前 ' + (cap.comment || 12) + ' 条'],
-      ['+' + (g.commentGot || 2), '帖子收到评论', ''],
-      ['−' + (g.muteFine || 200), '被联名禁言', '罚款，扣到 0 为止', 1]
-    ];
-    return '<div class="earn">' + rows.map(function (r) {
-      return '<div class="earn-item' + (r[3] ? ' bad' : '') + '"><b>' + r[0] + '</b><span>' + r[1]
-        + (r[2] ? '<em>' + r[2] + '</em>' : '') + '</span></div>';
     }).join('') + '</div>';
   }
 
@@ -2119,7 +2156,7 @@
 
     html += '<div class="pane-head" style="margin-top:16px"><h3>粮仓</h3>'
       + '<span class="ph-hint">每天吃 1 份 · 断粮 3 天饿死</span></div>' + bagHTML(d);
-    html += '<div class="pane-tools"><button class="ghost" id="paneTf">转金币</button><button class="ghost" data-close>关闭</button></div>';
+    html += '<div class="pane-tools"><button class="ghost" id="paneTf">' + tagHTML('transfer', 'sm') + '转金币</button><button class="ghost" data-close>关闭</button></div>';
 
     pane.innerHTML = html;
     var tf = $('paneTf');
@@ -2271,7 +2308,7 @@
   }
 
   var townPane = null;
-  var PANES = { mine: renderMinePane, market: renderMarketPane, rank: renderRankPane, log: renderLogPane, earn: renderEarnPane };
+  var PANES = { guide: renderGuidePane, mine: renderMinePane, market: renderMarketPane, rank: renderRankPane, log: renderLogPane };
   function renderPane(t) { if (PANES[t] && townData) PANES[t](townData); }
   function openPane(t) {
     hideTile();
@@ -2279,11 +2316,43 @@
     openModal('<div class="town-pane" id="pane-' + t + '"></div>');
     renderPane(t);
   }
-  function renderEarnPane(d) {
-    var pane = $('pane-earn');
+  // 指南：几句话讲清楚怎么玩，没有任务，随便逛
+  function renderGuidePane(d) {
+    var pane = $('pane-guide');
     if (!pane) return;
-    pane.innerHTML = '<div class="pane-head"><h3>赚金币</h3></div>' + earnHTML(d)
-      + '<button class="ghost" data-close style="margin-top:14px">知道了</button>';
+    var g = (d.cfg && d.cfg.gold) || {};
+    var rows = [
+      ['lot', '买地', '点地图上的空地。第一块免费，最多 ' + ((d.cfg && d.cfg.maxPlots) || 8) + ' 块。古街门面最贵，西岸村里便宜。'],
+      ['plant', '种菜', '萝卜 4 分钟就熟，西瓜要 4 小时，越久越值钱。'],
+      ['home', '盖房', '每块地都能盖。住宅、商铺每天进账，最多攒 3 天。第一座住宅就是你家。'],
+      ['market', '集市', '吃不完的菜挂到集市卖给街坊，抽成 5%。'],
+      ['bowl', '吃饭', '每天自动吃 1 份粮，断粮 3 天会饿死，家产散尽。'],
+      ['coin', '金币', '打卡 +' + (g.checkin || 30) + '，广场发帖、被赞、评论也有。被联名禁言罚 ' + (g.muteFine || 200) + '。']
+    ];
+    pane.innerHTML = '<div class="guide-hero">' + tagHTML('hall', 'xl') + '<div><b>荆紫关</b><span>一脚踏三省，丹江边的老镇。<br>买地、种菜、盖房，和街坊做邻居。</span></div></div>'
+      + '<div class="guide-list">' + rows.map(function (r) {
+        return '<div class="guide-row">' + tagHTML(r[0], 'lg') + '<div><b>' + r[1] + '</b><span>' + esc(r[2]) + '</span></div></div>';
+      }).join('') + '</div>'
+      + '<div class="pane-tools"><button data-close>开始逛</button></div>';
+  }
+
+  // 在小镇里打卡：调的还是原来的打卡接口，打卡页的数据同步更新
+  function checkedToday() {
+    var me = townMe();
+    return !!(state && state.today && (state.checkins || {})[state.today] && state.checkins[state.today].indexOf(me) > -1);
+  }
+  function townCheckin() {
+    if (checkedToday()) return toast('今天打过卡了');
+    closeModal();
+    var before = townData ? townData.gold : 0;
+    api('/api/checkin', {}).then(function (d) {
+      if (d && d.state) applyState(d.state);
+      return loadTown().then(function () {
+        var diff = (townData.gold || 0) - before;
+        townFx(diff > 0 ? '打卡 +' + diff : '打卡成功', null, null, diff > 0 ? '' : 'food');
+        if (diff > 0) bumpGold();
+      });
+    }).catch(function (e) { toast(e.message); });
   }
 
   /* ---------------- 地图 ---------------- */
@@ -2295,6 +2364,14 @@
 
   function ensureMap(d) {
     if (!window.TownMap && !window.Town3D) return false;
+    if (!mapReady && !ensureMap.waited) {
+      // 第一次进来：先露出加载页，下一帧再建模（建模会占住主线程几百毫秒）
+      ensureMap.waited = true;
+      var tip = $('townLoadTip');
+      if (tip) tip.textContent = '正在搭古街…';
+      setTimeout(function () { ensureMap(townData || d); }, 60);
+      return false;
+    }
     if (!mapReady) {
       // 有 WebGL 用 3D 小镇，没有就用 2D 导览图，两边接口一样
       MapView = (window.Town3D && Town3D.available) ? Town3D : TownMap;
@@ -2310,6 +2387,8 @@
       });
     }
     MapView.setWorld(d, townMe());
+    var ld = $('townLoad');
+    if (ld && !ld.classList.contains('off')) setTimeout(function () { ld.classList.add('off'); }, 250);
     if (tileSel) refreshTile();
     return true;
   }
@@ -2319,7 +2398,7 @@
     if (!p) return;
     if (hit.info) {
       // 点到路、江、码头：只报个名字
-      var nm = { road: p.road || '路', water: '丹江', bank: '河滩', dock: '码头', far: '对岸 · 湖北' }[p.terrain] || '';
+      var nm = { road: p.road || '路', bridge: p.road || '桥', water: hit.x < 8 ? '白浪河' : '丹江', bank: '河滩', dock: '码头' }[p.terrain] || '';
       if (nm) showTile({ info: p, name: nm });
       return;
     }
@@ -2354,43 +2433,46 @@
     if (!box) return;
     var me = townMe();
     var s = townData.stats || {};
-    var ico = '', bg = '#b9ab8c', title = '', sub = '', bar = '', acts = [];
+    var ico = '', own = '', title = '', sub = '', bar = '', acts = [];
 
     if (o.info) {
-      ico = o.name.slice(0, 1); bg = '#9fb7b2'; title = o.name;
-      sub = o.info.terrain === 'road' ? '路边的空地能买' : '不能买';
+      ico = { road: 'road', bridge: 'bridge', water: 'river', bank: 'river', dock: 'dock' }[o.info.terrain] || 'road'; title = o.name;
+      sub = o.info.terrain === 'road' ? '路边的空地能买' : (o.info.terrain === 'bridge' ? '连通江两岸' : '不能买');
     } else if (o.lm) {
       var lm = o.lm;
-      ico = lm.name.slice(0, 1); bg = lm.id === 'market' ? '#b3452f' : '#4b5660';
+      ico = lm.id === 'market' ? 'market' : (lm.id === 'sanshengbei' ? 'stele' : 'hall');
       title = lm.name; sub = lm.desc;
       if (lm.id === 'market') {
         var n = (townData.market || []).length;
         sub = n ? n + ' 单在卖' : '还没人挂单';
-        acts.push(['去集市', 'market']);
+        acts.push(['去集市', 'market', false, false, 'go']);
+      } else if (lm.id === 'pinglang') {
+          var done = checkedToday();
+        sub = done ? '今天打过卡了' : '来上炷香，打个卡';
+        if (!done) acts.push(['打卡', 'checkin', false, false, 'go']);
       }
     } else {
       var p = o.p;
-      var tag = TOWNTAG[p.shop || p.crop] || ['田', '#b9ab8c', '#fff'];
-      ico = tag[0]; bg = tag[1];
+      ico = p.shop || p.crop || (p.terrain === 'hill' ? 'hill' : (p.owner ? 'soil' : (p.terrain === 'field' ? 'field' : 'lot')));
       if (!p.owner) {
         var free = (s.plots || 0) === 0;
         var full = (s.plots || 0) >= (s.limit || 8);
-        ico = '地'; bg = '#c8a96b';
         title = placeText(p) + ' · 空地';
         sub = full ? '地满 ' + (s.limit || 8) + ' 块了' : (free ? '第一块免费' : fmtGold(p.price) + ' 金币');
         acts.push([free ? '免费拿' : '买下', 'buy', full || (!free && townData.gold < p.price)]);
       } else if (p.owner !== me) {
-        title = p.ownerName + (p.home ? '家' : '的' + (p.kind === 'shop' ? p.name : (p.crop ? p.name : '地')));
-        sub = placeText(p) + (p.kind === 'shop' ? ' · 日入 ' + p.daily : (p.crop ? (p.ready ? ' · 熟了' : ' · ' + fmtSpan(p.left)) : ''));
-        ico = String(p.ownerName || '?').slice(0, 1); bg = p.ownerFg || '#888';
+        title = p.title || (p.ownerName + (p.home ? '家' : '的' + (p.kind === 'shop' ? p.name : (p.crop ? p.name : '地'))));
+        if (p.title) sub = p.ownerName + ' · ';
+        sub = (sub || '') + placeText(p) + (p.kind === 'shop' ? ' · 日入 ' + p.daily : (p.crop ? (p.ready ? ' · 熟了' : ' · ' + fmtSpan(p.left)) : ''));
+        own = p.ownerFg;
       } else if (p.kind === 'shop') {
-        title = (p.home ? '我家 · ' : '') + p.name;
+        title = p.title ? p.title + ' · ' + p.name : (p.home ? '我家 · ' : '') + p.name;
         sub = '日入 ' + p.daily + (p.pending ? ' · 待收 ' + p.pending : ' · 明天来收');
         if (p.pending) acts.push(['收账', 'collect', false, false, 'go']);
         else acts.push(['管理', 'manage', false, true]);
       } else if (p.crop) {
         var c = (townData.cfg.crops || {})[p.crop] || {};
-        title = (c.name || p.name) + (p.ready ? ' · 熟了' : '');
+        title = (p.title ? p.title + ' · ' : '') + (c.name || p.name) + (p.ready ? ' · 熟了' : '');
         sub = p.ready ? '值 ' + (c.sell || p.sell) + ' 金币' : '还差 ' + fmtSpan(p.left);
         if (!p.ready && p.grow) {
           bar = '<div class="tc-bar"><i style="width:' + Math.max(4, Math.round((1 - p.left / p.grow) * 100)) + '%"></i></div>';
@@ -2398,35 +2480,58 @@
         if (p.ready) acts.push(['收菜', 'harvest', false, false, 'go']);
         else acts.push(['详情', 'manage', false, true]);
       } else {
-        ico = '空'; bg = '#c8a96b';
-        title = '我的空地';
+        title = p.title || '我的空地';
         sub = placeText(p);
         acts.push(['种菜', 'plant', false, false, 'go']);
         acts.push(['盖房', 'build']);
       }
     }
 
-    box.innerHTML = '<div class="tc-ico" style="background:' + bg + '">' + esc(ico) + '</div>'
+    box.innerHTML = '<div class="tc-ico"' + (own ? ' style="box-shadow:inset 0 0 0 2.5px ' + esc(own) + '"' : '') + '>' + tagHTML(ico, 'lg') + '</div>'
       + '<div class="tc-main"><b>' + esc(title) + '</b><span>' + esc(sub) + '</span>' + bar + '</div>'
       + (acts.length ? '<div class="tc-acts">' + acts.map(function (a) {
         var cls = a[3] ? 'ghost' : (a[4] || '');
-        return '<button data-act="' + a[1] + '"' + (cls ? ' class="' + cls + '"' : '') + (a[2] ? ' disabled' : '') + '>' + esc(a[0]) + '</button>';
+        var ic = ({ buy: 'buy', plant: 'plant', build: 'build', harvest: 'harvest', collect: 'collect', manage: '', market: 'market', checkin: 'coin' })[a[1]];
+        return '<button data-act="' + a[1] + '"' + (cls ? ' class="' + cls + '"' : '') + (a[2] ? ' disabled' : '') + '>'
+          + (ic ? '<span class="ti sm">' + TownIcon(ic) + '</span>' : '') + esc(a[0]) + '</button>';
       }).join('') + '</div>' : '')
+      + (o.p && o.p.owner === me ? '<button class="tc-pen" aria-label="改名" title="改名"><span class="ti sm">' + TownIcon('rename') + '</span></button>' : '')
       + '<button class="tc-x" aria-label="关闭">×</button>';
     box.classList.add('on');
     $('townDock').classList.add('off');
     box.querySelector('.tc-x').addEventListener('click', hideTile);
+    var pen = box.querySelector('.tc-pen');
+    if (pen) pen.addEventListener('click', function () { openRename(o.p); });
     box.querySelectorAll('[data-act]').forEach(function (b) {
       b.addEventListener('click', function () { tileAct(b.getAttribute('data-act'), o); });
     });
   }
 
+  function openRename(p) {
+    var html = '<h3>起个名字</h3><p class="sub">最多 8 个字，地图上会挂出来</p>'
+      + '<input class="fi" id="rnName" maxlength="8" placeholder="比如：听雨轩" value="' + esc(p.title || '') + '">'
+      + '<button class="pri" id="doRename">保存</button>'
+      + (p.title ? '<button class="ghost" id="rnClear">去掉名字</button>' : '')
+      + '<button class="ghost" data-close>取消</button>';
+    openModal(html);
+    var inp = $('rnName');
+    setTimeout(function () { try { inp.focus(); } catch (e) {} }, 60);
+    $('doRename').addEventListener('click', function () {
+      closeModal();
+      townAct('/api/world/name', { x: p.x, y: p.y, name: inp.value.trim() });
+    });
+    var cl = $('rnClear');
+    if (cl) cl.addEventListener('click', function () {
+      closeModal();
+      townAct('/api/world/name', { x: p.x, y: p.y, name: '' });
+    });
+  }
+
   function tileAct(act, o) {
     var p = o.p;
-    if (act === 'market') {
-      openPane('market');
-      return;
-    }
+    if (act === 'market') { openPane('market'); return; }
+    if (act === 'checkin') { hideTile(); townCheckin(); return; }
+    if (act === 'rename') return openRename(p);
     if (!p) return;
     if (act === 'buy') return openBuyPanel(p);
     if (act === 'collect') return townAct('/api/world/collect', { x: p.x, y: p.y });
@@ -2485,7 +2590,7 @@
     Object.keys(crops).forEach(function (k) {
       var c = crops[k];
       html += '<button class="seed" data-crop="' + k + '"' + (gold < c.seed ? ' disabled' : '') + '>'
-        + tagHTML(k, 'lg')
+        + tagHTML(k, 'xl')
         + '<b>' + c.name + '</b>'
         + '<em>种子 ' + c.seed + ' 金币</em>'
         + '<i>' + fmtSpan(c.grow) + ' · 卖 ' + c.sell + '</i></button>';
@@ -2574,7 +2679,7 @@
         var s = shops[k];
         if (!s) return;
         html += '<button class="seed" data-shop="' + k + '"' + (gold < s.cost ? ' disabled' : '') + '>'
-          + tagHTML(k, 'lg')
+          + tagHTML(k, 'xl')
           + '<b>' + s.name + '</b><em>' + s.cost + ' 金币</em><i>日入 ' + s.daily + '</i></button>';
       });
       html += '</div>';
@@ -3471,6 +3576,9 @@
 
   /* ---------- 小镇交互 ---------- */
   $('hdrGold').addEventListener('click', function () { switchView('town'); });
+  document.querySelectorAll('[data-icon]').forEach(function (el) {
+    if (window.TownIcon) el.innerHTML = TownIcon(el.getAttribute('data-icon'));
+  });
   $('townDock').addEventListener('click', function (e) {
     var b = e.target.closest('[data-pane]');
     if (b) openPane(b.getAttribute('data-pane'));

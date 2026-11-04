@@ -946,6 +946,7 @@ function worldPayload(me) {
       w: world.W, h: world.H,
       mapVersion: world.MAP_VERSION,
       landmarks: world.landmarkList(),
+      places: world.PLACES,
       gold: GOLD_RATE, goldCap: GOLD_CAP,
       maxPlots: world.MAX_PLOTS,
       hungerMax: world.HUNGER_MAX,
@@ -1509,6 +1510,18 @@ function api(req, res, url) {
     return json(res, 200, worldPayload(me));
   }
 
+  /* 给自己的地 / 房子起名，最多 8 个字；传空字符串就是去掉名字 */
+  if (p === '/api/world/name' && method === 'POST') {
+    return withBody(req, res, (body) => {
+      const spot = world.plotAt(db.world, Math.floor(Number(body.x)), Math.floor(Number(body.y)));
+      if (!spot || spot.owner !== me.id) return json(res, 400, { error: '这块地不是你的' });
+      const title = clean(body.name, 8);
+      if (title) spot.title = title; else delete spot.title;
+      save();
+      return json(res, 200, { ok: true, msg: title ? '改名为「' + title + '」' : '名字去掉了', town: worldPayload(me) });
+    });
+  }
+
   /* 买地：x/y 是格子坐标，第一块免费 */
   if (p === '/api/world/buy' && method === 'POST') {
     return withBody(req, res, (body) => {
@@ -1671,10 +1684,7 @@ function api(req, res, url) {
       if (spot.crop) return json(res, 400, { error: '先把地里的庄稼收了' });
       const back = Math.round((spot.price || 0) * 0.5);
       me.gold += back;
-      spot.owner = null;
-      spot.kind = null;
-      spot.price = 0;
-      spot.boughtAt = 0;
+      world.clearPlot(spot);
       townNote(me.name + ' 退了一块地' + (back ? '，拿回 ' + back + ' 金币' : ''));
       save();
       return json(res, 200, {

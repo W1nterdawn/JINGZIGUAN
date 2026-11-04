@@ -5,41 +5,52 @@
  * 地形不存库，由坐标算法决定，前后端一致（前端直接用 payload 里的 terrain 字段）。
  */
 
-/* 荆紫关地图：依山傍水，西靠山、东临丹江，明清古街南北五里，分北街、中街、南街。
- * 能确认的真实方位：山陕会馆在古街东侧、坐东向西；平浪宫在南街东侧。
- * 禹王宫、江西会馆查不到确切位置，按「都在古街上」放在北街两侧。
- * 后街、滨江路、三条码头巷、集市是游戏里加的。一格一个字符，改地图只改这里。
- *   ^ 西山坡地   . 空地（都能种、都能盖）
- *   = 古街   # 后街   + 滨江路   - 码头巷   G 北门
- *   ~ 丹江   , 河滩   D 码头   e 对岸（湖北）
- *   S 山陕会馆  Y 禹王宫  M 集市  W 江西会馆  P 平浪宫  B 三省碑
+/* 荆紫关地图（按 OpenStreetMap 的真实方位简化）：
+ *   丹江自北向南流，古镇在东岸，古街（北街、中街、南街）和江平行；
+ *   江西岸是码头村、魏村，西北角白浪河汇入丹江，「一脚踏三省」界碑在白浪；
+ *   丹江上南北各一座桥，白浪河上一座小桥。
+ *   山陕会馆在古街东侧坐东向西；平浪宫在南街东侧。禹王宫、江西会馆查不到准确位置，按「都在古街上」摆放。
+ *   集市、码头巷、村道是游戏里加的。一格一个字符，改地图只改这里。
+ *
+ *   ^ 山坡（便宜）   . 空地（都能种、都能盖）
+ *   = 古街   + 滨江路   - 巷子/村道   # 西岸村道   G 北街口   H 桥
+ *   ~ 江河   , 河滩   D 码头
+ *   S 山陕会馆  Y 禹王宫  M 集市  W 江西会馆  P 平浪宫  B 一脚踏三省
  */
 const MAP = [
-  '^^..#......G....+,~~~e',
-  '^^..#......=YY..+,~~~e',
-  '^^..#....WW=YY..+,~~~e',
-  '^^..#....WW=....+,~~~e',
-  '^^--#------=----+D~~~e',
-  '^^..#......=....+,~~~e',
-  '^^..#......=SS..+~~~~e',
-  '^^..#......=SS..+~~~~e',
-  '^^..#......=....+,~~~e',
-  '^^--#------=----+D~~~e',
-  '^^..#..MMMM=....+,~~~e',
-  '^^..#..MMMM=....+,~~~e',
-  '^^..#......=....+,~~~e',
-  '^^..#......=....+,~~~e',
-  '^^--#------=----+D~~~e',
-  '^^..#......=PP..+,~~~e',
-  '^^^.#......=PP..+~~~~e',
-  '^^^^#......=....+~~~~e',
-  '^^^^#......BBB..+,~~~e',
-  '^^^^^......BBB..+,~~~e'
+  '^^......,~~~,+..G.....^^',
+  '^^......,~~~,+YY=.....^^',
+  '^^BB....,~~~,+YY=.....^^',
+  '^^BB....,~~~,+..=.....^^',
+  '~~~~H~~~~~~~,+..=.....^^',
+  '^^..#...,~~~D+..=.....^^',
+  '^^..#...,~~~,+..=.....^^',
+  '^^--#---HHHHH+--=.....^^',
+  '^^..#...,~~~,+..=SS...^^',
+  '^^..#...,~~~,+MM=SS...^^',
+  '^^..#...,~~~D+MM=.....^^',
+  '^^..#...,~~~,+MM=WW...^^',
+  '^^..#...,~~~,+..=WW...^^',
+  '^^..#...,~~~,+..=PP...^^',
+  '^^..#...,~~~,+..=PP...^^',
+  '^^--#---HHHHH+--=.....^^',
+  '^^..#...,~~~D+..=.....^^',
+  '^^..#...,~~~,+..=.....^^',
+  '^^..#...,~~~,+..=.....^^',
+  '^^......,~~~,+..=.....^^'
+];
+
+// 地图上的村名、地名（只做标注，不影响规则）
+const PLACES = [
+  { name: '白浪', x: 5, y: 1.5, kind: 'village' },
+  { name: '码头村', x: 5, y: 9, kind: 'village' },
+  { name: '魏村', x: 5, y: 17, kind: 'village' },
+  { name: '荆紫关', x: 19.5, y: 3, kind: 'town' }
 ];
 
 const W = MAP[0].length;   // 22
 const H = MAP.length;      // 20
-const MAP_VERSION = 2;     // 15x11 平地是 1，这版是荆紫关古镇
+const MAP_VERSION = 3;     // 1 是 15x11 平地；3 是按真实方位画的荆紫关（2 是没上线的草稿）
 const MAX_PLOTS = 8;   // 每人最多持有几块地
 const NEWBIE_DAYS = 3; // 新成员保护期（这几天不扣口粮）
 const HUNGER_MAX = 100;
@@ -48,32 +59,36 @@ const HUNGER_DAY = 40;    // 没粮每天掉多少（约 3 天见底）
 const HUNGER_EAT_COST = 1; // 每天吃掉几份
 
 const LANDMARKS = {
+  // 西北白浪的界碑：豫、鄂、陕三省交界
   S: { id: 'shanshan', name: '山陕会馆', desc: '晋陕商人所建，坐东向西' },
   Y: { id: 'yuwang', name: '禹王宫', desc: '古街老会馆' },
   M: { id: 'market', name: '集市', desc: '挂单买卖，抽成 5%' },
   W: { id: 'jiangxi', name: '江西会馆', desc: '古街老会馆' },
   P: { id: 'pinglang', name: '平浪宫', desc: '船帮会馆，求风平浪静' },
-  B: { id: 'sanshengbei', name: '三省碑', desc: '一脚踏三省：豫、鄂、陕' }
+  B: { id: 'sanshengbei', name: '一脚踏三省', desc: '豫、鄂、陕三省交界' }
 };
 
 // 路的名字：古街按段分北街/中街/南街，巷子按所在行
-const LANES = { 4: '上码头巷', 9: '中码头巷', 14: '下码头巷' };
+const LANES = { 7: '北码头巷', 15: '南码头巷' };
+const BRIDGES = { 4: '白浪桥', 7: '丹江北桥', 15: '丹江南桥' };
 function roadName(x, y) {
   const ch = charAt(x, y);
   if (ch === '=' || ch === 'G') return y <= 5 ? '北街' : (y <= 12 ? '中街' : '南街');
-  if (ch === '#') return '后街';
+  if (ch === '#') return '村道';
   if (ch === '+') return '滨江路';
-  if (ch === '-') return LANES[y] || '巷子';
+  if (ch === '-') return x < 8 ? '村道' : (LANES[y] || '巷子');
+  if (ch === 'H') return BRIDGES[y] || '桥';
   return '';
 }
 // 临哪条路决定地价倍数，挑最值钱的那条
-const FRONT_RATE = { '=': 1.5, G: 1.5, '+': 1.25, '-': 1.1, '#': 1.0 };
+const FRONT_RATE = { '=': 1.5, G: 1.5, '+': 1.25, '-': 1.1, '#': 1.0, H: 1.0 };
 
 function charAt(x, y) {
   if (x < 0 || y < 0 || x >= W || y >= H) return '';
   return MAP[y][x];
 }
 function isRoadChar(c) { return c === '=' || c === '#' || c === '+' || c === '-' || c === 'G'; }
+function isBridgeChar(c) { return c === 'H'; }
 
 // 临街：上下左右挨着路。返回最值钱那条路的字符
 function frontChar(x, y) {
@@ -102,6 +117,7 @@ function terrainAt(x, y) {
   if (c === '^') return 'hill';
   if (c === '.') return frontChar(x, y) ? 'lot' : 'field';
   if (isRoadChar(c)) return 'road';
+  if (isBridgeChar(c)) return 'bridge';
   if (c === '~') return 'water';
   if (c === ',') return 'bank';
   if (c === 'D') return 'dock';
@@ -137,12 +153,13 @@ function landmarkList() {
 }
 
 // 集市中心：地价按离这里多远算
-const MARKET_C = { x: 8.5, y: 10.5 };
+const MARKET_C = { x: 14.5, y: 10 };
 function priceAt(x, y) {
   const t = terrainAt(x, y);
   if (!canBuy(x, y)) return 0;
   const d = Math.min(1, Math.hypot(x - MARKET_C.x, (y - MARKET_C.y) * 0.8) / 13);
   let p = 2400 - d * 1900;            // 集市边 2400，最远 500
+  if (x < 9) p *= 0.75;               // 江西岸的村子便宜一截
   if (t === 'lot') p *= FRONT_RATE[frontChar(x, y)] || 1;
   else if (t === 'field') p *= 0.55;
   else if (t === 'hill') p *= 0.4;
@@ -156,7 +173,7 @@ function riverRow() { return H + 10; }
 function clearPlot(p) {
   p.owner = null; p.kind = null; p.crop = null;
   p.plantedAt = 0; p.readyAt = 0; p.price = 0; p.boughtAt = 0;
-  delete p.shopType; delete p.builtAt; delete p.lastSettle; delete p.pending; delete p.starter;
+  delete p.shopType; delete p.builtAt; delete p.lastSettle; delete p.pending; delete p.starter; delete p.title;
 }
 
 function blankPlots() {
@@ -392,7 +409,7 @@ function plotView(db, p, now, CROPS, SHOPS) {
   const owner = (db.users || []).find((u) => u.id === p.owner);
   const out = {
     x: p.x, y: p.y, terrain: t, owner: p.owner, front: frontOf(p.x, p.y),
-    starter: !!p.starter,
+    starter: !!p.starter, title: p.title || '',
     ownerName: owner ? owner.name : '已注销',
     ownerFg: owner ? owner.fg : '#888',
     kind: p.kind || 'farm', price: p.price || 0, boughtAt: p.boughtAt || 0
@@ -423,7 +440,7 @@ function plotView(db, p, now, CROPS, SHOPS) {
 }
 
 module.exports = {
-  W, H, MAP, MAP_VERSION, MAX_PLOTS, HUNGER_MAX, HUNGER_MEAL, HUNGER_DAY, NEWBIE_DAYS, HUNGER_EAT_COST,
+  W, H, MAP, MAP_VERSION, PLACES, MAX_PLOTS, HUNGER_MAX, HUNGER_MEAL, HUNGER_DAY, NEWBIE_DAYS, HUNGER_EAT_COST,
   riverRow, terrainAt, priceAt, canBuy, canBuild, frontOf, roadName, landmarkAt, landmarkList, clearPlot, blankPlots, index, plotAt, plotsOf, findFreeSpot,
   grantStarterPlot, initWorld, settleHunger, plotView
 };
