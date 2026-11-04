@@ -1165,6 +1165,8 @@
             <button id="mtOut" aria-label="缩小">−</button>
             <button id="mtHome" aria-label="回到我的地"><span class="ti sm" data-icon="pin"></span></button>
             <button id="mtGo" aria-label="去哪儿"><span class="ti sm" data-icon="compass"></span></button>
+            <button id="mtView" aria-label="换视角"><span class="ti sm" data-icon="view"></span></button>
+            <button id="mtMusic" aria-label="背景音乐"><span class="ti sm" data-icon="music"></span></button>
           </div>
           <div class="go-list" id="goList" hidden></div>
           <div class="tile-card" id="tileCard" role="dialog" aria-live="polite"></div>
@@ -1228,6 +1230,7 @@
 <div class="toast" id="toast"></div>
 
 <script src="/townicons.js"></script>
+<script src="/townmusic.js"></script>
 <script>
 (function () {
   'use strict';
@@ -3004,9 +3007,17 @@
    * 记一条浏览记录，手机上「返回」手势直接回到进来之前的页面。
    */
   var townFrom = null;
+  function musicPref() { try { return localStorage.getItem('jzg-music') !== 'off'; } catch (e) { return true; } }
+  function setMusicIcon(on) {
+    var b = $('mtMusic');
+    if (b) b.innerHTML = '<span class="ti sm">' + TownIcon(on ? 'music' : 'mute') + '</span>';
+  }
   function enterTown() {
     if (document.body.classList.contains('town-on')) return;
     document.body.classList.add('town-on');
+    // 背景音乐：进小镇这一下点按就算用户操作，浏览器允许出声
+    if (window.TownMusic && TownMusic.supported && musicPref()) TownMusic.start();
+    setMusicIcon(!!(window.TownMusic && TownMusic.playing()));
     var el = document.documentElement;
     var fs = el.requestFullscreen || el.webkitRequestFullscreen;
     if (fs && !document.fullscreenElement && window.matchMedia('(pointer:coarse)').matches) {
@@ -3016,6 +3027,7 @@
   }
   function leaveTownUI() {
     document.body.classList.remove('town-on');
+    if (window.TownMusic) TownMusic.stop();
     if (document.fullscreenElement && document.exitFullscreen) { try { document.exitFullscreen().catch(function () {}); } catch (e) {} }
     if (location.hash === '#/town') history.replaceState(null, '', location.pathname + location.search);
     townFrom = null;
@@ -3774,6 +3786,25 @@
   $('hdrGold').addEventListener('click', function () { switchView('town'); });
   document.querySelectorAll('[data-icon]').forEach(function (el) {
     if (window.TownIcon) el.innerHTML = TownIcon(el.getAttribute('data-icon'));
+  });
+  $('mtMusic').addEventListener('click', function () {
+    if (!window.TownMusic || !TownMusic.supported) return toast('这台设备放不了音乐');
+    var on = TownMusic.toggle();
+    try { localStorage.setItem('jzg-music', on ? 'on' : 'off'); } catch (e) {}
+    setMusicIcon(on);
+    toast(on ? '音乐开' : '音乐关');
+  });
+  var viewIdx = 0;
+  $('mtView').addEventListener('click', function () {
+    if (!mapReady || !MapView.setView) return toast('这台设备只能看平面图');
+    viewIdx = (viewIdx + 1) % MapView.VIEWS.length;
+    MapView.setView(viewIdx);
+    toast(MapView.VIEWS[viewIdx]);
+  });
+  // 切到后台就停音乐，回来接着放
+  document.addEventListener('visibilitychange', function () {
+    if (!window.TownMusic || view !== 'town' || !musicPref()) return;
+    if (document.visibilityState === 'hidden') TownMusic.stop(); else TownMusic.start();
   });
   $('townBack').addEventListener('click', function () {
     if (location.hash === '#/town') history.back(); else leaveTown();

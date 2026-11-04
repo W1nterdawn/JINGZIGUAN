@@ -148,12 +148,12 @@ def main(paths):
             water_polys.append(pts)
         elif tags.get('waterway') == 'river':
             river_lines.append(pts)
-        if tags.get('bridge') == 'yes':
-            bridges.append(pts)
-        elif tags.get('highway') in ('primary', 'secondary'):
-            main_roads.append(pts)
-        elif tags.get('highway') in ('tertiary', 'unclassified'):
-            minor_roads.append(pts)
+        # 只留主路（省道、白寺路）和桥，村道不画；桥本身也是主路的一段
+        if tags.get('highway') in ('primary', 'secondary', 'tertiary'):
+            if tags.get('bridge') == 'yes':
+                bridges.append(pts)
+            if tags.get('highway') in ('primary', 'secondary') or tags.get('bridge') == 'yes':
+                main_roads.append(pts)
 
     g = [['.'] * W for _ in range(H)]
     # 1. 江：真实水域多边形；白浪河按河道线两侧各 0.6 格
@@ -175,7 +175,7 @@ def main(paths):
     # 2. 桥：桥线经过的水格
     for r in range(H):
         for c in range(W):
-            if g[r][c] == '~' and any(line_dist(c + .5, r + .5, b) < 0.7 for b in bridges):
+            if g[r][c] == '~' and any(line_dist(c + .5, r + .5, b) < 0.75 for b in bridges):
                 g[r][c] = 'H'
     # 3. 古街：高德古建筑坐标连成的线
     street = [cell_of(*gcj2wgs(lo, la)) for _, lo, la in STREET_POIS]
@@ -192,8 +192,6 @@ def main(paths):
                 continue
             if any(line_dist(c + .5, r + .5, l) < 0.5 for l in main_roads):
                 g[r][c] = '+'
-            elif any(line_dist(c + .5, r + .5, l) < 0.45 for l in minor_roads):
-                g[r][c] = '-'
     # 5. 山：比江面高 40 米是坡地，高 100 米以上是山
     for r in range(H):
         for c in range(W):
@@ -255,6 +253,20 @@ def main(paths):
                 break
 
     print("const MAP = [\n" + ',\n'.join("  '" + ''.join(row) + "'" for row in g) + "\n];\n")
+    def clip(pts, m=3):
+        out = [p for p in pts if -m <= p[0] <= W + m and -m <= p[1] <= H + m]
+        return out
+
+    def fmt(pts):
+        return '[' + ','.join('[%.2f,%.2f]' % (x, y) for x, y in pts) + ']'
+    print('// 道路中心线（格子坐标）：古街按高德古建筑连线，主路和桥来自 OSM')
+    print('const ROADS = [')
+    print("  { kind: 'old', name: '古街', pts: %s }," % fmt(street))
+    for l in main_roads:
+        c = clip(l)
+        if len(c) >= 2:
+            print("  { kind: 'main', pts: %s }," % fmt(c))
+    print('];\n')
     print('const PLACES = [')
     for nid, (lo, la, tags) in nodes.items():
         n = tags.get('name')

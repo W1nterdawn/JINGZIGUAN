@@ -32,8 +32,9 @@ async function serveMedia(request, env, ctx, kind, name) {
   const headers = new Headers({ 'Content-Type': typeOf(name), 'Cache-Control': 'public, max-age=31536000, immutable', 'Accept-Ranges': 'bytes' });
   let obj = env.MEDIA ? await env.MEDIA.get(key, ranged ? { range: request.headers } : undefined) : null;
   if (!obj && !isVideo) {
-    // 老图片还没进 R2：从 Town 拿，补进去
-    const buf = await town(env).media(key);
+    // 老图片还没进 R2：从 Town 拿，补进去。刚部署完旧实例还没换新代码时，退回让 Town 自己发
+    let buf;
+    try { buf = await town(env).media(key); } catch (e) { return town(env).fetch(request); }
     if (!buf) return new Response('not found', { status: 404 });
     if (env.MEDIA) ctx.waitUntil(env.MEDIA.put(key, buf, { httpMetadata: { contentType: typeOf(name) } }));
     const res = new Response(buf, { headers: headers });
@@ -55,7 +56,8 @@ async function serveMedia(request, env, ctx, kind, name) {
 
 // 视频直传：验身份 -> 原样存进 R2 -> 在 Town 登记。不转码，手机拍的 mp4 / mov 直接播
 async function uploadVideo(request, env) {
-  const me = await town(env).who(request.headers.get('cookie') || '');
+  let me;
+  try { me = await town(env).who(request.headers.get('cookie') || ''); } catch (e) { return json(503, { error: '小镇刚更新，过一分钟再传' }); }
   if (!me) return json(401, { error: '请先登录' });
   if (me.muted) return json(403, { error: '你正在禁言中，暂时不能发视频' });
   const len = Number(request.headers.get('content-length') || 0);
@@ -71,7 +73,8 @@ async function uploadVideo(request, env) {
 
 // 视频封面：手机浏览器截第一帧传上来
 async function uploadPoster(request, env, id) {
-  const me = await town(env).who(request.headers.get('cookie') || '');
+  let me;
+  try { me = await town(env).who(request.headers.get('cookie') || ''); } catch (e) { return json(503, { error: '小镇刚更新，过一分钟再传' }); }
   if (!me) return json(401, { error: '请先登录' });
   const len = Number(request.headers.get('content-length') || 0);
   if (!len || len > 2 * 1024 * 1024) return json(400, { error: '封面太大' });

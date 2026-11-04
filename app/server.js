@@ -954,6 +954,7 @@ function worldPayload(me) {
       mapVersion: world.MAP_VERSION,
       landmarks: world.landmarkList(),
       places: world.PLACES,
+      roads: world.ROADS,
       gold: GOLD_RATE, goldCap: GOLD_CAP,
       maxPlots: world.MAX_PLOTS,
       hungerMax: world.HUNGER_MAX,
