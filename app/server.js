@@ -1606,7 +1606,7 @@ function api(req, res, url) {
       if (spot.kind === 'shop') return json(res, 400, { error: '这里已经盖了房子' });
       if (spot.crop) return json(res, 400, { error: '先把地里的庄稼收了' });
       if (!world.canBuild(spot.x, spot.y)) {
-        return json(res, 400, { error: '这块不临街，只能种庄稼；临路的地才能盖房' });
+        return json(res, 400, { error: '这里不能盖房' });
       }
       const s = SHOPS[String(body.shop || '')];
       if (!s) return json(res, 400, { error: '没有这种房子' });

@@ -705,6 +705,9 @@
       else centerOn(13, 10, minK() * 1.8);
       return !!c;
     },
+    screenOf: function (x, y) { return { x: st.tx + (x + .5) * C * st.k, y: st.ty + (y + .3) * C * st.k }; },
+    burst: function () {},
+    setActive: function () {},
     focus: function (x, y) { centerOn(x, y, Math.max(st.k, minK() * 2.2)); },
     resize: function () { measure(); if (!st.fitted && st.data) { st.fitted = true; fit(); } else { clampCam(); applyCam(); } }
   };
