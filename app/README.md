@@ -1,6 +1,6 @@
 # 小马顶点发型理发店 · 打卡站
 
-零依赖 Node 服务：打卡、广场、小镇经营三块。单文件后端 `server.js` + 单页前端 `public/index.html` + Three.js 小镇场景 `public/town3d.js`，不需要 `npm install`。
+零依赖 Node 服务：打卡、广场、小镇世界三块。单文件后端 `server.js` + 单页前端 `public/index.html` + Three.js 世界地图 `public/town3d.js`，不需要 `npm install`。
 
 ## 一分钟跑起来
 
@@ -24,18 +24,22 @@ node server.js     # 或 npm start
 
 | 路径 | 说明 |
 |---|---|
-| `server.js` | 全部后端：路由、鉴权、打卡、帖子、小镇经济、静态文件、PWA 清单（2414 行） |
-| `public/index.html` | 单页应用，HTML + CSS + 前端逻辑都在这一个文件里（3609 行） |
-| `public/town3d.js` | 小镇 3D 沙盘（Three.js），场景搭建、地块建模、拖拽交互（1002 行） |
+| `server.js` | 全部后端：路由、鉴权、打卡、帖子、小镇经济、静态文件、PWA 清单（2563 行） |
+| `world.js` | **世界地图规则**：尺寸、地形、地价、饥饿、老数据迁移（289 行，前后端共用同一套算法） |
+| `public/index.html` | 单页应用，HTML + CSS + 前端逻辑都在这一个文件里（3845 行） |
+| `public/town3d.js` | 小镇 3D 沙盘（Three.js），地形合并建模、房子、作物、拖拽交互（789 行） |
 | `public/vendor/three.min.js` | Three.js r158，本地化，不走 CDN |
 | `public/assets/jzg-mark.*` | 荆紫关徽标（SVG 源 + 96/192/180 三档 PNG） |
-| `data.json` | **全部业务数据**：用户、密码哈希、帖子、打卡、金币、地块、集市 |
+| `data.json` | **全部业务数据**：用户、密码哈希、帖子、打卡、金币、`world`（地图地块）、集市 |
 | `uploads/` | 帖子图片、视频 |
 | `avatars/` `covers/` | 头像、主页封面 |
 | `backups/` | 数据快照，`data-before-*.json` 是每次大改前的存档 |
 | `logs/daily/` | 每日巡检日报 JSON（04:00 自动跑） |
 | `scripts/github-backup.js` | 数据打包上传 GitHub |
 | `scripts/code-backup.js` | 源码打包上传 GitHub（自动排除 token 和 data.json） |
+| `scripts/push-source.js` | **源码推送到仓库 `app/`**，可以直接 clone 下来跑 |
+| `scripts/pull-source.js` | 从仓库 `app/` 拉回源码（拉之前自动快照当前源码） |
+| `scripts/autosync.js` | 源码变更 90 秒内自动推送，`AUTOSYNC=0` 可关 |
 | `scripts/restore.js` | 从备份包还原 |
 | `scripts/watchdog.js` | 15 分钟自检 + 每日日报 |
 
@@ -45,7 +49,16 @@ node server.js     # 或 npm start
 
 **广场** — 发帖（文字/图片/视频）、点赞、评论、表情回应。管理员可删帖、禁言。联名治理：普通用户可以发起「联名」，够票数自动生效；管理员也能投票（只排除自己发的帖子和管理员发的帖子）。
 
-**小镇** — 六块地，2 行 3 列。地价 `0 / 600 / 1500 / 3000 / 4500 / 6500`，第一块免费。地上可以种菜（萝卜/番茄/草莓/西瓜）或建房（瓦房、四合院、杂货铺、花店、咖啡馆）。作物成熟可收，进背包，可卖系统（八折）或挂集市（抽 5% 手续费），也可以直接转金币给街坊。
+**小镇** — 一张 15×11 的共享世界地图（165 格），所有人在**同一张图**上买地、种地、建房，实时看到街坊的地和庄稼。
+
+- **地形**由坐标算出来，不落库：最上面一行是石板老街，最下面是河，两端靠河是山脚坡地，其余是草地。可交易的是草地，共 118 格。
+- **地价**离镇中心越近越贵：中心 3000，最边上 400；临街（第二行）贵 30%，坡地便宜 20%。
+- **每人最多 8 块地**。新号自动分一块最边上的保底荒地（0 金币），饿死复活后也会重新分一块，保证能从零爬起来。
+- **种菜**：白萝卜（4 分钟）/ 番茄（25 分钟）/ 草莓（70 分钟）/ 西瓜（4 小时）。
+- **建房**：瓦房 900、杂货铺 3000、花店 5000、咖啡馆 8000、四合院 16000，每天产生日入，最多攒 3 天，忘了收就浪费。
+- **吃饭**：每人每天消耗 1 份存粮，系统自动吃最便宜的（萝卜→番茄→草莓→西瓜），一份回 30~85 点饱食度。
+- **断粮**：没粮的日子每天掉 40 点饱食度，三天见底；掉到 0 就**饿死重来**——金币清到 80、背包清空、土地全部收回、动态里记一笔，村里再分一块荒地。新号 3 天内不扣粮。
+- **流通**：作物可以自己吃、卖系统（八折）、挂集市（抽 5% 手续费），也可以直接转金币给街坊。
 
 ## 代码地图
 
@@ -55,41 +68,61 @@ node server.js     # 或 npm start
 
 | 行号 | 内容 |
 |---|---|
-| 37–50 | `GOLD_RATE` 金币奖励表、`GOLD_CAP` 每日上限 |
-| 52–92 | `CROPS` 作物（生长时长、卖价）、`SHOPS` 建筑（造价、日入） |
-| 297–400 | `blankDb()` 新库结构、`migrate()` 老数据迁移（**加字段都往这里加**） |
-| 603–655 | 连续天数、帖子序列化 |
-| 734–760 | `dayRoll` 每日重置、`addGold` 发金币（带日志） |
-| 771–830 | `settleShop` 商铺结算（最多攒 3 天）、`plotView` 地块视图、`townPayload` |
+| 38–50 | `GOLD_RATE` 金币奖励表、`GOLD_CAP` 每日上限 |
+| 53–92 | `CROPS` 作物（生长时长、卖价、**饱食度 `food`**）、`SHOPS` 建筑（造价、日入） |
+| 136–140 | `dayIndex()` 把日期键换成「第几天」，饥饿按天结算要用 |
+| 303–316 | `blankDb()` 新库结构 |
+| 316–420 | `migrate()` 老数据迁移（**加字段都往这里加**），收尾调 `world.initWorld()` 搬老地块 |
+| 717–760 | `statePayload()` 个人信息 |
+| 776–805 | `settleShop` 商铺结算（最多攒 3 天）、`hungerDeps` 饥饿依赖 |
+| 796–820 | `giveStarter()` 保底荒地、`settleMe()` **先结口粮再结商铺**（顺序别反，饿死后地已经没了） |
+| 819–900 | `townAsset` 资产估值、`townRank` 排行榜、`worldPayload` 世界快照 |
 | 966–1135 | 健康检查、注册登录、`/api/state`、改资料、打卡 |
-| 1173–1397 | 发帖、评论、点赞、联名投票、管理员操作 |
-| 1398–1664 | **小镇全部接口**：`/api/town`、买地、种植、收获、建房、收账、拆、背包卖、集市挂单/购买/撤单、转账 |
-| 1665–1780 | 群信息、管理员备份、巡检、用户管理 |
+| 1173–1400 | 发帖、评论、点赞、联名投票、管理员操作 |
+| 1479–1700 | **小镇全部接口**：`/api/town`、`/api/world/buy|plant|harvest|build|collect|demolish`、`/api/food/eat`、背包卖、集市挂单/购买/撤单、转账 |
+| 1700–1800 | 群信息、管理员备份、巡检、用户管理 |
 | 1900–2260 | 静态文件、PWA 清单、分享码注入、页面外壳 |
+
+**`world.js`**（规则都在这里，前后端各算各的但算法一致）
+
+| 行号 | 内容 |
+|---|---|
+| 8–15 | 地图尺寸、每人上限、饥饿常量（`HUNGER_DAY=40` 改这里就能调节难度） |
+| 18–43 | `riverRow` 河道曲线、`terrainAt` 地形、`priceAt` 地价 |
+| 70–82 | `findFreeSpot` 从中心向外找空地 |
+| 85–145 | `initWorld` 迁移：老 `users[].plots[]` 逐块搬到地图 |
+| 147–215 | `settleHunger` 按天结算口粮，断粮扣饱食度，归零就饿死重来 |
+| 217–240 | `grantStarterPlot` 保底荒地（挑最边上的一块） |
+| 250–289 | `plotView` 单格视图 |
 
 **前端 `public/index.html`**
 
 | 行号 | 内容 |
 |---|---|
-| 870–1030 | 四个视图骨架：`view-checkin` / `view-square` / `view-town` / `view-profile` |
+| 960–990 | 小镇视图骨架：`#mapCard` 沙盘 + `#townTabs` 四个分页 |
 | 1124–1260 | 状态应用、登录注册 |
 | 1528–1710 | 广场增量渲染：`sigOf` / `swapNode` / `makePostNode` / `patchFeed`（**别改回 innerHTML 全量重建，会闪**） |
-| 1797–1830 | 金币显示、汉字图标 `TOWNTAG` / `tagHTML` |
-| 1833–1948 | `loadTown`、`townAct`、`renderTown`、`ensure3D`（含无 WebGL 降级 `fallback2D`） |
-| 1949–2085 | 地块网格、每秒进度 tick、背包、集市、榜单、动态 |
-| 2086–2240 | 点击地块后的各个面板：种植、建房、收账、卖菜、转账 |
+| 1797–1860 | 金币显示、汉字图标 `TOWNTAG` / `tagHTML` |
+| 1862–1910 | `loadTown`、`townAct`、`renderTownHead`（含饱食度条） |
+| 1909–2120 | `plotCardHTML`、`renderMinePane`、`renderMarketPane`、`renderRankPane`、`renderLogPane` |
+| 2119–2222 | `renderTown`、`townSignature`（差异判断）、`ensure3D`（含无 WebGL 降级 `fallback2D`） |
+| 2223–2470 | 点击地块后的各个面板：购买、种植、建房、收账、卖菜、挂单、转账 |
+| 2466–2500 | `switchTownTab`、`startTownTick`（每秒刷新倒计时） |
 
 **3D 场景 `public/town3d.js`**
 
 | 行号 | 内容 |
 |---|---|
-| 顶部 `PAL` | 全部配色，改色调只改这里 |
-| `riverZ()` | 河道走向曲线 |
-| `buildHouse()` | 房子：台基、墙、人字顶、门楣、窗、招牌、灯笼、炊烟 |
-| `buildBridge()` | 河边木栈桥 |
-| `plotMesh()` | 单块地：田埂、土面、作物、房子、小旗、价签 |
-| `S` 对象 | 相机 `theta/phi/r/target`，改视角看这里 |
-| `S.baseR` | 相机距离，窄屏自动拉远 |
+| 10–40 | `PAL` 全部配色，改色调只改这里 |
+| 50–170 | `Builder` 手写顶点合并（165 格必须一次画完，手机才不卡） |
+| 171–216 | `buildGround` 沙盘台基 + 165 格地形 + 荒草点缀 |
+| 217–243 | `buildRiver` 三层 ribbon：沙滩 / 水面 / 波纹 |
+| 244–286 | `buildStreet` 老街 11 间房 + 灯笼柱 |
+| 287–300 | `buildHills` 两层远山 |
+| 423–451 | `cropMesh` 四阶段作物（刚种下 / 长苗 / 结果 / 可收） |
+| 452–707 | `plotObjects` 单格：田垄、房子（按 `shop` 类型）、作物、旗子 |
+| 708–760 | `pick` 射线拾取，反算格子坐标（水面和街道返回 null） |
+| 760–789 | 相机 `S`（`theta/phi/r/target`），`S.baseR` 窄屏自动拉远 |
 
 ## `data.json` 说明
 
@@ -106,6 +139,8 @@ node server.js     # 或 npm start
 3. 广场列表只能走增量更新（`patchFeed`），插入新节点后要补偿滚动位置，否则会「跳一下」。
 4. 小镇图标别用 emoji，部分安卓内核不渲染，统一用 `tagHTML` 的汉字色块。
 5. 改金币/物价后，老用户数据不用手动补，`migrate()` 会在启动时补齐缺省字段。
+6. **改了地图尺寸 `W/H` 就要同时改三处**：`world.js` 顶部的常量、`public/town3d.js` 的 `W/H`、以及会写进 `data.json` 的 `world.plots` 长度（`initWorld` 发现长度不对会重建，但用户的地会丢，改之前先备份）。
+7. `settleHunger` 必须在 `settleShop` 之前跑，否则饿死后商铺还会入账。
 
 ## 部署与备份
 
@@ -114,11 +149,33 @@ node server.js     # 或 npm start
 备份到 GitHub 私有仓库 `Gnep-AiJ/JINGZIGUAN`：
 
 ```bash
-node scripts/github-backup.js   # 数据
-node scripts/code-backup.js     # 源码
+node scripts/github-backup.js   # 数据（含 data.json 快照）
+node scripts/code-backup.js     # 源码 zip 存档
+node scripts/push-source.js     # 源码推到 app/，可 clone 直接跑
+node scripts/pull-source.js     # 从 app/ 拉回源码（--dry 只看差异）
 ```
 
-两个脚本都要读 `backup-config.json` 里的 token。**这个包里的 `backup-config.json` 是脱敏模板**（token 已抹掉），要恢复备份能力，去 GitHub 生成一个新的 fine-grained token（仓库 Contents 读写权限）填进去即可。
+两个备份脚本都要读 `backup-config.json` 里的 token。**这个包里的 `backup-config.json` 是脱敏模板**（token 已抹掉），要恢复备份能力，去 GitHub 生成一个新的 fine-grained token（仓库 Contents 读写权限）填进去即可。
+
+### 换台机器继续开发
+
+仓库里的 `app/` 是一份可直接运行的源码目录：
+
+```bash
+git clone https://github.com/Gnep-AiJ/JINGZIGUAN.git
+cd JINGZIGUAN/app
+node server.js          # 起在 :3000
+```
+
+数据在 `data.json`，不跟着 `app/` 走（避免把个人信息推上仓库）。需要真实数据就从线上 `backups/` 拷一份放进来。
+
+### 自动同步
+
+服务启动时会挂上 `scripts/autosync.js`：每 90 秒算一次源码指纹（`server.js` / `world.js` / `public/` / `scripts/` 的大小与修改时间），变了就推到 `app/`，两次推送最小间隔 2 分钟，避免打爆 GitHub 限流。
+
+- 不想让它推：启动时加 `AUTOSYNC=0`。
+- 推之前要看清楚：`data.json`、`backup-config.json` 已在白名单外，永远不会被推上去。
+- 推送失败只打日志，不影响服务本身。
 
 ## 变更纪要
 
@@ -133,3 +190,7 @@ node scripts/code-backup.js     # 源码
 | 11-04 | 评论发送后清空输入框；金币体系（打卡 30/天、发帖、被赞、评论，带每日上限和防刷） |
 | 11-04 | 小镇板块：买地、种植、建房、集市、转账、排行榜 |
 | 11-04 | 小镇改 Three.js 3D 沙盘 + 荆紫关徽标 + 无 WebGL 降级；地块 4→6，建房拆成住宅/买卖两组 |
+| 11-04 | **小镇换共享世界地图**：15×11 共 165 格、按坐标算地形与地价、每人上限 8 块、老地块自动搬迁 |
+| 11-04 | **加饥饿制度**：每天消耗 1 份存粮，断粮掉饱食度，归零饿死重来（金币清到 80、土地收回），新号送保底荒地 |
+| 11-04 | 小镇 UI 重做：沙盘 + 我的地/集市/资产/动态四页，弹层式操作面板，手机端适配 |
+| 11-04 | 源码自动同步 GitHub `app/`（90 秒指纹检测），推/拉脚本成对提供，断线也能续开发 |

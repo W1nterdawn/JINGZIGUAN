@@ -1,18 +1,18 @@
-/* 荆紫关 · 小镇 3D 舞台
- * 低多边形国风小场景：丹江、石桥、老街、六块地。
- * 只依赖 three.min.js（本地 vendor），不联网。
+/* 荆紫关 · 世界地图（Three.js）
+ * 15x11 的共享沙盘：所有人在同一张图上买地、种地、建房。
+ * 地块底板合并成一个几何体，保证手机端也不卡；建筑和作物单独摆。
  */
-(function () {
-  if (!window.THREE) { window.Town3D = { available: false }; return; }
-  var THREE = window.THREE;
+var Town3D = (function () {
+  'use strict';
 
-  /* ---------------- 配色 ---------------- */
+  var W = 15, H = 11, CELL = 1.62;
+
   var PAL = {
-    grass: 0xd3ddb9, grass2: 0xc6d3aa,
-    rim: 0xe6dbba, rimSide: 0xd3c5a4,
-    soil: 0xbb9865, soil2: 0xa58453,
-    water: 0x7fb5c7,
-    stone: 0xb9b3a4, stone2: 0xa39d8e,
+    grass: 0xd9e0b6, grass2: 0xccd6a6, grassOut: 0xc9d3a6,
+    rim: 0xe8ddbd, rimSide: 0xcfc1a0,
+    soil: 0xc0a071, soil2: 0xa88752,
+    water: 0x7fb5c7, waterDeep: 0x6aa6ba,
+    stone: 0xd2ccba, stone2: 0xbdb7a6,
     wall: 0xf5efe2, wall2: 0xe9dfc9,
     tile: 0x5a6d6c, tile2: 0x445554,
     wood: 0xb1936a, wood2: 0x8d7250,
@@ -22,45 +22,41 @@
     red: 0xc2563a, gold: 0xd8ab4e
   };
 
-  /* ---------------- 材质缓存 ---------------- */
   var MATS = {};
   function matOf(color, flat, extra) {
-    var k = color + '|' + (flat ? 1 : 0) + '|' + (extra ? JSON.stringify(extra) : '');
-    if (!MATS[k]) {
-      var o = { color: color };
-      if (flat) o.flatShading = true;
-      if (extra) for (var x in extra) o[x] = extra[x];
-      MATS[k] = new THREE.MeshLambertMaterial(o);
-    }
-    return MATS[k];
+    var key = 'c' + color + (flat ? 'f' : '') + (extra ? JSON.stringify(extra) : '');
+    if (MATS[key]) return MATS[key];
+    var opt = { color: color };
+    if (!flat) opt.flatShading = true;
+    if (extra) Object.keys(extra).forEach(function (k) { opt[k] = extra[k]; });
+    MATS[key] = new THREE.MeshLambertMaterial(opt);
+    return MATS[key];
   }
-  function meshOf(geo, color, flat) {
-    var m = new THREE.Mesh(geo, matOf(color, flat !== false));
-    m.castShadow = false; m.receiveShadow = false;
-    return m;
-  }
+
+  function meshOf(geo, color, flat) { return new THREE.Mesh(geo, matOf(color, flat)); }
   function box(w, h, d, color, flat) { return meshOf(new THREE.BoxGeometry(w, h, d), color, flat); }
 
-  /* ---------------- 假阴影贴图 ---------------- */
-  var SHADOW_TEX = null;
   function shadowTex() {
-    if (SHADOW_TEX) return SHADOW_TEX;
     var c = document.createElement('canvas');
-    c.width = c.height = 128;
+    c.width = c.height = 64;
     var g = c.getContext('2d');
-    var rg = g.createRadialGradient(64, 64, 4, 64, 64, 62);
-    rg.addColorStop(0, 'rgba(90,76,52,0.42)');
-    rg.addColorStop(0.55, 'rgba(90,76,52,0.16)');
-    rg.addColorStop(1, 'rgba(90,76,52,0)');
-    g.fillStyle = rg;
-    g.fillRect(0, 0, 128, 128);
-    SHADOW_TEX = new THREE.CanvasTexture(c);
-    return SHADOW_TEX;
+    var gr = g.createRadialGradient(32, 32, 2, 32, 32, 31);
+    gr.addColorStop(0, 'rgba(70,60,40,0.34)');
+    gr.addColorStop(0.6, 'rgba(70,60,40,0.14)');
+    gr.addColorStop(1, 'rgba(70,60,40,0)');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, 64, 64);
+    var t = new THREE.CanvasTexture(c);
+    t.needsUpdate = true;
+    return t;
   }
+  var SHADOW_TEX = null;
+
   function shadowBlob(w, d) {
+    if (!SHADOW_TEX) SHADOW_TEX = shadowTex();
     var m = new THREE.Mesh(
       new THREE.PlaneGeometry(w, d),
-      new THREE.MeshBasicMaterial({ map: shadowTex(), transparent: true, depthWrite: false, opacity: 0.9 })
+      new THREE.MeshBasicMaterial({ map: SHADOW_TEX, transparent: true, depthWrite: false })
     );
     m.rotation.x = -Math.PI / 2;
     m.position.y = 0.012;
@@ -68,88 +64,100 @@
     return m;
   }
 
-  /* ---------------- 文字标签 ---------------- */
-  var LABEL_CACHE = {};
-  function labelSprite(text, bg, fg) {
-    var key = text + '|' + bg + '|' + fg;
-    var tex = LABEL_CACHE[key];
-    if (!tex) {
-      var W = 256, H = 128;
-      var c = document.createElement('canvas');
-      c.width = W; c.height = H;
-      var g = c.getContext('2d');
-      var pad = 10;
-      g.font = '600 54px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
-      var tw = Math.min(W - pad * 2, g.measureText(text).width);
-      var bw = tw + 44, bh = 78;
-      var x = (W - bw) / 2, y = (H - bh) / 2, r = 26;
-      g.beginPath();
-      g.moveTo(x + r, y);
-      g.arcTo(x + bw, y, x + bw, y + bh, r);
-      g.arcTo(x + bw, y + bh, x, y + bh, r);
-      g.arcTo(x, y + bh, x, y, r);
-      g.arcTo(x, y, x + bw, y, r);
-      g.closePath();
-      g.fillStyle = bg;
-      g.fill();
-      g.strokeStyle = 'rgba(255,255,255,.55)';
-      g.lineWidth = 3;
-      g.stroke();
-      g.fillStyle = fg;
-      g.textAlign = 'center';
-      g.textBaseline = 'middle';
-      g.fillText(text, W / 2, H / 2 + 2);
-      tex = new THREE.CanvasTexture(c);
-      tex.minFilter = THREE.LinearFilter;
-      LABEL_CACHE[key] = tex;
-    }
-    var sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
-    sp.scale.set(1.24, 0.62, 1);
-    sp.renderOrder = 6;
-    return sp;
-  }
-
-  /* ---------------- 水面纹理 ---------------- */
   function waterTexture() {
     var c = document.createElement('canvas');
-    c.width = 128; c.height = 128;
+    c.width = c.height = 128;
     var g = c.getContext('2d');
     g.fillStyle = '#7fb5c7';
     g.fillRect(0, 0, 128, 128);
-    for (var i = 0; i < 8; i++) {
-      var y = 8 + i * 16 + Math.random() * 4;
-      g.strokeStyle = 'rgba(255,255,255,' + (0.10 + Math.random() * 0.13).toFixed(3) + ')';
-      g.lineWidth = 1.6 + Math.random();
+    g.strokeStyle = 'rgba(255,255,255,.34)';
+    g.lineWidth = 1.6;
+    for (var i = 0; i < 9; i++) {
       g.beginPath();
-      for (var x = 0; x <= 128; x += 8) {
-        var yy = y + Math.sin((x / 128) * Math.PI * 4 + i) * 2.2;
-        x === 0 ? g.moveTo(x, yy) : g.lineTo(x, yy);
-      }
+      var y = 8 + i * 14;
+      g.moveTo(0, y);
+      for (var x = 0; x <= 128; x += 8) g.lineTo(x, y + Math.sin(x * 0.07 + i) * 2.4);
       g.stroke();
     }
     var t = new THREE.CanvasTexture(c);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.repeat.set(2, 2);
+    t.repeat.set(3, 2);
     return t;
   }
 
-  /* ---------------- 世界 ---------------- */
+  /* ---------------- 合并几何：165 块地一次画完 ---------------- */
+  var FACES = [
+    { n: [0, 1, 0], v: [[-1, 1, -1], [1, 1, -1], [1, 1, 1], [-1, 1, 1]] },
+    { n: [0, -1, 0], v: [[-1, -1, 1], [1, -1, 1], [1, -1, -1], [-1, -1, -1]] },
+    { n: [0, 0, 1], v: [[-1, -1, 1], [-1, 1, 1], [1, 1, 1], [1, -1, 1]] },
+    { n: [0, 0, -1], v: [[1, -1, -1], [1, 1, -1], [-1, 1, -1], [-1, -1, -1]] },
+    { n: [1, 0, 0], v: [[1, -1, 1], [1, 1, 1], [1, 1, -1], [1, -1, -1]] },
+    { n: [-1, 0, 0], v: [[-1, -1, -1], [-1, 1, -1], [-1, 1, 1], [-1, -1, 1]] }
+  ];
+
+  function Builder() {
+    this.pos = []; this.norm = []; this.col = []; this.idx = []; this.n = 0;
+    this.c = new THREE.Color();
+  }
+  Builder.prototype.box = function (w, h, d, x, y, z, color) {
+    var hw = w / 2, hh = h / 2, hd = d / 2;
+    var col = this.c.setHex(color);
+    var r = col.r, g = col.g, b = col.b;
+    for (var f = 0; f < FACES.length; f++) {
+      var face = FACES[f];
+      var shade = face.n[1] === 1 ? 1 : (face.n[1] === -1 ? 0.80 : (f % 2 ? 0.90 : 0.96));
+      for (var i = 0; i < 4; i++) {
+        var v = face.v[i];
+        this.pos.push(x + v[0] * hw, y + v[1] * hh, z + v[2] * hd);
+        this.norm.push(face.n[0], face.n[1], face.n[2]);
+        this.col.push(r * shade, g * shade, b * shade);
+      }
+      var o = this.n;
+      this.idx.push(o, o + 1, o + 2, o, o + 2, o + 3);
+      this.n += 4;
+    }
+    return this;
+  };
+  Builder.prototype.build = function () {
+    var geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(this.norm, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
+    geo.setIndex(this.idx);
+    return geo;
+  };
+
+  /* ---------------- 场景状态 ---------------- */
   var S = null;
 
-  function riverZ(x) { return 3.75 + Math.sin(x * 0.22) * 1.0 + Math.cos(x * 0.1) * 0.3; }
+  function gx2x(gx) { return (gx - (W - 1) / 2) * CELL; }
+  function gy2z(gy) { return (gy - (H - 1) / 2) * CELL; }
+
+  // 和 world.js 的 riverRow 保持一致
+  function riverRow(gx) {
+    return 10.4 + Math.sin((gx / W) * Math.PI * 1.6) * 0.12;
+  }
+  function riverZ(gx) { return gy2z(riverRow(gx)); }
+
+  function terrainAt(gx, gy) {
+    if (Math.abs(gy - riverRow(gx)) < 1.15) return 'water';
+    if (gy <= 0) return 'street';
+    if ((gx <= 1 || gx >= W - 2) && gy >= H - 3) return 'hill';
+    return 'grass';
+  }
 
   function ribbon(zAt, halfW, x0, x1, seg, y) {
-    var pos = [], uv = [], idx = [], i, x, zc, hw;
-    for (i = 0; i <= seg; i++) {
-      x = x0 + (x1 - x0) * i / seg;
-      zc = zAt(x);
-      hw = typeof halfW === 'function' ? halfW(x) : halfW;
-      pos.push(x, y, zc - hw, x, y, zc + hw);
-      uv.push(i / seg * 4, 0, i / seg * 4, 1);
-    }
-    for (i = 0; i < seg; i++) {
-      var a = i * 2;
-      idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+    var pos = [], uv = [], idx = [];
+    for (var i = 0; i <= seg; i++) {
+      var t = i / seg;
+      var x = x0 + (x1 - x0) * t;
+      var z = zAt(x);
+      pos.push(x, y, z - halfW, x, y, z + halfW);
+      uv.push(t * 6, 0, t * 6, 1);
+      if (i < seg) {
+        var b = i * 2;
+        idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
+      }
     }
     var geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -159,84 +167,194 @@
     return geo;
   }
 
+  /* ---------------- 地形 ---------------- */
   function buildGround(root) {
-    // 岛：草皮 + 侧壁泥土
-    var grass = new THREE.Mesh(new THREE.CircleGeometry(24, 64), matOf(PAL.grass, false));
-    grass.rotation.x = -Math.PI / 2;
-    root.add(grass);
+    // 台基：整块地图像放在桌上的一方沙盘
+    var bw = W * CELL + 0.7, bd = H * CELL + 3.0;
+    var base = box(bw, 0.55, bd, 0xc9bb9c);
+    base.position.set(0, -0.28, -0.1);
+    root.add(base);
+    var lip = box(bw + 0.2, 0.10, bd + 0.2, 0xb5a686);
+    lip.position.set(0, -0.52, -0.1);
+    root.add(lip);
 
-    var side = new THREE.Mesh(new THREE.CylinderGeometry(24, 23.4, 1.2, 64, 1, true), matOf(PAL.rimSide, false));
-    side.position.y = -0.55;
-    root.add(side);
+    var b = new Builder();
+    for (var gy = 0; gy < H; gy++) {
+      for (var gx = 0; gx < W; gx++) {
+        var t = terrainAt(gx, gy);
+        if (t === 'water') continue;
+        var x = gx2x(gx), z = gy2z(gy);
+        // 田地像一整片：缝只有 1%，用土色田埂分隔
+        var rim = 0xbcc79b, top;
+        if (t === 'street') { rim = PAL.stone2; top = PAL.stone; }
+        else if (t === 'hill') { rim = 0xc0c49c; top = 0xbfc79a; }
+        else { top = PAL.grass; }
+        b.box(CELL * 0.998, 0.09, CELL * 0.998, x, 0.045, z, rim);
+        b.box(CELL * 0.978, 0.03, CELL * 0.978, x, 0.105, z, top);
+      }
+    }
+    // 荒地里零星几撮草，别让空地太空
+    for (var ty = 0; ty < H; ty++) {
+      for (var tx = 0; tx < W; tx++) {
+        if (terrainAt(tx, ty) !== 'grass') continue;
+        if (Math.random() > 0.55) continue;
+        var n = 2 + Math.floor(Math.random() * 3);
+        for (var k = 0; k < n; k++) {
+          var ox = (Math.random() - 0.5) * CELL * 0.7;
+          var oz = (Math.random() - 0.5) * CELL * 0.7;
+          var hh = 0.10 + Math.random() * 0.09;
+          b.box(0.05, hh, 0.05, gx2x(tx) + ox, 0.12 + hh / 2, gy2z(ty) + oz,
+            [PAL.leaf2, PAL.leaf3, 0xbcc9a0][k % 3]);
+        }
+      }
+    }
 
-    var bot = new THREE.Mesh(new THREE.CircleGeometry(23.4, 64), matOf(0xb9a887, false));
-    bot.rotation.x = Math.PI / 2;
-    bot.position.y = -1.1;
-    root.add(bot);
-
-    // 草地上的两处浅色斑块，让大片平面不那么空
-    [[-7.2, -3.4, 3.2], [6.4, 1.6, 2.6], [-5.8, 3.2, 2.2], [7.8, -3.6, 2.4]].forEach(function (p) {
-      var m = new THREE.Mesh(new THREE.CircleGeometry(p[2], 18),
-        matOf(PAL.grass2, false, { transparent: true, opacity: 0.5 }));
-      m.rotation.x = -Math.PI / 2;
-      m.position.set(p[0], 0.006, p[1]);
-      root.add(m);
-    });
+    var mesh = new THREE.Mesh(b.build(),
+      new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+    root.add(mesh);
   }
 
   function buildRiver(root) {
-    // 浅滩
-    var beach = new THREE.Mesh(ribbon(riverZ, function (x) { return 1.58 + Math.sin(x * 0.7) * 0.14; }, -16, 16, 56, 0.014),
-      matOf(PAL.rim, false, { transparent: true, opacity: 0.95, side: THREE.DoubleSide }));
+    var zAt = function (x) { return riverZ(x / CELL + (W - 1) / 2); };
+
+    var beach = new THREE.Mesh(
+      ribbon(zAt, CELL * 0.88, gx2x(-1.0), gx2x(W), 90, 0.02),
+      matOf(PAL.rim, false, { transparent: true, opacity: 0.95, side: THREE.DoubleSide })
+    );
     root.add(beach);
 
-    var water = new THREE.Mesh(ribbon(riverZ, 1.2, -16, 16, 56, 0.03),
-      new THREE.MeshLambertMaterial({ map: waterTexture(), color: 0xffffff, transparent: true, opacity: 0.96, side: THREE.DoubleSide }));
+    var water = new THREE.Mesh(
+      ribbon(zAt, CELL * 0.80, gx2x(-1.0), gx2x(W), 90, 0.06),
+      new THREE.MeshLambertMaterial({
+        map: waterTexture(), color: 0xffffff, transparent: true, opacity: 0.95, side: THREE.DoubleSide
+      })
+    );
     root.add(water);
     S.water = water;
 
-    // 水边的碎石
-    for (var i = 0; i < 16; i++) {
-      var x = -11 + Math.random() * 22;
-      var z = riverZ(x) + (Math.random() > 0.5 ? 1 : -1) * (1.95 + Math.random() * 0.35);
-      var r = 0.1 + Math.random() * 0.13;
-      var st = meshOf(new THREE.DodecahedronGeometry(r, 0), PAL.stone2);
-      st.position.set(x, 0.02, z);
-      st.rotation.set(Math.random(), Math.random(), Math.random());
-      root.add(st);
-    }
+    var wn = waterTexture();
+    wn.repeat.set(2, 3);
+    var wave = new THREE.Mesh(
+      ribbon(zAt, CELL * 0.52, gx2x(-1.0), gx2x(W), 80, 0.075),
+      new THREE.MeshBasicMaterial({ map: wn, transparent: true, opacity: 0.22, side: THREE.DoubleSide })
+    );
+    root.add(wave);
   }
 
-  function buildBridge(root) {
-    // 河埠头：木栈桥 + 系船桩，比拱桥更贴合小场景的尺度
-    var g = new THREE.Group();
-    var deck = box(1.0, 0.10, 1.5, PAL.wood);
-    deck.position.set(0, 0.26, 0.75);
-    g.add(deck);
-    for (var i = 0; i < 4; i++) {
-      var plank = box(1.25, 0.02, 0.06, PAL.wood2);
-      plank.position.set(0, 0.315, 0.15 + i * 0.36);
-      g.add(plank);
+  function buildStreet(root) {
+    var list = [
+      { x: -9.0, w: 1.5, h: 0.92, d: 1.15, s: -0.03 },
+      { x: -7.3, w: 1.62, h: 1.04, d: 1.2, s: 0.02 },
+      { x: -5.5, w: 1.48, h: 0.86, d: 1.12, s: -0.02 },
+      { x: -3.8, w: 1.72, h: 1.10, d: 1.24, s: 0.01 },
+      { x: -2.0, w: 1.55, h: 0.95, d: 1.16, s: -0.01 },
+      { x: -0.2, w: 1.46, h: 1.02, d: 1.12, s: 0.02 },
+      { x: 1.6, w: 1.66, h: 0.90, d: 1.2, s: -0.02 },
+      { x: 3.4, w: 1.52, h: 1.06, d: 1.14, s: 0.01 },
+      { x: 5.2, w: 1.6, h: 0.94, d: 1.18, s: -0.01 },
+      { x: 7.0, w: 1.44, h: 1.0, d: 1.1, s: 0.02 },
+      { x: 8.7, w: 1.5, h: 0.88, d: 1.14, s: 0 }
+    ];
+    // 街前灯笼柱
+    for (var li = 0; li < 7; li++) {
+      var lx = -9.6 + li * 3.2;
+      var pole = box(0.07, 0.82, 0.07, PAL.wood2);
+      pole.position.set(lx, 0.41, gy2z(0) + CELL * 0.62);
+      root.add(pole);
+      var lamp = meshOf(new THREE.SphereGeometry(0.11, 8, 7), 0xd9583f);
+      lamp.position.set(lx, 0.86, gy2z(0) + CELL * 0.62);
+      root.add(lamp);
+      var cap = box(0.16, 0.04, 0.16, PAL.tile2);
+      cap.position.set(lx, 0.95, gy2z(0) + CELL * 0.62);
+      root.add(cap);
     }
-    [-0.5, 0.5].forEach(function (x) {
-      [0.1, 0.75, 1.4].forEach(function (z) {
-        var post = meshOf(new THREE.CylinderGeometry(0.04, 0.045, 0.54, 5), PAL.wood2);
-        post.position.set(x, 0.0, z);
-        g.add(post);
+
+    var walls = [PAL.wall, PAL.wall2, 0xefe3cd, 0xe8dcc4];
+    list.forEach(function (o, i) {
+      var h = buildHouse({
+        w: o.w, d: o.d, h: o.h, sign: i % 3 === 0, lantern: i % 2 === 0,
+        wall: walls[i % walls.length],
+        tile: i % 4 === 2 ? PAL.tile2 : PAL.tile,
+        signColor: [PAL.red, 0x7a8f62, 0x5c7f92][i % 3]
       });
+      h.position.set(o.x, 0, gy2z(0) - CELL * 0.62);
+      h.rotation.y = o.s;
+      h.add(shadowBlob(o.w * 1.5, o.d * 1.5));
+      root.add(h);
     });
-    // 上岸石阶
-    for (var k = 0; k < 3; k++) {
-      var st = box(1.2 - k * 0.12, 0.11, 0.26, PAL.stone);
-      st.position.set(0, 0.06 + k * 0.09, -0.16 - k * 0.28);
-      g.add(st);
-    }
-    g.position.set(5.1, 0, riverZ(5.1) - 1.55);
-    root.add(g);
-    S.bridge = g;
   }
 
-  // 两坡人字顶：比四棱锥更像中式民居
+  function buildHills(root) {
+    // 连绵的远山：几层低矮的山影叠在一起
+    var rows = [
+      { z: -13.6, c: 0xbecbb6, h: 1.5, w: 3.2 },
+      { z: -12.4, c: 0xaec0a8, h: 1.9, w: 2.8 }
+    ];
+    rows.forEach(function (row) {
+      for (var x = -17; x <= 17; x += row.w * 0.62) {
+        var m = new THREE.Mesh(
+          new THREE.ConeGeometry(row.w * (0.7 + Math.random() * 0.4), row.h * (0.7 + Math.random() * 0.5), 6),
+          matOf(row.c)
+        );
+        m.position.set(x + (Math.random() - 0.5) * 1.2, row.h * 0.42 - 0.2, row.z + (Math.random() - 0.5) * 0.6);
+        m.rotation.y = Math.random() * Math.PI;
+        m.scale.y = 0.72;
+        root.add(m);
+      }
+    });
+  }
+
+  function buildTree(x, z, s) {
+    var g = new THREE.Group();
+    var trunk = meshOf(new THREE.CylinderGeometry(0.065 * s, 0.10 * s, 0.40 * s, 5), PAL.trunk);
+    trunk.position.y = 0.20 * s;
+    g.add(trunk);
+    [[0, 0.62, 0.40, PAL.leaf], [0.18, 0.50, 0.28, PAL.leaf2], [-0.19, 0.54, 0.26, PAL.leaf3]]
+      .forEach(function (c) {
+        var b = meshOf(new THREE.IcosahedronGeometry(c[2] * s, 0), c[3]);
+        b.position.set(c[0] * s, c[1] * s, 0);
+        g.add(b);
+      });
+    g.add(shadowBlob(1.0 * s, 1.0 * s));
+    return g;
+  }
+
+  function buildTrees(root) {
+    var edge = [];
+    for (var gx = -1; gx <= W; gx++) {
+      edge.push([gx2x(gx) + (Math.random() - 0.5) * 0.5, gy2z(1.3) + (Math.random() - 0.5) * 0.3]);
+      edge.push([gx2x(gx) + (Math.random() - 0.5) * 0.5, gy2z(H - 0.55) + (Math.random() - 0.5) * 0.35]);
+    }
+    for (var gy = 1; gy < H; gy++) {
+      edge.push([gx2x(-0.9), gy2z(gy) + (Math.random() - 0.5) * 0.5]);
+      edge.push([gx2x(W - 0.1), gy2z(gy) + (Math.random() - 0.5) * 0.5]);
+    }
+    // 老街背后再挡一层，别让画面顶上直接切边
+    for (var bx2 = -1.2; bx2 <= W + 1.2; bx2 += 1.1) {
+      edge.push([gx2x(bx2) + (Math.random() - 0.5) * 0.4, gy2z(-1.35) - Math.random() * 0.5]);
+    }
+
+    edge.forEach(function (p) {
+      var gx = p[0] / CELL + (W - 1) / 2;
+      var gy = p[1] / CELL + (H - 1) / 2;
+      if (Math.abs(gy - riverRow(gx)) < 1.7) return;
+      root.add(buildTree(p[0], p[1], 0.78 + Math.random() * 0.5));
+    });
+
+    for (var i = 0; i < 18; i++) {
+      var bx = gx2x(Math.random() * (W - 1));
+      var bz = gy2z(Math.random() * (H - 1));
+      var bgy = bz / CELL + (H - 1) / 2;
+      if (Math.abs(bgy - riverRow(bx / CELL + (W - 1) / 2)) < 1.6) continue;
+      var bush = meshOf(new THREE.IcosahedronGeometry(0.14 + Math.random() * 0.1, 0),
+        [PAL.leaf, PAL.leaf2, PAL.leaf3][i % 3]);
+      bush.scale.y = 0.7;
+      bush.position.set(bx, 0.12, bz);
+      root.add(bush);
+    }
+  }
+
+  /* ---------------- 房屋 ---------------- */
   function gableRoof(w, d, rh, color) {
     var hw = w / 2, hd = d / 2;
     var v = [-hw, 0, -hd, hw, 0, -hd, hw, 0, hd, -hw, 0, hd, -hw, rh, 0, hw, rh, 0];
@@ -245,34 +363,31 @@
     geo.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
     geo.setIndex(idx);
     geo.computeVertexNormals();
-    var m = new THREE.Mesh(geo, matOf(color, true, { side: THREE.DoubleSide }));
-    return m;
+    return new THREE.Mesh(geo, matOf(color, true, { side: THREE.DoubleSide }));
   }
 
   function buildHouse(opts) {
-    // 通用小屋：白墙黛瓦，带门面
-    var w = opts.w || 1.5, d = opts.d || 1.3, h = opts.h || 1.0;
+    var w = opts.w, d = opts.d, h = opts.h;
     var g = new THREE.Group();
 
     var plinth = box(w * 1.04, 0.1, d * 1.04, PAL.stone);
     plinth.position.y = 0.05;
     g.add(plinth);
+
     var wall = box(w, h, d, opts.wall || PAL.wall);
     wall.position.y = h / 2 + 0.08;
     g.add(wall);
 
-    // 屋顶：四棱锥
-    var rh = opts.rh || Math.max(0.26, w * 0.30);
+    var rh = opts.rh || Math.max(0.24, w * 0.28);
     var eave = box(w * 1.03, 0.05, d * 1.03, PAL.tile2);
     eave.position.y = h + 0.055;
     g.add(eave);
+
     var roof = gableRoof(w * 1.06, d * 1.14, rh, opts.tile || PAL.tile);
     roof.position.y = h + 0.08;
     g.add(roof);
-    // 正脊
 
-
-    // 门
+    var winColor = opts.winColor || 0x8fa6a8;
     if (opts.door !== false) {
       var door = box(w * 0.24, h * 0.52, 0.05, opts.doorColor || PAL.wood2);
       door.position.set(0, h * 0.34, d / 2 + 0.02);
@@ -281,15 +396,11 @@
       lintel.position.set(0, h * 0.60, d / 2 + 0.03);
       g.add(lintel);
     }
-    // 窗
-    var winColor = opts.winColor || 0x9dbbbd;
-    [[-w * 0.31], [w * 0.31]].forEach(function (p) {
+    [-w * 0.31, w * 0.31].forEach(function (x) {
       var win = box(w * 0.13, h * 0.17, 0.04, winColor);
-      win.position.set(p[0], h * 0.48 + 0.08, d / 2 + 0.02);
+      win.position.set(x, h * 0.48 + 0.08, d / 2 + 0.02);
       g.add(win);
     });
-
-    // 招牌（店铺）
     if (opts.sign) {
       var sg = box(w * 0.52, 0.16, 0.06, opts.signColor || PAL.red);
       sg.position.set(0, h * 0.84, d / 2 + 0.04);
@@ -298,11 +409,9 @@
       sg2.position.set(0, h * 0.93, d / 2 + 0.05);
       g.add(sg2);
     }
-    // 灯笼
     if (opts.lantern) {
-      [-w * 0.42, w * 0.42].forEach(function (x) {
+      [-w * 0.4, w * 0.4].forEach(function (x) {
         var l = meshOf(new THREE.SphereGeometry(0.045, 8, 6), 0xd9583f);
-        l.scale.y = 1.25;
         l.position.set(x, h * 0.76, d / 2 + 0.08);
         g.add(l);
       });
@@ -310,366 +419,105 @@
     return g;
   }
 
-  function buildTree(x, z, s) {
-    var g = new THREE.Group();
-    s = s || 1;
-    var trunk = meshOf(new THREE.CylinderGeometry(0.065 * s, 0.10 * s, 0.40 * s, 5), PAL.trunk);
-    trunk.position.y = 0.20 * s;
-    g.add(trunk);
-    var crowns = [
-      [0, 0.62, 0.40, PAL.leaf],
-      [0.18, 0.50, 0.28, PAL.leaf2],
-      [-0.19, 0.54, 0.26, PAL.leaf3]
-    ];
-    crowns.forEach(function (c) {
-      var m = meshOf(new THREE.IcosahedronGeometry(c[2] * s, 0), c[3]);
-      m.position.set(c[0] * s, c[1] * s, 0);
-      g.add(m);
-    });
-    g.position.set(x, 0, z);
-    g.add(shadowBlob(1.1 * s, 1.1 * s));
-    return g;
-  }
-
-  function buildStreet(root) {
-    // 青石板主街：从桥头斜插到地块背后
-    var road = new THREE.Mesh(ribbon(function (x) { return -3.1 + Math.sin(x * 0.2) * 0.5; },
-      function (x) { return 0.9; }, -11, 11, 24, 0.008), matOf(0xd6c9a9, false, { side: THREE.DoubleSide }));
-    root.add(road);
-
-    // 老街房子（装饰，不可点）
-    var list = [
-      { x: -9.2, z: -5.55, w: 1.26, d: 1.1, h: 0.80, s: 0.4 },
-      { x: -6.9, z: -5.85, w: 1.38, d: 1.15, h: 0.94, s: 0.9 },
-      { x: -4.3, z: -6.08, w: 1.30, d: 1.1, h: 0.78, s: 0.2 },
-      { x: -1.7, z: -6.18, w: 1.48, d: 1.2, h: 0.98, s: 0 },
-      { x: 1.0, z: -6.18, w: 1.38, d: 1.15, h: 0.86, s: 0.35 },
-      { x: 3.7, z: -6.08, w: 1.34, d: 1.1, h: 0.96, s: 0.6 },
-      { x: 6.4, z: -5.85, w: 1.28, d: 1.1, h: 0.80, s: 0.15 },
-      { x: 8.9, z: -5.55, w: 1.2, d: 1.0, h: 0.74, s: 0.5 }
-    ];
-    list.forEach(function (o, i) {
-      var walls = [PAL.wall, PAL.wall2, 0xefe3cd, 0xe8dcc4];
-      var h = buildHouse({
-        w: o.w, d: o.d, h: o.h, sign: i % 3 === 0, lantern: i % 2 === 0,
-        wall: walls[i % walls.length],
-        tile: i % 4 === 2 ? PAL.tile2 : PAL.tile,
-        signColor: [PAL.red, 0x7a8f62, 0x5c7f92][i % 3]
-      });
-      h.position.set(o.x, 0, o.z);
-      h.rotation.y = o.s * 0.3;
-      h.add(shadowBlob(o.w * 1.5, o.d * 1.5));
-      root.add(h);
-
-    });
-
-
-  }
-
-  function buildHills(root) {
-    var data = [
-      [-12.0, -10.2, 5.0, 2.6], [-6.0, -11.2, 6.2, 3.3], [1.5, -11.8, 5.6, 3.0],
-      [8.5, -11.0, 5.0, 2.5], [13.6, -9.4, 4.4, 2.2]
-    ];
-    data.forEach(function (d) {
-      var m = new THREE.Mesh(new THREE.ConeGeometry(d[2], d[3], 6), matOf(PAL.hill, true));
-      m.position.set(d[0], d[3] / 2 - 0.35, d[1]);
-      m.rotation.y = Math.random() * 0.6;
-      root.add(m);
-      var m2 = new THREE.Mesh(new THREE.ConeGeometry(d[2] * 0.72, d[3] * 0.86, 5), matOf(PAL.hill2, true));
-      m2.position.set(d[0] + d[2] * 0.22, d[3] * 0.43 - 0.3, d[1] - 0.7);
-      m2.rotation.y = Math.random() * 0.6;
-      root.add(m2);
-    });
-  }
-
-  function buildBoat(root) {
-    var g = new THREE.Group();
-    var hull = meshOf(new THREE.CylinderGeometry(0.24, 0.30, 0.16, 6), PAL.wood);
-    hull.scale.z = 2.0;
-    g.add(hull);
-    var cab = box(0.3, 0.22, 0.42, PAL.wall2);
-    cab.position.y = 0.22;
-    g.add(cab);
-    var roof = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.2, 4), matOf(PAL.tile, true));
-    roof.rotation.y = Math.PI / 4;
-    roof.scale.z = 1.2;
-    roof.position.y = 0.39;
-    g.add(roof);
-    g.position.set(5.1, 0.06, riverZ(5.1) - 0.1);
-    root.add(g);
-    S.boat = g;
-  }
-
-  function buildClouds(root) {
-    var clouds = [];
-    [[-7, 4.6, -12], [3, 5.4, -14], [10, 4.2, -11]].forEach(function (p) {
-      var g = new THREE.Group();
-      for (var i = 0; i < 3; i++) {
-        var m = meshOf(new THREE.IcosahedronGeometry(0.55 + Math.random() * 0.3, 0), 0xffffff);
-        m.position.set(i * 0.62 - 0.6, Math.random() * 0.16, Math.random() * 0.3);
-        m.material = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.82, flatShading: true });
-        g.add(m);
-      }
-      g.position.set(p[0], p[1], p[2]);
-      root.add(g);
-      clouds.push(g);
-    });
-    S.clouds = clouds;
-  }
-
-  /* ---------------- 地块 ---------------- */
-  var PLOT_POS = [];
-  (function () {
-    var xs = [-2.92, 0, 2.92];
-    var zs = [-1.34, 1.34];
-    for (var r = 0; r < 2; r++) {
-      for (var c = 0; c < 3; c++) PLOT_POS.push({ x: xs[c], z: zs[r] });
-    }
-  })();
-
-  function plotBase(g, kind) {
-    var rim = box(2.4, 0.20, 2.4, PAL.rim);
-    rim.position.y = 0.10;
-    g.add(rim);
-
-    var innerColor = kind === 'empty' ? 0xa9b483 : (kind === 'farm' ? PAL.soil : PAL.soil2);
-    var inner = box(2.14, 0.08, 2.14, innerColor);
-    inner.position.y = 0.18;
-    g.add(inner);
-
-    // 边线
-    var edges = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.BoxGeometry(2.4, 0.24, 2.4)),
-      new THREE.LineBasicMaterial({ color: 0xb9ac8e, transparent: true, opacity: 0.55 })
-    );
-    edges.position.y = 0.10;
-    g.add(edges);
-
-    g.add(shadowBlob(2.85, 2.85));
-  }
-
+  /* ---------------- 作物 ---------------- */
   function cropMesh(key, stage) {
     var g = new THREE.Group();
-    var h = 0.55;
-    if (key === 'radish') {
+    if (key === 'melon') {
       for (var i = 0; i < 3; i++) {
-        var leaf = meshOf(new THREE.IcosahedronGeometry(0.13, 0), PAL.leaf2);
-        leaf.scale.set(1, 0.55, 1);
-        leaf.position.set(Math.cos(i * 2.1) * 0.16, 0.14, Math.sin(i * 2.1) * 0.16);
-        g.add(leaf);
+        var m = meshOf(new THREE.SphereGeometry(0.15 + stage * 0.15, 9, 7), 0x5f8f52);
+        m.scale.set(1, 0.78, 1);
+        m.position.set((i - 1) * 0.33, 0.14 + stage * 0.13, (i % 2) * 0.2 - 0.1);
+        g.add(m);
       }
-      var top = meshOf(new THREE.SphereGeometry(0.1, 8, 6), 0xf3e9d8);
-      top.scale.y = 0.7;
-      top.position.y = 0.08;
-      g.add(top);
-    } else if (key === 'tomato') {
-      var st = meshOf(new THREE.CylinderGeometry(0.025, 0.035, h, 5), PAL.leaf3);
-      st.position.y = h / 2;
-      g.add(st);
-      [[0.12, 0.36], [-0.11, 0.46], [0.02, 0.28]].forEach(function (p) {
-        var f = meshOf(new THREE.SphereGeometry(0.1, 8, 6), 0xd2543c);
-        f.position.set(p[0], p[1], 0.04);
-        f.name = 'fruit';
+      return g;
+    }
+    var col = key === 'tomato' ? 0x6f9c5e : (key === 'berry' ? 0x76a05f : 0x7fae63);
+    var fruit = key === 'tomato' ? 0xd4553f : (key === 'berry' ? 0xc93f4f : 0xe8e2cd);
+    var n = key === 'berry' ? 4 : 5;
+    for (var k = 0; k < n; k++) {
+      var leaf = meshOf(new THREE.ConeGeometry(0.075 + stage * 0.05, 0.28 + stage * 0.30, 4), col);
+      leaf.position.set((Math.random() - 0.5) * 0.5, 0.14 + stage * 0.15, (Math.random() - 0.5) * 0.5);
+      leaf.rotation.z = (Math.random() - 0.5) * 0.3;
+      g.add(leaf);
+      if (stage > 0.7 && k < 3) {
+        var f = meshOf(new THREE.SphereGeometry(0.055, 6, 5), fruit);
+        f.position.set(leaf.position.x + 0.04, 0.19 + stage * 0.19, leaf.position.z + 0.03);
         g.add(f);
-      });
-      var l1 = meshOf(new THREE.IcosahedronGeometry(0.16, 0), PAL.leaf);
-      l1.scale.set(1.3, 0.4, 1);
-      l1.position.y = 0.30;
-      g.add(l1);
-    } else if (key === 'berry') {
-      for (var j = 0; j < 4; j++) {
-        var bush = meshOf(new THREE.IcosahedronGeometry(0.16, 0), PAL.leaf);
-        bush.scale.set(1, 0.72, 1);
-        bush.position.set(Math.cos(j * 1.6) * 0.2, 0.13, Math.sin(j * 1.6) * 0.2);
-        g.add(bush);
       }
-      for (var k = 0; k < 5; k++) {
-        var berry = meshOf(new THREE.SphereGeometry(0.055, 7, 5), 0xd8474f);
-        berry.position.set(Math.cos(k * 1.25) * 0.24, 0.19 + (k % 2) * 0.05, Math.sin(k * 1.25) * 0.24);
-        berry.name = 'fruit';
-        g.add(berry);
-      }
-    } else {
-      // melon：藤 + 大瓜
-      for (var m = 0; m < 4; m++) {
-        var vine = meshOf(new THREE.CylinderGeometry(0.02, 0.02, 0.34, 4), PAL.leaf3);
-        vine.rotation.z = 1.1;
-        vine.rotation.y = m * 1.3;
-        vine.position.set(Math.cos(m * 1.3) * 0.14, 0.10, Math.sin(m * 1.3) * 0.14);
-        g.add(vine);
-      }
-      [[0.02, 0.22], [-0.2, 0.16]].forEach(function (p, i) {
-        var mm = meshOf(new THREE.SphereGeometry(0.20 - i * 0.04, 10, 8), 0x4d7f52);
-        mm.scale.y = 0.9;
-        mm.position.set(p[0], p[1], 0.05 + i * 0.12);
-        mm.name = 'fruit';
-        g.add(mm);
-      });
-      var leafBig = meshOf(new THREE.IcosahedronGeometry(0.14, 0), PAL.leaf);
-      leafBig.scale.set(1.4, 0.32, 1.2);
-      leafBig.position.set(0.16, 0.1, -0.1);
-      g.add(leafBig);
     }
     return g;
   }
 
-  function buildPlotGroup(p, i, mine) {
+  /* ---------------- 单块地上的东西 ---------------- */
+  function plotObjects(p, mine) {
     var g = new THREE.Group();
-    var pos = PLOT_POS[i] || { x: 0, z: 0 };
-    g.position.set(pos.x, 0, pos.z);
-    g.userData.i = i;
+    g.position.set(gx2x(p.x), 0.24, gy2z(p.y));
 
-    var kind = !p.kind ? 'vacant' : (p.kind === 'shop' ? 'built' : (p.crop ? 'farm' : 'empty'));
-    plotBase(g, kind === 'vacant' ? 'empty' : (kind === 'built' ? 'shop' : 'farm'));
-
-    if (kind === 'vacant') {
-      // 杂草 + 木牌价格
-      for (var t = 0; t < 5; t++) {
-        var tuft = meshOf(new THREE.ConeGeometry(0.075, 0.26 + Math.random() * 0.12, 4), PAL.leaf3);
-        tuft.position.set((Math.random() - 0.5) * 1.7, 0.24, (Math.random() - 0.5) * 1.7);
-        tuft.rotation.y = Math.random() * 3;
-        g.add(tuft);
-      }
-      var post = box(0.07, 0.42, 0.07, PAL.wood2);
-      post.position.set(0.62, 0.46, 0.62);
-      g.add(post);
-      var board = box(0.52, 0.34, 0.05, PAL.wood);
-      board.position.set(0.62, 0.64, 0.62);
-      g.add(board);
-      if (p.price) {
-        var lb = labelSprite(p.price >= 1000 ? (p.price / 1000).toFixed(1) + 'k' : String(p.price), 'rgba(255,252,244,.94)', '#8a6a25');
-        lb.position.set(0, 0.88, 0);
-        lb.scale.set(1.05, 0.52, 1);
-        g.add(lb);
-        g.userData.priceLabel = lb;
-      }
-    } else if (kind === 'empty') {
-      // 松好的土 + 垄
+    if (p.owner) {
+      var soil = box(CELL * 0.90, 0.05, CELL * 0.90, PAL.soil2);
+      soil.position.y = -0.02;
+      g.add(soil);
       for (var r = 0; r < 3; r++) {
-        var ridge = box(1.7, 0.05, 0.14, PAL.soil2);
-        ridge.position.set(0, 0.24, -0.52 + r * 0.52);
+        var ridge = box(CELL * 0.76, 0.05, 0.17, 0xbb9c6a);
+        ridge.position.set(0, 0.02, -CELL * 0.26 + r * CELL * 0.26);
         g.add(ridge);
       }
-      // 空地不放标签，土垄本身就说明可以种
-    } else if (kind === 'farm') {
-      var crop = cropMesh(p.crop, 1);
-      var sc = p.ready ? 1 : Math.max(0.28, Math.min(1, 1 - (p.left / p.grow)));
-      crop.scale.setScalar(1.05 + sc * 0.75);
-      crop.position.y = 0.22;
+    }
+
+    if (p.kind === 'shop') {
+      var known = {
+        home: { w: 1.02, d: 0.84, h: 0.62, sign: false },
+        yard: { w: 1.18, d: 0.96, h: 0.68, sign: false },
+        grocery: { w: 1.08, d: 0.88, h: 0.68, sign: true, signColor: PAL.red },
+        flower: { w: 1.06, d: 0.86, h: 0.66, sign: true, signColor: 0xc06b84 },
+        cafe: { w: 1.10, d: 0.90, h: 0.70, sign: true, signColor: 0x6b5240 }
+      };
+      var o = known[p.shop] || known.home;
+      var house = buildHouse({
+        w: o.w, d: o.d, h: o.h, sign: o.sign, lantern: p.shop === 'cafe' || p.shop === 'flower',
+        wall: p.shop === 'flower' ? 0xf7ece6 : (p.shop === 'cafe' ? 0xe6d8c3 : PAL.wall),
+        tile: p.shop === 'yard' ? PAL.tile2 : PAL.tile,
+        signColor: o.signColor
+      });
+      house.rotation.y = ((p.x * 7 + p.y * 3) % 5 - 2) * 0.03;
+      g.add(house);
+
+      var smoke = [];
+      for (var i = 0; i < 3; i++) {
+        var puff = meshOf(new THREE.SphereGeometry(0.07, 6, 5), 0xffffff);
+        puff.material = puff.material.clone();
+        puff.material.transparent = true;
+        puff.material.opacity = 0.42;
+        puff.position.set(o.w * 0.2, o.h + 0.28, 0);
+        g.add(puff);
+        smoke.push({ m: puff, t: i / 3 });
+      }
+      g.userData.smoke = smoke;
+    } else if (p.crop) {
+      var stage = 1;
+      if (p.grow && p.left != null) stage = Math.max(0.15, Math.min(1, 1 - p.left / p.grow));
+      var crop = cropMesh(p.crop, stage);
+      crop.position.y = 0.03;
       g.add(crop);
       g.userData.crop = crop;
-      if (p.ready) {
-        var ok = labelSprite('可收', 'rgba(47,158,120,.94)', '#ffffff');
-        ok.position.set(0, 0.98, 0);
-        g.add(ok);
-        g.userData.badge = ok;
-      } else {
-        var lb2 = labelSprite(fmtShort(p.left), 'rgba(255,252,244,.9)', '#7d7264');
-        lb2.position.set(0, 0.94, 0);
-        lb2.scale.set(0.9, 0.45, 1);
-        g.add(lb2);
-        g.userData.badge = lb2;
-      }
-    } else {
-      // 建筑
-      var isHouse = p.buildKind === 'house';
-      var big = p.shop === 'yard';
-      var hw = big ? 1.58 : (isHouse ? 1.36 : 1.46);
-      var hh = big ? 1.16 : (isHouse ? 1.02 : 1.10);
-      var hd = big ? 1.26 : 1.10;
-      var b = buildHouse({
-        w: hw, h: hh, d: hd,
-        wall: p.tone || PAL.wall,
-        sign: !isHouse,
-        lantern: true,
-        signColor: p.shop === 'flower' ? 0xc46b86 : (p.shop === 'cafe' ? 0x6b5240 : (p.shop === 'yard' ? 0x8a6a3a : PAL.red))
+    }
+
+    if (p.owner) {
+      var col = mine ? 0x4b8b6a : (p.ownerFg ? parseInt(String(p.ownerFg).replace('#', ''), 16) : 0xc2563a);
+      [[-1, -1], [1, 1]].forEach(function (c) {
+        var post = box(0.05, 0.22, 0.05, 0x8d7250);
+        post.position.set(c[0] * CELL * 0.42, 0.11, c[1] * CELL * 0.42);
+        g.add(post);
       });
-      b.position.y = 0.22;
-      g.add(b);
-      // 院子/围栏
-      if (isHouse) {
-        var fence = box(1.94, 0.16, 0.06, PAL.wood);
-        fence.position.set(0, 0.32, 1.02);
-        g.add(fence);
-        var tree1 = buildTree(-0.85, 0.8, 0.62);
-        g.add(tree1);
-      }
-      // 待收金币
-      if (p.pending > 0) {
-        var pl = labelSprite('+' + p.pending, 'rgba(216,171,78,.96)', '#ffffff');
-        pl.position.set(0, 1.92, 0);
-        pl.scale.set(1.1, 0.55, 1);
-        g.add(pl);
-        g.userData.badge = pl;
-      }
-      // 烟
-      if (true) {
-        var smoke = [];
-        for (var s2 = 0; s2 < 3; s2++) {
-          var puff = meshOf(new THREE.SphereGeometry(0.09, 6, 5), 0xffffff);
-          puff.material = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.4, flatShading: true });
-          puff.position.set(hw * 0.3, hh + 0.35 + s2 * 0.2, -hd * 0.2);
-          g.add(puff);
-          smoke.push({ m: puff, t: s2 / 3, base: hh + 0.35 });
-        }
-        g.userData.smoke = smoke;
-      }
-    }
-
-    // 地块小旗：颜色随状态走，风里晃两下
-    if (kind !== 'vacant') {
-      var fpole = box(0.032, 1.05, 0.032, PAL.wood2);
-      fpole.position.set(1.0, 0.75, 0.98);
-      g.add(fpole);
-      var fcol = kind === 'built' ? 0xc2563a : (p.ready ? 0xd8ab4e : 0x7fae8a);
-      var fl = new THREE.Mesh(new THREE.PlaneGeometry(0.30, 0.18),
-        new THREE.MeshLambertMaterial({ color: fcol, side: THREE.DoubleSide }));
-      fl.position.set(1.17, 1.14, 0.98);
-      g.add(fl);
-      g.userData.flag = fl;
-    }
-
-    // 高亮框
-    var hi = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.5, 2.5),
-      new THREE.MeshBasicMaterial({ color: 0xffd98a, transparent: true, opacity: 0, depthWrite: false })
-    );
-    hi.rotation.x = -Math.PI / 2;
-    hi.position.y = 0.235;
-    hi.renderOrder = 2;
-    g.add(hi);
-    g.userData.hi = hi;
-
-    // 命中体
-    var hit = new THREE.Mesh(new THREE.BoxGeometry(2.5, 1.6, 2.5),
-      new THREE.MeshBasicMaterial({ visible: false }));
-    hit.position.y = 0.8;
-    hit.userData.i = i;
-    g.add(hit);
-    g.userData.hit = hit;
-
-    // 我的地：小旗
-    if (mine) {
-      var pole = box(0.035, 0.62, 0.035, PAL.wood2);
-      pole.position.set(-0.96, 0.6, -0.96);
-      g.add(pole);
-      var flag = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.2),
-        new THREE.MeshLambertMaterial({ color: PAL.red, side: THREE.DoubleSide }));
-      flag.position.set(-0.77, 0.84, -0.96);
+      var flag = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.15),
+        new THREE.MeshLambertMaterial({ color: col, side: THREE.DoubleSide }));
+      flag.position.set(CELL * 0.42, 0.30, CELL * 0.42);
       g.add(flag);
+      g.userData.flag = flag;
     }
 
+    g.add(shadowBlob(CELL * 0.9, CELL * 0.9));
     return g;
-  }
-
-  function fmtShort(ms) {
-    var s = Math.max(0, Math.ceil(ms / 1000));
-    if (s < 60) return s + '秒';
-    var m = Math.ceil(s / 60);
-    if (m < 60) return m + '分';
-    var h = Math.floor(m / 60);
-    return h + '时' + (m % 60 ? (m % 60) + '分' : '');
   }
 
   /* ---------------- 初始化 ---------------- */
@@ -677,326 +525,265 @@
     if (!window.THREE) return false;
     var canvas = opts.canvas;
     var holder = opts.container;
+
+    var renderer;
     try {
-      var renderer = new THREE.WebGLRenderer({
+      renderer = new THREE.WebGLRenderer({
         canvas: canvas, antialias: true, alpha: true, powerPreference: 'high-performance'
       });
     } catch (e) { return false; }
+    if (!renderer || !renderer.getContext()) return false;
+
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    if ('outputColorSpace' in renderer) renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.setClearAlpha(0);
+    renderer.setClearColor(0x000000, 0);
 
     var scene = new THREE.Scene();
-    scene.fog = new THREE.Fog(0xf2f0e2, 42, 76);
+    scene.fog = new THREE.Fog(0xf2f0e2, 42, 82);
 
-    var cam = new THREE.PerspectiveCamera(24, 1, 0.1, 160);
+    var cam = new THREE.PerspectiveCamera(30, 1, 0.1, 220);
 
     scene.add(new THREE.HemisphereLight(0xfff8ea, 0xd6dabc, 1.15));
     var sun = new THREE.DirectionalLight(0xffeecb, 0.72);
-    sun.position.set(7, 13, 7);
+    sun.position.set(-9, 16, 10);
     scene.add(sun);
-    var fill = new THREE.DirectionalLight(0xe4ecff, 0.42);
-    fill.position.set(-8, 6, -6);
+    var fill = new THREE.DirectionalLight(0xe4ecff, 0.40);
+    fill.position.set(10, 8, -12);
     scene.add(fill);
+
+    S = {
+      renderer: renderer, scene: scene, cam: cam, canvas: canvas, holder: holder,
+      world: [], mine: [],
+      theta: 0, phi: 0.80, r: 31.5, baseR: 31.5,
+      target: new THREE.Vector3(0, 0, -1.0),
+      onPick: opts.onPick || null, onHover: opts.onHover || null,
+      hover: -1, dragging: false, moved: false, ready: false, active: false
+    };
 
     var root = new THREE.Group();
     scene.add(root);
-
-    S = {
-      renderer: renderer, scene: scene, cam: cam, root: root, holder: holder,
-      theta: 0, phi: 0.74, r: 20.2, target: new THREE.Vector3(0, 0.15, -0.75),
-      plots: null, groups: [], hover: -1, active: true, raf: 0, clock: 0,
-      dragging: false, lastX: 0, lastY: 0, moved: 0, downAt: 0,
-      onPick: opts.onPick || function () {},
-      onHover: opts.onHover || function () {},
-      pickables: []
-    };
+    S.root = root;
 
     buildGround(root);
     buildRiver(root);
-    buildBridge(root);
     buildStreet(root);
     buildHills(root);
-    buildClouds(root);
-    buildBoat(root);
+    buildTrees(root);
 
-    // 树木（避开地块与河道）
-    var spots = [[-4.9, 3.0], [-6.3, 0.7], [-7.2, -2.0], [-5.2, -3.1],
-      [5.0, 2.95], [6.4, 0.5], [7.3, -2.2], [5.3, -3.1],
-      [-9.6, 1.8], [9.8, 1.4], [-8.6, -1.1], [8.9, -1.6], [-3.6, -3.8], [3.7, -3.9],
-      [-10.8, -3.4], [10.6, -3.6]];
-    spots.forEach(function (p) { root.add(buildTree(p[0], p[1], 0.85 + Math.random() * 0.45)); });
+    var hl = new THREE.Mesh(
+      new THREE.PlaneGeometry(CELL * 0.98, CELL * 0.98),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.30, depthWrite: false })
+    );
+    hl.rotation.x = -Math.PI / 2;
+    hl.position.y = 0.30;
+    hl.visible = false;
+    root.add(hl);
+    S.hl = hl;
 
-    // 两侧菜畦（纯装饰，让草地不空）
-    [[-6.9, -1.6, 3.0, 1.9, 0.25], [7.0, -1.3, 2.8, 1.8, -0.18], [-7.6, 1.0, 2.4, 1.5, 0.1]].forEach(function (q) {
-      var fg = new THREE.Group();
-      var base = box(q[2], 0.1, q[3], 0xd9c9a4);
-      base.position.y = 0.05;
-      fg.add(base);
-      var rows = Math.round(q[3] / 0.32);
-      for (var ri = 0; ri < rows; ri++) {
-        var row = box(q[2] * 0.9, 0.09, 0.16, ri % 2 ? 0xb7c48c : 0xa9b87c);
-        row.position.set(0, 0.11, -q[3] / 2 + 0.22 + ri * 0.32);
-        fg.add(row);
-      }
-      fg.position.set(q[0], 0, q[1]);
-      fg.rotation.y = q[4];
-      fg.add(shadowBlob(q[2] * 1.3, q[3] * 1.3));
-      root.add(fg);
-    });
+    var plane = new THREE.Mesh(new THREE.PlaneGeometry(200, 200),
+      new THREE.MeshBasicMaterial({ visible: false }));
+    plane.rotation.x = -Math.PI / 2;
+    plane.position.y = 0.24;
+    root.add(plane);
+    S.pickPlane = plane;
 
-    // 草地碎花
-    for (var fi = 0; fi < 26; fi++) {
-      var fx = (Math.random() - 0.5) * 20;
-      var fz = -4.6 + Math.random() * 7.2;
-      if (Math.abs(fx) < 3.7 && fz > -2.7 && fz < 2.8) continue;
-      var fl = meshOf(new THREE.SphereGeometry(0.035, 5, 4), [0xf2e6c8, 0xe8c96a, 0xd98f8f][fi % 3]);
-      fl.position.set(fx, 0.05, fz);
-      root.add(fl);
-    }
-
-    // 灌木与石块，填补两侧草地
-    for (var bi = 0; bi < 10; bi++) {
-      var bx = (Math.random() > 0.5 ? 1 : -1) * (4.2 + Math.random() * 5.8);
-      var bz = -3.6 + Math.random() * 6.8;
-      var bush = meshOf(new THREE.IcosahedronGeometry(0.13 + Math.random() * 0.1, 0),
-        [PAL.leaf, PAL.leaf2, PAL.leaf3][bi % 3]);
-      bush.scale.y = 0.7;
-      bush.position.set(bx, 0.09, bz);
-      root.add(bush);
-    }
-
-    // 灯笼柱
-    [[-3.95, 3.35], [3.95, 3.35]].forEach(function (p) {
-      var pole = box(0.08, 1.1, 0.08, PAL.wood2);
-      pole.position.set(p[0], 0.55, p[1]);
-      root.add(pole);
-      var lamp = meshOf(new THREE.SphereGeometry(0.14, 8, 6), 0xd9583f);
-      lamp.scale.y = 1.3;
-      lamp.position.set(p[0], 1.2, p[1]);
-      root.add(lamp);
-      var cap = box(0.22, 0.05, 0.22, PAL.tile2);
-      cap.position.set(p[0], 1.36, p[1]);
-      root.add(cap);
-    });
+    S.layers = new THREE.Group();
+    root.add(S.layers);
 
     bindEvents(canvas, holder);
     resize();
+    placeCamera();
+    S.ready = true;
+    animate();
     return true;
   }
 
   function resize() {
     if (!S) return;
-    var box = S.holder.getBoundingClientRect();
-    var w = Math.max(120, box.width), h = Math.max(120, box.height);
+    var w = S.holder.clientWidth || 1;
+    var h = S.holder.clientHeight || 1;
     S.renderer.setSize(w, h, false);
-    S.cam.aspect = w / h;
     var aspect = w / h;
-    // 视野要装下三列地块 + 两侧装饰，窄屏自动拉远
+    S.cam.aspect = aspect;
+    S.baseR = Math.max(31.5, 38 / Math.max(0.75, Math.min(2.0, aspect)));
+    S.r = S.baseR;
     S.cam.updateProjectionMatrix();
-    S.baseR = Math.max(20.0, 27.0 / Math.max(0.7, Math.min(2.0, aspect)));
+    placeCamera();
   }
 
   function placeCamera() {
-    var t = S.target;
-    var cp = Math.cos(S.phi), sp = Math.sin(S.phi);
+    if (!S) return;
+    var r = S.r;
+    var sp = Math.sin(S.phi), cp = Math.cos(S.phi);
     S.cam.position.set(
-      t.x + S.r * cp * Math.sin(S.theta),
-      t.y + S.r * sp,
-      t.z + S.r * cp * Math.cos(S.theta)
+      S.target.x + r * sp * Math.sin(S.theta),
+      S.target.y + r * cp,
+      S.target.z + r * sp * Math.cos(S.theta)
     );
-    S.cam.lookAt(t);
+    S.cam.lookAt(S.target);
   }
 
-  function setPlots(plots, myId) {
-    if (!S) return;
-    var old = S.groups || [];
-    old.forEach(function (g) {
-      S.root.remove(g);
-      g.traverse(function (o) {
-        if (o.geometry && o.geometry !== undefined) {
-          try { o.geometry.dispose(); } catch (e) {}
-        }
+  /* ---------------- 世界数据 -> 场景 ---------------- */
+  function setWorld(payload) {
+    if (!S || !S.ready) return;
+    var plots = payload.plots || [];
+    S.world = plots;
+    var mine = {};
+    (payload.mine || []).forEach(function (i) { mine[i] = 1; });
+
+    while (S.layers.children.length) {
+      var c = S.layers.children.pop();
+      c.traverse(function (o) {
+        if (o.geometry) o.geometry.dispose();
       });
+    }
+
+    plots.forEach(function (p) {
+      if (!p.owner) return;
+      var g = plotObjects(p, !!mine[p.y * W + p.x]);
+      g.userData.px = p.x;
+      g.userData.py = p.y;
+      S.layers.add(g);
     });
-    S.groups = [];
-    S.pickables = [];
-    (plots || []).forEach(function (p, i) {
-      var g = buildPlotGroup(p, i, !!p.mine);
-      S.root.add(g);
-      S.groups.push(g);
-      S.pickables.push(g.userData.hit);
-    });
-    S.plots = plots;
+
+    S.mine = (payload.mine || []).slice();
   }
 
   /* ---------------- 交互 ---------------- */
-  function bindEvents(canvas, holder) {
-    var pick = new THREE.Vector2();
-    var ray = new THREE.Raycaster();
+  function bindEvents(canvas) {
+    var sx = 0, sy = 0, lx = 0, ly = 0;
 
-    function hitTest(cx, cy) {
+    function pos(e) {
       var r = canvas.getBoundingClientRect();
-      pick.x = ((cx - r.left) / r.width) * 2 - 1;
-      pick.y = -((cy - r.top) / r.height) * 2 + 1;
-      ray.setFromCamera(pick, S.cam);
-      var its = ray.intersectObjects(S.pickables, false);
-      return its.length ? its[0].object.userData.i : -1;
+      var t = (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]) || e;
+      return { x: t.clientX - r.left, y: t.clientY - r.top };
     }
-
-    canvas.addEventListener('pointerdown', function (e) {
+    function down(e) {
       S.dragging = true;
-      S.moved = 0;
-      S.lastX = e.clientX;
-      S.lastY = e.clientY;
-      S.downAt = Date.now();
-      canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId);
-    });
-
-    canvas.addEventListener('pointermove', function (e) {
+      S.moved = false;
+      var p = pos(e);
+      sx = lx = p.x; sy = ly = p.y;
+    }
+    function move(e) {
+      var p = pos(e);
       if (S.dragging) {
-        var dx = e.clientX - S.lastX;
-        var dy = e.clientY - S.lastY;
-        S.lastX = e.clientX;
-        S.lastY = e.clientY;
-        S.moved += Math.abs(dx) + Math.abs(dy);
-        if (S.moved > 4) {
-          S.theta = Math.max(-0.42, Math.min(0.42, S.theta - dx * 0.0050));
-          S.phi = Math.max(0.56, Math.min(0.86, S.phi + dy * 0.0030));
-          canvas.style.cursor = 'grabbing';
-        }
+        var dx = p.x - lx, dy = p.y - ly;
+        lx = p.x; ly = p.y;
+        if (Math.abs(p.x - sx) + Math.abs(p.y - sy) > 6) S.moved = true;
+        S.theta = Math.max(-0.45, Math.min(0.45, S.theta - dx * 0.0050));
+        S.phi = Math.max(0.58, Math.min(0.92, S.phi + dy * 0.0030));
+        placeCamera();
+        hideHover();
         return;
       }
-      var i = hitTest(e.clientX, e.clientY);
-      if (i !== S.hover) {
-        S.hover = i;
-        canvas.style.cursor = i >= 0 ? 'pointer' : 'grab';
-        S.onHover(i);
-      }
-    });
-
-    function endDrag(e) {
+      hoverAt(p.x, p.y);
+    }
+    function up(e) {
       if (!S.dragging) return;
       S.dragging = false;
-      canvas.style.cursor = S.hover >= 0 ? 'pointer' : 'grab';
-      var dt = Date.now() - S.downAt;
-      if (S.moved <= 8 && dt < 700) {
-        var i = hitTest(e.clientX, e.clientY);
-        if (i >= 0) S.onPick(i);
-      }
+      if (S.moved) return;
+      var p = pos(e);
+      var hit = pick(p.x, p.y);
+      if (hit && S.onPick) S.onPick(hit);
     }
-    canvas.addEventListener('pointerup', endDrag);
-    canvas.addEventListener('pointercancel', function () { S.dragging = false; });
-    canvas.addEventListener('pointerleave', function () {
-      if (S.hover !== -1) { S.hover = -1; S.onHover(-1); }
-    });
-    canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+
+    canvas.addEventListener('mousedown', down);
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+    canvas.addEventListener('mouseleave', hideHover);
+
+    canvas.addEventListener('touchstart', function (e) {
+      if (e.touches.length > 1) return;
+      down(e);
+    }, { passive: true });
+    canvas.addEventListener('touchmove', function (e) {
+      if (e.touches.length > 1) return;
+      move(e);
+    }, { passive: true });
+    canvas.addEventListener('touchend', function (e) {
+      up(e);
+    }, { passive: true });
   }
 
-  /* ---------------- 帧循环 ---------------- */
-  var TMP = null;
-  function tick() {
-    if (!S || !S.active) return;
-    var now = performance.now();
-    var dt = S.clock ? Math.min(0.06, (now - S.clock) / 1000) : 0.016;
-    S.clock = now;
+  var RAY = null;
+  function pick(cx, cy) {
+    if (!S) return null;
+    if (!RAY) RAY = new THREE.Raycaster();
+    var r = S.canvas.getBoundingClientRect();
+    var ndc = new THREE.Vector2((cx / r.width) * 2 - 1, -(cy / r.height) * 2 + 1);
+    RAY.setFromCamera(ndc, S.cam);
+    var hits = RAY.intersectObject(S.pickPlane, false);
+    if (!hits.length) return null;
+    var pt = hits[0].point;
+    var gx = Math.round(pt.x / CELL + (W - 1) / 2);
+    var gy = Math.round(pt.z / CELL + (H - 1) / 2);
+    if (gx < 0 || gy < 0 || gx >= W || gy >= H) return null;
+    var t = terrainAt(gx, gy);
+    if (t === 'water' || t === 'street') return null;
+    return { x: gx, y: gy };
+  }
 
-    placeCamera();
+  function hoverAt(cx, cy) {
+    var hit = pick(cx, cy);
+    if (!hit) { hideHover(); return; }
+    var idx = hit.y * W + hit.x;
+    if (S.hover !== idx) {
+      S.hover = idx;
+      S.hl.position.set(gx2x(hit.x), 0.30, gy2z(hit.y));
+      S.hl.visible = true;
+      if (S.onHover) S.onHover(hit);
+    }
+  }
 
-    // 水纹流动
-    if (S.water && S.water.material.map) {
-      S.water.material.map.offset.x -= dt * 0.035;
-      S.water.material.map.offset.y += dt * 0.008;
-    }
-    // 小船漂
-    if (S.boat) {
-      S.boat.position.x = 5.1 + Math.sin(now * 0.00023) * 0.9;
-      S.boat.position.z = riverZ(S.boat.position.x);
-      S.boat.rotation.y = Math.cos(now * 0.00023) * 0.18 + Math.PI / 2;
-      S.boat.position.y = 0.06 + Math.sin(now * 0.0012) * 0.022;
-    }
-    // 云
-    if (S.clouds) {
-      S.clouds.forEach(function (c, i) {
-        c.position.x += dt * (0.16 + i * 0.05);
-        if (c.position.x > 16) c.position.x = -16;
-      });
-    }
-    // 地块：悬停浮起、作物呼吸、烟雾
-    var t = now * 0.001;
-    S.groups.forEach(function (g, i) {
-      var isHover = i === S.hover;
-      var targetY = isHover ? 0.055 : 0;
-      g.position.y += (targetY - g.position.y) * 0.18;
-      var hi = g.userData.hi;
-      if (hi) {
-        var o = isHover ? 0.30 : 0;
-        hi.material.opacity += (o - hi.material.opacity) * 0.2;
-      }
-      if (g.userData.flag) g.userData.flag.rotation.y = Math.sin(t * 1.5 + i * 1.7) * 0.26;
-      var crop = g.userData.crop;
-      if (crop && g.userData.ready !== false) {
-        crop.position.y = 0.22 + Math.sin(t * 1.6 + i) * 0.012;
-      }
-      var smoke = g.userData.smoke;
-      if (smoke) {
-        smoke.forEach(function (s) {
-          s.t += dt * 0.22;
-          if (s.t > 1) s.t -= 1;
-          s.m.position.y = s.base + s.t * 0.7;
-          s.m.position.x = s.m.position.x + Math.sin(s.t * 6) * 0.0016;
-          s.m.material.opacity = 0.5 * (1 - s.t);
-          var sc = 0.6 + s.t * 1.1;
-          s.m.scale.setScalar(sc);
+  function hideHover() {
+    if (!S) return;
+    S.hover = -1;
+    if (S.hl) S.hl.visible = false;
+    if (S.onHover) S.onHover(null);
+  }
+
+  /* ---------------- 动画 ---------------- */
+  var last = 0;
+  function animate() {
+    if (!S) return;
+    requestAnimationFrame(animate);
+    if (!S.active) return;
+    var now = Date.now();
+    if (now - last < 33) return;
+    last = now;
+
+    S.layers.children.forEach(function (g, i) {
+      if (g.userData.flag) g.userData.flag.rotation.y = Math.sin(now * 0.0015 + i * 1.7) * 0.26;
+      if (g.userData.smoke) {
+        g.userData.smoke.forEach(function (s) {
+          s.t += 0.004;
+          if (s.t > 1) s.t = 0;
+          s.m.position.y = 0.8 + s.t * 0.7;
+          s.m.position.x = 0.2 + Math.sin(s.t * 6 + i) * 0.06;
+          s.m.material.opacity = 0.40 * (1 - s.t);
+          s.m.scale.setScalar(0.7 + s.t * 1.05);
         });
       }
     });
 
-    S.renderer.render(S.scene, S.cam);
-    S.raf = requestAnimationFrame(tick);
-  }
-
-  function setActive(on) {
-    if (!S) return;
-    S.active = !!on;
-    if (on) {
-      if (!S.raf) { S.clock = 0; S.raf = requestAnimationFrame(tick); }
-    } else {
-      if (S.raf) { cancelAnimationFrame(S.raf); S.raf = 0; }
+    if (S.water && S.water.material.map) {
+      S.water.material.map.offset.x = (now * 0.000012) % 1;
     }
+    S.renderer.render(S.scene, S.cam);
   }
 
-  function refreshBadges(plots) {
-    // 只更新时间/进度类标签，不重建场景
-    if (!S || !S.groups) return;
-    plots.forEach(function (p, i) {
-      var g = S.groups[i];
-      if (!g) return;
-      if (p.kind === 'farm' && p.crop && !p.ready && g.userData.badge) {
-        var s = g.userData.badge;
-        // 标签是 canvas 文本，需重建；这里只处理倒计时文本变化
-        var txt = fmtShort(p.left);
-        if (s.userData.txt !== txt) {
-          s.userData.txt = txt;
-          var ns = labelSprite(txt, 'rgba(255,252,244,.9)', '#7d7264');
-          ns.position.copy(s.position);
-          ns.scale.copy(s.scale);
-          g.remove(s);
-          g.add(ns);
-          g.userData.badge = ns;
-        }
-      }
-    });
-  }
+  var OK = false;
+  try {
+    var tc = document.createElement('canvas');
+    OK = !!(window.WebGLRenderingContext && (tc.getContext('webgl') || tc.getContext('experimental-webgl')));
+  } catch (e) { OK = false; }
 
-  window.Town3D = {
-    available: true,
+  return {
     init: init,
-    setPlots: setPlots,
-    setActive: setActive,
     resize: resize,
-    refreshBadges: refreshBadges,
-    isReady: function () { return !!S; },
-    state: function () { return S; }
+    setWorld: setWorld,
+    available: !!(window.THREE && OK),
+    setActive: function (on) { if (S) S.active = !!on; },
+    state: function () { return S; },
+    grid: { W: W, H: H, CELL: CELL }
   };
 })();

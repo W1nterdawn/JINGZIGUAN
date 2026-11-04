@@ -281,248 +281,245 @@
   .gold-pill b{font-variant-numeric:tabular-nums}
 
   /* ---------- 小镇地图卡 ---------- */
-  /* 小镇板块整体收窄一点，不跟广场一样铺满整屏 */
-  #view-town{max-width:760px;margin:0 auto}
+  #view-town{max-width:780px;margin:0 auto}
   .map-card{
-    position:relative;border-radius:22px;overflow:hidden;margin-bottom:16px;
+    position:relative;border-radius:22px;overflow:hidden;margin-bottom:13px;
     background:linear-gradient(180deg,#eef4f2 0%,#f1f0e3 40%,#f8f2e0 100%);
     border:1px solid #e8dfc8;
     box-shadow:0 16px 36px rgba(96,78,44,.10);
   }
-  .map-head{
-    position:relative;z-index:3;display:flex;align-items:center;gap:10px;padding:12px 15px 10px;
-    background:linear-gradient(180deg,rgba(255,253,247,.98),rgba(255,253,247,.72) 66%,rgba(255,253,247,0));
-  }
-  .map-logo{
-    width:38px;height:38px;flex:0 0 auto;border-radius:11px;
-    box-shadow:0 5px 12px rgba(178,110,70,.20);
-  }
-  .map-tag{min-width:0}
-  .map-tag h2{margin:0;font-size:14.5px;font-weight:600;letter-spacing:.6px;color:#3b3a35}
-  .map-tag p{margin:2px 0 0;font-size:10.5px;color:#a8977a;letter-spacing:.3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .map-gold{margin-left:auto;text-align:right;line-height:1.12;flex:0 0 auto}
-  .map-gold b{display:block;font-size:19px;color:#8a6a25;font-variant-numeric:tabular-nums;letter-spacing:.3px}
-  .map-gold em{font-style:normal;font-size:10px;color:#b3a68b}
+  .map-head{display:flex;align-items:center;gap:11px;padding:14px 16px 8px;position:relative;z-index:3}
+  .map-logo{width:38px;height:38px;border-radius:11px;flex:0 0 auto;box-shadow:0 4px 10px rgba(120,90,40,.16)}
+  .map-tag{min-width:0;flex:1}
+  .map-tag h2{font-size:16px;font-weight:650;letter-spacing:.3px;margin:0;line-height:1.2}
+  .map-tag p{font-size:10.5px;color:#a0917a;margin:3px 0 0;letter-spacing:.2px}
+  .map-gold{display:flex;align-items:baseline;gap:4px;flex:0 0 auto}
+  .map-gold b{font-size:20px;font-variant-numeric:tabular-nums;color:#8a6a25;letter-spacing:.4px;line-height:1}
+  .map-gold em{font-style:normal;font-size:10px;color:#a0917a}
 
-  .map-card.no3d .stage{display:none}
-  .map-card.no3d .map-foot{padding:6px 15px 12px}
-  .stage{position:relative;height:382px;margin-top:-8px}
-  #townCanvas{
-    display:block;width:100%;height:100%;touch-action:pan-y;cursor:grab;
-    -webkit-user-select:none;user-select:none;
-  }
+  .stage{position:relative;height:382px;margin-top:-4px}
   .stage:before,.stage:after{
-    content:'';position:absolute;left:0;right:0;height:34px;z-index:1;pointer-events:none;
+    content:'';position:absolute;left:0;right:0;height:30px;z-index:1;pointer-events:none;
   }
-  .stage:before{top:0;background:linear-gradient(180deg,#eef4f2 0%,rgba(238,244,242,.35) 50%,rgba(238,244,242,0) 100%)}
-  .stage:after{bottom:0;height:30px;background:linear-gradient(0deg,rgba(248,242,224,.5),rgba(248,242,224,0))}
+  .stage:before{top:0;background:linear-gradient(180deg,#eff3f0 0%,rgba(239,243,240,.30) 55%,rgba(239,243,240,0) 100%)}
+  .stage:after{bottom:0;height:26px;background:linear-gradient(0deg,rgba(248,242,224,.55),rgba(248,242,224,0))}
+  #townCanvas{display:block;width:100%;height:100%;touch-action:pan-y}
+  .stage-mask{
+    position:absolute;inset:0;z-index:4;display:flex;align-items:center;justify-content:center;
+    background:rgba(248,246,236,.88);color:#a0917a;font-size:12px;letter-spacing:.6px;
+    transition:opacity .35s;
+  }
+  .stage-mask.off{opacity:0;pointer-events:none}
   .stage-tip{
-    position:absolute;left:50%;bottom:12px;transform:translateX(-50%);
-    padding:5px 12px;border-radius:20px;font-size:10.5px;color:#7d7259;
-    background:rgba(255,253,246,.82);border:1px solid rgba(226,214,188,.9);
-    backdrop-filter:blur(4px);white-space:nowrap;pointer-events:none;
-    transition:opacity .5s;z-index:2;
+    position:absolute;left:50%;bottom:9px;transform:translateX(-50%);z-index:3;
+    font-size:10px;color:#8b8069;background:rgba(255,253,246,.82);
+    padding:4px 10px;border-radius:9px;white-space:nowrap;pointer-events:none;
+    transition:opacity .3s;backdrop-filter:blur(3px);
   }
   .stage-tip.off{opacity:0}
   .stage-legend{
-    position:absolute;left:10px;bottom:10px;display:flex;gap:9px;z-index:2;
-    font-size:9.5px;color:#7e7460;pointer-events:none;
-    background:rgba(255,253,246,.72);padding:4px 9px;border-radius:9px;
-    backdrop-filter:blur(3px);border:1px solid rgba(232,222,200,.7);
+    position:absolute;left:10px;bottom:9px;display:flex;gap:8px;z-index:3;
+    font-size:9px;color:#7e7460;pointer-events:none;
+    background:rgba(255,253,246,.74);padding:4px 8px;border-radius:8px;
+    border:1px solid rgba(232,222,200,.7);
   }
   .stage-legend span{display:flex;align-items:center;gap:3px}
-  .stage-legend .d{width:7px;height:7px;border-radius:2px;display:block}
-  .stage-legend .d-empty{background:#c2caa6;border:1px solid #a9b189}
+  .stage-legend .d{width:6px;height:6px;border-radius:2px;display:block}
+  .stage-legend .d-free{background:#c2caa6;border:1px solid #a9b189}
   .stage-legend .d-grow{background:#c9a878;border:1px solid #ad8b5c}
   .stage-legend .d-ready{background:#4cb391;border:1px solid #359a79}
-  .stage-legend .d-built{background:#f2efe6;border:1px solid #b6ae9a}
-  .stage-mask{
-    position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
-    background:rgba(250,246,236,.92);color:#a0917a;font-size:12px;letter-spacing:1px;
-    transition:opacity .45s;z-index:4;
+  .stage-legend .d-mine{background:#e8ddbd;border:1px solid #b6ab8c}
+  .stage-hud{
+    position:absolute;left:10px;top:10px;z-index:3;display:none;max-width:64%;
+    background:rgba(255,253,246,.92);border:1px solid rgba(230,220,198,.9);
+    border-radius:11px;padding:7px 10px;font-size:10.5px;color:#6b5f49;line-height:1.5;
+    box-shadow:0 4px 12px rgba(120,100,60,.08);
   }
-  .stage-mask.off{opacity:0;pointer-events:none}
-  .stage-mask span:after{content:'';animation:dots 1.2s steps(4) infinite}
-  @keyframes dots{0%{content:''}25%{content:'.'}50%{content:'..'}75%{content:'...'}}
+  .stage-hud.on{display:block}
+  .stage-hud b{font-size:11.5px;color:#4a3f2a}
 
-  .map-foot{
-    display:flex;align-items:center;gap:10px;padding:9px 15px 13px;
-    background:linear-gradient(0deg,rgba(255,253,247,.9),rgba(255,253,247,0));
-  }
-  .mf-hint{font-size:10.5px;color:#a8977a;line-height:1.5;min-width:0}
+  .map-foot{display:flex;align-items:center;gap:10px;padding:9px 16px 13px;position:relative;z-index:3}
+  .mf-stats{display:flex;gap:17px;flex:1;min-width:0;align-items:center;overflow:hidden}
+  .mf-stat{display:flex;flex-direction:column;gap:1px;min-width:0}
+  .mf-stat b{font-size:13px;font-variant-numeric:tabular-nums;line-height:1.15;color:#5a4a2a}
+  .mf-stat em{font-style:normal;font-size:9.5px;color:#a0917a;letter-spacing:.2px}
+  .mf-hunger{display:flex;flex-direction:column;gap:3px;flex:1;min-width:72px;max-width:150px}
+  .mf-hunger .mh-bar{height:4px;border-radius:2px;background:#ece6d8;overflow:hidden}
+  .mf-hunger .mh-bar i{display:block;height:100%;border-radius:2px;background:linear-gradient(90deg,#8fce9f,#4cb391);transition:width .4s}
+  .mf-hunger.low .mh-bar i{background:linear-gradient(90deg,#e8b06a,#d9773f)}
+  .mf-hunger.crit .mh-bar i{background:linear-gradient(90deg,#e08a6a,#c2563a)}
   .tw-move{
-    margin-left:auto;border:1px solid #e5d4b2;background:rgba(255,255,255,.9);color:#8a6a25;
-    font-size:11.5px;padding:7px 13px;border-radius:11px;cursor:pointer;white-space:nowrap;
-    flex:0 0 auto;transition:.16s;
+    border:1px solid #eddfc4;background:#fff;color:#8a6a25;font-size:11px;padding:6px 10px;
+    border-radius:9px;cursor:pointer;white-space:nowrap;flex:0 0 auto;transition:.16s;
   }
-  .tw-move:hover{background:#fffaf0;border-color:#dcc79e}
-  .tw-move:active{transform:scale(.96)}
+  .tw-move:hover{background:#fffaf0}
 
-  .plots{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:16px}
-  .plot{
-    position:relative;background:#fff;border:1px solid var(--line);border-radius:18px;padding:13px 10px 14px;
-    text-align:center;cursor:pointer;box-shadow:var(--shadow);overflow:hidden;
-    transition:transform .16s,box-shadow .16s;
+  /* ---------- 分页 ---------- */
+  .town-tabs{display:flex;gap:5px;margin:0 0 12px;background:#f1ede2;padding:4px;border-radius:13px}
+  .town-tabs button{
+    flex:1;border:none;background:transparent;font-size:12px;color:#8a8272;
+    padding:8px 0;border-radius:10px;cursor:pointer;font-weight:500;font-family:inherit;
+    transition:.16s;letter-spacing:.2px;
   }
-  .plot:active{transform:scale(.97)}
-  .plot.empty{
-    background:repeating-linear-gradient(135deg,#fbfaf6,#fbfaf6 8px,#f6f3ea 8px,#f6f3ea 16px);
-    border-style:dashed;border-color:#e4dfd2;
+  .town-tabs button.on{background:#fff;color:#5a4a2a;font-weight:650;box-shadow:0 2px 7px rgba(120,100,60,.11)}
+  .town-pane{animation:fadeUp .22s ease}
+  @keyframes fadeUp{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+  .pane-head{display:flex;align-items:center;justify-content:space-between;margin:0 0 9px;padding:0 2px}
+  .pane-head h3{font-size:12.5px;font-weight:600;color:#6b5f49;margin:0;letter-spacing:.4px}
+  .pane-head .ph-hint{font-size:10.5px;color:var(--faint);flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-left:10px}
+  .pane-empty{
+    text-align:center;padding:26px 16px;color:var(--faint);font-size:11.5px;line-height:1.7;
+    background:#fff;border:1px dashed #e6dfd0;border-radius:16px;
   }
-  .plot .plot-ico{font-size:26px;display:block;line-height:1.25;margin-bottom:4px;
-    font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif}
-  .plot .plot-ico.plus{font-size:25px;font-weight:300;color:#cfc7b4;line-height:1.3}
-  .plot.shop .plot-ico{filter:drop-shadow(0 3px 5px rgba(150,120,60,.18))}
-  .plot b{display:block;font-size:12px;font-weight:600;line-height:1.3}
-  .plot .plot-sub{display:block;font-size:10.5px;color:var(--muted);margin-top:3px;line-height:1.4}
-  .plot-bar{height:3px;border-radius:2px;background:#efeade;margin-top:9px;overflow:hidden}
-  .plot-bar i{display:block;height:100%;background:linear-gradient(90deg,#9fdcbf,#4cb391);border-radius:2px;transition:width .5s linear}
-  .plot.ready{border-color:#bfe6d4;background:linear-gradient(180deg,#f3fdf8,#fff)}
-  .plot.ready .plot-sub{color:#2f9e78;font-weight:600}
-  .plot.ready .plot-ico{animation:pop .6s ease}
-  .plot.shop{background:linear-gradient(180deg,#fffaf0,#fff)}
-  @keyframes pop{0%{transform:scale(1)}45%{transform:scale(1.22) rotate(-5deg)}100%{transform:scale(1)}}
+  .pane-empty b{display:block;font-size:12.5px;color:#8a8272;margin-bottom:3px}
 
-  .bag{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:10px;margin-bottom:16px}
-  .bag-item{background:#fff;border:1px solid var(--line);border-radius:16px;padding:12px 13px;box-shadow:var(--shadow)}
-  .bag-item .bi-top{display:flex;align-items:center;gap:7px;margin-bottom:8px}
-  .bag-item .bi-top span{font-size:19px;line-height:1}
-  .bag-item .bi-top b{font-size:12.5px}
-  .bag-item .bi-top em{margin-left:auto;font-style:normal;font-size:11px;color:var(--muted)}
-  .bag-ops{display:flex;gap:6px}
+  /* ---------- 我的地 ---------- */
+  .plot-list{display:flex;flex-direction:column;gap:8px}
+  .plot-card{
+    display:flex;align-items:center;gap:11px;background:#fff;border:1px solid var(--line);
+    border-radius:15px;padding:11px 12px;cursor:pointer;transition:.15s;
+  }
+  .plot-card:hover{border-color:#e0d8c4;box-shadow:0 4px 14px rgba(120,100,60,.06)}
+  .plot-card .pc-ico{
+    width:36px;height:36px;border-radius:11px;flex:0 0 auto;
+    display:flex;align-items:center;justify-content:center;
+    font-size:14px;font-weight:600;color:#fff;letter-spacing:0;
+  }
+  .plot-card .pc-main{flex:1;min-width:0}
+  .plot-card .pc-main b{display:block;font-size:12.5px;font-weight:600;line-height:1.3}
+  .plot-card .pc-sub{display:block;font-size:10.5px;color:var(--muted);margin-top:2px;line-height:1.4}
+  .pc-bar{height:3px;border-radius:2px;background:#efeade;margin-top:7px;overflow:hidden}
+  .pc-bar i{display:block;height:100%;background:linear-gradient(90deg,#9fdcbf,#4cb391);transition:width .45s linear}
+  .plot-card .pc-go{font-size:11px;color:#2f9e78;font-weight:600;white-space:nowrap;flex:0 0 auto}
+  .plot-card.ready{border-color:#bfe3d0;background:linear-gradient(180deg,#fbfffc,#f4fbf7)}
+  .plot-card.ready .pc-go{color:#2f9e78}
+
+  /* ---------- 背包 ---------- */
+  .bag{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:9px}
+  .bag-item{background:#fff;border:1px solid var(--line);border-radius:14px;padding:11px 12px}
+  .bag-item .bi-top{display:flex;align-items:center;gap:7px;margin-bottom:9px}
+  .bag-item .bi-top b{font-size:12px;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .bag-item .bi-top em{margin-left:auto;font-style:normal;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .bag-ops{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
   .bag-ops button{
-    flex:1;border:1px solid var(--line);background:#faf8f3;color:#5c6067;font-size:11px;
-    padding:6px 0;border-radius:9px;cursor:pointer;transition:.16s;
+    font-size:10.5px;padding:6px 0;border-radius:8px;border:1px solid #e8e2d4;background:#faf8f3;
+    color:#6b6252;cursor:pointer;transition:.15s;font-family:inherit;
   }
-  .bag-ops button:hover{background:#f3f0e8}
+  .bag-ops button:hover{background:#f2eee5}
   .bag-ops button.pri{background:#2f9e78;border-color:#2f9e78;color:#fff}
   .bag-ops button.pri:hover{background:#2a8d6b}
+  .bag-ops button:disabled{opacity:.4;cursor:default}
 
-  .mkt{padding:6px 16px 12px;margin-bottom:16px}
-  .mkt-row{display:flex;align-items:center;gap:10px;padding:11px 0;border-bottom:1px dashed var(--line)}
-  .mkt-row:last-child{border-bottom:none}
-  .mkt-ico{font-size:20px;line-height:1}
-  .mkt-main{min-width:0;flex:1}
-  .mkt-main b{display:block;font-size:12.5px;font-weight:600}
-  .mkt-main span{display:block;font-size:11px;color:var(--muted);margin-top:1px}
-  .mkt-price{font-size:12.5px;font-weight:600;color:#8a6a25;font-variant-numeric:tabular-nums;white-space:nowrap}
-  .mkt-buy{
-    border:none;background:#2f9e78;color:#fff;font-size:11.5px;padding:7px 12px;border-radius:10px;
-    cursor:pointer;white-space:nowrap;flex:0 0 auto;
+  /* ---------- 集市 ---------- */
+  .mkt-list{display:flex;flex-direction:column;gap:8px}
+  .mkt-card{
+    display:flex;align-items:center;gap:10px;background:#fff;border:1px solid var(--line);
+    border-radius:15px;padding:10px 12px;
   }
-  .mkt-buy:disabled{background:#dcd8ce;color:#fff;cursor:default}
+  .mkt-card .mkt-main{flex:1;min-width:0}
+  .mkt-card .mkt-main b{display:block;font-size:12.5px;font-weight:600}
+  .mkt-card .mkt-main span{display:block;font-size:10.5px;color:var(--muted);margin-top:2px}
+  .mkt-card .mkt-price{
+    text-align:right;flex:0 0 auto;font-variant-numeric:tabular-nums;
+  }
+  .mkt-card .mkt-price b{display:block;font-size:13px;color:#8a6a25;font-weight:650}
+  .mkt-card .mkt-price em{font-style:normal;font-size:9.5px;color:var(--faint)}
+  .mkt-card .mkt-act{flex:0 0 auto}
+  .mkt-buy{
+    border:none;background:#2f9e78;color:#fff;font-size:11px;padding:7px 12px;border-radius:9px;
+    cursor:pointer;font-family:inherit;transition:.15s;
+  }
+  .mkt-buy:hover{background:#2a8d6b}
   .mkt-buy.ghost{background:#f4f1ea;color:#7a756c}
-  .mkt-empty{padding:16px 0;text-align:center;color:var(--faint);font-size:12px}
+  .mkt-buy.ghost:hover{background:#ece8dd}
+  .mkt-card.mine{background:#fffdf6;border-color:#f0e4c8}
+  .mkt-section{margin-top:14px}
+  .mkt-section:first-child{margin-top:0}
+  .mkt-section-title{
+    display:flex;align-items:center;gap:7px;font-size:10.5px;color:#a0917a;
+    margin:0 2px 8px;letter-spacing:.6px;
+  }
+  .mkt-section-title:after{content:'';flex:1;height:1px;background:linear-gradient(90deg,#ece5d5,transparent)}
 
-  .rk-row{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px dashed var(--line);font-size:12.5px}
-  .rk-row:last-child{border-bottom:none}
-  .rk-no{width:18px;text-align:center;color:var(--faint);font-size:11px;font-variant-numeric:tabular-nums}
-  .rk-row.me{background:#fbfaf4;margin:0 -16px;padding:9px 16px;border-radius:10px}
+  /* ---------- 资产榜 ---------- */
+  .rank-list{background:#fff;border:1px solid var(--line);border-radius:16px;overflow:hidden}
+  .rank-row{
+    display:flex;align-items:center;gap:10px;padding:10px 13px;border-bottom:1px solid #f4f1e8;
+    transition:.15s;
+  }
+  .rank-row:last-child{border-bottom:none}
+  .rank-row.me{background:#fffdf3}
+  .rank-no{
+    width:18px;flex:0 0 auto;font-size:11px;color:#b3ab98;
+    font-variant-numeric:tabular-nums;text-align:center;font-weight:600;
+  }
+  .rank-row:nth-child(1) .rank-no{color:#c1962f}
+  .rank-row:nth-child(2) .rank-no{color:#8d9299}
+  .rank-row:nth-child(3) .rank-no{color:#b08152}
+  .rank-av{width:24px;height:24px;border-radius:8px;flex:0 0 auto;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600}
+  .rank-name{flex:1;min-width:0;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .rank-meta{font-size:10px;color:var(--faint);flex:0 0 auto;margin-right:2px}
+  .rank-val{font-size:13px;font-weight:650;color:#8a6a25;font-variant-numeric:tabular-nums;flex:0 0 auto}
 
-  .town-log{padding:8px 16px 12px;max-height:230px;overflow:auto}
-  .tl-row{display:flex;gap:8px;padding:7px 0;font-size:11.5px;color:#6d7178;border-bottom:1px dashed var(--line)}
-  .tl-row:last-child{border-bottom:none}
-  .tl-row i{font-style:normal;color:var(--faint);flex:0 0 auto;font-variant-numeric:tabular-nums}
+  /* ---------- 小镇动态 ---------- */
+  .log-list{background:#fff;border:1px solid var(--line);border-radius:16px;overflow:hidden;max-height:320px;overflow-y:auto}
+  .log-row{display:flex;gap:9px;padding:9px 13px;border-bottom:1px solid #f6f3ec;font-size:11.5px;line-height:1.55}
+  .log-row:last-child{border-bottom:none}
+  .log-t{flex:0 0 auto;color:#bcb4a2;font-size:10px;font-variant-numeric:tabular-nums;padding-top:1px;width:34px}
+  .log-x{flex:1;min-width:0;color:#5f5646;word-break:break-word}
+  .log-row.bad .log-x{color:#b0563f}
+  .log-row.bad .log-x:before{content:'';display:inline-block;width:5px;height:5px;border-radius:50%;background:#d0714f;margin-right:5px;vertical-align:2px}
+  .log-row.good .log-x:before{content:'';display:inline-block;width:5px;height:5px;border-radius:50%;background:#5aa37c;margin-right:5px;vertical-align:2px}
+  .log-row.bad .log-t{color:#d3a292}
 
+  /* ---------- 汉字图标 ---------- */
   .tg{
     display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;
     width:26px;height:26px;border-radius:8px;font-size:13px;font-weight:600;line-height:1;
     letter-spacing:0;box-shadow:inset 0 -1px 0 rgba(0,0,0,.08);
   }
   .tg.sm{width:22px;height:22px;border-radius:7px;font-size:11.5px}
-  .tg.lg{width:34px;height:34px;border-radius:10px;font-size:16px}
-  .seed-list{display:grid;grid-template-columns:repeat(2,1fr);gap:9px;margin:10px 0 14px}
+  .tg.lg{width:36px;height:36px;border-radius:11px;font-size:15px}
+
+  /* ---------- 选择面板（种植 / 建房） ---------- */
+  .seed-list{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:10px 0 14px}
   .build-group{
-    margin-top:14px;font-size:10.5px;color:#a8977a;letter-spacing:1.4px;
+    margin-top:14px;font-size:10px;color:#a8977a;letter-spacing:1.4px;
     display:flex;align-items:center;gap:8px;
   }
   .build-group:after{content:'';flex:1;height:1px;background:linear-gradient(90deg,#ece5d5,transparent)}
   .seed{
-    display:flex;flex-direction:column;align-items:center;gap:2px;padding:13px 8px;border:1px solid var(--line);
-    background:#fff;border-radius:14px;cursor:pointer;transition:.16s;font-family:inherit;
+    display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:11px 12px;
+    background:#fff;border:1px solid #eae3d4;border-radius:14px;cursor:pointer;
+    font-family:inherit;text-align:left;transition:.16s;
   }
   .seed:hover{background:#fbfaf6;border-color:#e6dfd0;transform:translateY(-1px)}
   .seed:disabled{opacity:.42;cursor:default;transform:none}
-  .seed .sd-ico{font-size:22px;line-height:1.25;font-weight:600;color:#8a6a25}
-  .seed b{font-size:12.5px;font-weight:600}
+  .seed b{font-size:12.5px;font-weight:600;margin-top:3px}
   .seed em{font-style:normal;font-size:10.5px;color:var(--muted)}
   .seed i{font-style:normal;font-size:10.5px;color:#8a6a25;font-weight:600}
-  .form-2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
-  .form-2 label{display:block;font-size:11.5px;color:var(--muted)}
-  .form-2 input{
-    width:100%;margin-top:5px;padding:10px 12px;border:1px solid var(--line);border-radius:11px;
-    font-size:14px;box-sizing:border-box;outline:none;
-  }
-  .form-2 input:focus{border-color:#e2dcd1;background:#fffdf8}
 
-  @media(max-width:430px){
-    .top{gap:8px 10px}
-    .brand h1{font-size:16px}
-    .gold-pill{padding:5px 9px;font-size:11px}
-    .stage{height:300px}
-    .map-head{padding:11px 13px 8px}
-    .map-logo{width:34px;height:34px;border-radius:10px}
-    .map-tag h2{font-size:13px}
-    .map-gold b{font-size:17px}
-    .stage-legend{display:none}
-    .plots{gap:8px}
-    .plot{padding:11px 6px 12px;border-radius:15px}
-    .plot b{font-size:11.5px}
-    .plot .plot-sub{font-size:10px}
+  /* ---------- 弹层通用（小镇面板） ---------- */
+  #sheet h3{font-size:16px;font-weight:650;margin:0 0 5px;letter-spacing:.2px}
+  #sheet .sub{font-size:11.5px;color:var(--muted);margin:0 0 13px;line-height:1.65}
+  .kv{display:flex;align-items:center;justify-content:space-between;padding:9px 0;border-bottom:1px solid #f4f1e8;font-size:12.5px}
+  .kv span{color:var(--muted);flex:0 0 auto}
+  .kv b{font-weight:600;text-align:right}
+  .kv:last-of-type{border-bottom:none}
+  .fl{display:block;font-size:11px;color:var(--muted);margin:12px 0 6px}
+  .fi{
+    width:100%;height:42px;border:1px solid #e6e0d3;border-radius:11px;padding:0 12px;
+    font-size:14px;font-family:inherit;background:#faf9f6;outline:none;color:var(--ink);
   }
-
-  /* 禁言提示条 */
-  .mute-bar{
-    display:block;margin-bottom:11px;padding:11px 14px;border-radius:14px;
-    background:#fff7f0;border:1px solid #ffe0cd;color:#a9603d;font-size:12.5px;line-height:1.7;
+  .fi:focus{background:#fff;border-color:#d8d0bd}
+  .pri{
+    width:100%;height:44px;border:none;border-radius:12px;background:#2f9e78;color:#fff;
+    font-size:14px;font-weight:600;margin-top:13px;cursor:pointer;font-family:inherit;transition:.16s;
   }
-  .mute-bar b{color:#d0563c;font-weight:600;margin-right:5px}
-  .mute-strip{
-    display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;padding:10px 13px;
-    border-radius:13px;background:#fff7f0;border:1px solid #ffe2cf;color:#a9603d;font-size:12.5px;line-height:1.55;
-  }
-  .mute-strip b{color:#d0563c;font-weight:600}
-  .mute-strip .mv{margin-left:auto;font-variant-numeric:tabular-nums;color:#b08b74}
-  .mute-strip .mbtn{
-    margin-left:auto;border:1px solid #f3c9b1;background:#fff;color:#c9593b;font-size:12px;
-    padding:5px 11px;border-radius:9px;cursor:pointer;transition:.18s;white-space:nowrap;
-  }
-  .mute-strip .mbtn:hover{background:#fdeee4}
-  .mute-strip .mbtn.on{background:#fff1e8;border-color:#eebfa4;font-weight:600}
-  .mute-strip .mbtn[disabled]{color:#bcb3a8;border-color:#eee6da;background:#fbf9f5;cursor:default}
-  /* 表情回应条 */
-  .p-reacts{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}
-  .rc{display:inline-flex;align-items:center;gap:4px;border:1px solid #ece7dd;background:#fffdfa;border-radius:20px;
-      padding:3px 9px;font-size:13px;line-height:1.5;cursor:pointer;color:#8d9199;transition:.16s;filter:grayscale(1);opacity:.72}
-  .rc:hover{border-color:#e2d8c9;opacity:1;transform:translateY(-1px)}
-  .rc.has{filter:none;opacity:1;background:#fff;border-color:#e8dfd2}
-  .rc.on{background:#fff3ef;border-color:#f3c9bd;filter:none;opacity:1;box-shadow:0 1px 4px rgba(194,86,58,.12)}
-  .rc i{font-style:normal;font-size:11.5px;font-weight:600;color:#b4674e}
-  .rc.pop{animation:tap .32s ease}
-  .rc.add{filter:none;opacity:.62;font-size:12.5px;color:#8d857b;padding:3px 10px;border-style:dashed;gap:2px}
-  .rc.add:hover{opacity:1;border-color:#e0d5c6;background:#fffdfa}
-  .p-reacts.open .rc{filter:none;opacity:1}
-  @keyframes tap{0%{transform:scale(1)}45%{transform:scale(1.22)}100%{transform:scale(1)}}
-  .p-cmts{margin-top:11px;padding:10px 12px 11px;background:#faf9f5;border-radius:14px}
-  .c{display:flex;gap:7px;font-size:12.5px;line-height:1.65;padding:3px 0;word-break:break-word;align-items:flex-start}
-  .c b{color:#5a6068;font-weight:600;flex:0 0 auto}
-  .c span{color:#5f656d;flex:1}
-  .c .cdel{border:none;background:none;color:#d8d2c7;font-size:13px;cursor:pointer;padding:0 2px;line-height:1;flex:0 0 auto;opacity:0;transition:.2s}
-  .c:hover .cdel{opacity:1}
-  .c-input{display:flex;align-items:center;gap:8px;margin-top:7px}
-  .c-input input{
-    flex:1;border:1px solid #efece5;background:#fff;border-radius:10px;padding:7px 11px;
-    font-size:12.5px;outline:none;transition:.2s;min-width:0;
-  }
-  .c-input input:focus{background:#fff;border-color:#e2dcd1}
-  .c-input button{
-    border:none;background:#f1eee8;color:#7a7f87;font-size:12px;padding:7px 12px;border-radius:10px;cursor:pointer;transition:.2s;flex:0 0 auto;
-  }
-  .c-input button:hover{background:#eae6de;color:#3f444b}
-
-  .empty{display:flex;flex-direction:column;align-items:center;gap:5px;padding:40px 0 26px;color:var(--faint);font-size:12.5px;text-align:center}
-  .empty-ico{width:54px;height:54px;border-radius:18px;background:#fff;border:1px solid var(--line);box-shadow:var(--shadow);display:grid;place-items:center;margin-bottom:8px}
-  .empty b{color:#8d9199;font-size:13.5px;font-weight:500}
+  .pri:hover:not(:disabled){background:#2a8d6b}
+  .pri:disabled{background:#e6e3da;color:#b0aa9d;cursor:default}
+  .grow-bar{height:6px;border-radius:3px;background:#efeade;overflow:hidden;margin:0 0 14px}
+  .grow-bar i{display:block;height:100%;background:linear-gradient(90deg,#9fdcbf,#4cb391);border-radius:3px}
 
   /* ---------- 个人主页 ---------- */
   .prof-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
@@ -744,6 +741,25 @@
     /* 弹层与提示让开底部安全区 */
     .sheet{padding-bottom:calc(20px + env(safe-area-inset-bottom))}
     .toast{bottom:calc(22px + env(safe-area-inset-bottom))}
+
+    /* 小镇：窄屏收紧，别让地图吃掉一屏 */
+    .stage{height:318px}
+    .stage-tip{display:none}
+    .stage-legend{left:8px;bottom:7px;gap:7px;font-size:8.5px;padding:3px 7px}
+    .map-head{padding:12px 13px 6px;gap:9px}
+    .map-logo{width:34px;height:34px}
+    .map-tag h2{font-size:15px}
+    .map-tag p{font-size:9.5px;margin-top:2px}
+    .map-gold b{font-size:18px}
+    .map-foot{padding:8px 13px 12px;gap:8px}
+    .mf-stats{gap:12px}
+    .mf-hunger{max-width:92px}
+    .mf-stat b{font-size:12.5px}
+    .town-tabs button{font-size:11.5px;padding:7px 0}
+    .plot-card{padding:10px 11px;gap:9px}
+    .plot-card .pc-ico{width:33px;height:33px;font-size:13px}
+    .plot-card .pc-main b{font-size:12px}
+    .log-list{max-height:300px}
   }
 
   /* 已打卡：打卡区收成紧凑一行，别再占半屏 */
@@ -946,44 +962,42 @@
         <div class="map-head">
           <img class="map-logo" src="/assets/jzg-mark.png" srcset="/assets/jzg-mark@2x.png 2x" alt="荆紫关" width="38" height="38">
           <div class="map-tag">
-            <h2>荆紫关 · 我的小镇</h2>
-            <p id="mapSub">一脚踏三省 · 丹江边的六块地</p>
+            <h2>荆紫关 · 小镇</h2>
+            <p id="mapSub">一脚踏三省 · 丹江边的沙盘</p>
           </div>
           <div class="map-gold"><b id="townGold">0</b><em>金币</em></div>
         </div>
 
         <div class="stage" id="townStage">
           <canvas id="townCanvas"></canvas>
+          <div class="stage-hud" id="stageHud"></div>
           <div class="stage-tip" id="stageHint">拖动转视角 · 点地块经营</div>
           <div class="stage-legend">
-            <span><i class="d d-empty"></i>空地</span>
+            <span><i class="d d-free"></i>荒地</span>
+            <span><i class="d d-mine"></i>已开垦</span>
             <span><i class="d d-grow"></i>生长</span>
             <span><i class="d d-ready"></i>可收</span>
-            <span><i class="d d-built"></i>建筑</span>
           </div>
           <div class="stage-mask" id="stageLoading">小镇开张中…</div>
         </div>
 
         <div class="map-foot">
-          <span class="mf-hint" id="townTips">打卡、发帖、被赞都能赚金币</span>
+          <div class="mf-stats" id="townStats"></div>
           <button class="tw-move" id="twMove">转金币</button>
         </div>
       </div>
 
-      <div class="sec-head" id="plotsHead"><h2>我的土地</h2><span class="hint">点地块开始经营</span></div>
-      <div class="plots hidden" id="plots"></div>
+      <div class="town-tabs" id="townTabs">
+        <button data-tab="mine" class="on">我的地</button>
+        <button data-tab="market">集市</button>
+        <button data-tab="rank">资产</button>
+        <button data-tab="log">动态</button>
+      </div>
 
-      <div class="sec-head"><h2>背包</h2><span class="hint">卖系统八折，挂集市能卖更高</span></div>
-      <div class="bag" id="bag"></div>
-
-      <div class="sec-head"><h2>集市</h2><span class="hint" id="mktHint">玩家之间的买卖</span></div>
-      <div class="card mkt" id="market"></div>
-
-      <div class="sec-head"><h2>资产榜</h2><span class="hint">现金 + 库存 + 店铺</span></div>
-      <div class="card" id="townRank"></div>
-
-      <div class="sec-head"><h2>小镇动态</h2><span class="hint">最近发生的事</span></div>
-      <div class="card town-log" id="townLog"></div>
+      <div class="town-pane" id="pane-mine"></div>
+      <div class="town-pane hidden" id="pane-market"></div>
+      <div class="town-pane hidden" id="pane-rank"></div>
+      <div class="town-pane hidden" id="pane-log"></div>
     </section>
 
     <section id="view-profile" class="hidden">
@@ -1820,6 +1834,13 @@
     return '<span class="tg' + (size ? ' ' + size : '') + '" style="background:' + t[1] + ';color:' + t[2] + '">' + t[0] + '</span>';
   }
 
+  /* ---------------- 小镇 ---------------- */
+  var townTab = 'mine';
+  var use3D = false;
+  var stageTipOff = false;
+  var d3Retry = 0;
+  var townSig = '';
+
   function fmtSpan(ms) {
     if (ms <= 0) return '已成熟';
     var s = Math.ceil(ms / 1000);
@@ -1830,151 +1851,630 @@
     return h + ' 小时' + (m % 60 ? ' ' + (m % 60) + ' 分' : '');
   }
 
+  function townMe() { return state && state.me ? state.me.id : ''; }
+  function townW() { return (townData && townData.cfg && townData.cfg.w) || 15; }
+
+  function plotAt(x, y) {
+    if (!townData || !townData.plots) return null;
+    return townData.plots[y * townW() + x] || null;
+  }
+
   function loadTown() {
     return api('/api/town').then(function (d) {
-      townData = d;
-      renderTown(d);
+      if (d && d.ok) renderTown(d);
+    }).catch(function () {});
+  }
+
+  function townAct(path, body, cb) {
+    return api(path, body || {}).then(function (d) {
+      if (d && d.town) renderTown(d.town);
+      if (d && d.state) applyState(d.state);
+      if (d && d.msg) toast(d.msg);
+      if (cb) cb(d);
     }).catch(function (e) {
-      if (e.status === 401) return;
-      toast(e.message);
+      toast(e.message || '操作失败');
     });
   }
 
-  // 所有小镇操作都回传最新的 town + state，直接整块重绘
-  function townAct(path, body, method) {
-    return api(path, body || {}, method).then(function (d) {
-      if (d.town) { townData = d.town; renderTown(d.town); }
-      if (d.state) {
-        applyState(d.state);
-        renderGold(state.me.gold);
-        renderMuteBar();
-      }
-      if (d.msg) toast(d.msg);
-      else if (d.gain) toast('+' + d.gain + ' 金币');
-      return d;
-    }).catch(function (e) {
-      if (e.status !== 401) toast(e.message);
-    });
+  /* ---------------- 地图头部与资产条 ---------------- */
+  function hungerWord(h) {
+    if (h >= 85) return '吃饱喝足';
+    if (h >= 60) return '还不饿';
+    if (h >= 40) return '有点饿';
+    if (h >= 20) return '肚子叫了';
+    return '快撑不住';
   }
 
-  function renderTown(d) {
-    if (!d) return;
-    renderGold(d.gold);
+  function renderTownHead(d) {
+    var s = d.stats || {};
     var sub = $('mapSub');
     if (sub) {
-      var opened = (d.plots || []).filter(function (p) { return p.kind; }).length;
-      sub.textContent = '一脚踏三省 · ' + opened + '/' + (d.plots || []).length + ' 块地已开垦';
+      var open = 0;
+      (d.plots || []).forEach(function (p) { if (p.owner) open++; });
+      sub.textContent = '一脚踏三省 · ' + open + ' 块已开垦 · 每天吃 1 份粮';
     }
-    if (!ensure3D(d)) renderPlots(d);
-    renderBag(d);
-    renderMarket(d);
-    renderTownRank(d);
-    renderTownLog(d);
+    var box = $('townStats');
+    if (!box) return;
+    var h = Math.max(0, Math.min(100, s.hunger || 0));
+    var cls = h < 25 ? ' crit' : (h < 50 ? ' low' : '');
+    box.innerHTML =
+      '<div class="mf-stat"><b>' + (s.plots || 0) + '/' + (s.limit || 8) + '</b><em>地块</em></div>'
+      + '<div class="mf-stat"><b>' + (s.food || 0) + '</b><em>存粮</em></div>'
+      + '<div class="mf-hunger' + cls + '"><div class="mh-bar"><i style="width:' + h + '%"></i></div>'
+      + '<em>' + (h < 55 ? hungerWord(h) + ' ' : '饱食 ') + Math.round(h) + '</em></div>'
+      + (s.daily ? '<div class="mf-stat"><b>+' + s.daily + '</b><em>日入</em></div>' : '');
+  }
+
+  /* ---------------- 我的地 ---------------- */
+  function plotCardHTML(p) {
+    var icon, bg, title, sub, go, ready = false, bar = '';
+    var pos = '(' + (p.x + 1) + ',' + (p.y + 1) + ')';
+
+    if (p.kind === 'shop') {
+      var t = TOWNTAG[p.shop] || TOWNTAG.home;
+      icon = t[0]; bg = t[1];
+      title = p.name + (p.pending ? ' · 待收 ' + p.pending : '');
+      sub = pos + ' · 日入 ' + p.daily + (p.pending ? ' · 攒着 ' + p.pending + ' 金币' : '');
+      go = p.pending ? '收账' : '看看';
+      ready = !!p.pending;
+    } else if (p.crop) {
+      var tc = TOWNTAG[p.crop] || ['田', '#b9ab8c', '#fff'];
+      icon = tc[0]; bg = tc[1];
+      ready = !!p.ready;
+      title = p.name + (ready ? ' · 可以收了' : ' · 还差 ' + fmtSpan(p.left));
+      sub = pos + ' · 卖掉值 ' + p.sell;
+      go = ready ? '收菜' : '看进度';
+      if (!ready && p.grow) {
+        var pc = Math.max(4, Math.min(100, Math.round((1 - p.left / p.grow) * 100)));
+        bar = '<div class="pc-bar"><i style="width:' + pc + '%"></i></div>';
+      }
+    } else {
+      icon = '田'; bg = '#b9ab8c';
+      title = '空地';
+      sub = pos + ' · 还没种东西';
+      go = '去种';
+    }
+    return '<div class="plot-card' + (ready ? ' ready' : '') + '" data-x="' + p.x + '" data-y="' + p.y + '">'
+      + '<div class="pc-ico" style="background:' + bg + '">' + icon + '</div>'
+      + '<div class="pc-main"><b>' + esc(title) + '</b><span class="pc-sub">' + esc(sub) + '</span>' + bar + '</div>'
+      + '<span class="pc-go">' + go + '</span></div>';
+  }
+
+  function bagHTML(d) {
+    var keys = Object.keys(d.bag || {}).filter(function (k) { return (d.bag[k] || 0) > 0; });
+    if (!keys.length) {
+      return '<div class="pane-empty"><b>粮仓是空的</b>在图上买块地，种点萝卜，明天就有得吃了</div>';
+    }
+    return '<div class="bag">' + keys.map(function (k) {
+      var c = (d.cfg.crops || {})[k] || { name: k, sell: 0 };
+      var n = d.bag[k];
+      var base = Math.round(c.sell * (d.cfg.sellRate || 0.8));
+      var full = (d.stats.hunger || 0) >= 100;
+      return '<div class="bag-item">'
+        + '<div class="bi-top">' + tagHTML(k) + '<b>' + esc(c.name) + '</b><em>×' + n + '</em></div>'
+        + '<div class="bag-ops">'
+        + '<button data-eat="' + k + '"' + (full ? ' disabled' : '') + '>吃掉</button>'
+        + '<button data-sell="' + k + '">卖 ' + base + '</button>'
+        + '<button class="pri" data-list="' + k + '">挂单</button>'
+        + '</div></div>';
+    }).join('') + '</div>';
+  }
+
+  function renderMinePane(d) {
+    var pane = $('pane-mine');
+    if (!pane) return;
+    var s = d.stats || {};
+    var mine = (d.plots || []).filter(function (p) { return p.owner === townMe(); });
+
+    var html = '<div class="pane-head"><h3>我的地</h3><span class="ph-hint">'
+      + (s.plots || 0) + '/' + (s.limit || 8) + ' 块 · 点图上的空地就能买</span></div>';
+
+    if (!mine.length) {
+      html += '<div class="pane-empty"><b>还没有一寸地</b>第一块免费，在地图上点一块草地试试</div>';
+    } else {
+      mine.sort(function (a, b) { return (a.y - b.y) || (a.x - b.x); });
+      html += '<div class="plot-list">' + mine.map(plotCardHTML).join('') + '</div>';
+    }
+
+    html += '<div class="pane-head" style="margin-top:16px"><h3>粮仓</h3>'
+      + '<span class="ph-hint">每天自动吃 1 份 · 断粮 3 天会饿死</span></div>' + bagHTML(d);
+
+    pane.innerHTML = html;
+
+    pane.querySelectorAll('.plot-card').forEach(function (el) {
+      el.addEventListener('click', function () {
+        var p = plotAt(Number(el.getAttribute('data-x')), Number(el.getAttribute('data-y')));
+        if (p) openPlotPanel(p);
+      });
+    });
+    pane.querySelectorAll('[data-eat]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        townAct('/api/food/eat', { crop: b.getAttribute('data-eat') });
+      });
+    });
+    pane.querySelectorAll('[data-sell]').forEach(function (b) {
+      b.addEventListener('click', function () { openSellForm(b.getAttribute('data-sell')); });
+    });
+    pane.querySelectorAll('[data-list]').forEach(function (b) {
+      b.addEventListener('click', function () { openMarketForm(b.getAttribute('data-list')); });
+    });
+  }
+
+  /* ---------------- 集市 ---------------- */
+  function marketCardHTML(m) {
+    var c = (townData.cfg.crops || {})[m.crop] || {};
+    return '<div class="mkt-card' + (m.mine ? ' mine' : '') + '">'
+      + tagHTML(m.crop)
+      + '<div class="mkt-main"><b>' + esc(m.name) + ' ×' + m.qty + '</b>'
+      + '<span>' + esc(m.seller) + ' · ' + timeHM(m.at) + '</span></div>'
+      + '<div class="mkt-price"><b>' + m.price + '</b><em>单价</em></div>'
+      + '<div class="mkt-act">'
+      + (m.mine
+        ? '<button class="mkt-buy ghost" data-cancel="' + m.id + '">撤单</button>'
+        : '<button class="mkt-buy" data-buy="' + m.id + '" data-qty="' + m.qty + '" data-price="' + m.price + '">买</button>')
+      + '</div></div>';
+  }
+
+  function renderMarketPane(d) {
+    var pane = $('pane-market');
+    if (!pane) return;
+    var all = d.market || [];
+    var mine = all.filter(function (m) { return m.mine; });
+    var other = all.filter(function (m) { return !m.mine; });
+
+    var html = '<div class="pane-head"><h3>集市</h3><span class="ph-hint">'
+      + all.length + ' 单在售 · 成交抽 5%</span></div>';
+
+    if (!all.length) {
+      html += '<div class="pane-empty"><b>集市还空着</b>把粮仓里的东西挂出来，街坊会来买</div>';
+    } else {
+      if (mine.length) {
+        html += '<div class="mkt-section"><div class="mkt-section-title">我挂的 ' + mine.length + ' 单</div>'
+          + '<div class="mkt-list">' + mine.map(marketCardHTML).join('') + '</div></div>';
+      }
+      if (other.length) {
+        html += '<div class="mkt-section"><div class="mkt-section-title">街坊在卖</div>'
+          + '<div class="mkt-list">' + other.map(marketCardHTML).join('') + '</div></div>';
+      }
+    }
+    pane.innerHTML = html;
+
+    pane.querySelectorAll('[data-buy]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        openBuyOrder(b.getAttribute('data-buy'));
+      });
+    });
+    pane.querySelectorAll('[data-cancel]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-cancel');
+        api('/api/town/market/' + id, null, 'DELETE').then(function (r) {
+          if (r.town) renderTown(r.town);
+          toast('已撤单');
+        }).catch(function (e) { toast(e.message); });
+      });
+    });
+  }
+
+  /* ---------------- 资产榜 ---------------- */
+  function renderRankPane(d) {
+    var pane = $('pane-rank');
+    if (!pane) return;
+    var rank = d.rank || [];
+    var me = townMe();
+    var html = '<div class="pane-head"><h3>资产榜</h3><span class="ph-hint">现金 + 存粮 + 地产</span></div>';
+    if (!rank.length) {
+      html += '<div class="pane-empty">还没有人开张</div>';
+    } else {
+      html = '<div class="pane-head"><h3>资产榜</h3><span class="ph-hint">现金 + 存粮 + 地产</span></div>'
+        + '<div class="rank-list">' + rank.map(function (r, i) {
+          var nm = String(r.name || '?');
+          return '<div class="rank-row' + (r.id === me ? ' me' : '') + '">'
+            + '<span class="rank-no">' + (i + 1) + '</span>'
+            + '<span class="rank-av" style="background:' + (r.fg || '#ddd') + ';color:#fff">' + esc(nm.slice(0, 1)) + '</span>'
+            + '<span class="rank-name">' + esc(nm) + '</span>'
+            + '<span class="rank-meta">' + (r.plots || 0) + ' 块</span>'
+            + '<span class="rank-val">' + fmtGold(r.asset) + '</span></div>';
+        }).join('') + '</div>';
+    }
+    pane.innerHTML = html;
+  }
+
+  /* ---------------- 动态 ---------------- */
+  function logClass(t) {
+    if (/饿死|断粮|散尽/.test(t)) return ' bad';
+    if (/进账|买下|卖了|\+\d|赚|开张|落成/.test(t)) return ' good';
+    return '';
+  }
+
+  function renderLogPane(d) {
+    var pane = $('pane-log');
+    if (!pane) return;
+    var old = pane.querySelector('.log-list');
+    var top = old ? old.scrollTop : 0;
+
+    var list = d.log || [];
+    var html = '<div class="pane-head"><h3>小镇动态</h3><span class="ph-hint">最近 ' + list.length + ' 条</span></div>';
+    if (!list.length) {
+      html += '<div class="pane-empty">风平浪静</div>';
+    } else {
+      html += '<div class="log-list">' + list.map(function (l) {
+        return '<div class="log-row' + logClass(l.text) + '">'
+          + '<span class="log-t">' + timeHM(l.at) + '</span>'
+          + '<span class="log-x">' + esc(l.text) + '</span></div>';
+      }).join('') + '</div>';
+    }
+    pane.innerHTML = html;
+    var nl = pane.querySelector('.log-list');
+    if (nl && top) nl.scrollTop = top;
+  }
+
+  function timeHM(ts) {
+    var d = new Date(ts + 8 * 3600000);
+    var h = d.getUTCHours();
+    var m = d.getUTCMinutes();
+    return (h < 10 ? '0' : '') + h + ':' + (m < 10 ? '0' : '') + m;
+  }
+
+  /* ---------------- 总渲染 ---------------- */
+  function renderTown(d) {
+    if (!d) return;
+    townData = d;
+    renderGold(d.gold);
+    renderTownHead(d);
+    ensure3D(d);
+    renderMinePane(d);
+    renderMarketPane(d);
+    renderRankPane(d);
+    renderLogPane(d);
     if (view === 'town') startTownTick();
   }
 
-  /* ---------- 3D 小镇 ---------- */
-  var use3D = false;
-  var stageTipOff = false;
+  function townSignature(d) {
+    var parts = [];
+    (d.plots || []).forEach(function (p) {
+      if (!p.owner) return;
+      parts.push(p.x + ',' + p.y + ',' + p.owner + ',' + (p.kind || '') + ',' + (p.shop || p.crop || '') + ',' + (p.ready ? 1 : 0));
+    });
+    return parts.join('|');
+  }
 
+  /* ---------------- 3D ---------------- */
   function hideStageTip() {
-    if (stageTipOff) return;
-    stageTipOff = true;
     var t = $('stageHint');
     if (t) t.classList.add('off');
+    stageTipOff = true;
   }
 
-  function stageText(i) {
-    if (i < 0) return '拖动转视角 · 点地块经营';
-    var p = townData && townData.plots ? townData.plots[i] : null;
-    if (!p) return '';
-    if (!p.kind) return '第 ' + (i + 1) + ' 块 · 荒地 · ' + (p.price ? p.price + ' 金币开垦' : '可直接开垦');
-    if (p.kind === 'shop') return p.name + ' · 今日待收 ' + (p.pending || 0) + ' 金币';
-    if (!p.crop) return '第 ' + (i + 1) + ' 块 · 已松土 · 点一下种东西';
-    if (p.ready || Date.now() >= p.readyAt) return p.name + ' 熟了 · 点一下收';
-    return p.name + ' · 还要 ' + fmtSpan(p.readyAt - Date.now());
-  }
-
-  var d3Retry = 0;
   function fallback2D() {
-    // 没有 WebGL / three 加载失败：收起画布，退回格子视图
-    var card = $('mapCard'); if (card) card.classList.add('no3d');
-    var head = $('plotsHead'); if (head) head.classList.remove('hidden');
-    $('plots').classList.remove('hidden');
+    var card = $('mapCard');
+    if (card) card.classList.add('no3d');
+    var mask = $('stageLoading');
+    if (mask) mask.classList.add('off');
+  }
+
+  function stageText(hit) {
+    if (!hit) return '拖动转视角 · 点地块经营';
+    var p = plotAt(hit.x, hit.y);
+    if (!p) return '';
+    var pos = '(' + (hit.x + 1) + ',' + (hit.y + 1) + ')';
+    if (!p.owner) return pos + ' 荒地 · ' + p.price + ' 金币';
+    if (p.kind === 'shop') return pos + ' ' + p.name + ' · ' + p.ownerName;
+    if (p.crop) return pos + ' ' + p.name + ' · ' + p.ownerName + (p.ready ? ' · 可收' : '');
+    return pos + ' 空地 · ' + p.ownerName;
   }
 
   function ensure3D(d) {
     if (!window.Town3D) {
-      // three.min.js 是 defer 的，可能还没到；先给格子视图，稍后自动切回来
       fallback2D();
       if (d3Retry < 6) {
         d3Retry++;
-        setTimeout(function () { if (view === 'town' && townData) renderTown(townData); }, 700 * d3Retry);
+        setTimeout(function () { if (view === 'town' && townData) ensure3D(townData); }, 700 * d3Retry);
       }
       return false;
     }
-    if (!window.Town3D.available) { fallback2D(); return false; }
+    if (!Town3D.available) { fallback2D(); return false; }
+
     if (!use3D) {
       var ok = false;
       try {
-        ok = window.Town3D.init({
+        ok = Town3D.init({
           canvas: $('townCanvas'),
           container: $('townStage'),
-          onPick: function (i) { hideStageTip(); plotClick(i); },
-          onHover: function (i) {
-            var t = $('stageHint');
-            if (t && !stageTipOff) t.textContent = stageText(i);
+          onPick: function (hit) { hideStageTip(); plotClick(hit); },
+          onHover: function (hit) {
+            var hud = $('stageHud');
+            if (!hud) return;
+            if (!hit) { hud.classList.remove('on'); return; }
+            var p = plotAt(hit.x, hit.y);
+            if (!p) { hud.classList.remove('on'); return; }
+            hud.innerHTML = '<b>' + esc(stageText(hit)) + '</b>';
+            hud.classList.add('on');
           }
         });
       } catch (e) { ok = false; }
       if (!ok) { fallback2D(); return false; }
       use3D = true;
-      var card = $('mapCard'); if (card) card.classList.remove('no3d');
-      var head = $('plotsHead'); if (head) head.classList.add('hidden');
-      $('plots').classList.add('hidden');
-      var mask = $('stageLoading'); if (mask) mask.classList.add('off');
-      setTimeout(hideStageTip, 5200);
+      var mask = $('stageLoading');
+      if (mask) mask.classList.add('off');
+      setTimeout(hideStageTip, 5600);
       window.addEventListener('resize', function () {
-        if (use3D && window.Town3D) window.Town3D.resize();
+        if (use3D && window.Town3D) Town3D.resize();
       });
     }
-    try {
-      window.Town3D.setPlots(d.plots, state && state.me ? state.me.id : '');
-      window.Town3D.resize();
-      window.Town3D.setActive(true);
-    } catch (e) { return false; }
+
+    var sig = townSignature(d);
+    if (sig !== townSig) {
+      townSig = sig;
+      Town3D.setWorld(d);
+    }
+    Town3D.setActive(view === 'town');
     return true;
   }
 
-  function renderPlots(d) {
-    var box = $('plots');
-    if (!box) return;
-    box.innerHTML = (d.plots || []).map(function (p) {
-      if (!p.kind) {
-        return '<div class="plot empty" data-plot="' + p.i + '">'
-          + '<span class="plot-ico plus">＋</span><b>未开垦</b>'
-          + '<span class="plot-sub">' + (p.price ? p.price + ' 金币' : '免费') + '</span></div>';
-      }
-      if (p.kind === 'shop') {
-        return '<div class="plot shop" data-plot="' + p.i + '">'
-          + tagHTML(p.shop, 'lg') + '<b>' + p.name + '</b>'
-          + '<span class="plot-sub">' + (p.pending ? '待收 ' + p.pending : '日入 ' + p.daily) + '</span></div>';
-      }
-      if (p.empty) {
-        return '<div class="plot" data-plot="' + p.i + '">'
-          + '<span class="plot-ico plus">＋</span><b>空地</b><span class="plot-sub">种点什么</span></div>';
-      }
-      var pct = p.grow ? Math.min(100, Math.round((1 - p.left / p.grow) * 100)) : 100;
-      return '<div class="plot' + (p.ready ? ' ready' : '') + '" data-plot="' + p.i + '">'
-        + tagHTML(p.crop, 'lg') + '<b>' + p.name + '</b>'
-        + '<span class="plot-sub">' + (p.ready ? '可以收了' : fmtSpan(p.left)) + '</span>'
-        + (p.ready ? '' : '<div class="plot-bar"><i style="width:' + pct + '%"></i></div>')
-        + '</div>';
-    }).join('');
+  function plotClick(hit) {
+    var p = plotAt(hit.x, hit.y);
+    if (!p) return;
+    if (!p.owner) return openBuyPanel(p);
+    if (p.owner === townMe()) return openPlotPanel(p);
+    return openOtherPanel(p);
   }
 
-  // 每秒只推进进度条，不重建 DOM
-  var townTickN = 0;
+  /* ---------------- 买地 ---------------- */
+  function openBuyPanel(p) {
+    var s = townData.stats || {};
+    var free = (s.plots || 0) === 0;
+    var price = free ? 0 : p.price;
+    var left = (s.limit || 8) - (s.plots || 0);
+    var tname = p.terrain === 'hill' ? '坡地' : '草地';
+
+    var html = '<h3>(' + (p.x + 1) + ',' + (p.y + 1) + ') · ' + tname + '</h3>'
+      + '<p class="sub">' + (free ? '第一块地不要钱' : '离镇中心越近越贵，越远越便宜') + '</p>'
+      + '<div class="kv"><span>地价</span><b>' + (price ? price + ' 金币' : '免费') + '</b></div>'
+      + '<div class="kv"><span>你还有</span><b>' + fmtGold(townData.gold) + ' 金币</b></div>'
+      + '<div class="kv"><span>地块额度</span><b>' + (s.plots || 0) + '/' + (s.limit || 8) + '</b></div>'
+      + (left <= 0 ? '<p class="sub" style="color:#b0563f">地已经满了，先退一块再买</p>' : '')
+      + '<button class="pri" id="doBuy"' + (left <= 0 || townData.gold < price ? ' disabled' : '') + '>'
+      + (price ? '买下，花 ' + price : '收下这块地') + '</button>'
+      + '<button class="ghost" data-close>再想想</button>';
+
+    openModal(html);
+    var btn = $('doBuy');
+    if (btn) btn.addEventListener('click', function () {
+      closeModal();
+      townAct('/api/world/buy', { x: p.x, y: p.y });
+    });
+  }
+
+  /* ---------------- 经营自己的地 ---------------- */
+  function openPlotPanel(p) {
+    if (p.kind === 'shop') return openShopPanel(p);
+    if (p.crop) return openCropPanel(p);
+    return openPlantPanel(p);
+  }
+
+  function openPlantPanel(p) {
+    var crops = townData.cfg.crops || {};
+    var gold = townData.gold || 0;
+    var html = '<h3>种点什么</h3><p class="sub">(' + (p.x + 1) + ',' + (p.y + 1) + ') · '
+      + '种子先花钱，收成能卖也能吃</p><div class="seed-list">';
+
+    Object.keys(crops).forEach(function (k) {
+      var c = crops[k];
+      html += '<button class="seed" data-crop="' + k + '"' + (gold < c.seed ? ' disabled' : '') + '>'
+        + tagHTML(k, 'lg')
+        + '<b>' + c.name + '</b>'
+        + '<em>种子 ' + c.seed + ' 金币</em>'
+        + '<i>' + fmtSpan(c.grow) + ' · 卖 ' + c.sell + '</i></button>';
+    });
+    html += '</div><button class="ghost" id="toBuild">不种了，在这儿盖房子</button>'
+      + '<button class="ghost" data-close>取消</button>';
+    openModal(html);
+
+    sheet.querySelectorAll('[data-crop]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        closeModal();
+        townAct('/api/world/plant', { x: p.x, y: p.y, crop: b.getAttribute('data-crop') });
+      });
+    });
+    var tb = $('toBuild');
+    if (tb) tb.addEventListener('click', function () { openBuildPanel(p); });
+  }
+
+  function openCropPanel(p) {
+    var c = (townData.cfg.crops || {})[p.crop] || {};
+    var ready = !!p.ready;
+    var pc = ready ? 100 : Math.max(1, Math.round((1 - p.left / p.grow) * 100));
+
+    var html = '<h3>' + (c.name || p.name) + '</h3>'
+      + '<p class="sub">(' + (p.x + 1) + ',' + (p.y + 1) + ') · '
+      + (ready ? '熟了，可以收了' : '还差 ' + fmtSpan(p.left)) + '</p>'
+      + '<div class="grow-bar"><i style="width:' + pc + '%"></i></div>'
+      + '<div class="kv"><span>卖给别人</span><b>' + (c.sell || p.sell) + ' 金币</b></div>'
+      + '<div class="kv"><span>吃掉能回</span><b>' + (c.food || 30) + ' 饱食度</b></div>';
+
+    if (ready) html += '<button class="pri" id="doHarvest">收菜</button>';
+    if (!ready) html += '<button class="ghost" data-close>知道了</button>';
+    if (ready) html += '<button class="ghost" id="doDrop">把这块地退了</button>';
+
+    openModal(html);
+
+    var h = $('doHarvest');
+    if (h) h.addEventListener('click', function () {
+      closeModal();
+      townAct('/api/world/harvest', { x: p.x, y: p.y });
+    });
+    var d = $('doDrop');
+    if (d) d.addEventListener('click', function () {
+      closeModal();
+      townAct('/api/world/demolish', { x: p.x, y: p.y });
+    });
+  }
+
+  function openShopPanel(p) {
+    var s = (townData.cfg.shops || {})[p.shop] || {};
+    var html = '<h3>' + esc(p.name) + '</h3>'
+      + '<p class="sub">(' + (p.x + 1) + ',' + (p.y + 1) + ') · 每天进账 ' + (p.daily || s.daily || 0)
+      + ' 金币，最多攒 3 天</p>'
+      + '<div class="kv"><span>待收</span><b>' + (p.pending || 0) + ' 金币</b></div>';
+
+    if (p.pending) html += '<button class="pri" id="doCollect">收下 ' + p.pending + ' 金币</button>';
+    else html += '<p class="sub">还没进账，过一天再来</p>';
+    html += '<button class="ghost" id="doDemolish">把房子拆了（退三成）</button>'
+      + '<button class="ghost" data-close>关闭</button>';
+
+    openModal(html);
+    var c = $('doCollect');
+    if (c) c.addEventListener('click', function () {
+      closeModal();
+      townAct('/api/world/collect', { x: p.x, y: p.y });
+    });
+    var d = $('doDemolish');
+    if (d) d.addEventListener('click', function () {
+      closeModal();
+      townAct('/api/world/demolish', { x: p.x, y: p.y });
+    });
+  }
+
+  function openBuildPanel(p) {
+    var shops = townData.cfg.shops || {};
+    var gold = townData.gold || 0;
+    var groups = [
+      { key: 'house', title: '住人的', list: ['home', 'yard'] },
+      { key: 'shop', title: '做买卖的', list: ['grocery', 'flower', 'cafe'] }
+    ];
+    var html = '<h3>在这块地上建房</h3><p class="sub">(' + (p.x + 1) + ',' + (p.y + 1) + ') · 房子每天自动进账</p>';
+
+    groups.forEach(function (g) {
+      html += '<div class="build-group">' + g.title + '</div><div class="seed-list">';
+      g.list.forEach(function (k) {
+        var s = shops[k];
+        if (!s) return;
+        html += '<button class="seed" data-shop="' + k + '"' + (gold < s.cost ? ' disabled' : '') + '>'
+          + tagHTML(k, 'lg')
+          + '<b>' + s.name + '</b><em>' + s.cost + ' 金币</em><i>日入 ' + s.daily + '</i></button>';
+      });
+      html += '</div>';
+    });
+    html += '<button class="ghost" data-close>再想想</button>';
+    openModal(html);
+
+    sheet.querySelectorAll('[data-shop]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        closeModal();
+        townAct('/api/world/build', { x: p.x, y: p.y, shop: b.getAttribute('data-shop') });
+      });
+    });
+  }
+
+  function openOtherPanel(p) {
+    var html = '<h3>' + esc(p.ownerName) + ' 的地</h3>'
+      + '<p class="sub">(' + (p.x + 1) + ',' + (p.y + 1) + ')</p>';
+
+    if (p.kind === 'shop') {
+      html += '<div class="kv"><span>房子</span><b>' + esc(p.name) + '</b></div>'
+        + '<div class="kv"><span>日入</span><b>' + p.daily + ' 金币</b></div>';
+    } else if (p.crop) {
+      html += '<div class="kv"><span>种着</span><b>' + esc(p.name) + '</b></div>'
+        + '<div class="kv"><span>状态</span><b>' + (p.ready ? '可以收了' : '还差 ' + fmtSpan(p.left)) + '</b></div>';
+    } else {
+      html += '<p class="sub">这块地空着，可能主人还没想好种什么</p>';
+    }
+    html += '<button class="ghost" data-close>关上</button>';
+    openModal(html);
+  }
+
+  /* ---------------- 卖粮 / 挂单 ---------------- */
+  function openSellForm(k) {
+    var c = (townData.cfg.crops || {})[k] || {};
+    var have = (townData.bag || {})[k] || 0;
+    var unit = Math.round((c.sell || 0) * (townData.cfg.sellRate || 0.8));
+    var html = '<h3>卖 ' + c.name + ' 给系统</h3>'
+      + '<p class="sub">一次全卖，单价 ' + unit + ' 金币（市价的八折）</p>'
+      + '<div class="kv"><span>数量</span><b>×' + have + '</b></div>'
+      + '<div class="kv"><span>能换</span><b>' + unit * have + ' 金币</b></div>'
+      + '<button class="pri" id="doSell">卖掉</button><button class="ghost" data-close>取消</button>';
+    openModal(html);
+    $('doSell').addEventListener('click', function () {
+      closeModal();
+      townAct('/api/town/bag/sell', { crop: k, qty: have });
+    });
+  }
+
+  function openMarketForm(k) {
+    var c = (townData.cfg.crops || {})[k] || {};
+    var have = (townData.bag || {})[k] || 0;
+    var suggest = Math.max(1, Math.round((c.sell || 10) * 1.15));
+    var html = '<h3>挂 ' + c.name + ' 到集市</h3>'
+      + '<p class="sub">成交抽 5% 手续费，卖不出去可以随时撤</p>'
+      + '<label class="fl">数量（最多 ' + have + '）</label>'
+      + '<input class="fi" id="mq" type="number" min="1" max="' + have + '" value="1">'
+      + '<label class="fl">单价（系统收 ' + Math.round((c.sell || 0) * 0.8) + '，建议 ' + suggest + '）</label>'
+      + '<input class="fi" id="mp" type="number" min="1" max="99999" value="' + suggest + '">'
+      + '<button class="pri" id="doList">挂上去</button><button class="ghost" data-close>取消</button>';
+    openModal(html);
+    $('doList').addEventListener('click', function () {
+      var qty = Math.floor(Number($('mq').value) || 1);
+      var price = Math.floor(Number($('mp').value) || 0);
+      closeModal();
+      townAct('/api/town/market', { crop: k, qty: qty, price: price });
+    });
+  }
+
+  function openBuyOrder(id) {
+    var m = (townData.market || []).filter(function (x) { return x.id === id; })[0];
+    if (!m) return;
+    var html = '<h3>买 ' + m.name + '</h3>'
+      + '<p class="sub">' + esc(m.seller) + ' 的货，单价 ' + m.price + ' 金币</p>'
+      + '<label class="fl">买几个（最多 ' + m.qty + '）</label>'
+      + '<input class="fi" id="bq" type="number" min="1" max="' + m.qty + '" value="1">'
+      + '<p class="sub" id="costLine">合计 1 × ' + m.price + ' = ' + m.price + ' 金币</p>'
+      + '<button class="pri" id="doBuyOrder">买下</button><button class="ghost" data-close>取消</button>';
+    openModal(html);
+
+    var q = $('bq');
+    function upd() {
+      var n = Math.max(1, Math.min(m.qty, Math.floor(Number(q.value) || 1)));
+      $('costLine').textContent = '合计 ' + n + ' × ' + m.price + ' = ' + (n * m.price) + ' 金币';
+    }
+    q.addEventListener('input', upd);
+    $('doBuyOrder').addEventListener('click', function () {
+      var n = Math.max(1, Math.min(m.qty, Math.floor(Number(q.value) || 1)));
+      closeModal();
+      townAct('/api/town/market/' + m.id + '/buy', { qty: n });
+    });
+  }
+
+  function openTransfer() {
+    var us = (state.users || []).filter(function (u) { return u.id !== townMe(); });
+    var html = '<h3>转金币给街坊</h3><p class="sub">每天最多转出 5000</p>'
+      + '<label class="fl">给谁</label><select class="fi" id="tfTo">'
+      + us.map(function (u) { return '<option value="' + u.id + '">' + esc(u.name) + '</option>'; }).join('')
+      + '</select><label class="fl">多少金币</label>'
+      + '<input class="fi" id="tfAmt" type="number" min="1" placeholder="0">'
+      + '<button class="pri" id="doTf">转过去</button><button class="ghost" data-close>取消</button>';
+    openModal(html);
+    $('doTf').addEventListener('click', function () {
+      var to = $('tfTo').value;
+      var amount = Math.floor(Number($('tfAmt').value) || 0);
+      if (!amount) return toast('填个金额');
+      closeModal();
+      townAct('/api/town/transfer', { to: to, amount: amount });
+    });
+  }
+
+  /* ---------------- 分页切换 ---------------- */
+  function switchTownTab(tab) {
+    townTab = tab;
+    Array.prototype.forEach.call($('townTabs').children, function (b) {
+      b.classList.toggle('on', b.getAttribute('data-tab') === tab);
+    });
+    ['mine', 'market', 'rank', 'log'].forEach(function (t) {
+      var pane = $('pane-' + t);
+      if (pane) pane.classList.toggle('hidden', t !== tab);
+    });
+  }
+
+  /* ---------------- 每秒推进进度条 ---------------- */
   function startTownTick() {
     if (townTimer) return;
     townTimer = setInterval(function () {
@@ -1984,253 +2484,21 @@
         return;
       }
       var now = Date.now();
-      townTickN = (townTickN + 1) % 6;
-      if (use3D) {
-        // 3D 里作物熟了要换模型和徽章，其余时候只更新倒计时文字
-        var changed = false;
-        (townData.plots || []).forEach(function (p) {
-          if (p.kind === 'farm' && p.crop && !p.ready && now >= p.readyAt) { p.ready = true; changed = true; }
-        });
-        if (window.Town3D) {
-          if (changed) window.Town3D.setPlots(townData.plots, state && state.me ? state.me.id : '');
-          else if (townTickN === 0) window.Town3D.refreshBadges(townData.plots);
-        }
-        return;
-      }
-      (townData.plots || []).forEach(function (p) {
-        if (p.kind !== 'farm' || !p.crop || p.ready) return;
-        var el = document.querySelector('[data-plot="' + p.i + '"]');
-        if (!el) return;
-        var left = Math.max(0, p.readyAt - now);
-        var pct = Math.min(100, Math.round((1 - left / p.grow) * 100));
-        var bar = el.querySelector('.plot-bar i');
-        if (bar) bar.style.width = pct + '%';
-        var sub = el.querySelector('.plot-sub');
-        if (left <= 0) {
-          p.ready = true;
-          el.classList.add('ready');
-          if (sub) sub.textContent = '可以收了';
-          if (bar && bar.parentNode) bar.parentNode.remove();
-        } else if (sub) {
-          sub.textContent = fmtSpan(left);
-        }
+      var pane = $('pane-mine');
+      if (!pane) return;
+      var stale = false;
+      pane.querySelectorAll('.plot-card').forEach(function (el) {
+        var p = plotAt(Number(el.getAttribute('data-x')), Number(el.getAttribute('data-y')));
+        if (!p || !p.crop || p.ready) return;
+        var left = p.readyAt - now;
+        if (left <= 0) { stale = true; return; }
+        var bar = el.querySelector('.pc-bar i');
+        if (bar && p.grow) bar.style.width = Math.max(4, Math.min(100, Math.round((1 - left / p.grow) * 100))) + '%';
+        var b = el.querySelector('.pc-main b');
+        if (b) b.textContent = p.name + ' · 还差 ' + fmtSpan(left);
       });
+      if (stale) loadTown();
     }, 1000);
-  }
-
-  function renderBag(d) {
-    var box = $('bag');
-    if (!box) return;
-    var keys = Object.keys(d.bag || {}).filter(function (k) { return (d.bag[k] || 0) > 0 && d.cfg.crops[k]; });
-    if (!keys.length) {
-      box.innerHTML = '<div class="bag-item" style="grid-column:1/-1;text-align:center;color:#b7b2a7;font-size:12px;box-shadow:none;background:transparent;border-style:dashed">背包空着，先种点东西</div>';
-      return;
-    }
-    box.innerHTML = keys.map(function (k) {
-      var c = d.cfg.crops[k];
-      return '<div class="bag-item">'
-        + '<div class="bi-top">' + tagHTML(k) + '<b>' + c.name + '</b><em>×' + d.bag[k] + '</em></div>'
-        + '<div class="bag-ops">'
-        + '<button data-bsell="' + k + '">卖 ' + Math.round(c.sell * d.cfg.sellRate) + '</button>'
-        + '<button class="pri" data-blist="' + k + '">挂集市</button>'
-        + '</div></div>';
-    }).join('');
-  }
-
-  function renderMarket(d) {
-    var box = $('market');
-    if (!box) return;
-    var list = d.market || [];
-    if (!list.length) {
-      box.innerHTML = '<div class="mkt-empty">集市还空着，第一个挂单的人能定个好价</div>';
-      return;
-    }
-    box.innerHTML = list.map(function (m) {
-      return '<div class="mkt-row">'
-        + '<span class="mkt-ico">' + tagHTML(m.crop) + '</span>'
-        + '<div class="mkt-main"><b>' + esc(m.name) + ' × ' + m.qty + '</b>'
-        + '<span>' + esc(m.seller) + (m.mine ? '（我）' : '') + ' 挂出</span></div>'
-        + '<span class="mkt-price">' + fmtGold(m.price) + '/个</span>'
-        + (m.mine
-          ? '<button class="mkt-buy ghost" data-mcancel="' + m.id + '">撤单</button>'
-          : '<button class="mkt-buy" data-mbuy="' + m.id + '">买</button>')
-        + '</div>';
-    }).join('');
-  }
-
-  function renderTownRank(d) {
-    var box = $('townRank');
-    if (!box) return;
-    var myId = state && state.me ? state.me.id : '';
-    box.innerHTML = (d.rank || []).map(function (r, i) {
-      return '<div class="rk-row' + (r.id === myId ? ' me' : '') + '">'
-        + '<span class="rk-no">' + (i + 1) + '</span>'
-        + '<b style="flex:1;font-weight:500;color:' + (r.fg || '#5c6067') + '">' + esc(r.name) + '</b>'
-        + '<span style="color:#8a6a25;font-weight:600;font-variant-numeric:tabular-nums">' + fmtGold(r.asset) + '</span>'
-        + '</div>';
-    }).join('');
-  }
-
-  function renderTownLog(d) {
-    var box = $('townLog');
-    if (!box) return;
-    var log = d.log || [];
-    if (!log.length) { box.innerHTML = '<div class="mkt-empty">还没有动静</div>'; return; }
-    box.innerHTML = log.map(function (x) {
-      var t = new Date(x.at);
-      var hm = ('0' + t.getHours()).slice(-2) + ':' + ('0' + t.getMinutes()).slice(-2);
-      return '<div class="tl-row"><i>' + hm + '</i><span>' + esc(x.text) + '</span></div>';
-    }).join('');
-  }
-
-  function plotClick(i) {
-    if (!townData) return;
-    var p = townData.plots[i];
-    if (!p) return;
-    if (!p.kind) {
-      if (!window.confirm(p.price ? '开垦这块地要花 ' + p.price + ' 金币，确定吗？' : '免费开垦这块地？')) return;
-      return townAct('/api/town/plot/' + i + '/buy');
-    }
-    if (p.kind === 'shop') return openShopPanel(i, p);
-    if (!p.crop) return openPlantPanel(i);
-    // 用本地时间判断，别信服务端上次算好的 ready 标记
-    if (Date.now() >= p.readyAt) {
-      p.ready = true;
-      return townAct('/api/town/plot/' + i + '/harvest');
-    }
-    toast('还要等 ' + fmtSpan(p.readyAt - Date.now()));
-  }
-
-  function openPlantPanel(i) {
-    var cfg = townData.cfg.crops;
-    var gold = townData.gold || 0;
-    var html = '<h3>这块地种什么</h3><p class="sub">手上 ' + fmtGold(gold) + ' 金币 · 也可以改成开店</p>'
-      + '<div class="seed-list">';
-    Object.keys(cfg).forEach(function (k) {
-      var c = cfg[k];
-      var poor = gold < c.seed;
-      html += '<button class="seed" data-seed="' + k + '"' + (poor ? ' disabled' : '') + '>'
-        + tagHTML(k, 'lg')
-        + '<b>' + c.name + '</b>'
-        + '<em>' + c.seed + ' · ' + fmtSpan(c.grow) + '</em>'
-        + '<i>卖 ' + c.sell + '</i></button>';
-    });
-    html += '</div>'
-      + '<button class="ghost" id="toShop">不种了，改建成房子</button>'
-      + '<button class="ghost" data-close>取消</button>';
-    openModal(html);
-    sheet.querySelectorAll('[data-seed]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        closeModal();
-        townAct('/api/town/plot/' + i + '/plant', { crop: b.getAttribute('data-seed') });
-      });
-    });
-    $('toShop').addEventListener('click', function () { openShopBuild(i); });
-  }
-
-  function openShopBuild(i) {
-    var shops = townData.cfg.shops;
-    var gold = townData.gold || 0;
-    var groups = { house: [], shop: [] };
-    Object.keys(shops).forEach(function (k) {
-      (shops[k].kind === 'house' ? groups.house : groups.shop).push(k);
-    });
-    function cards(keys) {
-      return '<div class="seed-list">' + keys.map(function (k) {
-        var s = shops[k];
-        return '<button class="seed" data-shop="' + k + '"' + (gold < s.cost ? ' disabled' : '') + '>'
-          + tagHTML(k, 'lg')
-          + '<b>' + s.name + '</b>'
-          + '<em>' + s.cost + ' 金币</em>'
-          + '<i>日入 ' + s.daily + '</i></button>';
-      }).join('') + '</div>';
-    }
-    var html = '<h3>在这块地上建房</h3>'
-      + '<p class="sub">房子每天自动进账，最多攒 ' + townData.cfg.settleCap + ' 天没来收</p>'
-      + (groups.house.length ? '<div class="build-group">住 宅 · 自己住也好看</div>' + cards(groups.house) : '')
-      + (groups.shop.length ? '<div class="build-group">做 买 卖 · 街坊来消费</div>' + cards(groups.shop) : '')
-      + '<button class="ghost" data-close>取消</button>';
-    openModal(html);
-    sheet.querySelectorAll('[data-shop]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        closeModal();
-        townAct('/api/town/plot/' + i + '/build', { shop: b.getAttribute('data-shop') });
-      });
-    });
-  }
-
-  function openShopPanel(i, p) {
-    openModal('<h3>' + tagHTML(p.shop, 'sm') + ' ' + p.name + '</h3>'
-      + '<p class="sub">每天进账 ' + p.daily + ' 金币，最多攒 ' + townData.cfg.settleCap + ' 天</p>'
-      + '<div style="margin:14px 0 18px;font-size:13px;color:#5c6067">现在可以收 <b style="color:#8a6a25">'
-      + p.pending + '</b> 金币</div>'
-      + '<button class="primary" id="collectBtn"' + (p.pending ? '' : ' disabled') + '>收账</button>'
-      + '<button class="ghost" id="demolishBtn">拆掉（退 30%）</button>'
-      + '<button class="ghost" data-close>关闭</button>');
-    $('collectBtn').addEventListener('click', function () {
-      closeModal();
-      townAct('/api/town/plot/' + i + '/collect');
-    });
-    $('demolishBtn').addEventListener('click', function () {
-      if (!window.confirm('拆掉这家店？只退 30% 的钱')) return;
-      closeModal();
-      townAct('/api/town/plot/' + i + '/demolish');
-    });
-  }
-
-  function openSellForm(k) {
-    var c = townData.cfg.crops[k];
-    var have = townData.bag[k] || 0;
-    if (!have) return;
-    openModal('<h3>挂到集市</h3>'
-      + '<p class="sub">' + c.icon + ' ' + c.name + ' · 背包里有 ' + have + ' 个</p>'
-      + '<div class="form-2">'
-      + '<label>数量<input id="mkQty" type="number" min="1" max="' + have + '" value="' + have + '"></label>'
-      + '<label>单价<input id="mkPrice" type="number" min="1" value="' + c.sell + '"></label>'
-      + '</div>'
-      + '<p class="sub" id="mkSum" style="margin:10px 0 16px"></p>'
-      + '<button class="primary" id="mkGo">挂单</button>'
-      + '<button class="ghost" data-close>取消</button>');
-    var upd = function () {
-      var q = Math.max(1, Math.min(have, parseInt($('mkQty').value, 10) || 1));
-      var pr = Math.max(1, parseInt($('mkPrice').value, 10) || 1);
-      $('mkSum').textContent = '共 ' + q * pr + ' 金币，成交后到手 ' + Math.round(q * pr * (1 - townData.cfg.fee)) + '（抽 5%）';
-    };
-    $('mkQty').addEventListener('input', upd);
-    $('mkPrice').addEventListener('input', upd);
-    upd();
-    $('mkGo').addEventListener('click', function () {
-      var q = Math.max(1, Math.min(have, parseInt($('mkQty').value, 10) || 1));
-      var pr = Math.max(1, parseInt($('mkPrice').value, 10) || 1);
-      closeModal();
-      townAct('/api/town/market', { crop: k, qty: q, price: pr });
-    });
-  }
-
-  function openTransfer() {
-    var users = (state.users || []).filter(function (u) { return u.id !== state.me.id; });
-    if (!users.length) return toast('还没有别的成员');
-    var html = '<h3>转金币</h3><p class="sub">每天最多转出 5000，请客、还债都行</p>'
-      + '<div class="seed-list" style="grid-template-columns:1fr 1fr">';
-    users.forEach(function (u) {
-      html += '<button class="seed" data-touser="' + u.id + '">'
-        + '<span class="sd-ico">' + esc(u.name.slice(0, 1)) + '</span>'
-        + '<b>' + esc(u.name) + '</b><em>' + fmtGold(u.gold || 0) + ' 金币</em></button>';
-    });
-    html += '</div><button class="ghost" data-close>取消</button>';
-    openModal(html);
-    sheet.querySelectorAll('[data-touser]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        var id = b.getAttribute('data-touser');
-        var name = b.querySelector('b').textContent;
-        var v = window.prompt('转多少金币给 ' + name + '？', '50');
-        if (v === null) return;
-        var n = parseInt(v, 10);
-        if (!n || n < 1) return toast('金额不对');
-        closeModal();
-        townAct('/api/town/transfer', { to: id, amount: n });
-      });
-    });
   }
 
   /* ---------------- 个人主页 ---------------- */
@@ -2992,41 +3260,9 @@
   /* ---------- 小镇交互 ---------- */
   $('hdrGold').addEventListener('click', function () { switchView('town'); });
   $('twMove').addEventListener('click', openTransfer);
-
-  $('plots').addEventListener('click', function (e) {
-    var el = e.target.closest('[data-plot]');
-    if (el) plotClick(Number(el.getAttribute('data-plot')));
-  });
-
-  $('bag').addEventListener('click', function (e) {
-    var s = e.target.closest('[data-bsell]');
-    if (s) {
-      var k = s.getAttribute('data-bsell');
-      var c = townData.cfg.crops[k];
-      var have = townData.bag[k] || 0;
-      if (!have) return;
-      var total = Math.round(c.sell * townData.cfg.sellRate) * have;
-      if (!window.confirm('把 ' + have + ' 个' + c.name + ' 卖给系统，得 ' + total + ' 金币？')) return;
-      return townAct('/api/town/bag/sell', { crop: k, qty: have });
-    }
-    var l = e.target.closest('[data-blist]');
-    if (l) openSellForm(l.getAttribute('data-blist'));
-  });
-
-  $('market').addEventListener('click', function (e) {
-    var b = e.target.closest('[data-mbuy]');
-    if (b) {
-      var id = b.getAttribute('data-mbuy');
-      var m = (townData.market || []).filter(function (x) { return x.id === id; })[0];
-      if (!m) return;
-      if (!window.confirm('买下 ' + m.qty + ' 个' + m.name + '，共 ' + fmtGold(m.qty * m.price) + ' 金币？')) return;
-      return townAct('/api/town/market/' + id + '/buy', { qty: m.qty });
-    }
-    var c2 = e.target.closest('[data-mcancel]');
-    if (c2) {
-      if (!window.confirm('撤掉这单？货物会退回背包')) return;
-      townAct('/api/town/market/' + c2.getAttribute('data-mcancel'), {}, 'DELETE');
-    }
+  $('townTabs').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-tab]');
+    if (b) switchTownTab(b.getAttribute('data-tab'));
   });
 
   /* 发帖：最多 4 张图 */

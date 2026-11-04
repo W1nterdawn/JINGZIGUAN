@@ -14,7 +14,7 @@ const CONF_FILE = path.join(ROOT, 'backup-config.json');
 const API = 'https://api.github.com';
 const PREFIX = 'app/';
 
-const TARGETS = ['server.js', 'package.json', 'package-lock.json', 'README.md', 'public', 'scripts'];
+const TARGETS = ['server.js', 'world.js', 'package.json', 'package-lock.json', 'README.md', 'public', 'scripts'];
 const SKIP = [
   'backup-config.json', 'data.json', 'site-config.json',
   'node_modules', 'backups', 'uploads', 'videos', 'avatars', 'covers'
