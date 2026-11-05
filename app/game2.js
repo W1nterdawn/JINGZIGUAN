@@ -19,7 +19,7 @@
 
 const DAY = 86400000, HOUR = 3600000;
 const TAX = { shop: 0.1, market: 0.05, estate: 0.05, goods: 0.1 };
-const FERT_PRICE = 40;
+const FERT_PRICE = 15;                 // 一袋管一格
 const STOCK_DAYS = 3, STOCK_BOOST = 1.5;
 const TAKEOVER = { mult: 1.5, notice: 24 * HOUR, defend: 0.3, protect: 7 * DAY, cancelFee: 0.05 };
 const BANK_RATE = 0.001;               // 日息 0.1%
@@ -29,11 +29,12 @@ const POPPY = { seedChance: 0.03, fineMin: 500, fineRate: 0.3, hours: 12, reward
 const HIRE = { harvest: 3, collectRate: 0.02, collectMin: 5 };
 const LEDGER_MAX = 300, NOTICE_MAX = 60;
 
+// 加工品卖系统大约是原料的 1.9 倍（再交 10% 税）
 const GOODS = {
-  pickle: { name: '腌萝卜', sell: 180, food: 50 },
-  ketchup: { name: '番茄酱', sell: 900, food: 60 },
-  jam: { name: '草莓酱', sell: 1500, food: 70 },
-  juice: { name: '西瓜汁', sell: 2800, food: 90 }
+  pickle: { name: '腌萝卜', sell: 60, food: 50 },
+  ketchup: { name: '番茄酱', sell: 280, food: 60 },
+  jam: { name: '草莓酱', sell: 600, food: 70 },
+  juice: { name: '西瓜汁', sell: 880, food: 90 }
 };
 const RECIPES = {
   pickle: { in: { radish: 3 }, time: 30 * 60000 },
@@ -66,6 +67,26 @@ module.exports = function (D) {
       }
       if (typeof u.bank !== 'number') u.bank = 0;
     });
+  }
+
+  // 地图细化（100 米 -> 50 米）：按锚格记的地换成新号；地没了的挂牌、收购作废
+  function remap(d, map, ow) {
+    const conv = (o) => {
+      const k = o.a !== undefined ? o.a : (o.y * ow + o.x);
+      const na = map[k];
+      if (na === undefined) return false;
+      o.a = na; o.x = na % W.W; o.y = Math.floor(na / W.W);
+      return true;
+    };
+    d.estate = (d.estate || []).filter(conv);
+    (d.takeovers || []).forEach((t) => {
+      if (t.state === 'open' && !conv(t)) {
+        t.state = 'void';
+        const u = (d.users || []).find((x) => x.id === t.by);
+        if (u) u.gold = (u.gold || 0) + (t.offer || 0);
+      } else if (t.state !== 'open') conv(t);
+    });
+    (d.reports || []).forEach((r) => { conv(r); });
   }
 
   /* ---------------- 金库 ---------------- */
@@ -844,6 +865,6 @@ module.exports = function (D) {
   return {
     TAX, GOODS, RECIPES, OTHER, POPPY,
     migrate, tick, gate, payload, plotExtra, route, onReset, dropDeals, bankInterest, dailyOf, ledger, tax, settlePendingTo,
-    itemName, sellable, tradable, detained, notice
+    itemName, sellable, tradable, detained, notice, remap
   };
 };

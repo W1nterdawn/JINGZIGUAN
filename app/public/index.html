@@ -2358,10 +2358,18 @@
       + '<span class="pc-go">' + go + '</span></div>';
   }
 
+  // 今天卖给系统多少了：超过档位会打折
+  function sysNote(d) {
+    var t = (d.cfg && d.cfg.sysTiers) || [], sold = d.sysSold || 0;
+    if (!t.length) return '';
+    var a = t[0][0], b = t[1] && t[1][0];
+    var txt = '今天卖给系统 ' + sold + '。每天前 ' + a + ' 照价，' + (b ? '到 ' + b + ' 打七折，再多打四折' : '再多打折') + '；集市上卖给人不打折。';
+    return '<p class="sub" style="margin:8px 2px 0;font-size:12px">' + txt + '</p>';
+  }
   function bagHTML(d) {
     var keys = Object.keys(d.bag || {}).filter(function (k) { return (d.bag[k] || 0) > 0; });
     if (!keys.length) {
-      return '<div class="pane-empty"><b>粮仓空了</b>种点萝卜，4 分钟就熟</div>';
+      return '<div class="pane-empty"><b>粮仓空了</b>种点萝卜，5 分钟就熟</div>';
     }
     return '<div class="bag">' + keys.map(function (k) {
       var crop = (d.cfg.crops || {})[k], good = (d.cfg.goods || {})[k], other = (d.cfg.items || {})[k];
@@ -2377,7 +2385,7 @@
         + (canSell ? '<button data-sell="' + k + '">' + tagHTML('sell', 'sm') + base + '</button>' : '')
         + (canList ? '<button class="pri" data-list="' + k + '">' + tagHTML('market', 'sm') + '挂单</button>' : '')
         + '</div></div>';
-    }).join('') + '</div>';
+    }).join('') + '</div>' + sysNote(d);
   }
 
   // 我的家底：现金、地、房、存粮各占多少，一根横条看比例
@@ -2596,7 +2604,7 @@
     var g = (d.cfg && d.cfg.gold) || {};
     var rows = [
       ['lot', '买地', '点地图上的空地，第一块免费，不限块数。古街门面最贵，西岸村里便宜，商铺扎堆的地方地价会涨。'],
-      ['plant', '种菜', '萝卜 4 分钟就熟，西瓜要 4 小时，越久越值钱。'],
+      ['plant', '种菜', '萝卜 5 分钟就熟，西瓜要 8 小时。一格收一个，地越大收得越多。'],
       ['home', '盖房', '每块地都能盖，每天进账，最多攒 3 天。商铺看地段：古街边 ×1.5，公路边 ×1.25，巷子 ×1.1。第一座住宅是你家。'],
       ['market', '集市', '吃不完的菜挂到集市卖给街坊，抽成 5%。'],
       ['bowl', '吃饭', '每天自动吃 1 份粮，断粮 3 天会饿死，家产散尽。'],
@@ -3102,7 +3110,7 @@
     var have = (townData.bag || {})[k] || 0;
     var unit = Math.round((c.sell || 0) * (townData.cfg.sellRate || 0.8));
     var html = '<h3>卖 ' + c.name + ' 给系统</h3>'
-      + '<p class="sub">一次全卖，单价 ' + unit + ' 金币（市价的八折）</p>'
+      + '<p class="sub">一次全卖，单价 ' + unit + ' 金币（市价的八折）' + ((townData.sysSold || 0) >= (((townData.cfg.sysTiers || [])[0] || [2000])[0]) ? '，今天卖得多，会打折' : '') + '</p>'
       + '<div class="kv"><span>数量</span><b>×' + have + '</b></div>'
       + '<div class="kv"><span>能换</span><b>' + unit * have + ' 金币</b></div>'
       + '<button class="pri" id="doSell">卖掉</button><button class="ghost" data-close>取消</button>';

@@ -119,7 +119,7 @@
     box(B, f, x + w * 0.49, y + rise - 0.02, z, 0.05, 0.1, 0.07, P.ridge);
   }
 
-  var VZ = 1.15;  // 真实高程的夸张倍数（一格 100 米），山看起来更有气势
+  var VZ = 1.0;   // 真实高程的倍数（一格 50 米，按真实比例山已经够高）
 
   /* ---------------- 状态 ---------------- */
   var S = {
@@ -359,7 +359,8 @@
       if (h3 < 0.45 || h3 > 6.5) continue;
       var d3 = Math.max(0, -mx3, mx3 - S.W, -my3, my3 - S.H);
       // 近处密、远处稀；山腰最密
-      var dens = (h3 > 1 && h3 < 4.5 ? 0.62 : 0.4) - d3 * 0.006;
+      // 一格 50 米：格点是原来的 4 倍，密度减半，树的总数和原来差不多
+      var dens = ((h3 > 1 && h3 < 4.5 ? 0.62 : 0.4) - d3 * 0.003) * 0.42;
       if (hash(c * 3.1, r * 7.3) > dens) continue;
       spots.push([mx3 - S.W / 2 + (hash(c, r + 5) - .5) * .7, h3 - 0.04, my3 - S.H / 2 + (hash(c + 5, r) - .5) * .7, 0.9 + hash(r, c) * 0.9, h3]);
     }
@@ -621,7 +622,7 @@
     out.push(pts[pts.length - 1]);
     return out;
   }
-  var ROADW = { old: 0.62, main: 0.74, vmain: 0.58, lane: 0.42, track: 0.4 };
+  var ROADW = { old: 0.5, main: 0.56, vmain: 0.44, lane: 0.32, track: 0.3 };   // 一格 50 米；比真实宽一些，远看才看得清
 
   /* ---------------- 土地变形 ----------------
    * 玩法还是一格一格的，画出来的土地不再方方正正：
@@ -1694,10 +1695,10 @@
   function bounds() { return { x: S.W / 2 + 1, z: S.H / 2 + 1 }; }
   function clamp() {
     var b = bounds();
-    if (S.intro) { S.dist = Math.max(3.2, Math.min(60, S.dist)); return; }
+    if (S.intro) { S.dist = Math.max(3.2, Math.min(120, S.dist)); return; }
     S.target.x = Math.max(-b.x, Math.min(b.x, S.target.x));
     S.target.z = Math.max(-b.z, Math.min(b.z, S.target.z));
-    S.dist = Math.max(3.2, Math.min(56, S.dist));
+    S.dist = Math.max(3.2, Math.min(100, S.dist));
     S.pitch = Math.max(0.45, Math.min(1.35, S.pitch));
   }
   function placeCam() {
@@ -1714,7 +1715,7 @@
   function fitDist() {
     // 窄屏：看见大半个镇；宽屏：看见整张图
     var aspect = S.vw / Math.max(1, S.vh);
-    var need = aspect < 0.8 ? 11 : 20;
+    var need = aspect < 0.8 ? 17 : 30;   // 一格 50 米：比 100 米时多看一些格子
     return need / Math.tan(S.cam.fov * Math.PI / 360) / Math.max(0.9, Math.min(1.6, aspect)) * 0.62;
   }
 
@@ -2210,7 +2211,7 @@
         measure();
         S.dist = fitDist();
         // 默认看古街：江、丹江桥、古街和会馆都在画面里，往西拖就是村子
-        S.target.set(cellX(26), 0, cellZ(12));
+        S.target.set(cellX(57), 0, cellZ(24));
         // 先从高空俯瞰，再转到街面视角
         // 先从高空俯瞰，再转到街面视角——只在第一次进小镇时放（遮一下首次加载），以后直接显示
         var seen = false;
@@ -2287,7 +2288,7 @@
       var v = [{ pitch: 0.95, k: 1 }, { pitch: 1.3, k: 1.35 }, { pitch: 0.5, k: 0.45 }][i] || { pitch: 0.95, k: 1 };
       S.glide = null; S.intro = null;
       S.fly = { t0: performance.now(), ms: 700, from: { x: S.target.x, z: S.target.z, dist: S.dist, pitch: S.pitch },
-        to: { x: S.target.x, z: S.target.z, dist: Math.max(4, Math.min(40, fitDist() * v.k)), pitch: v.pitch } };
+        to: { x: S.target.x, z: S.target.z, dist: Math.max(4, Math.min(80, fitDist() * v.k)), pitch: v.pitch } };
       kick();
     },
     resize: function () { if (S.renderer) { measure(); placeCam(); kick(); } },

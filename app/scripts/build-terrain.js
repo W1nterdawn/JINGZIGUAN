@@ -4,17 +4,17 @@
 // 只在改地图范围时手动跑一次：node scripts/build-terrain.js
 // 数据：AWS Terrain Tiles（Terrarium 编码，源自 SRTM 等公开数据），https://registry.opendata.aws/terrain-tiles/
 //
-// 游戏地图一格 100 米。背景是地图四周各 PAD 格，地图本身仍按 world.js 画，背景只管山和谷。
+// 游戏地图一格 50 米（2.0）。背景是地图四周各 PAD 格，地图本身仍按 world.js 画，背景只管山和谷。
 
 const https = require('https');
 const zlib = require('zlib');
 const fs = require('fs');
 const path = require('path');
 
-const Z = 13;                   // 13 级瓦片约 15 米一像素，够 100 米一格用
-const PAD = 40;                 // 地图外每边多少格（4 公里）
-// 和 scripts/gen-map.py、build-satellite.py 同一套坐标：地图左上角经纬度 + 每格跨度（约 200 米）
-const GEO = { lon0: 110.984, lat0: 33.259, dlon: 0.00108, dlat: 0.0009, w: 38, h: 28, cellM: 100 };
+const Z = 13;                   // 13 级瓦片约 15 米一像素，够 50 米一格用
+const PAD = 70;                 // 地图外每边多少格（3.5 公里）
+// 和 scripts/gen-map.py 同一套坐标：地图左上角经纬度 + 每格跨度（50 米）
+const GEO = { lon0: 110.984, lat0: 33.259, dlon: 0.00054, dlat: 0.00045, w: 76, h: 56, cellM: 50 };
 
 function get(url) {
   return new Promise(function (ok, bad) {

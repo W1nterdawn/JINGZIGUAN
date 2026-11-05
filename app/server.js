@@ -50,28 +50,44 @@ const GOLD_CAP = { post: 5, comment: 12 };
 
 // 小镇
 // 地块改成共享世界地图，尺寸与规则见 world.js
-// food：吃掉能回多少饱食度。生长期越长越赚，萝卜是日常口粮
+// 2.0 起一格 50 米，种子、售价都按一格算（一格收一个）。
+// 每小时每格的利润：萝卜最高但要一直盯着，西瓜最省心；每天卖给系统的钱多了会打折（见 SYS_TIERS）
+// food：吃掉能回多少饱食度，萝卜是日常口粮
 const CROPS = {
-  radish: { name: '白萝卜', seed: 20, grow: 4 * 60000, sell: 40, food: 30, icon: '🥕' },
-  tomato: { name: '番茄', seed: 60, grow: 25 * 60000, sell: 210, food: 45, icon: '🍅' },
-  berry: { name: '草莓', seed: 150, grow: 70 * 60000, sell: 620, food: 60, icon: '🍓' },
-  melon: { name: '西瓜', seed: 400, grow: 240 * 60000, sell: 2600, food: 85, icon: '🍉' },
+  radish: { name: '白萝卜', seed: 5, grow: 5 * 60000, sell: 12, food: 30, icon: '🥕' },
+  tomato: { name: '番茄', seed: 15, grow: 40 * 60000, sell: 60, food: 45, icon: '🍅' },
+  berry: { name: '草莓', seed: 40, grow: 180 * 60000, sell: 200, food: 60, icon: '🍓' },
+  melon: { name: '西瓜', seed: 100, grow: 480 * 60000, sell: 600, food: 85, icon: '🍉' },
   // 2.0 隐藏作物：买不到种子，收菜时偶尔捡到；值钱但会被举报
-  poppy: { name: '罂粟', seed: 0, grow: 180 * 60000, sell: 1500, food: 0, icon: '', hidden: true }
+  poppy: { name: '罂粟', seed: 0, grow: 180 * 60000, sell: 400, food: 0, icon: '', hidden: true }
 };
 // kind：house 住人、shop 做买卖，3D 场景按 kind 决定房子长相
+// 造价、日入都按一格算。铺子大约 15 天回本（古街门面 ×1.5 更快），住宅慢但不能被强制收购
 const SHOPS = {
-  home: { name: '瓦房', cost: 900, daily: 32, icon: '🏠', kind: 'house', tone: '#dcccb0' },
-  grocery: { name: '杂货铺', cost: 3000, daily: 110, icon: '🏪', kind: 'shop', tone: '#e6d2ab' },
-  flower: { name: '花店', cost: 5000, daily: 190, icon: '💐', kind: 'shop', tone: '#ecd0cb' },
-  cafe: { name: '咖啡馆', cost: 8000, daily: 320, icon: '☕', kind: 'shop', tone: '#cdb79b' },
-  yard: { name: '四合院', min: 4, cost: 4000, daily: 140, icon: '🏡', kind: 'house', tone: '#e0d3ba' },
+  home: { name: '瓦房', cost: 300, daily: 10, icon: '🏠', kind: 'house', tone: '#dcccb0' },
+  grocery: { name: '杂货铺', cost: 800, daily: 50, icon: '🏪', kind: 'shop', tone: '#e6d2ab' },
+  flower: { name: '花店', cost: 1400, daily: 90, icon: '💐', kind: 'shop', tone: '#ecd0cb' },
+  cafe: { name: '咖啡馆', cost: 2400, daily: 160, icon: '☕', kind: 'shop', tone: '#cdb79b' },
+  yard: { name: '四合院', min: 6, cost: 350, daily: 14, icon: '🏡', kind: 'house', tone: '#e0d3ba' },
   // 2.0 作坊：把农产品加工成更值钱的东西，要 2 格以上的地
-  workshop: { name: '作坊', min: 2, cost: 6000, daily: 60, icon: '', kind: 'shop', tone: '#d9c4a0' }
+  workshop: { name: '作坊', min: 2, cost: 1500, daily: 15, icon: '', kind: 'shop', tone: '#d9c4a0' }
 };
 const SHOP_SETTLE_CAP = 3;   // 最多攒 3 天收益，逼人回来看看
 const MARKET_FEE = 0.05;     // 交易手续费，回收金币抑制通胀
 const SELL_TO_SHOP = 0.8;    // 直接卖给系统只能拿 80%，鼓励玩家之间交易
+// 每人每天卖给系统：前 2000 照价，2000–6000 打七折，再多打四折（集市上卖给人不打折）
+const SYS_TIERS = [[2000, 1], [6000, 0.7], [Infinity, 0.4]];
+function sysPayout(sold, gross) {
+  let left = gross, at = sold, out = 0, lo = 0;
+  for (const t of SYS_TIERS) {
+    const room = Math.max(0, t[0] - Math.max(at, lo));
+    const take = Math.min(left, room);
+    out += take * t[1]; left -= take; at += take; lo = t[0];
+    if (left <= 0) break;
+  }
+  return Math.round(out);
+}
+const BIG_FIELD = 9;         // 9 格以上的田收成 +25%
 const TOWN_LOG_MAX = 120;
 
 // 2.0 新玩法（财政、地产、执法、商会、加工…）见 game2.js
@@ -416,13 +432,17 @@ function migrate(d) {
   world.initWorld(d, CROPS, {
     dateKey: dateKey, SHOPS: SHOPS,
     // 地图升级拆迁：按原价全额退给原主
-    refund: function (ownerId, amount) {
+    refund: function (ownerId, amount, part) {
       const u = (d.users || []).find((x) => x.id === ownerId);
       if (!u || !amount) return;
       u.gold = (u.gold || 0) + amount;
       if (!Array.isArray(d.townLog)) d.townLog = [];
-      d.townLog.unshift({ at: Date.now(), text: '地图升级，' + u.name + ' 的一块地被拆迁，退还 ' + amount + ' 金币' });
-    }
+      d.townLog.unshift({ at: Date.now(), text: '地图升级，' + u.name + (part
+        ? ' 的地有一角划进了路或江，退还 ' + amount + ' 金币'
+        : ' 的一块地被拆迁，退还 ' + amount + ' 金币') });
+    },
+    // 地图细化后锚格换了号：集市挂牌、收购、举报跟着改
+    moved: function (map, ow) { G2.remap(d, map, ow); }
   });
   return d;
 }
@@ -922,7 +942,8 @@ function townCfg() {
     hungerMax: world.HUNGER_MAX,
     hungerMeal: world.HUNGER_MEAL,
     newbieDays: world.NEWBIE_DAYS,
-    fee: MARKET_FEE, sellRate: SELL_TO_SHOP, settleCap: SHOP_SETTLE_CAP
+    fee: MARKET_FEE, sellRate: SELL_TO_SHOP, settleCap: SHOP_SETTLE_CAP,
+    sysTiers: SYS_TIERS.map((t) => [isFinite(t[0]) ? t[0] : null, t[1]]), bigField: BIG_FIELD
   };
 }
 
@@ -1004,6 +1025,7 @@ function worldPayload(me) {
     ok: true,
     gold: me.gold || 0,
     bag: bag,
+    sysSold: (me.daily && me.daily.d === dateKey() && me.daily.sys) || 0,
     plots: plots,
     mine: mine.map(function (p) { return world.index(p.x, p.y); }),
     stats: {
@@ -1769,7 +1791,7 @@ function api(req, res, url) {
       }
       me.bag = me.bag || {};
       let got = spot.size || 1;
-      if (got >= 4 && spot.crop !== 'poppy') got = Math.round(got * 1.25);   // 大田多收 25%
+      if (got >= BIG_FIELD && spot.crop !== 'poppy') got = Math.round(got * 1.25);   // 大田多收 25%
       me.bag[spot.crop] = (me.bag[spot.crop] || 0) + got;
       let seedMsg = '';
       if (spot.crop !== 'poppy' && Math.random() < G2.POPPY.seedChance) {
@@ -1911,16 +1933,20 @@ function api(req, res, url) {
       if (qty > have) qty = have;
       if (!qty) return json(res, 400, { error: '背包里没有' });
       const unit = good ? c.sell : Math.round(c.sell * SELL_TO_SHOP);
-      const gross = unit * qty;
-      const tx = good ? G2.tax('goods', gross * G2.TAX.shop, me.name + ' 卖' + c.name + '的税') : 0;
+      const day = dayRoll(me);
+      const full = unit * qty;
+      const gross = sysPayout(day.sys || 0, full);
+      day.sys = (day.sys || 0) + full;
+      const tx = good ? G2.tax('goods', gross * G2.TAX.goods, me.name + ' 卖' + c.name + '的税') : 0;
       const total = gross - tx;
+      const cut = full - gross;
       me.bag[crop] -= qty;
       if (!me.bag[crop]) delete me.bag[crop];
       if (crop === 'poppy') me.poppyAt = Date.now();
       addGold(me, total, crop === 'poppy' ? null : me.name + ' 卖了 ' + qty + ' 个' + c.name + ' +' + total);
       save();
       return json(res, 200, {
-        ok: true, msg: '卖了 ' + total + ' 金币' + (tx ? '（税 ' + tx + '）' : ''), gain: total,
+        ok: true, msg: '卖了 ' + total + ' 金币' + (tx ? '（税 ' + tx + '）' : '') + (cut > 0 ? '，今天卖得多，打了折' : ''), gain: total,
         town: worldPayload(me), state: statePayload(me)
       });
     });
