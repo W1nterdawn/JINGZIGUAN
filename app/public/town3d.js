@@ -1540,8 +1540,10 @@
     var el = document.createElement('div');
     el.className = 't3-label ' + (cls || '');
     el.textContent = text;
+    // 先藏着，等算好位置再显示（不然会在左上角闪一下或卡住）
+    el.style.display = 'none';
     S.labelBox.appendChild(el);
-    var l = { el: el, p: new T.Vector3(x, y, z), min: minZoom || 0 };
+    var l = { el: el, p: new T.Vector3(x, y, z), min: minZoom || 0, on: false };
     S.labels.push(l);
     return l;
   }
@@ -1566,8 +1568,9 @@
       select(x, y);
       if (S.opts.onPick) S.opts.onPick({ x: x, y: y });
     });
+    el.style.display = 'none';
     S.labelBox.appendChild(el);
-    S.homeLabels.push({ el: el, p: new T.Vector3(X, gy + 1.1, Z), min: 0, max: 1.05 });
+    S.homeLabels.push({ el: el, p: new T.Vector3(X, gy + 1.1, Z), min: 0, max: 1.05, on: false });
   }
 
   function buildLabels() {
@@ -1631,8 +1634,11 @@
       _p.copy(l.p).project(S.cam);
       var vis = _p.z < 1 && _p.x > -1.1 && _p.x < 1.1 && _p.y > -1.1 && _p.y < 1.1 && zoom >= l.min && (!l.max || zoom < l.max);
       var sx = (_p.x + 1) / 2 * S.vw, sy = (1 - _p.y) / 2 * S.vh;
+      // 顶栏、底栏底下不放字（被挡住只露半截）
+      if (vis && (sy < S.hudTop || sy > S.vh - S.hudBottom)) vis = false;
       if (vis) {
-        if (!l.w) { l.el.style.display = ''; l.w = l.el.offsetWidth || 40; l.h = l.el.offsetHeight || 16; }
+        // 第一次显示先量一下大小；量完按「正在显示」记，后面挡住了会正常藏起来
+        if (!l.w) { l.el.style.display = ''; l.on = true; l.w = l.el.offsetWidth || 40; l.h = l.el.offsetHeight || 16; }
         var r = { x0: sx - l.w / 2 - 3, x1: sx + l.w / 2 + 3, y0: sy - l.h / 2 - 2, y1: sy + l.h / 2 + 2 };
         for (var k = 0; k < taken.length; k++) {
           var t = taken[k];
@@ -2114,6 +2120,11 @@
   function measure() {
     var r = S.el.getBoundingClientRect();
     S.vw = Math.max(1, r.width); S.vh = Math.max(1, r.height);
+    // 顶栏、底栏挡住的高度（地名不放在那里）
+    var stage = S.el.parentNode, top = stage && stage.querySelector('.hud-top'), dock = stage && stage.querySelector('.dock');
+    var tr = top && top.getBoundingClientRect(), dr = dock && dock.getBoundingClientRect();
+    S.hudTop = tr && tr.height ? Math.max(0, tr.bottom - r.top) : 0;
+    S.hudBottom = dr && dr.height ? Math.max(0, r.bottom - dr.top) : 0;
     S.renderer.setSize(S.vw, S.vh, false);
     S.cam.aspect = S.vw / S.vh;
     S.cam.updateProjectionMatrix();

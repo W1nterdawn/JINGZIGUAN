@@ -40,6 +40,7 @@
     /* ---------- 资源 ---------- */
     coin: svg('<circle cx="24" cy="24" r="17" fill="#f2c94c"/><circle cx="24" cy="24" r="12" fill="#f7d978" stroke="#c9961e" stroke-width="1.6"/><rect x="20" y="20" width="8" height="8" fill="#c9961e" stroke="none" transform="rotate(45 24 24)"/><path d="M14 16a14 14 0 0 1 8-4" stroke="#fff6cf" stroke-width="2.4"/>'),
     bowl: svg('<path d="M6 23h36a18 18 0 0 1-36 0z" fill="#fff3df"/><path d="M6 23h36" /><path d="M12 28c3 5 8 8 12 8" stroke="#e0b27a" stroke-width="2.4"/><path d="M16 17c0-3 3-3 3-6M24 17c0-3 3-3 3-6" stroke="#c9a27a"/><path d="M30 9l12 9M34 7l10 8" stroke="#9a6440"/><path d="M18 41h12" />'),
+    fert: svg('<path d="M12 14c0-3 2-5 5-5h14c3 0 5 2 5 5l2 26H10z" fill="#e8dcc0"/><path d="M14 9c3 2 17 2 20 0" /><path d="M10 40h28" /><path d="M24 20c-5 4-5 10 0 13 5-3 5-9 0-13z" fill="#7fbf5a"/><path d="M24 24v12" stroke="#4f8a45"/><path d="M15 16h18" stroke="#c9b78f"/>'),
     seed: svg('<path d="M14 18c0-6 4-10 10-10s10 4 10 10v18a6 6 0 0 1-6 6h-8a6 6 0 0 1-6-6z" fill="#e6d3a8"/><path d="M14 18h20" /><path d="M24 34c0-5 0-8 0-11M24 27c-4 0-6-2-6-6 4 0 6 2 6 6zM24 27c4 0 6-2 6-6-4 0-6 2-6 6z" fill="#7fbf5a" stroke-width="1.8"/>'),
 
     /* ---------- 图标栏 ---------- */

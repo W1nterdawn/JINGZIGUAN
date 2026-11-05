@@ -95,7 +95,8 @@ const G2 = require('./game2.js')({
   getDb: () => db, save: () => save(), townNote: (t) => townNote(t), addGold: (u, n, t) => addGold(u, n, t),
   uid: (x) => uid(x), clean: (a, b) => clean(a, b), json: (a, b, c) => json(a, b, c), withBody: (a, b, c) => withBody(a, b, c),
   worldPayload: (me) => worldPayload(me), statePayload: (me) => statePayload(me),
-  CROPS: CROPS, SHOPS: SHOPS, world: world, settleShop: (p, n) => settleShop(p, n), baseDaily: (p) => world.shopDaily(p, SHOPS)
+  CROPS: CROPS, SHOPS: SHOPS, world: world, settleShop: (p, n) => settleShop(p, n), baseDaily: (p) => world.shopDaily(p, SHOPS),
+  BIG_FIELD: BIG_FIELD
 });
 
 // 测试用：把生长时间整体缩放（生产不设这个变量，等于 1）
@@ -849,10 +850,12 @@ function settleShop(p, now) {
   const base = p.lastSettle || p.builtAt || now;
   const days = Math.floor((now - base) / 86400000);
   if (days <= 0) return;
-  const daily = G2.dailyOf(p, now);
-  const cap = SHOP_SETTLE_CAP * daily;
-  p.pending = Math.min(cap, (p.pending || 0) + days * daily);
-  p.lastSettle = base + days * 86400000;
+  const end = base + days * 86400000;
+  // 按时间段算：进货有效的那几天 ×1.5，哪怕结算时货已经卖完了
+  const got = G2.incomeOf(p, base, end);
+  const cap = SHOP_SETTLE_CAP * Math.max(G2.dailyOf(p, base), G2.dailyOf(p, end - 1));   // 进货那几天按加成后的封顶
+  p.pending = Math.min(Math.max(cap, p.pending || 0), (p.pending || 0) + got);
+  p.lastSettle = end;
 }
 
 const hungerDeps = {
@@ -861,7 +864,7 @@ const hungerDeps = {
   note: (t) => townNote(t),
   starter: (u) => {
     const p = world.grantStarterPlot(db.world, u.id, Date.now());
-    if (p) u.gotStarter = true;
+    if (p) { u.gotStarter = true; u.freeUsed = true; }
     return p;
   }
 };
@@ -872,6 +875,8 @@ function giveStarter(u, silent) {
   if (world.plotsOf(db.world, u.id).length) { u.gotStarter = true; return null; }
   const p = world.grantStarterPlot(db.world, u.id, Date.now());
   u.gotStarter = true;
+  // 保底地就是免费的那块：领了就不能再免费买（退掉再领也不行）
+  if (p) u.freeUsed = true;
   if (p && !silent) townNote(u.name + ' 领到一块保底荒地（' + p.x + ',' + p.y + '），先种点萝卜糊口');
   return p;
 }
@@ -889,7 +894,7 @@ function settleMe(me, now) {
 
 // 资产估值：现金 + 库存 + 地的投入
 function townAsset(u) {
-  let v = u.gold || 0;
+  let v = (u.gold || 0) + (u.bank || 0);
   const bag = u.bag || {};
   Object.keys(bag).forEach(function (k) {
     const c = CROPS[k];
@@ -1816,6 +1821,7 @@ function api(req, res, url) {
       if (!spot || spot.owner !== me.id) return json(res, 400, { error: '这块地不是你的' });
       if (spot.kind === 'shop') return json(res, 400, { error: '这里已经盖了房子' });
       if (spot.crop) return json(res, 400, { error: '先把地里的庄稼收了' });
+      if (G2.openTakeover(spot)) return json(res, 400, { error: '正被收购，公示期间不能盖房' });
       if (!world.canBuild(spot.x, spot.y)) {
         return json(res, 400, { error: '这里不能盖房' });
       }
@@ -1867,13 +1873,14 @@ function api(req, res, url) {
     return withBody(req, res, (body) => {
       const spot = world.anchorAt(db.world, Math.floor(Number(body.x)), Math.floor(Number(body.y)));
       if (!spot || spot.owner !== me.id) return json(res, 400, { error: '这块地不是你的' });
+      if (G2.openTakeover(spot)) return json(res, 400, { error: '正被收购，公示期间不能拆、不能退' });
       if (spot.kind === 'shop') {
         const s = SHOPS[spot.shopType] || { cost: 0, name: '房子' };
         if ((spot.work || []).length) return json(res, 400, { error: '作坊里还有活没干完' });
         const settled = G2.settlePendingTo(spot, me, '拆房');
         const back = Math.round(s.cost * (spot.size || 1) * 0.3);
         me.gold += back;
-        delete spot.stockUntil;
+        delete spot.stockUntil; delete spot.stockFrom;
         spot.kind = 'farm';
         spot.shopType = null;
         spot.pending = 0;
