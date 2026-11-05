@@ -29,15 +29,25 @@
   ];
   var CROPC = {
     radish: [0x8fbf5f, 0xf2efe6], tomato: [0x5f9447, 0xd5452f], poppy: [0x8aa58a, 0xd2302c],
-    berry: [0x4f8a45, 0xd23a4a], melon: [0x4f8048, 0x3f6b3a]
+    berry: [0x4f8a45, 0xd23a4a], melon: [0x4f8048, 0x3f6b3a], chrys: [0x5f8f4a, 0xf2c230]
   };
   var SHOPC = {
     home: { wall: P.wall, roof: P.tile }, yard: { wall: P.wall, roof: P.tile },
     grocery: { wall: 0xeedbb0, roof: P.tile, flag: 0xd39a3a },
     flower: { wall: 0xf2dcd6, roof: P.tile, flag: 0xc06b84 },
     cafe: { wall: 0xd9bf9c, roof: 0x5d5148, flag: 0x6b5240 },
-    workshop: { wall: 0xc79a6e, roof: 0x4f4a45, flag: 0x8a6a3a }
+    workshop: { wall: 0xc79a6e, roof: 0x4f4a45, flag: 0x8a6a3a },
+    diner: { wall: 0xf0d9b0, roof: P.tile, flag: 0xc95a46 },
+    farmshop: { wall: 0xe4dcc0, roof: 0x55634a, flag: 0x5f7a4f },
+    inn: { wall: P.wall, roof: P.tile, flag: 0xb8432e },
+    depot: { wall: 0xd9c49a, roof: 0x5a5148, flag: 0x8a5a3b }
   };
+  // 外观：0 本色（按用途）、1 白墙黛瓦、2 木楼红檐
+  var LOOKS = [null, { wall: 0xf4efe4, roof: 0x3f474f }, { wall: 0xb98a5a, roof: 0x8e3b2c }];
+  function lookOf(c) {
+    var base = SHOPC[c.shop] || SHOPC.home, lk = LOOKS[c.look || 0];
+    return lk ? { wall: lk.wall, roof: lk.roof, flag: base.flag } : base;
+  }
 
   /* ---------------- 合并几何体（顶点色） ---------------- */
   function Batch() { this.p = []; this.n = []; this.c = []; }
@@ -1468,6 +1478,10 @@
       } else if (c.crop === 'berry') {
         ball(B, null, px, gy + 0.04, pz, 0.075 * s, cc[0], 0.6);
         if (st >= 2) ball(B, null, px + 0.04, gy + 0.07 * s, pz + 0.03, 0.025, st === 3 ? cc[1] : 0xf0e6c8);
+      } else if (c.crop === 'chrys') {
+        cyl(B, null, px, gy, pz, 0.012, 0.22 * s + 0.04, cc[0], 4);
+        ball(B, null, px, gy + 0.06, pz, 0.05 * s, cc[0], 0.6);
+        if (st >= 1) ball(B, null, px, gy + 0.22 * s + 0.05, pz, 0.045 * s + 0.01, st >= 2 ? cc[1] : 0xc9d08a, 0.7);
       } else if (c.crop === 'poppy') {
         cyl(B, null, px, gy, pz, 0.01, 0.3 * s + 0.04, cc[0], 4);
         ball(B, null, px - 0.03, gy + 0.08, pz, 0.04 * s, cc[0], 0.5);
@@ -1484,23 +1498,29 @@
     var r = faceOf(bx.ax, bx.ay, bx.pw, bx.ph);
     var side = Math.abs(Math.sin(r)) > 0.5;      // 朝东西：门面沿 z 方向
     var f = { x: bx.X, y: bx.top + 0.02, z: bx.Z, r: r - (bx.ang || 0), sx: side ? bx.ph : bx.pw, sz: side ? bx.pw : bx.ph };
-    var sc = SHOPC[c.shop] || SHOPC.home;
+    var sc = lookOf(c);
+    var stocked = (c.shelfN || 0) > 0;
     box(B, f, 0, 0, 0, 0.88, 0.02, 0.88, 0xd9ccb0);
-    if (c.shop === 'yard') {
-      // 四合院：正房 + 两厢 + 倒座，中间天井一棵树
-      box(B, f, 0, 0, 0, 0.9, 0.22, 0.9, P.plaster);
+    if (c.shop === 'yard' || c.shop === 'inn') {
+      // 四合院 / 民宿：正房 + 两厢 + 倒座，中间天井一棵树；民宿门口挂灯笼、招牌
+      box(B, f, 0, 0, 0, 0.9, 0.22, 0.9, sc.wall === P.wall ? P.plaster : sc.wall);
       box(B, f, 0, 0.02, 0, 0.5, 0.21, 0.5, 0xd8cdae);
-      hall(B, f, 0, -0.3, 0.84, 0.26, 0.36, { rise: 0.15 });
-      hall(B, f, -0.33, 0.02, 0.22, 0.38, 0.26, { rise: 0.1 });
-      hall(B, f, 0.33, 0.02, 0.22, 0.38, 0.26, { rise: 0.1 });
+      hall(B, f, 0, -0.3, 0.84, 0.26, 0.36, { rise: 0.15, wall: sc.wall, roof: sc.roof });
+      hall(B, f, -0.33, 0.02, 0.22, 0.38, 0.26, { rise: 0.1, wall: sc.wall, roof: sc.roof });
+      hall(B, f, 0.33, 0.02, 0.22, 0.38, 0.26, { rise: 0.1, wall: sc.wall, roof: sc.roof });
       box(B, f, 0, 0, 0.42, 0.16, 0.24, 0.06, P.red);
-      roof(B, f, 0, 0.24, 0.42, 0.26, 0.12, 0.06, P.tileDark, 0.03);
+      roof(B, f, 0, 0.24, 0.42, 0.26, 0.12, 0.06, sc.roof || P.tileDark, 0.03);
       tree(B, f.x, f.y, f.z, 0.55, 'round');
+      if (c.shop === 'inn') {
+        [-0.13, 0.13].forEach(function (px) { cyl(B, f, px, 0.16, 0.47, 0.035, 0.07, 0xe0453a, 8); });
+        box(B, f, 0, 0.3, 0.46, 0.3, 0.07, 0.015, 0x3b2a1e);
+        box(B, f, 0, 0.31, 0.468, 0.24, 0.045, 0.01, 0xe8c36a);
+      }
       return;
     }
     if (c.shop === 'home') {
       // 瓦房：白墙青瓦，前有小院，屋后一根烟囱
-      hall(B, f, 0, -0.08, 0.8, 0.5, 0.4, { rise: 0.24 });
+      hall(B, f, 0, -0.08, 0.8, 0.5, 0.4, { rise: 0.24, wall: sc.wall, roof: sc.roof });
       box(B, f, 0.24, 0.5, -0.16, 0.08, 0.26, 0.08, P.stoneDark);
       box(B, f, -0.4, 0, 0.3, 0.05, 0.18, 0.3, P.plaster);
       box(B, f, 0.4, 0, 0.3, 0.05, 0.18, 0.3, P.plaster);
@@ -1520,18 +1540,56 @@
       cyl(B, f, 0.2, 0, 0.34, 0.06, 0.13, P.wood, 8);
       return;
     }
-    // 铺子：两层门脸，下层敞开的柜台，上层窗，双檐，门口挂幌子
-    hall(B, f, 0, -0.08, 0.84, 0.56, 0.32, { wall: sc.wall, roof: sc.roof, rise: 0.14, lift: 0.07 });
-    box(B, f, 0, 0.32, -0.1, 0.74, 0.26, 0.44, sc.wall);
-    box(B, f, -0.2, 0.4, 0.125, 0.14, 0.1, 0.02, 0x5b4a3a);
-    box(B, f, 0.2, 0.4, 0.125, 0.14, 0.1, 0.02, 0x5b4a3a);
-    roof(B, f, 0, 0.58, -0.1, 0.86, 0.56, 0.22, sc.roof, 0.1);
-    box(B, f, 0, 0.0, 0.25, 0.6, 0.12, 0.08, P.woodLight);
-    cyl(B, f, -0.38, 0, 0.32, 0.016, 0.8, P.wood, 4);
-    box(B, f, -0.3, 0.5, 0.32, 0.14, 0.3, 0.016, sc.flag || P.red);
-    if (c.shop === 'flower') [-0.2, 0, 0.2].forEach(function (px, i) { ball(B, f, px, 0.06, 0.32, 0.06, [0xd96b8a, 0xf0c34a, 0xe8e0f0][i]); box(B, f, px, 0, 0.32, 0.08, 0.05, 0.08, 0x9c7a52); });
-    if (c.shop === 'grocery') { box(B, f, 0.2, 0, 0.32, 0.14, 0.1, 0.1, P.woodLight); box(B, f, 0.05, 0, 0.34, 0.12, 0.08, 0.1, 0xa47b52); }
-    if (c.shop === 'cafe') { cyl(B, f, 0.18, 0, 0.32, 0.07, 0.1, 0xf0e6d2, 8); cyl(B, f, -0.06, 0, 0.32, 0.07, 0.1, 0xf0e6d2, 8); }
+    if (c.shop === 'depot' || c.bld === 'depot') {
+      // 货栈：高大的仓房、两扇大门、门口码着货箱，旁边一辆板车
+      box(B, f, 0, 0, -0.05, 0.86, 0.42, 0.66, sc.wall);
+      box(B, f, 0, -0.01, -0.05, 0.92, 0.04, 0.72, P.stone);
+      roof(B, f, 0, 0.42, -0.05, 0.98, 0.78, 0.2, sc.roof, 0.04);
+      box(B, f, -0.13, 0, 0.285, 0.24, 0.32, 0.02, 0x7a4e30);
+      box(B, f, 0.13, 0, 0.285, 0.24, 0.32, 0.02, 0x6e452a);
+      box(B, f, 0, 0.33, 0.29, 0.56, 0.04, 0.03, 0x4a3420);
+      if (stocked) {
+        [[-0.34, 0.36], [-0.25, 0.4], [-0.34, 0.4]].forEach(function (q, i) { box(B, f, q[0], i === 2 ? 0.08 : 0, q[1], 0.1, 0.08, 0.08, i % 2 ? 0xc9a26a : 0xb48a5e); });
+        [0.27, 0.36].forEach(function (px) { ball(B, f, px, 0.05, 0.38, 0.055, 0xd8c39a, 0.8); });
+      }
+      box(B, f, 0.3, 0.03, 0.12, 0.14, 0.03, 0.22, P.wood);
+      return;
+    }
+    var tower = c.bld === 'tower';
+    if (tower) {
+      // 商楼：两层，下层敞开的柜台，上层一圈木栏杆的外廊，屋檐两重
+      hall(B, f, 0, -0.06, 0.86, 0.6, 0.3, { wall: sc.wall, roof: sc.roof, rise: 0.08, lift: 0.05 });
+      box(B, f, 0, 0.34, -0.06, 0.8, 0.3, 0.52, sc.wall);
+      box(B, f, 0, 0.34, 0.215, 0.82, 0.03, 0.06, P.wood);
+      box(B, f, 0, 0.4, 0.24, 0.82, 0.07, 0.015, P.woodLight);
+      [-0.36, -0.12, 0.12, 0.36].forEach(function (px) { box(B, f, px, 0.34, 0.24, 0.025, 0.14, 0.025, P.wood); });
+      [-0.24, 0, 0.24].forEach(function (px) { box(B, f, px, 0.44, 0.2, 0.12, 0.13, 0.015, 0x5b4a3a); });
+      roof(B, f, 0, 0.64, -0.06, 0.94, 0.66, 0.24, sc.roof, 0.11);
+      box(B, f, 0, 0.0, 0.27, 0.66, 0.12, 0.08, P.woodLight);
+      // 竖招牌
+      box(B, f, -0.44, 0.2, 0.3, 0.06, 0.4, 0.02, 0x3b2a1e);
+      box(B, f, -0.44, 0.22, 0.31, 0.04, 0.34, 0.01, sc.flag || P.red);
+    } else {
+      // 铺面：两层门脸，下层敞开的柜台，上层窗，双檐，门口挂幌子
+      hall(B, f, 0, -0.08, 0.84, 0.56, 0.32, { wall: sc.wall, roof: sc.roof, rise: 0.14, lift: 0.07 });
+      box(B, f, 0, 0.32, -0.1, 0.74, 0.26, 0.44, sc.wall);
+      box(B, f, -0.2, 0.4, 0.125, 0.14, 0.1, 0.02, 0x5b4a3a);
+      box(B, f, 0.2, 0.4, 0.125, 0.14, 0.1, 0.02, 0x5b4a3a);
+      roof(B, f, 0, 0.58, -0.1, 0.86, 0.56, 0.22, sc.roof, 0.1);
+      box(B, f, 0, 0.0, 0.25, 0.6, 0.12, 0.08, P.woodLight);
+      cyl(B, f, -0.38, 0, 0.32, 0.016, 0.8, P.wood, 4);
+      box(B, f, -0.3, 0.5, 0.32, 0.14, 0.3, 0.016, sc.flag || P.red);
+    }
+    // 门口的货：货架有货才摆出来，一眼看出这家开没开张
+    if (stocked) {
+      if (c.shop === 'flower') [-0.2, 0, 0.2].forEach(function (px, i) { ball(B, f, px, 0.06, 0.32, 0.06, [0xd96b8a, 0xf0c34a, 0xe8e0f0][i]); box(B, f, px, 0, 0.32, 0.08, 0.05, 0.08, 0x9c7a52); });
+      if (c.shop === 'grocery') { box(B, f, 0.2, 0, 0.32, 0.14, 0.1, 0.1, P.woodLight); box(B, f, 0.05, 0, 0.34, 0.12, 0.08, 0.1, 0xa47b52); ball(B, f, 0.2, 0.12, 0.32, 0.035, 0xe8553f); ball(B, f, 0.16, 0.12, 0.34, 0.03, 0x4f8a45); }
+      if (c.shop === 'cafe') { cyl(B, f, 0.18, 0, 0.32, 0.07, 0.1, 0xf0e6d2, 8); cyl(B, f, -0.06, 0, 0.32, 0.07, 0.1, 0xf0e6d2, 8); }
+      if (c.shop === 'diner') { cyl(B, f, 0.16, 0, 0.33, 0.08, 0.06, 0x4a4a4a, 8); ball(B, f, 0.16, 0.1, 0.33, 0.05, 0xf4f1ea, 0.7); box(B, f, -0.1, 0, 0.34, 0.18, 0.08, 0.1, P.wood); }
+      if (c.shop === 'farmshop') [-0.12, 0.04, 0.2].forEach(function (px) { ball(B, f, px, 0.06, 0.34, 0.065, 0xe8dcc0, 0.85); });
+    }
+    if (c.shop === 'diner') [-0.22, 0.22].forEach(function (px) { cyl(B, f, px, tower ? 0.22 : 0.18, 0.31, 0.032, 0.065, 0xe0453a, 8); });
+    if (c.shop === 'cafe') box(B, f, 0, 0.26, 0.31, 0.5, 0.02, 0.1, 0x6b5240);
     ball(B, f, 0.3, 0.3, 0.27, 0.045, P.red, 1.25);
   }
 
@@ -2140,7 +2198,7 @@
         var pc = 1 - left / p.grow;
         st = left <= 0 ? 3 : (pc > .6 ? 2 : (pc > .25 ? 1 : 0));
       }
-      s.push(p.x + ',' + p.y + ',' + p.owner + ',' + (p.kind || '') + ',' + (p.shop || p.crop || '') + ',' + (p.home ? 1 : 0) + ',' + st + ',' + (p.title || '') + ',' + (p.pending ? 1 : 0) + ',' + (p.forSale ? 1 : 0));
+      s.push(p.x + ',' + p.y + ',' + p.owner + ',' + (p.kind || '') + ',' + (p.shop || p.crop || '') + ',' + (p.home ? 1 : 0) + ',' + st + ',' + (p.title || '') + ',' + (p.pending ? 1 : 0) + ',' + (p.forSale ? 1 : 0) + ',' + (p.bld || '') + ',' + (p.look || 0) + ',' + (p.shelfN ? 1 : 0));
     });
     return s.join('|');
   }

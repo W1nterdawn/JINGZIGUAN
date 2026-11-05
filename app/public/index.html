@@ -568,6 +568,7 @@
     background:linear-gradient(180deg,#fffaf0,#f3e9d4);box-shadow:inset 0 0 0 1px #eadcbc;
   }
   .plot-card .pc-ico .ti.lg{width:40px;height:40px}
+  .pc-bar.shelf i{background:linear-gradient(90deg,#e8b45a,#c98a2c)}
   .plot-card .pc-main{flex:1;min-width:0}
   .plot-card .pc-main b{display:block;font-size:12.5px;font-weight:600;line-height:1.3}
   .plot-card .pc-sub{display:block;font-size:10.5px;color:var(--muted);margin-top:2px;line-height:1.4}
@@ -1220,6 +1221,107 @@
   .sheet h3 .ti.sm{width:24px;height:24px;vertical-align:-5px}
   .t2-pane .pane-head{margin-top:4px}
   .t2-pane .mkt-section-title{margin-top:4px}
+  /* ---------- 按钮：有厚度、按下去会沉 ---------- */
+  .sheet .pri{display:flex;align-items:center;justify-content:center;gap:7px;flex-wrap:wrap;min-height:46px;height:auto;padding:10px 14px;
+    background:linear-gradient(180deg,#3bb08a,#2a9370);box-shadow:inset 0 1px 0 rgba(255,255,255,.28),0 3px 0 #1f7457,0 6px 14px rgba(31,116,87,.22);
+    border-radius:13px;letter-spacing:.3px;transition:transform .08s,box-shadow .08s,background .2s}
+  .sheet .pri:hover:not(:disabled){background:linear-gradient(180deg,#36a882,#278a69)}
+  .sheet .pri:active:not(:disabled){transform:translateY(2px);box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 1px 0 #1f7457,0 2px 6px rgba(31,116,87,.2)}
+  .sheet .pri:disabled{background:#ebe6da;box-shadow:inset 0 1px 0 #fff,0 2px 0 #d8d1c0;color:#b0a691}
+  .sheet .pri .ti.sm{width:20px;height:20px;filter:brightness(0) invert(1);opacity:.95}
+  .sheet .pri small{flex-basis:100%;font-size:10.5px;font-weight:500;opacity:.82;margin-top:-3px}
+  .sheet .ghost{border-radius:12px;transition:background .15s,color .15s}
+  .sheet .ghost:hover{background:#f4eee2;color:#5a4a38}
+  .sheet .ghost:active{background:#ece3d2}
+  .t2-btn{background:linear-gradient(180deg,#c8513a,#a93d29);box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 2px 0 #84301f;transition:transform .08s,box-shadow .08s}
+  .t2-btn:active:not(:disabled){transform:translateY(1px);box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 1px 0 #84301f}
+  .t2-btn.ghost{background:linear-gradient(180deg,#fbf5ea,#efe5d3);color:#6b5a3e;box-shadow:inset 0 1px 0 #fff,0 2px 0 #dccfb6;border:1px solid #e6dac3}
+  .t2-btn.ghost:active:not(:disabled){box-shadow:inset 0 1px 0 #fff,0 1px 0 #dccfb6}
+  .t2-two .ghost,.t2-three .ghost,.ghost.bz-line{background:linear-gradient(180deg,#fbf5ea,#efe5d3);color:#6b5a3e;font-weight:700;box-shadow:inset 0 1px 0 #fff,0 2px 0 #dccfb6;border:1px solid #e6dac3}
+  .ghost.bz-line{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:8px}
+  .ghost.bz-line .ti.sm{width:20px;height:20px}
+  .t2-menu button,.bz-card,.t2-grid button,.t2-quick button{box-shadow:0 1px 0 #fff inset,0 2px 0 #e7dcc6;transition:transform .08s,box-shadow .08s,border-color .15s}
+  .t2-menu button:not(:disabled):hover,.bz-card:not(:disabled):hover,.t2-grid button:hover{border-color:#d9c39a}
+  .t2-menu button:not(:disabled):active,.bz-card:not(:disabled):active,.t2-grid button:active{transform:translateY(1px);box-shadow:0 1px 0 #fff inset,0 1px 0 #e7dcc6}
+  .t2-menu button b i{display:block;font-style:normal;font-weight:400;font-size:11px;color:#9a8a72;margin-top:2px;line-height:1.35}
+  .t2-menu button span{flex:0 0 auto;max-width:46%;line-height:1.45}
+  .t2-tabs{box-shadow:inset 0 1px 2px rgba(92,64,38,.12)}
+  .t2-tabs button.on{box-shadow:0 1px 0 #fff inset,0 2px 6px rgba(92,64,38,.14)}
+  .t2-fold{box-shadow:0 1px 0 #fff inset,0 1px 2px rgba(92,64,38,.05)}
+  .sub.warn{color:#b0563f}
+  /* ---------- 盖房三步 ---------- */
+  .bz-steps{display:flex;align-items:center;gap:6px;margin:12px 0 12px}
+  .bz-steps i{display:flex;align-items:center;gap:5px;font-style:normal;font-size:12px;color:#a99a80;white-space:nowrap}
+  .bz-steps i em{display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:#efe5d2;color:#9a8a72;font-style:normal;font-size:11px;font-weight:700}
+  .bz-steps i.on{color:#3a2a1c;font-weight:700}.bz-steps i.on em{background:#b8432e;color:#fff;box-shadow:0 0 0 3px rgba(184,67,46,.15)}
+  .bz-steps i.done em{background:#3f9a6e;color:#fff}
+  .bz-steps b{flex:1;height:2px;background:#efe5d2;border-radius:2px}
+  .bz-cards{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 6px}
+  .bz-card{display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:12px;border-radius:15px;border:1px solid #ecdfc4;background:linear-gradient(180deg,#fffdf8,#fbf3e4);font:inherit;text-align:left;cursor:pointer}
+  .bz-card .ti.lg{width:46px;height:46px;margin-bottom:2px}
+  .bz-card b{font-size:15px;color:#3a2a1c}
+  .bz-card span{font-size:11px;color:#8b7b66;line-height:1.35}
+  .bz-card em{font-style:normal;font-size:11.5px;font-weight:700;color:#a1741c;margin-top:2px}
+  .bz-card:disabled{opacity:.5;cursor:default}
+  .bz-card:disabled em{color:#9a8a72}
+  .bz-sum{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:15px;background:linear-gradient(135deg,#fbf1dc,#f5e4c2);border:1px solid #ead7ae}
+  .bz-sum>div{flex:1;min-width:0}.bz-sum b{display:block;font-size:15px;color:#3a2a1c}.bz-sum span{font-size:11.5px;color:#8b7b66}
+  .bz-sum strong{font-size:20px;color:#a1741c;font-variant-numeric:tabular-nums}
+  .bz-looks{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  .bz-looks button{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 4px;border-radius:13px;border:1.5px solid #ecdfc4;background:#fffaf0;font:inherit;font-size:12px;color:#6b5a3e;cursor:pointer}
+  .bz-looks button i{width:44px;height:34px;border-radius:7px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.1)}
+  .bz-looks button.on{border-color:#b8432e;color:#3a2a1c;font-weight:700;box-shadow:0 0 0 3px rgba(184,67,46,.12)}
+  /* ---------- 经营面板 ---------- */
+  .bz-head{display:flex;align-items:center;gap:12px;margin:0 0 12px}
+  .bz-head>div{flex:1;min-width:0}
+  .bz-head b{display:block;font-size:18px;font-weight:800;color:#3a2a1c;letter-spacing:.4px;font-family:var(--serif,inherit)}
+  .bz-head span{display:block;font-size:11.5px;color:#8b7b66;margin-top:2px;line-height:1.4}
+  .bz-head .ti.xl{width:54px;height:54px;padding:5px;border-radius:16px;background:linear-gradient(135deg,#fbf1dc,#f3dfb8);box-shadow:inset 0 0 0 1px #ead7ae}
+  .bz-pen{width:38px;height:38px;border-radius:12px;border:1px solid #ecdfc4;background:#fffaf0;display:grid;place-items:center;cursor:pointer}
+  .bz-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:0 0 10px}
+  .bz-stats>div{padding:9px 10px;border-radius:13px;background:#fffaf0;border:1px solid #efe3cb;min-width:0}
+  .bz-stats em{display:block;font-style:normal;font-size:10.5px;color:#9a8a72}
+  .bz-stats b{display:block;font-size:14.5px;font-weight:800;color:#3a2a1c;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+  .bz-stats b.in{color:#3f8a68}.bz-stats b.out{color:#b8432e}
+  .bz-trade{display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:13px;margin:0 0 10px;font-size:12px;background:#f6f1e6}
+  .bz-trade i{flex:0 0 auto;width:9px;height:9px;border-radius:50%;background:#c7b48c}
+  .bz-trade b{flex:0 0 auto;color:#3a2a1c}.bz-trade span{color:#8b7b66;min-width:0;line-height:1.4}
+  .bz-trade.hot{background:#eaf6ee}.bz-trade.hot i{background:#3f9a6e;box-shadow:0 0 0 3px rgba(63,154,110,.18)}
+  .bz-trade.ok{background:#fbf3df}.bz-trade.ok i{background:#d39a3a}
+  .bz-trade.cold{background:#f1eee8}.bz-trade.cold i{background:#a9a296}
+  .bz-seg{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:4px;background:#efe5d2;border-radius:13px;box-shadow:inset 0 1px 2px rgba(92,64,38,.12)}
+  .bz-seg button{border:0;background:none;border-radius:10px;padding:7px 0;font:inherit;cursor:pointer;display:flex;flex-direction:column;align-items:center}
+  .bz-seg button b{font-size:13px;color:#6b5a3e}.bz-seg button span{font-size:10.5px;color:#9a8a72}
+  .bz-seg button.on{background:#fffbf4;box-shadow:0 1px 0 #fff inset,0 2px 6px rgba(92,64,38,.14)}
+  .bz-seg button.on b{color:#b8432e}
+  .bz-cap{height:8px;border-radius:5px;background:#efe5d2;overflow:hidden;margin:0 0 10px;box-shadow:inset 0 1px 2px rgba(92,64,38,.12)}
+  .bz-cap i{display:block;height:100%;border-radius:5px;background:linear-gradient(90deg,#e8b45a,#c98a2c)}
+  .bz-acts{display:grid;grid-template-columns:repeat(auto-fit,minmax(58px,1fr));gap:6px;margin:6px 0 4px}
+  .bz-acts button{display:flex;flex-direction:column;align-items:center;gap:3px;padding:9px 2px;border-radius:13px;border:1px solid #ecdfc4;background:#fffaf0;font:inherit;font-size:11.5px;color:#5a4630;cursor:pointer;box-shadow:0 2px 0 #e7dcc6}
+  .bz-acts button .ti.sm{width:26px;height:26px}
+  .bz-acts button:active{transform:translateY(1px);box-shadow:0 1px 0 #e7dcc6}
+  .bz-acts button.danger{color:#b8432e}
+  .bz-hire{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
+  .bz-hire button{display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:11px 12px;border-radius:14px;border:1px solid #cfe3d3;background:linear-gradient(180deg,#f5fbf6,#e8f4eb);font:inherit;text-align:left;cursor:pointer;box-shadow:0 2px 0 #cfe3d3}
+  .bz-hire button .ti.sm{width:30px;height:30px}
+  .bz-hire button b{font-size:14px;color:#2f6f52}.bz-hire button span{font-size:11px;color:#6f8a78;line-height:1.4}
+  .bz-hire button:disabled{opacity:.45;cursor:default}
+  .bz-hire button:not(:disabled):active{transform:translateY(1px);box-shadow:0 1px 0 #cfe3d3}
+  .bz-in label{display:flex;flex-direction:column;gap:4px}
+  .bz-in label em{font-style:normal;font-size:11px;color:#9a8a72}
+  .bz-in .fi{margin:0;height:40px}
+  .bz-keep{width:64px;height:34px;flex:0 0 auto;text-align:center;margin:0}
+  .bz-dot{font-style:normal;font-size:10.5px;padding:2px 7px;border-radius:99px;background:#f1eee8;color:#8b7b66;flex:0 0 auto}
+  .bz-dot.hot{background:#eaf6ee;color:#2f7a55}.bz-dot.ok{background:#fbf3df;color:#a1741c}
+  .bz-go{color:#c2b392;font-size:18px;font-weight:400}
+  .t2-row[data-vx]{cursor:pointer}
+  .t2-row .t2-btn,.t2-row .t2-btn.ghost{width:auto;height:auto;flex:0 0 auto;margin:0;padding:7px 11px;font-size:12.5px}
+  .t2-row>span{text-align:left}
+  .t2-row>.ti.sm{align-self:center;flex:0 0 auto;width:26px;height:26px}
+  .bz-uses button b{font-size:14.5px}
+  .bz-uses button b em{display:block;font-style:normal;font-weight:700;font-size:11.5px;color:#3f8a68;margin-top:3px}
+  .bz-uses button b em.neg{color:#b8432e}
+  .bz-uses button span{font-size:14px;font-weight:800;color:#a1741c}
   .chip.jail{background:#3a2a1c;color:#fff;font-size:12px;font-weight:700;padding:0 10px}
 
   /* 游客：只逛小镇，金币、饱食度、回我的地都不显示，右上角换成登录 */
@@ -2259,7 +2361,8 @@
     flower: ['花', '#c06b84', '#fff'], cafe: ['咖', '#6b5240', '#fff'],
     yard: ['院', '#8a6a3a', '#fff'], workshop: ['坊', '#8a5a3c', '#fff'],
     pickle: ['腌', '#cbb26a', '#fff'], ketchup: ['酱', '#c2412f', '#fff'], jam: ['酱', '#b83c55', '#fff'], juice: ['汁', '#d9564f', '#fff'],
-    fert: ['肥', '#8a7a52', '#fff'], poppy: ['罂', '#b8302c', '#fff'], poppy_seed: ['籽', '#6b5a3e', '#fff']
+    fert: ['肥', '#8a7a52', '#fff'], poppy: ['罂', '#b8302c', '#fff'], poppy_seed: ['籽', '#6b5a3e', '#fff'],
+    chrys: ['菊', '#e0b23a', '#fff'], diner: ['饭', '#c95a46', '#fff'], inn: ['宿', '#8a6a3a', '#fff'], farmshop: ['农', '#5f7a4f', '#fff'], depot: ['栈', '#8a5a3b', '#fff'], tower: ['楼', '#5f6b74', '#fff']
   };
   // 小镇物品图标：优先用 SVG，没有的退回汉字色块
   function tagHTML(key, size) {
@@ -2397,10 +2500,16 @@
 
     if (p.kind === 'shop') {
       icon = p.shop || 'home';
-      title = (p.title ? p.title + ' · ' : (p.home ? '我家 · ' : '')) + p.name + (p.pending ? ' · 待收 ' + p.pending : '');
-      sub = pos + ' · 日入 ' + p.daily + (p.pending ? ' · 攒着 ' + p.pending + ' 金币' : '');
-      go = p.pending ? '收账' : '看看';
-      ready = !!p.pending;
+      title = (p.title ? p.title + ' · ' : (p.home ? '我家 · ' : '')) + p.name;
+      if (p.residential) { sub = pos + ' · ' + (p.bldName || '') + ' · 住伙计'; go = '看看'; }
+      else if (p.shop === 'workshop') { sub = pos + ' · ' + ((p.work || []).length ? (p.work || []).length + ' 份在做' : '空着'); go = '加工'; }
+      else {
+        var trn = { hot: '红火', ok: '一般', cold: '冷清' }[p.trade] || '';
+        sub = pos + ' · ' + trn + ' · 货架 ' + (p.shelfN || 0) + '/' + (p.shelfCap || 0) + (p.pending > 0 ? ' · 待收 ' + fmtGold(p.pending) : '');
+        go = p.pending > 0 ? '收账' : '经营';
+        if (p.shelfCap) bar = '<div class="pc-bar shelf"><i style="width:' + Math.max(3, Math.min(100, Math.round((p.shelfN || 0) / p.shelfCap * 100))) + '%"></i></div>';
+      }
+      ready = p.pending > 0;
     } else if (p.crop) {
       icon = p.crop;
       ready = !!p.ready;
@@ -2591,7 +2700,7 @@
       html = '<div class="pane-head"><h3>排行</h3><span class="ph-hint">金币 + 存粮 + 地产</span></div>'
         + '<div class="rank-list">' + rank.map(function (r, i) {
           var nm = String(r.name || '?');
-          return '<div class="rank-row' + (r.id === me ? ' me' : '') + '">'
+          return '<div class="rank-row' + (r.id === me ? ' me' : '') + '" data-uid="' + esc(r.id) + '">'
             + '<span class="rank-no">' + (i + 1) + '</span>'
             + avatarHTML(userById(r.id) || { name: nm, bg: r.fg || '#ddd', fg: '#fff' }, 30, 'rank-av')
             + '<span class="rank-name">' + esc(nm) + '</span>'
@@ -2681,7 +2790,7 @@
     var rows = [
       ['lot', '买地', '点地图上的空地，第一块免费，不限块数。古街门面最贵，西岸村里便宜，商铺扎堆的地方地价会涨。'],
       ['plant', '种菜', '萝卜 5 分钟就熟，西瓜要 8 小时。一格收一个，地越大收得越多。'],
-      ['home', '盖房', '每块地都能盖，每天进账，最多攒 3 天。商铺看地段：古街边 ×1.5，公路边 ×1.25，巷子 ×1.1。第一座住宅是你家。'],
+      ['home', '盖房', '选建筑、选用途、起招牌。铺子靠卖货架上的货赚钱，地段越好客人越多；住宅住伙计。第一座住宅是你家。'],
       ['market', '集市', '吃不完的菜挂到集市卖给街坊，抽成 5%。'],
       ['bowl', '吃饭', '每天自动吃 1 份粮，断粮 3 天会饿死，家产散尽。'],
       ['coin', '金币', '打卡 +' + (g.checkin || 30) + '，广场发帖、被赞、评论也有。被联名禁言罚 ' + (g.muteFine || 200) + '。']
@@ -2748,7 +2857,7 @@
     townScripts = [done];
     var base = (document.querySelector('script[src*="townicons.js"]') || {}).src || '/townicons.js';
     base = base.replace(/townicons\.js.*$/, '');
-    var files = ['vendor/three.min.js', 'terrain.js', 'town3d.js', 'townmap.js', 'town2.js'];
+    var files = ['vendor/three.min.js', 'terrain.js', 'town3d.js', 'townmap.js', 'town2.js', 'townbiz.js'];
     var tip = $('townLoadTip');
     (function next(i) {
       if (i >= files.length) { var cbs = townScripts; townScripts = []; cbs.forEach(function (f) { f(); }); return; }
