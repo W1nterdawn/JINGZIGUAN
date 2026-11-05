@@ -945,7 +945,8 @@ function guestWorldPayload() {
     ok: true, guest: true, gold: 0, bag: {}, plots: plots, mine: [],
     stats: { plots: 0, limit: world.MAX_PLOTS, daily: 0, pending: 0, growing: 0, food: 0, hunger: 100, deaths: 0, eatPerDay: world.HUNGER_EAT_COST, starving: false },
     market: [], rank: [], log: [],
-    g2: { notices: (db.notices || []).slice(0, 20), treasury: (db.gov || {}).treasury || 0, estate: [], takeovers: [], jobs: [], chambers: [] },
+    // 游客：只给公告、金库余额和税率；收支明细里有人名，不给
+    g2: { notices: (db.notices || []).filter((n) => n.title !== '执法公示' && n.title !== '财政拨款').slice(0, 20), treasury: (db.gov || {}).treasury || 0, tax: G2.TAX, ledger: [], estate: [], takeovers: [], jobs: [], chambers: [] },
     cfg: townCfg(),
     now: now
   };
@@ -1018,10 +1019,10 @@ function worldPayload(me) {
       starving: (me.hunger == null ? 100 : me.hunger) < 40
     },
     market: db.market.map(function (m) {
-      const c = CROPS[m.crop] || {};
+      const c = CROPS[m.crop] || G2.GOODS[m.crop] || {};
       const seller = db.users.find(function (u) { return u.id === m.sellerId; });
       return {
-        id: m.id, crop: m.crop, name: c.name || m.crop,
+        id: m.id, crop: m.crop, name: G2.itemName(m.crop),
         qty: m.qty, price: m.price, sellerId: m.sellerId,
         seller: seller ? seller.name : '已注销',
         sellerFg: seller ? seller.fg : '#999',

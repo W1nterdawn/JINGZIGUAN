@@ -81,10 +81,15 @@
   }
   function crossTo(idx) {
     var old = cur;
-    cur = voice(idx);
+    var v = cur = voice(idx);
     if (!cur.g) cur.a.volume = 0;
     var p = cur.a.play();
-    if (p && p.catch) p.catch(function () {});
+    // 浏览器不让自动放（手机上常见）：标成没在放，下一次点屏幕时再试
+    if (p && p.catch) p.catch(function () {
+      if (cur !== v) return;
+      running = false; cur = null;
+      try { v.a.pause(); v.a.removeAttribute('src'); } catch (e) {}
+    });
     fade(cur, level(), FADE);
     if (old) {
       fade(old, 0.0001, FADE);
@@ -106,7 +111,7 @@
       running = true;
       if (cur && cur.a.src && !cur.done) {
         // 暂停过：接着放
-        var p = cur.a.play(); if (p && p.catch) p.catch(function () {});
+        var p = cur.a.play(); if (p && p.catch) p.catch(function () { running = false; });
         fade(cur, level(), 1.5);
       } else crossTo(nextIndex());
       // 白天和夜里的音量跟着时间变

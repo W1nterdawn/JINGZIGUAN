@@ -28,14 +28,15 @@
     [0xc3cf8e, 0xa6b46e], [0xd9c983, 0xc2ae5e], [0xaebf7a, 0x8fa35a], [0xcbd59c, 0xb1bf7c], [0xb9c48a, 0x9aa96a]
   ];
   var CROPC = {
-    radish: [0x8fbf5f, 0xf2efe6], tomato: [0x5f9447, 0xd5452f],
+    radish: [0x8fbf5f, 0xf2efe6], tomato: [0x5f9447, 0xd5452f], poppy: [0x8aa58a, 0xd2302c],
     berry: [0x4f8a45, 0xd23a4a], melon: [0x4f8048, 0x3f6b3a]
   };
   var SHOPC = {
     home: { wall: P.wall, roof: P.tile }, yard: { wall: P.wall, roof: P.tile },
     grocery: { wall: 0xeedbb0, roof: P.tile, flag: 0xd39a3a },
     flower: { wall: 0xf2dcd6, roof: P.tile, flag: 0xc06b84 },
-    cafe: { wall: 0xd9bf9c, roof: 0x5d5148, flag: 0x6b5240 }
+    cafe: { wall: 0xd9bf9c, roof: 0x5d5148, flag: 0x6b5240 },
+    workshop: { wall: 0xc79a6e, roof: 0x4f4a45, flag: 0x8a6a3a }
   };
 
   /* ---------------- 合并几何体（顶点色） ---------------- */
@@ -1385,6 +1386,12 @@
         building(B, c, bx);
         if (c.pending) S.markers.push({ x: bx.X, y: bx.top + 1.15, z: bx.Z, kind: 'coin' });
       }
+      if (c.forSale) {
+        var fs2 = bpt(bx, 1, 0, 0.2), ff = { x: fs2[0], y: bx.top, z: fs2[1], r: -bx.ang };
+        cyl(B, ff, 0, 0, 0, 0.018, 0.42, P.wood, 4);
+        box(B, ff, 0, 0.3, 0, 0.26, 0.16, 0.02, 0xfff7e6);
+        box(B, ff, 0, 0.3, 0.012, 0.2, 0.1, 0.005, 0xc2563a);
+      }
       if (c.home || c.title) homeLabel(c, bx.X, bx.top, bx.Z);
       if (mine) minePin(c, c.ax != null ? c.ax : x, c.ay != null ? c.ay : y, bx.X, bx.top, bx.Z);
     }
@@ -1460,6 +1467,10 @@
       } else if (c.crop === 'berry') {
         ball(B, null, px, gy + 0.04, pz, 0.075 * s, cc[0], 0.6);
         if (st >= 2) ball(B, null, px + 0.04, gy + 0.07 * s, pz + 0.03, 0.025, st === 3 ? cc[1] : 0xf0e6c8);
+      } else if (c.crop === 'poppy') {
+        cyl(B, null, px, gy, pz, 0.01, 0.3 * s + 0.04, cc[0], 4);
+        ball(B, null, px - 0.03, gy + 0.08, pz, 0.04 * s, cc[0], 0.5);
+        if (st >= 1) ball(B, null, px, gy + 0.3 * s + 0.05, pz, 0.05 * s + 0.01, st >= 2 ? cc[1] : 0xb7c79a, 0.7);
       } else {
         cone(B, null, px, gy, pz, 0.05 * s, 0.18 * s, cc[0], 5);
         if (st === 3) ball(B, null, px, gy + 0.02, pz, 0.035, cc[1]);
@@ -1497,6 +1508,15 @@
       box(B, f, -0.4, 0.18, 0.3, 0.08, 0.03, 0.32, P.tile);
       cyl(B, f, 0.22, 0, 0.27, 0.07, 0.12, 0x6c5d4a, 6);
       tree(B, f.x + Math.cos(f.r) * -0.25 + Math.sin(f.r) * 0.25, f.y, f.z - Math.sin(f.r) * -0.25 + Math.cos(f.r) * 0.25, 0.45, 'round');
+      return;
+    }
+    if (c.shop === 'workshop') {
+      // 作坊：长条厂房、高烟囱、门口麻袋和木桶
+      hall(B, f, 0, -0.06, 0.86, 0.6, 0.36, { wall: sc.wall, roof: sc.roof, rise: 0.16 });
+      box(B, f, 0.28, 0.36, -0.2, 0.1, 0.5, 0.1, 0x8a5a3c);
+      box(B, f, 0.28, 0.86, -0.2, 0.13, 0.04, 0.13, 0x5a4636);
+      [-0.28, -0.14].forEach(function (px) { ball(B, f, px, 0.05, 0.34, 0.07, 0xd8c39a, 0.8); });
+      cyl(B, f, 0.2, 0, 0.34, 0.06, 0.13, P.wood, 8);
       return;
     }
     // 铺子：两层门脸，下层敞开的柜台，上层窗，双檐，门口挂幌子
@@ -2108,7 +2128,7 @@
         var pc = 1 - left / p.grow;
         st = left <= 0 ? 3 : (pc > .6 ? 2 : (pc > .25 ? 1 : 0));
       }
-      s.push(p.x + ',' + p.y + ',' + p.owner + ',' + (p.kind || '') + ',' + (p.shop || p.crop || '') + ',' + (p.home ? 1 : 0) + ',' + st + ',' + (p.title || '') + ',' + (p.pending ? 1 : 0));
+      s.push(p.x + ',' + p.y + ',' + p.owner + ',' + (p.kind || '') + ',' + (p.shop || p.crop || '') + ',' + (p.home ? 1 : 0) + ',' + st + ',' + (p.title || '') + ',' + (p.pending ? 1 : 0) + ',' + (p.forSale ? 1 : 0));
     });
     return s.join('|');
   }
@@ -2192,9 +2212,14 @@
         // 默认看古街：江、丹江桥、古街和会馆都在画面里，往西拖就是村子
         S.target.set(cellX(26), 0, cellZ(12));
         // 先从高空俯瞰，再转到街面视角
-        var to = { dist: S.dist, yaw: S.yaw, pitch: S.pitch };
-        S.intro = { t0: performance.now(), ms: 1800, from: { dist: to.dist * 2.1, yaw: to.yaw - 0.7, pitch: 1.3 }, to: to };
-        S.dist = S.intro.from.dist; S.yaw = S.intro.from.yaw; S.pitch = S.intro.from.pitch;
+        // 先从高空俯瞰，再转到街面视角——只在第一次进小镇时放（遮一下首次加载），以后直接显示
+        var seen = false;
+        try { seen = localStorage.getItem('jzg-intro') === '1'; localStorage.setItem('jzg-intro', '1'); } catch (e) {}
+        if (!seen) {
+          var to = { dist: S.dist, yaw: S.yaw, pitch: S.pitch };
+          S.intro = { t0: performance.now(), ms: 1800, from: { dist: to.dist * 2.1, yaw: to.yaw - 0.7, pitch: 1.3 }, to: to };
+          S.dist = S.intro.from.dist; S.yaw = S.intro.from.yaw; S.pitch = S.intro.from.pitch;
+        }
         placeCam();
       }
       var sig = signature(d);
