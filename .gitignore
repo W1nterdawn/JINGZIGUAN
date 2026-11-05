@@ -4,6 +4,9 @@
 node_modules/
 # 业务数据和密钥永远不进仓库（数据每天备份到 data 分支）
 app/data.json
+# 上线演练（node server.js --dry-run）的输出，里面有成员数据
+app/data-migrated.json
+app/migrate-report.json
 app/backup-config.json
 app/site-config.json
 app/maintenance.json
