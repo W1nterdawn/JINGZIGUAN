@@ -112,7 +112,8 @@ module.exports = function (D) {
   function migrate(d) {
     (d.world.plots || []).forEach((p) => {
       if (!p || !p.owner || p.kind !== 'shop' || !p.shopType) return;
-      if (!p.bld) p.bld = LEGACY_BLD[p.shopType] || 'store';
+      // 1.x 的房子：2.0 的账从升级这一刻算起（之前那段归 1.0，不按 2.0 的开支扣）
+      if (!p.bld) { p.bld = LEGACY_BLD[p.shopType] || 'store'; p.lastSettle = Date.now(); }
       if (!p.shelf || typeof p.shelf !== 'object') p.shelf = {};
       if (!p.price2) p.price2 = 2;
       delete p.stockUntil; delete p.stockFrom;
