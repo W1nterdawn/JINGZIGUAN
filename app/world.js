@@ -93,7 +93,7 @@ const PLACES = [
 const W = MAP[0].length;   // 22
 const H = MAP.length;      // 20
 const MAP_VERSION = 4;     // 1 是 15x11 平地；4 是 100 米一格的真实荆紫关（2、3 是没上线的草稿）
-const MAX_PLOTS = 8;   // 每人最多持有几块地
+const MAX_PLOTS = 9999;   // 2.0：不限块数
 const NEWBIE_DAYS = 3; // 新成员保护期（这几天不扣口粮）
 const HUNGER_MAX = 100;
 const HUNGER_MEAL = 45;   // 吃一份回多少
@@ -281,7 +281,7 @@ function plotAt(world, x, y) {
  * 划分只做一次、存进数据，以后不再变；划分时已经有主人的格子保持一格一块，谁的地都不会被并走。
  * 一块地的所有格子都记主人，庄稼、房子、名字这些只记在左上角那格（锚格）上。
  */
-const PARCEL_VERSION = 5;   // 5：加了村道、街巷后重划（有主人的地不动）
+const PARCEL_VERSION = 6;   // 6：2.0 田里多分出 3×2、3×3 的大块（有主人的地不动）
 function cellHash(x, y) { const h = Math.sin(x * 157.31 + y * 271.97 + 13.7) * 43758.5453; return h - Math.floor(h); }
 function buyClass(x, y) { const t = terrainAt(x, y); return (t === 'lot' || t === 'field' || t === 'hill') ? t : null; }
 function buildParcels(world) {
@@ -306,7 +306,11 @@ function buildParcels(world) {
       // 临街门面多是小块；田和坡地常有大块
       let shapes;
       if (cls === 'lot') shapes = r < 0.16 ? [[2, 2], [2, 1], [1, 2]] : (r < 0.5 ? (r < 0.33 ? [[2, 1], [1, 2]] : [[1, 2], [2, 1]]) : []);
-      else shapes = r < 0.34 ? [[2, 2], [1, 2], [2, 1]] : (r < 0.72 ? (r < 0.53 ? [[2, 1], [1, 2]] : [[1, 2], [2, 1]]) : []);
+      // 田、坡地：大小搭配更丰富，偶尔有 3×3、3×2 的大田
+      else shapes = r < 0.08 ? [[3, 3], [3, 2], [2, 3], [2, 2]]
+        : r < 0.2 ? [[3, 2], [2, 3], [2, 2]]
+          : r < 0.42 ? [[2, 2], [1, 2], [2, 1]]
+            : r < 0.72 ? (r < 0.57 ? [[2, 1], [1, 2]] : [[1, 2], [2, 1]]) : [];
       let pick = [1, 1];
       for (const sh of shapes) {
         let ok = true;
@@ -347,12 +351,22 @@ function parcelBox(world, a) {
   return { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1, n: cells.length };
 }
 // 大块打折：两格九二折，四格八五折
-const PARCEL_DISCOUNT = { 1: 1, 2: 0.92, 3: 0.88, 4: 0.85 };
+const PARCEL_DISCOUNT = { 1: 1, 2: 0.92, 3: 0.88, 4: 0.85, 6: 0.8, 9: 0.75 };
 function parcelPrice(world, a) {
   const cells = parcelCells(world, a);
   let sum = 0;
   cells.forEach(function (i) { sum += priceAt(i % W, Math.floor(i / W)); });
-  return Math.round(sum * (PARCEL_DISCOUNT[cells.length] || 0.85) / 50) * 50;
+  const boost = clusterBoost(world, a % W, Math.floor(a / W));
+  return Math.round(sum * (PARCEL_DISCOUNT[cells.length] || 0.75) * boost / 50) * 50;
+}
+// 商圈：附近（两格内）每多一家铺子，地价涨 8%，最多涨 50%
+function clusterBoost(world, x, y) {
+  let n = 0;
+  for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+    const q = plotAt(world, x + dx, y + dy);
+    if (q && q.owner && q.kind === 'shop' && q.shopType && q.shopType !== 'home' && q.shopType !== 'yard') n++;
+  }
+  return Math.min(1.5, 1 + 0.08 * n);
 }
 // 整块地过户 / 收回
 function setParcelOwner(world, a, uid) {
@@ -409,22 +423,35 @@ function initWorld(db, CROPS, deps) {
     p.y = Math.floor(i / W);
     if (p.owner === undefined) p.owner = null;
     if (p.kind === undefined) p.kind = null;
-    // 不能买的格子上不该有主人（地图改过以后可能残留）
-    if (p.owner && !canBuy(p.x, p.y)) carry.push(Object.assign({}, p));
+  });
+
+  // 地图升级优先：哪块地有一格变成了路、江、地标（不能买了），整块拆迁，按原价全额退：
+  // 地价 + 房子造价 + 种子钱。其他地原地不动。地图尺寸变了就全部按这个办法退。
+  const oldPart = Array.isArray(world.part) && world.part.length === W * H ? world.part : null;
+  const hit = {};
+  world.plots.forEach(function (p, i) {
+    if (!p.owner || canBuy(p.x, p.y)) return;
+    hit[oldPart && oldPart[i] >= 0 ? oldPart[i] : i] = true;
+  });
+  carry.forEach(function (old) { hit['c' + carry.indexOf(old)] = old; });
+  Object.keys(hit).forEach(function (k) {
+    const anchor = k.charAt(0) === 'c' ? hit[k] : world.plots[+k];
+    if (!anchor || !anchor.owner) return;
+    const S = deps.SHOPS || {};
+    const size = anchor.size || 1;
+    let refund = anchor.price || 0;
+    if (anchor.kind === 'shop' && S[anchor.shopType]) refund += S[anchor.shopType].cost * size + (anchor.pending || 0);
+    else if (anchor.crop && CROPS[anchor.crop]) refund += (CROPS[anchor.crop].seed || 0) * size;
+    const owner = anchor.owner;
+    if (k.charAt(0) !== 'c') {
+      world.plots.forEach(function (p, i) {
+        if (p.owner === owner && (oldPart ? oldPart[i] === +k : i === +k)) clearPlot(p);
+      });
+    }
+    if (deps.refund) deps.refund(owner, refund);
   });
   world.plots.forEach(function (p) {
     if (p.owner && !canBuy(p.x, p.y)) clearPlot(p);
-  });
-
-  // 搬家：房子先挑临街地，庄稼和空地优先进田；地价按原价记，退地时不吃亏
-  carry.sort(function (a, b) { return (b.kind === 'shop') - (a.kind === 'shop'); });
-  carry.forEach(function (old) {
-    const spot = findFreeSpot(world, old.kind === 'shop' ? 'build' : 'farm');
-    if (!spot) return;
-    const keep = Object.assign({}, old);
-    delete keep.x; delete keep.y;
-    Object.assign(spot, keep);
-    if (spot.kind === 'shop' && !canBuild(spot.x, spot.y)) spot.kind = 'farm';
   });
 
   // 老的每人 plots[] -> 地图上的空地
@@ -633,7 +660,7 @@ function viewOf(db, p, now, CROPS, SHOPS, t, box) {
 }
 
 module.exports = {
-  W, H, GEO, MAP, ROADS, MAP_VERSION, PLACES, MAX_PLOTS, HUNGER_MAX, HUNGER_MEAL, HUNGER_DAY, NEWBIE_DAYS, HUNGER_EAT_COST,
+  W, H, GEO, MAP, ROADS, MAP_VERSION, PLACES, MAX_PLOTS, clusterBoost, HUNGER_MAX, HUNGER_MEAL, HUNGER_DAY, NEWBIE_DAYS, HUNGER_EAT_COST,
   riverRow, terrainAt, priceAt, canBuy, canBuild, shopRate, shopDaily,
   PARCEL_DISCOUNT, buildParcels, parcelCells, anchorIndex, anchorAt, parcelBox, parcelPrice, setParcelOwner, clearParcel, frontOf, roadName, landmarkAt, landmarkList, clearPlot, blankPlots, index, plotAt, plotsOf, findFreeSpot,
   grantStarterPlot, initWorld, settleHunger, plotView
