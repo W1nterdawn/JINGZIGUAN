@@ -1,0 +1,57 @@
+# 2.0 测试站（v2.jingziguan.vip）：和正式站完全分开——独立 Worker、独立 Durable Object、独立 R2。
+# 手动部署：npx wrangler deploy -c wrangler.v2.toml   正式站的 wrangler.toml 不受影响。
+name = "jingziguan-v2"
+main = "cf/worker.js"
+compatibility_date = "2025-09-01"
+compatibility_flags = ["nodejs_compat"]
+
+# server.js 是 Node 写法：fs / http / child_process 换成 cf/ 下的适配层
+[alias]
+"fs" = "./cf/shim-fs.js"
+"http" = "./cf/shim-http.js"
+"https" = "./cf/shim-http.js"
+"child_process" = "./cf/shim-child.js"
+
+[define]
+__dirname = "\"/app\""
+
+[assets]
+directory = "./app/public"
+binding = "ASSETS"
+run_worker_first = true
+
+[[durable_objects.bindings]]
+name = "TOWN"
+class_name = "Town"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Town"]
+
+# 每天北京时间 04:17 把数据备份到 R2（UTC 20:17）
+[triggers]
+crons = []
+
+[[r2_buckets]]
+binding = "BACKUP"
+bucket_name = "jingziguan-v2-backup"
+
+# 头像、封面、帖子图片、视频：Worker 直接从这里发，不经过 Town
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "jingziguan-v2-media"
+
+[vars]
+SITE_ORIGIN = "https://v2.jingziguan.vip"
+
+[observability]
+enabled = true
+
+# 部署版本：Town 发现自己比入口旧（刚部署完还在跑旧代码）就自己重启
+[version_metadata]
+binding = "VERSION"
+
+# 测试站只挂子域名，不碰 jingziguan.vip
+[[routes]]
+pattern = "v2.jingziguan.vip"
+custom_domain = true
