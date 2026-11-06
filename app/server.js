@@ -50,43 +50,34 @@ const GOLD_CAP = { post: 5, comment: 12 };
 
 // 小镇
 // 地块改成共享世界地图，尺寸与规则见 world.js
-// 2.0 起一格 50 米，种子、售价都按一格算（一格收一个）。
-// 每小时每格的利润：萝卜最高但要一直盯着，西瓜最省心；每天卖给系统的钱多了会打折（见 SYS_TIERS）
-// food：吃掉能回多少饱食度，萝卜是日常口粮
+// 2.0 起一格 50 米，种子按一格算，一格收一件。sell 是基准价，真正的行情价由市场引擎（econ.js）按供需浮动。
+// food：吃掉能回多少饱食度
 const CROPS = {
   radish: { name: '白萝卜', seed: 5, grow: 5 * 60000, sell: 12, food: 30, icon: '🥕' },
-  tomato: { name: '番茄', seed: 15, grow: 40 * 60000, sell: 60, food: 45, icon: '🍅' },
-  berry: { name: '草莓', seed: 40, grow: 180 * 60000, sell: 200, food: 60, icon: '🍓' },
-  melon: { name: '西瓜', seed: 100, grow: 480 * 60000, sell: 600, food: 85, icon: '🍉' },
+  tomato: { name: '番茄', seed: 20, grow: 40 * 60000, sell: 60, food: 45, icon: '🍅' },
+  // 玉米：人能吃，也是鸡、猪、鱼的饲料
+  corn: { name: '玉米', seed: 8, grow: 60 * 60000, sell: 30, food: 25, icon: '' },
+  berry: { name: '草莓', seed: 55, grow: 180 * 60000, sell: 200, food: 60, icon: '🍓' },
+  melon: { name: '西瓜', seed: 140, grow: 480 * 60000, sell: 600, food: 85, icon: '🍉' },
   // 菊花：不能吃，花店、杂货铺收；荆紫关一带种得多
-  chrys: { name: '菊花', seed: 20, grow: 120 * 60000, sell: 110, food: 0, icon: '' },
-  // 2.0 隐藏作物：买不到种子，收菜时偶尔捡到；值钱但会被举报
-  poppy: { name: '罂粟', seed: 0, grow: 180 * 60000, sell: 400, food: 0, icon: '', hidden: true }
+  chrys: { name: '菊花', seed: 28, grow: 120 * 60000, sell: 110, food: 0, icon: '' },
+  // 烟叶：合法种，按专卖价卖给收购站；私自在作坊卷成私烟去码头黑市卖，违法，会被查
+  tobacco: { name: '烟叶', seed: 30, grow: 240 * 60000, sell: 120, food: 0, icon: '' }
 };
 // kind：house 住人、shop 做买卖，3D 场景按 kind 决定房子长相
 // 房子：建筑、经营用途、货架、伙计、合同、合伙都在 biz.js。这里的 SHOPS 只是给旧代码用的对照表（名字、长相、按默认建筑的每格造价）
 let SHOPS = {};
 const SHOP_SETTLE_CAP = 3;   // 最多攒 3 天收益，逼人回来看看
 const MARKET_FEE = 0.05;     // 交易手续费，回收金币抑制通胀
-const SELL_TO_SHOP = 0.8;    // 直接卖给系统只能拿 80%，鼓励玩家之间交易
-// 每人每天卖给系统：前 2000 照价，2000–6000 打七折，再多打四折（集市上卖给人不打折）
-const SYS_TIERS = [[2000, 1], [6000, 0.7], [Infinity, 0.4]];
-function sysPayout(sold, gross) {
-  let left = gross, at = sold, out = 0, lo = 0;
-  for (const t of SYS_TIERS) {
-    const room = Math.max(0, t[0] - Math.max(at, lo));
-    const take = Math.min(left, room);
-    out += take * t[1]; left -= take; at += take; lo = t[0];
-    if (left <= 0) break;
-  }
-  return Math.round(out);
-}
+const SELL_TO_SHOP = 0.6;    // 收购站（地板）按行情价六成收，每天有总预算；卖给铺子、集市、合同才是主要销路
 const BIG_FIELD = 9;         // 9 格以上的田收成 +25%
 const TOWN_LOG_MAX = 120;
 
+// 市场引擎：全镇居民、游客、外地客商按预算买东西，价格由供需决定（见 econ.js）
+const Econ = require('./econ.js')({ getDb: () => db, world: world, Biz: () => Biz, dateKey: (ts) => dateKey(ts) });
 // 2.0 商业（建筑、铺子经营、伙计、供货合同、合伙）见 biz.js
 const Biz = require('./biz.js')({
-  getDb: () => db, world: world, CROPS: CROPS, G2: () => G2, uid: (x) => uid(x), townNote: (t) => townNote(t),
+  getDb: () => db, world: world, CROPS: CROPS, G2: () => G2, Econ: () => Econ, uid: (x) => uid(x), townNote: (t) => townNote(t),
   dateKey: (ts) => dateKey(ts), save: () => save(), clean: (a, b) => clean(a, b), json: (a, b, c) => json(a, b, c),
   withBody: (a, b, c) => withBody(a, b, c), worldPayload: (me) => worldPayload(me), statePayload: (me) => statePayload(me)
 });
@@ -100,7 +91,7 @@ const G2 = require('./game2.js')({
   uid: (x) => uid(x), clean: (a, b) => clean(a, b), json: (a, b, c) => json(a, b, c), withBody: (a, b, c) => withBody(a, b, c),
   worldPayload: (me) => worldPayload(me), statePayload: (me) => statePayload(me),
   CROPS: CROPS, SHOPS: SHOPS, world: world, settleShop: (p, n) => settleShop(p, n),
-  BIG_FIELD: BIG_FIELD, Biz: () => Biz
+  BIG_FIELD: BIG_FIELD, Biz: () => Biz, Econ: () => Econ, dayRoll: (u) => dayRoll(u), dateKey: (t) => dateKey(t)
 });
 
 // 测试用：把生长时间整体缩放（生产不设这个变量，等于 1）
@@ -467,6 +458,7 @@ globalThis.__salonTick = function () {
   const now = Date.now();
   const before = econSig();
   let changed = G2.tick(now);
+  if (Econ.run(now, true)) changed = true;
   (db.world.plots || []).forEach(function (p, i) {
     if (!p || !p.owner || p.kind !== 'shop') return;
     if (db.world.part && db.world.part[i] >= 0 && db.world.part[i] !== i) return;
@@ -868,6 +860,7 @@ function waitText(ms) {
 function settleShop(p, now) { Biz.settle(p, now); }
 
 const hungerDeps = {
+  get foods() { return Econ.ITEMS; },
   dateKey: (ts) => dateKey(ts),
   dayIndex: (k) => dayIndex(k),
   note: (t) => townNote(t),
@@ -906,8 +899,7 @@ function townAsset(u) {
   let v = (u.gold || 0) + (u.bank || 0);
   const bag = u.bag || {};
   Object.keys(bag).forEach(function (k) {
-    const c = CROPS[k];
-    if (c) v += Math.round(c.sell * SELL_TO_SHOP) * Math.round(bag[k] || 0);
+    if (Econ.ITEMS[k]) v += Econ.stationPrice(k) * Math.round(bag[k] || 0);
   });
   world.plotsOf(db.world, u.id).forEach(function (p) {
     v += Math.round((p.price || 0) * 0.6);
@@ -956,8 +948,7 @@ function townCfg() {
     hungerMax: world.HUNGER_MAX,
     hungerMeal: world.HUNGER_MEAL,
     newbieDays: world.NEWBIE_DAYS,
-    fee: MARKET_FEE, sellRate: SELL_TO_SHOP, settleCap: SHOP_SETTLE_CAP,
-    sysTiers: SYS_TIERS.map((t) => [isFinite(t[0]) ? t[0] : null, t[1]]), bigField: BIG_FIELD
+    fee: MARKET_FEE, sellRate: SELL_TO_SHOP, settleCap: SHOP_SETTLE_CAP, bigField: BIG_FIELD, items: Econ.ITEMS
   };
 }
 
@@ -979,11 +970,12 @@ function guestWorldPayload() {
   });
   return {
     ok: true, guest: true, gold: 0, bag: {}, plots: plots, mine: [],
-    stats: { plots: 0, limit: world.MAX_PLOTS, daily: 0, pending: 0, growing: 0, food: 0, hunger: 100, deaths: 0, eatPerDay: world.HUNGER_EAT_COST, starving: false },
+    stats: { plots: 0, limit: world.MAX_PLOTS, daily: 0, pending: 0, growing: 0, food: 0, hunger: 100, deaths: 0, eatPerDay: world.HUNGER_NEED, starving: false },
     market: [], rank: [], log: [],
     // 游客：只给公告、金库余额和税率；收支明细里有人名，不给
     g2: { notices: (db.notices || []).filter((n) => n.title !== '执法公示' && n.title !== '财政拨款').slice(0, 20), treasury: (db.gov || {}).treasury || 0, tax: G2.TAX, ledger: [], estate: [], takeovers: [], jobs: [], chambers: [] },
     biz: { buildings: Biz.BUILDINGS, uses: Biz.USES, prices: Biz.PRICES, contracts: [], farmshops: [], offers: [] },
+    econ: Econ.board(),
     cfg: townCfg(),
     now: now
   };
@@ -1005,7 +997,7 @@ function worldPayload(me) {
   const plots = db.world.plots.map(function (p) {
     const v = world.plotView(db, p, now, CROPS, SHOPS);
     if (v.owner) G2.plotExtra(v, world.anchorAt(db.world, p.x, p.y), me.id);
-    if (v.crop === 'poppy' && v.owner !== me.id) { v.crop = 'poppy'; v.name = '开红花的东西'; v.suspicious = true; }
+
     return v;
   });
   // 每个人的家：最早落成的那座住宅；没有住宅就用最早的铺子
@@ -1053,7 +1045,7 @@ function worldPayload(me) {
       food: food,
       hunger: Math.round(me.hunger == null ? 100 : me.hunger),
       deaths: me.deaths || 0,
-      eatPerDay: world.HUNGER_EAT_COST,
+      eatPerDay: world.HUNGER_NEED,
       starving: (me.hunger == null ? 100 : me.hunger) < 40
     },
     market: db.market.map(function (m) {
@@ -1072,6 +1064,7 @@ function worldPayload(me) {
     log: db.townLog.slice(0, 40),
     g2: G2.payload(me),
     biz: Biz.payload(me),
+    econ: Econ.board(),
     cfg: townCfg(),
     now: now
   };
@@ -1778,11 +1771,6 @@ function api(req, res, url) {
       if (spot.crop) return json(res, 400, { error: '地里还长着东西' });
       const c = CROPS[String(body.crop || '')];
       if (!c) return json(res, 400, { error: '没有这种作物' });
-      if (c.hidden) {
-        if (!((me.bag || {}).poppy_seed > 0)) return json(res, 400, { error: '没有这种种子' });
-        me.bag.poppy_seed -= 1;
-        if (!me.bag.poppy_seed) delete me.bag.poppy_seed;
-      }
       const seed = c.seed * (spot.size || 1);
       if ((me.gold || 0) < seed) {
         return json(res, 400, { error: '买不起种子，还差 ' + (seed - (me.gold || 0)) });
@@ -1812,13 +1800,12 @@ function api(req, res, url) {
       }
       me.bag = me.bag || {};
       let got = spot.size || 1;
-      if (got >= BIG_FIELD && spot.crop !== 'poppy') got = Math.round(got * 1.25);   // 大田多收 25%
+      if (got >= BIG_FIELD) got = Math.round(got * 1.25);   // 大田多收 25%
+      // 被街坊顺手摘走的扣掉
+      got = Math.max(1, got - (spot.stolen || 0));
       me.bag[spot.crop] = (me.bag[spot.crop] || 0) + got;
-      let seedMsg = '';
-      if (spot.crop !== 'poppy' && Math.random() < G2.POPPY.seedChance) {
-        me.bag.poppy_seed = (me.bag.poppy_seed || 0) + 1;
-        seedMsg = '，地里捡到一粒来历不明的种子';
-      }
+      const seedMsg = spot.stolen ? '（被街坊摘走 ' + spot.stolen + ' 个）' : '';
+      delete spot.stolen; delete spot.stealers;
       spot.crop = null;
       spot.plantedAt = 0;
       spot.readyAt = 0;
@@ -1951,33 +1938,27 @@ function api(req, res, url) {
     });
   }
 
-  /* 把背包里的东西卖给系统（八折） */
+  /* 卖给收购站（地板）：行情价六成，全镇每天有总预算，收满就不收了 */
   m = p.match(/^\/api\/town\/bag\/sell$/);
   if (m && method === 'POST') {
     return withBody(req, res, (body) => {
       const crop = String(body.crop || '');
-      const good = G2.GOODS[crop];
-      const c = CROPS[crop] || good;
-      if (!c) return json(res, 400, { error: '这个系统不收' });
+      if (!Econ.ITEMS[crop]) return json(res, 400, { error: '收购站不收这个' });
       const have = (me.bag || {})[crop] || 0;
       let qty = Math.max(1, Math.floor(Number(body.qty) || 1));
       if (qty > have) qty = have;
       if (!qty) return json(res, 400, { error: '背包里没有' });
-      const unit = good ? c.sell : Math.round(c.sell * SELL_TO_SHOP);
-      const day = dayRoll(me);
-      const full = unit * qty;
-      const gross = sysPayout(day.sys || 0, full);
-      day.sys = (day.sys || 0) + full;
-      const tx = good ? G2.tax('goods', gross * G2.TAX.goods, me.name + ' 卖' + c.name + '的税') : 0;
-      const total = gross - tx;
-      const cut = full - gross;
-      me.bag[crop] -= qty;
+      const r = Econ.stationSell(crop, qty);
+      if (!r.n) return json(res, 400, { error: r.why || '收购站不收' });
+      me.bag[crop] -= r.n;
       if (!me.bag[crop]) delete me.bag[crop];
-      if (crop === 'poppy') me.poppyAt = Date.now();
-      addGold(me, total, crop === 'poppy' ? null : me.name + ' 卖了 ' + qty + ' 个' + c.name + ' +' + total);
+      // 卖出去要交税：农产品 3%，加工品 5%（收购站代扣）
+      const tx = G2.tax('market', r.gold * G2.tradeRate(crop), me.name + ' 卖给收购站的税');
+      const net = r.gold - tx;
+      addGold(me, net, me.name + ' 把 ' + r.n + ' 个' + G2.itemName(crop) + '卖给收购站 +' + net);
       save();
       return json(res, 200, {
-        ok: true, msg: '卖了 ' + total + ' 金币' + (tx ? '（税 ' + tx + '）' : '') + (cut > 0 ? '，今天卖得多，打了折' : ''), gain: total,
+        ok: true, msg: '收购站收了 ' + r.n + ' 个，' + r.unit + ' 一个，到手 ' + net + '（税 ' + tx + '）' + (r.n < qty ? '，今天额度只剩这么多' : ''), gain: net,
         town: worldPayload(me), state: statePayload(me)
       });
     });
@@ -2026,7 +2007,7 @@ function api(req, res, url) {
       const cost = qty * order.price;
       if ((me.gold || 0) < cost) return json(res, 400, { error: '金币不够，需要 ' + cost });
       me.gold -= cost;
-      const fee = G2.tax('market', cost * MARKET_FEE, '集市成交税');
+      const fee = G2.tax('market', cost * G2.tradeRate(order.crop), '集市成交税');
       const income = cost - fee;
       seller.gold = (seller.gold || 0) + income;
       me.bag = me.bag || {};

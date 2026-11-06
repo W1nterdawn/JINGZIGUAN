@@ -1,0 +1,409 @@
+'use strict';
+/* 荆紫关市场引擎（2.0 优化）：全镇的 NPC 居民和游客拿着预算来买东西，价格由供需决定。
+ *
+ * 一、物品：每样东西有基准价 P0、一件能拆成几份零卖（serv）、能不能吃、会不会坏。
+ *    行情价 P 是玩家之间的批发价；铺子零售在它上面加价（平价 ×1.5）。
+ *    全镇行情价 P 在 P0 的 0.5～2.2 倍之间浮动：缺货就涨，积压、往收购站倒货就跌，每天最多涨跌 12%，慢慢往 P0 回。
+ * 二、人：居民 N（起步 600）和游客 T。每人每天在几个「消费池」里花钱：
+ *    杂货（杂货铺）、吃饭（饭馆）、喝的（咖啡馆）、花（花店）、住宿（民宿，只有游客）。
+ *    外地客商另有一笔预算，从货栈按市价批发。
+ *    需求满足得好，人口和游客慢慢涨；缺东西就流失。
+ * 三、成交：每个池里每样东西要花的钱，按各家店的吸引力分：地段、商楼大小、商圈人气、商会、
+ *    价格（贵了客人少，按价格的 3 次方衰减）、有没有货。一家缺货，客人去别家；都没货算缺口，价格就涨。
+ *    零卖按「份」：一杯西瓜汁、一斤萝卜。每笔成交都记下时间，界面按时间一笔笔放出来。
+ * 四、地板和天花板：收购站按行情价六成收，每天有预算，收完就不收；铺子可以进口，行情价 1.6 倍，3 小时到货，每天限量。
+ * 五、钱的总量：NPC 每天的花销是全镇新钱的主要来源，跟人口挂钩，所以可控。
+ */
+
+const DAY = 86400000, HOUR = 3600000;
+
+// 物品：P0 基准价（一件），serv 一件拆几份零卖，unit 份的量词，food 吃一件回多少饱食，fresh 会坏，retail 能不能在铺子里卖
+const ITEMS = {
+  radish: { name: '白萝卜', P0: 12, serv: 6, unit: '斤', food: 30, fresh: true },
+  tomato: { name: '番茄', P0: 60, serv: 10, unit: '斤', food: 45, fresh: true },
+  corn: { name: '玉米', P0: 30, serv: 8, unit: '穗', food: 25, fresh: false },
+  chrys: { name: '菊花', P0: 110, serv: 10, unit: '枝', food: 0, fresh: true },
+  berry: { name: '草莓', P0: 200, serv: 20, unit: '盒', food: 60, fresh: true },
+  melon: { name: '西瓜', P0: 600, serv: 12, unit: '块', food: 85, fresh: true },
+  egg: { name: '鸡蛋', P0: 36, serv: 12, unit: '个', food: 40, fresh: true },
+  pork: { name: '猪肉', P0: 160, serv: 10, unit: '斤', food: 70, fresh: true },
+  fish: { name: '鲜鱼', P0: 90, serv: 6, unit: '条', food: 55, fresh: true },
+  pickle: { name: '腌萝卜', P0: 60, serv: 6, unit: '罐', food: 50 },
+  ketchup: { name: '番茄酱', P0: 280, serv: 14, unit: '瓶', food: 60 },
+  jam: { name: '草莓酱', P0: 600, serv: 20, unit: '罐', food: 70 },
+  juice: { name: '西瓜汁', P0: 880, serv: 20, unit: '杯', food: 90 },
+  lafish: { name: '腊鱼', P0: 300, serv: 8, unit: '条', food: 80 },
+  lapork: { name: '腊肉', P0: 480, serv: 10, unit: '块', food: 90 },
+  fert: { name: '化肥', P0: 20, serv: 1, unit: '袋', food: 0, noRetail: true },
+  tobacco: { name: '烟叶', P0: 120, serv: 1, unit: '斤', food: 0, noRetail: true, monopoly: true },
+  smokes: { name: '私烟', P0: 600, serv: 10, unit: '包', food: 0, noRetail: true, contraband: true }
+};
+// 消费池：居民、游客每人每天花多少；item 权重；哪种店接这个池；mult 店里做成成品的加价（饭馆把菜做成菜）
+const POOLS = {
+  grocery: { name: '买菜', use: 'grocery', res: 8, tour: 2, mult: 1,
+    w: { radish: 14, tomato: 12, corn: 7, egg: 14, pork: 12, fish: 8, berry: 6, melon: 8, chrys: 3, pickle: 6, ketchup: 4, jam: 2, lafish: 2, lapork: 2 } },
+  diner: { name: '吃饭', use: 'diner', res: 2.2, tour: 10, mult: 1.35,
+    w: { radish: 10, tomato: 14, corn: 6, egg: 14, pork: 22, fish: 18, pickle: 8, ketchup: 8 } },
+  cafe: { name: '喝茶咖啡', use: 'cafe', res: 0.8, tour: 8, mult: 1.4, w: { juice: 40, jam: 25, berry: 20, melon: 15 } },
+  flower: { name: '买花', use: 'flower', res: 0.5, tour: 3, mult: 1.2, w: { chrys: 70, berry: 30 } },
+  lodging: { name: '住宿', use: 'inn', res: 0, tour: 12, mult: 1, rooms: true },
+  trade: { name: '外地客商', use: 'depot', base: 800, perRes: 1, mult: 1,
+    w: { pickle: 10, ketchup: 10, jam: 10, juice: 8, lafish: 14, lapork: 14, melon: 8, pork: 8, egg: 6, fish: 6, corn: 6 } }
+};
+// 一天里客人什么时候多：早市、午饭、晚饭最热闹，半夜几乎没人（北京时间）
+const HOURLY = [0.15, 0.1, 0.1, 0.1, 0.15, 0.4, 0.9, 1.2, 1.1, 1.0, 1.1, 1.6, 1.7, 1.2, 0.9, 0.9, 1.1, 1.6, 1.9, 1.8, 1.4, 1.0, 0.6, 0.3];
+const HSUM = HOURLY.reduce((a, b) => a + b, 0);
+const ECON = {
+  N0: 600, Nmin: 300, Nmax: 5000, growth: 0.01,  // 人口每天最多 ±1%
+  T0: 40,                                        // 起步游客/天
+  priceMin: 0.6, priceMax: 2.2, dayMove: 0.12,   // 行情价（批发价）范围、每天最多涨跌
+  station: 0.6, stationBase: 1500, stationPerRes: 1, // 收购站：行情价六成，每天总预算（兜底，不是主要销路）
+  tobaccoBudget: 2000,                           // 烟叶专卖收购每天预算
+  importRate: 1.6, importDelay: 3 * HOUR, importDay: 0.5, // 进口：行情价 1.6 倍（只当应急），3 小时到货；每天最多进货架容量的一半
+  priceExp: 3, refMarkup: 1.5,                  // 平价的加价，算客人偏好用                                   // 店价贵一点客人就少很多
+  agglo: 0.12, radius: 6, chamber: 0.05, hall: 0.1,
+  maxEvents: 40
+};
+
+module.exports = function (D) {
+  // D: getDb, world, Biz()（建筑、用途、货架、开支）, dateKey, townNote
+  const W = D.world;
+  const db = () => D.getDb();
+  const B = () => D.Biz();
+  const now0 = () => Date.now();
+
+  function state() {
+    const d = db();
+    if (!d.econ || typeof d.econ !== 'object') d.econ = {};
+    const e = d.econ;
+    if (!e.N) e.N = ECON.N0;
+    if (!e.T) e.T = ECON.T0;
+    e.P = e.P || {};
+    Object.keys(ITEMS).forEach((k) => { if (!e.P[k]) e.P[k] = ITEMS[k].P0; });
+    e.prev = e.prev || {};                    // 昨天这个时候的价，算涨跌
+    e.stat = e.stat || {};                    // 今天每样东西：要了多少、卖了多少、收购站收了多少
+    e.station = e.station || {};              // 收购站今天每样还剩多少预算
+    e.sat = e.sat || { basic: 1, all: 1 };
+    e.hist = e.hist || [];                    // 最近 14 天：人口、游客、成交额
+    if (!e.last) e.last = Date.now();
+    return e;
+  }
+  function price(k) { return state().P[k] || (ITEMS[k] || {}).P0 || 0; }
+  function bjHour(t) { return new Date(t + 8 * HOUR).getUTCHours(); }
+  function dayKey(t) { return D.dateKey(t); }
+
+  /* ---------------- 商铺清单与吸引力 ---------------- */
+  function shops() {
+    const world = db().world, out = [];
+    (world.plots || []).forEach((p, i) => {
+      if (!p || !p.owner || p.kind !== 'shop' || !p.shopType) return;
+      if (world.part && world.part[i] >= 0 && world.part[i] !== i) return;
+      out.push(p);
+    });
+    return out;
+  }
+  function markup(p) { return B().priceLevel(p).m; }
+  function locOf(p, use) {
+    if (use === 'inn') {
+      let best = 99;
+      W.landmarkList().forEach((l) => { const dd = Math.hypot(l.x + l.w / 2 - p.x, l.y + l.h / 2 - p.y); if (dd < best) best = dd; });
+      return best <= 4 ? 1.6 : best <= 8 ? 1.15 : best <= 14 ? 0.8 : 0.5;
+    }
+    if (use === 'depot') return W.frontOf(p.x, p.y) ? 1 : 0.5;
+    return Math.max(0.35, Math.min(2.4, W.priceAt(p.x, p.y) / 350));
+  }
+  function attract(p, all) {
+    const b = B().bldOf(p), u = B().useOf(p) || {};
+    let near = 0;
+    if (p.shopType !== 'depot') all.forEach((q) => { if (q !== p && B().isComm(q) && Math.hypot(q.x - p.x, q.y - p.y) <= ECON.radius) near++; });
+    const o = db().users.find((x) => x.id === p.owner);
+    let ch = 1;
+    if (o && o.chamber) { const c = (db().chambers || []).find((x) => x.id === o.chamber); if (c) ch = 1 + (c.hall != null ? ECON.hall : ECON.chamber); }
+    return Math.pow(p.size || 1, 0.9) * b.cap * locOf(p, p.shopType) * (1 + ECON.agglo * Math.min(near, 6)) * ch;
+  }
+
+  /* ---------------- 货架：按份零卖 ---------------- */
+  // 这家店还能卖几份 k
+  function servLeft(p, k) { return (p.shelf[k] || 0) * ITEMS[k].serv + ((p.open || {})[k] || 0); }
+  // 卖 n 份：先卖开封的，不够再拆一件
+  function takeServ(p, k, n) {
+    p.open = p.open || {};
+    let left = n;
+    while (left > 0) {
+      if (!(p.open[k] > 0)) {
+        if (!(p.shelf[k] > 0)) break;
+        p.shelf[k] -= 1; if (!p.shelf[k]) delete p.shelf[k];
+        p.open[k] = ITEMS[k].serv;
+      }
+      const t = Math.min(left, p.open[k]);
+      p.open[k] -= t; left -= t;
+      if (!p.open[k]) delete p.open[k];
+    }
+    return n - left;
+  }
+  function servPrice(p, k, pool) { return price(k) / ITEMS[k].serv * markup(p) * (pool.mult || 1); }
+  function logSale(p, t, k, n, gold) {
+    p.sales = p.sales || [];
+    p.sales.push({ t: Math.round(t), k: k, n: n, g: Math.round(gold) });
+    if (p.sales.length > ECON.maxEvents) p.sales.splice(0, p.sales.length - ECON.maxEvents);
+  }
+
+  /* ---------------- 一轮结算 ---------------- */
+  let running = false;
+  function run(now, force) {
+    now = now || now0();
+    const e = state();
+    const dt = now - e.last;
+    if (running || (!force && dt < 30000)) return false;
+    if (dt <= 0) return false;
+    running = true;
+    try { step(e, Math.min(dt, 3 * DAY), now); } finally { running = false; }
+    e.last = now;
+    return true;
+  }
+  // 把 [from, to] 切成不超过 10 分钟的小段结算，跨天、跨小时都准
+  function step(e, dt, now) {
+    let t = now - dt;
+    while (t < now) {
+      const seg = Math.min(10 * 60000, now - t);
+      tickSeg(e, t, t + seg);
+      t += seg;
+    }
+  }
+  function tickSeg(e, t0, t1) {
+    const dtDay = (t1 - t0) / DAY;
+    const mid = (t0 + t1) / 2;
+    const hf = HOURLY[bjHour(mid)] * 24 / HSUM;         // 这一段时间客人多不多
+    rollDay(e, t1);
+    const all = shops();
+    const att = new Map();
+    all.forEach((p) => att.set(p, attract(p, all)));
+    const st = e.stat.items;
+    Object.keys(POOLS).forEach((pk) => {
+      const pool = POOLS[pk];
+      const spend = (pool.base != null ? pool.base + e.N * pool.perRes : e.N * pool.res + e.T * pool.tour) * dtDay * hf;
+      if (spend <= 0) return;
+      const sellers = all.filter((p) => p.shopType === pool.use && !(p.sealedUntil > t1) && ownerOk(p, t1));
+      // 外地客商只跟货栈打交道：镇上没有货栈，这笔需求就不存在（不算缺货）
+      if (pool.use === 'depot' && !sellers.length) return;
+      if (pool.rooms) return lodging(e, pool, sellers, att, spend, t0, t1);
+      const wsum = Object.keys(pool.w).reduce((a, k) => a + pool.w[k], 0);
+      Object.keys(pool.w).forEach((k) => {
+        let want = spend * pool.w[k] / wsum;                     // 这一段时间全镇想在这样东西上花的钱
+        const s = st[k] = st[k] || { want: 0, sold: 0, station: 0, short: 0 };
+        s.want += want;
+        if (!sellers.some((p) => servLeft(p, k) > 0)) { s.short += want; return; }   // 全镇都没货：真缺口
+        // 有货的店按吸引力 × 价格分
+        let open = sellers.filter((p) => servLeft(p, k) > 0);
+        for (let pass = 0; pass < 2 && want > 0.01 && open.length; pass++) {
+          const w = open.map((p) => att.get(p) * Math.pow(ECON.refMarkup / markup(p), ECON.priceExp));
+          const ws = w.reduce((a, b) => a + b, 0);
+          let spent = 0;
+          open.forEach((p, i) => {
+            const share = want * w[i] / ws;
+            p.carry = p.carry || {};
+            const sp = servPrice(p, k, pool);
+            const budget = share + (p.carry[k] || 0);
+            const n = takeServ(p, k, Math.floor(budget / sp));
+            const gold = n * sp;
+            p.carry[k] = Math.min(sp, budget - gold);
+            if (n > 0) credit(p, k, n, gold, t0, t1);
+            spent += gold;
+          });
+          s.sold += spent;
+          want -= spent;
+          open = open.filter((p) => servLeft(p, k) > 0);
+        }
+        // 第二轮后还剩、而且货都卖光了：也算缺口（钱零头留在店里下次用，不算缺）
+        if (want > 0.01 && !open.length) s.short += want;
+      });
+    });
+    // 货架损耗、开支
+    all.forEach((p) => upkeep(p, t0, t1));
+    // 价格
+    movePrices(e, all, dtDay);
+  }
+  function ownerOk(p) { return !!db().users.find((u) => u.id === p.owner); }
+  function credit(p, k, n, gold, t0, t1) {
+    p.pending = (p.pending || 0) + gold;
+    const dk = dayKey(t1);
+    if (!p.today || p.today.d !== dk) p.today = { d: dk, rev: 0, sold: 0, n: 0 };
+    p.today.rev += gold; p.today.sold += gold; p.today.n += n;
+    // 拆成几笔成交，时间撒在这一段里
+    const parts = Math.min(n, 4);
+    for (let i = 0; i < parts; i++) {
+      const nn = i < parts - 1 ? Math.floor(n / parts) : n - Math.floor(n / parts) * (parts - 1);
+      logSale(p, t0 + (t1 - t0) * (i + Math.random()) / parts, k, nn, gold * nn / n);
+    }
+  }
+  // 民宿：卖的是房间，按游客数和房间数；有菜做早餐多收两成
+  function lodging(e, pool, sellers, att, spend, t0, t1) {
+    if (!sellers.length) { e.stat.lodgeWant = (e.stat.lodgeWant || 0) + spend; return; }
+    const w = sellers.map((p) => att.get(p) * Math.pow(ECON.refMarkup / markup(p), ECON.priceExp));
+    const ws = w.reduce((a, b) => a + b, 0);
+    sellers.forEach((p, i) => {
+      let g = spend * w[i] / ws * markup(p);
+      const fk = Object.keys(p.shelf || {}).find((k) => ITEMS[k] && ITEMS[k].food && p.shelf[k] > 0);
+      if (fk) takeServ(p, fk, Math.max(1, Math.round(g * 0.15 / (price(fk) / ITEMS[fk].serv)))); else g *= 0.8;
+      if (g >= 1) credit(p, 'room', 1, g, t0, t1);
+    });
+    e.stat.lodgeSold = (e.stat.lodgeSold || 0) + spend;
+  }
+  function upkeep(p, t0, t1) {
+    const u = B().useOf(p);
+    if (!u || u.res) { p.lastSettle = t1; return; }
+    const days = (t1 - t0) / DAY;
+    // 生鲜损耗：按整件，零头记账
+    p.rot = p.rot || {};
+    Object.keys(p.shelf || {}).forEach((k) => {
+      if (!ITEMS[k] || !ITEMS[k].fresh) return;
+      const loss = p.shelf[k] * 0.03 * days + (p.rot[k] || 0);
+      const n = Math.min(p.shelf[k], Math.floor(loss));
+      p.shelf[k] -= n; p.rot[k] = loss - n;
+      if (p.shelf[k] <= 0) { delete p.shelf[k]; delete p.rot[k]; }
+    });
+    // 进口到货
+    (p.imports || []).forEach((im) => { if (im.at <= t1) { p.shelf[im.k] = (p.shelf[im.k] || 0) + im.n; im.done = true; } });
+    if (p.imports) { p.imports = p.imports.filter((im) => !im.done); if (!p.imports.length) delete p.imports; }
+    if (p.sealedUntil > t1) { p.lastSettle = t1; return; }
+    p.pending = (p.pending || 0) - B().upkeepOf(p) * days;
+    if (p.pending < 0) {
+      const o = db().users.find((x) => x.id === p.owner);
+      if (o) o.gold = Math.max(0, Math.floor((o.gold || 0) + p.pending));
+      p.pending = 0;
+    }
+    p.lastSettle = t1;
+  }
+
+  /* ---------------- 价格 ---------------- */
+  function movePrices(e, all, dtDay) {
+    const st = e.stat.items;
+    Object.keys(ITEMS).forEach((k) => {
+      const it = ITEMS[k];
+      if (it.noRetail) return;
+      const s = st[k] || { want: 0, sold: 0, station: 0, short: 0 };
+      // 全镇货架上的存货（按行情价算的货值）够卖几天
+      let stock = 0;
+      all.forEach((p) => { stock += servLeft(p, k) / it.serv; });
+      (db().market || []).forEach((m) => { if (m.crop === k) stock += m.qty; });
+      const dailyWant = Math.max(1, e.stat.dayWant ? (e.stat.dayWant[k] || 0) : 0) / price(k);
+      const stockDays = stock / Math.max(0.5, dailyWant);
+      const short = s.want > 1 ? Math.min(1, (s.short || 0) / s.want) : 0;
+      const dump = s.want > 1 ? Math.min(1, s.station / s.want) : 0;
+      let r = 0.3 * short - 0.12 * Math.max(0, Math.min(3, (stockDays - 3) / 3)) - 0.4 * dump + 0.06 * (it.P0 / price(k) - 1);
+      r = Math.max(-ECON.dayMove, Math.min(ECON.dayMove, r));
+      e.P[k] = Math.max(it.P0 * ECON.priceMin, Math.min(it.P0 * ECON.priceMax, price(k) * (1 + r * dtDay)));
+    });
+  }
+
+  /* ---------------- 过日子：人口、游客、收购站预算、昨日行情 ---------------- */
+  function rollDay(e, t) {
+    const dk = dayKey(t);
+    if (e.stat.d === dk) return;
+    const old = e.stat;
+    if (old.d) {
+      // 满足度：基本（菜、蛋、肉、鱼）和全部
+      const basic = ['radish', 'tomato', 'corn', 'egg', 'pork', 'fish'];
+      let bw = 0, bs = 0, aw = 0, as = 0;
+      Object.keys(old.items || {}).forEach((k) => {
+        const s = old.items[k];
+        const served = s.want - (s.short || 0);
+        aw += s.want; as += served;
+        if (basic.indexOf(k) > -1) { bw += s.want; bs += served; }
+      });
+      const lw = old.lodgeWant || 0, ls = old.lodgeSold || 0;
+      e.sat = { basic: bw ? bs / bw : 0, all: aw + lw ? (as + ls) / (aw + lw) : 0 };
+      // 人口：基本需求满足 70% 以上才会涨，低于 40% 就流失
+      const g = Math.max(-ECON.growth, Math.min(ECON.growth, ECON.growth * (e.sat.basic - 0.55) / 0.3));
+      e.N = Math.round(Math.max(ECON.Nmin, Math.min(ECON.Nmax, e.N * (1 + g))));
+      // 游客：跟玩得好不好（全部满足度）、民宿多不多有关
+      const inns = shops().filter((p) => p.shopType === 'inn').reduce((a, p) => a + (p.size || 1), 0);
+      e.T = Math.round(Math.max(20, Math.min(e.N, (ECON.T0 + inns * 4) * (0.5 + e.sat.all))));
+      e.hist.unshift({ d: old.d, N: e.N, T: e.T, sold: Math.round(as + ls), want: Math.round(aw + lw), sat: Math.round(e.sat.all * 100) });
+      if (e.hist.length > 14) e.hist.length = 14;
+      e.prev = Object.assign({}, e.P);
+    } else e.prev = Object.assign({}, e.P);
+    // 今天的盘子：按昨天的需求估每样东西一天要多少（给价格算存货天数用）
+    const dayWant = {};
+    Object.keys(old.items || {}).forEach((k) => { dayWant[k] = old.items[k].want; });
+    e.stat = { d: dk, items: {}, dayWant: Object.keys(dayWant).length ? dayWant : baseWant(e) };
+    // 收购站今天的预算：全镇一个总盘子，先卖先得；每样东西最多用掉 35%，免得一样东西把钱占光
+    const total = ECON.stationBase + e.N * ECON.stationPerRes;
+    e.station = { _total: total, _cap: Math.round(total * 0.35), tobacco: ECON.tobaccoBudget };
+    Object.keys(ITEMS).forEach((k) => { if (!ITEMS[k].noRetail) e.station[k] = e.station._cap; });
+  }
+  // 按人口算每样东西一天的需求（货值）
+  function baseWant(e) {
+    const out = {};
+    Object.keys(POOLS).forEach((pk) => {
+      const pool = POOLS[pk];
+      if (!pool.w) return;
+      const spend = pool.base != null ? pool.base + e.N * pool.perRes : e.N * pool.res + e.T * pool.tour;
+      const ws = Object.keys(pool.w).reduce((a, k) => a + pool.w[k], 0);
+      Object.keys(pool.w).forEach((k) => { out[k] = (out[k] || 0) + spend * pool.w[k] / ws; });
+    });
+    return out;
+  }
+
+  /* ---------------- 收购站（地板）和进口（天花板） ---------------- */
+  // 卖给收购站：行情价六成（烟叶按专卖价），今天预算用完就不收。返回 { n, gold }
+  function stationSell(k, qty, now) {
+    const e = state();
+    rollDay(e, now || now0());
+    const it = ITEMS[k];
+    if (!it || it.contraband || k === 'fert') return { n: 0, gold: 0, why: '收购站不收这个' };
+    // 地板价：行情价和基准价取低的那个，六成（零售缺货不会把收购价抬上去）
+    const unit = stationPrice(k);
+    const left = it.monopoly ? (e.station.tobacco || 0) : Math.min(e.station[k] || 0, e.station._total || 0);
+    const n = Math.min(qty, Math.floor(left / unit));
+    if (n <= 0) return { n: 0, gold: 0, unit: unit, why: '收购站今天' + (it.monopoly ? '烟叶' : '') + '收满了，明天再来，或者卖给铺子' };
+    if (it.monopoly) e.station.tobacco -= n * unit;
+    else { e.station[k] -= n * unit; e.station._total -= n * unit; }
+    if (!it.monopoly) { const s = e.stat.items[k] = e.stat.items[k] || { want: 0, sold: 0, station: 0, short: 0 }; s.station += n * unit; }
+    return { n: n, gold: n * unit, unit: unit };
+  }
+  function stationPrice(k) {
+    const it = ITEMS[k];
+    return Math.max(1, Math.round((it.monopoly ? it.P0 : Math.min(price(k), it.P0)) * ECON.station));
+  }
+  function importPrice(k) { return Math.round((ITEMS[k].noRetail && k === 'fert' ? 9 : price(k) * ECON.importRate)); }
+
+  /* ---------------- 估算（盖房前、经营面板） ---------------- */
+  // 这家店一天大概能卖多少（满货，按现在的人口和行情）
+  function estimate(p) {
+    const e = state(), u = B().useOf(p);
+    if (!u) return null;
+    const pool = Object.keys(POOLS).map((k) => POOLS[k]).find((q) => q.use === p.shopType);
+    if (!pool) return null;
+    const spend = pool.base != null ? pool.base + e.N * pool.perRes : e.N * pool.res + e.T * pool.tour;
+    const all = shops();
+    const mine = all.indexOf(p) < 0 ? all.concat([p]) : all;
+    const rivals = mine.filter((q) => q !== p && q.shopType === p.shopType);
+    const wMe = attract(p, mine) * Math.pow(ECON.refMarkup / markup(p), ECON.priceExp);
+    // 同行按「有货」算权重
+    const wOther = rivals.reduce((a, q) => a + attract(q, mine) * Math.pow(ECON.refMarkup / markup(q), ECON.priceExp) * (stocked(q) ? 1 : 0.1), 0);
+    const share = wMe / (wMe + wOther);
+    const gross = spend * share;
+    // 成本：按行情价进货的成本（饭馆、咖啡馆有加价）
+    const cost = gross / ((pool.mult || 1) * markup(p));
+    return { gross: Math.round(gross), cost: Math.round(pool.rooms ? gross * 0.15 : cost), share: Math.round(share * 100), rivals: rivals.length, upkeep: B().upkeepOf(p), pool: pool.name };
+  }
+  function stocked(p) { return Object.keys(p.shelf || {}).some((k) => p.shelf[k] > 0) || p.shopType === 'inn'; }
+
+  /* ---------------- 给前端 ---------------- */
+  function board() {
+    const e = state();
+    rollDay(e, now0());
+    const items = {};
+    Object.keys(ITEMS).forEach((k) => {
+      const it = ITEMS[k];
+      const P = price(k), prev = e.prev[k] || P;
+      items[k] = { name: it.name, P: Math.round(P), P0: it.P0, chg: Math.round((P / prev - 1) * 1000) / 10, serv: it.serv, unit: it.unit,
+        station: stationPrice(k), stationLeft: it.monopoly ? (e.station.tobacco || 0) : Math.min(e.station[k] || 0, e.station._total || 0),
+        imp: it.noRetail ? (k === 'fert' ? 9 : null) : importPrice(k), retail: !it.noRetail, fresh: !!it.fresh, food: it.food };
+    });
+    return { N: e.N, T: e.T, sat: { basic: Math.round((e.sat.basic || 0) * 100), all: Math.round((e.sat.all || 0) * 100) }, items: items, hist: e.hist.slice(0, 7) };
+  }
+
+  return { ITEMS, POOLS, ECON, HOURLY, state, price, run, stationSell, stationPrice, importPrice, estimate, board, servLeft, takeServ, shops, attract };
+};

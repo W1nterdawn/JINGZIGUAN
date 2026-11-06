@@ -132,7 +132,9 @@ const NEWBIE_DAYS = 3; // 新成员保护期（这几天不扣口粮）
 const HUNGER_MAX = 100;
 const HUNGER_MEAL = 45;   // 吃一份回多少
 const HUNGER_DAY = 40;    // 没粮每天掉多少（约 3 天见底）
-const HUNGER_EAT_COST = 1; // 每天吃掉几份
+const HUNGER_EAT_COST = 1; // 旧字段，保留兼容
+const HUNGER_NEED = 80;    // 每天要吃够多少饱食点（约 3 个萝卜 / 1 个西瓜）
+const unitCost = (c) => c.P0 || c.sell || 50;
 
 const LANDMARKS = {
   S: { id: 'shanshan', name: '山陕会馆', desc: '晋陕商人所建，坐东向西' },
@@ -642,25 +644,30 @@ function settleHunger(db, u, now, CROPS, deps) {
   const ageDays = (now - (u.createdAt || now)) / 86400000;
   let shield = ageDays < NEWBIE_DAYS ? Math.ceil(NEWBIE_DAYS - ageDays) : 0;
 
-  const order = ['radish', 'tomato', 'berry', 'melon'];
+  // 每天要吃够 HUNGER_NEED 点：从仓库挑每点最便宜的吃（口粮自用，不收税）；
+  // 吃够了饱食度回 20，差多少掉一半，一口没吃掉 40（和以前一样约 3 天见底）
+  const table = deps.foods || CROPS;
+  const kinds = Object.keys(table).filter((k) => (table[k].food || 0) > 0)
+    .sort((a, b) => (unitCost(table[a]) / table[a].food) - (unitCost(table[b]) / table[b].food));
   let ate = 0;
   let starved = false;
   const notes = [];
 
   for (let d = 0; d < days; d++) {
     if (shield > 0) { shield--; continue; }
-    let food = null;
-    for (const k of order) {
-      if ((u.bag[k] || 0) >= HUNGER_EAT_COST) { food = k; break; }
+    let got = 0;
+    for (const k of kinds) {
+      while (got < HUNGER_NEED && (u.bag[k] || 0) >= 1) {
+        u.bag[k] -= 1;
+        got += table[k].food;
+        ate++;
+      }
+      if (!u.bag[k]) delete u.bag[k];
+      if (got >= HUNGER_NEED) break;
     }
-    if (food) {
-      u.bag[food] -= HUNGER_EAT_COST;
-      if (!u.bag[food]) delete u.bag[food];
-      const c = CROPS[food] || {};
-      u.hunger = Math.min(HUNGER_MAX, (u.hunger || 0) + (c.food || HUNGER_MEAL));
-      ate++;
-    } else {
-      u.hunger = (u.hunger || 0) - HUNGER_DAY;
+    if (got >= HUNGER_NEED) u.hunger = Math.min(HUNGER_MAX, (u.hunger || 0) + 20);
+    else {
+      u.hunger = (u.hunger || 0) - Math.round((HUNGER_NEED - got) * 0.5);
       if (u.hunger <= 0) { starved = true; break; }
     }
   }
@@ -782,7 +789,7 @@ function viewOf(db, p, now, CROPS, SHOPS, t, box) {
 }
 
 module.exports = {
-  W, H, GEO, MAP, ROADS, MAP_VERSION, PLACES, MAX_PLOTS, clusterBoost, HUNGER_MAX, HUNGER_MEAL, HUNGER_DAY, NEWBIE_DAYS, HUNGER_EAT_COST,
+  W, H, GEO, MAP, ROADS, MAP_VERSION, PLACES, MAX_PLOTS, clusterBoost, HUNGER_MAX, HUNGER_MEAL, HUNGER_DAY, NEWBIE_DAYS, HUNGER_EAT_COST, HUNGER_NEED,
   riverRow, terrainAt, priceAt, canBuy, canBuild, shopRate, shopDaily,
   PARCEL_DISCOUNT, buildParcels, parcelCells, anchorIndex, anchorAt, parcelBox, parcelPrice, setParcelOwner, clearParcel, frontOf, roadName, landmarkAt, landmarkList, clearPlot, blankPlots, index, plotAt, plotsOf, findFreeSpot,
   grantStarterPlot, initWorld, settleHunger, plotView

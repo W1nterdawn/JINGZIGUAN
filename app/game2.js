@@ -22,15 +22,28 @@
  */
 
 const DAY = 86400000, HOUR = 3600000;
-const TAX = { shop: 0.1, market: 0.05, estate: 0.05, goods: 0.1 };
+// 税：铺子营业税 6%（零售薄利多销）；农产品卖出去 3%（自己吃、自己用不收）；其他成交 5%
+const TAX = { shop: 0.06, market: 0.05, estate: 0.05, goods: 0.06, farm: 0.03 };
+const FARM_ITEMS = { radish: 1, tomato: 1, corn: 1, chrys: 1, berry: 1, melon: 1, tobacco: 1, egg: 1, pork: 1, fish: 1 };
+// 一笔成交该按哪个税率：农产品 3%，别的 5%
+function tradeRate(k) { return FARM_ITEMS[k] ? TAX.farm : TAX.market; }
 const FERT_PRICE = 20;                 // 系统进口零售价，一袋管一格；农资店可以卖得更便宜
 // 强制收购：买家出价 ≥ 估值 1.5 倍，当场交 5% 服务费（不退）、冻结全部出价 24 小时；
 // 地主冻结出价的 20% 就能守住（不花钱，到期原数退回）；守住后保护 3 天
-const TAKEOVER = { mult: 1.5, notice: 24 * HOUR, fee: 0.05, defend: 0.2, protect: 3 * DAY };
+// 收购：出价冻结、公示 6 小时；服务费 5%（守住了 3% 补偿地主，2% 进金库）；
+// 守地冻结按 7 天内被收的次数递增 20% / 35% / 50%；守住后保护 24 小时；可以预设自动守地，存款也能用
+const TAKEOVER = { mult: 1.5, notice: 6 * HOUR, fee: 0.05, feeToOwner: 0.03, ladder: [0.2, 0.35, 0.5], window: 7 * DAY, protect: DAY, defend: 0.2 };
 const BANK_RATE = 0.001;               // 日息 0.1%
 const CHAMBER = { minShops: 3, fee: 5000, boost: 0.05 };
 const REPORT_DEPOSIT = 50;
-const POPPY = { seedChance: 0.03, fineMin: 500, fineRate: 0.3, hours: 4, reward: 0.2, seal: 24 * HOUR };
+// 私烟：烟叶在作坊里私自卷成私烟，晚上 8 点到早上 5 点在码头黑市卖。每卖一次有 8% 撞上稽查；街坊也能举报。
+// 查实：没收私烟、罚 30%（至少 500）、拘留 4 小时、作坊查封 24 小时；举报人拿罚款两成
+const CONTRA = { fineMin: 500, fineRate: 0.3, hours: 4, reward: 0.2, seal: 24 * HOUR, catch: 0.08, from: 20, to: 5, price: 600, nightCap: 30 };
+const POPPY = CONTRA;   // 旧名字
+// 偷菜：熟了 1 小时没收，街坊能顺手摘一成（至少 1 个）；每茬最多被摘 2 次，每人每天最多摘 10 次；稻草人 60 金币护 3 天
+const STEAL = { after: HOUR, share: 0.1, perCrop: 2, perDay: 10, scarecrow: 60, scareDays: 3 };
+// 下江捕鱼：租船 30，一小时回来，打 0～4 条；每人每天 3 趟，全镇每天最多 40 条
+const FISHING = { cost: 30, hours: 1, max: 4, perDay: 3, townCap: 40 };
 const STAFF_EVERY = Number(process.env.HIRE_EVERY) || 60000;   // 伙计每分钟巡一遍
 const LEDGER_MAX = 300, NOTICE_MAX = 60;
 
@@ -39,15 +52,21 @@ const GOODS = {
   pickle: { name: '腌萝卜', sell: 60, food: 50 },
   ketchup: { name: '番茄酱', sell: 280, food: 60 },
   jam: { name: '草莓酱', sell: 600, food: 70 },
-  juice: { name: '西瓜汁', sell: 880, food: 90 }
+  juice: { name: '西瓜汁', sell: 880, food: 90 },
+  lafish: { name: '腊鱼', sell: 300, food: 80 },
+  lapork: { name: '腊肉', sell: 480, food: 90 },
+  smokes: { name: '私烟', sell: 600, food: 0, contraband: true }
 };
 const RECIPES = {
   pickle: { in: { radish: 3 }, time: 30 * 60000 },
   ketchup: { in: { tomato: 3 }, time: 60 * 60000 },
   jam: { in: { berry: 2 }, time: 120 * 60000 },
-  juice: { in: { melon: 1 }, time: 120 * 60000 }
+  juice: { in: { melon: 1 }, time: 120 * 60000 },
+  lafish: { in: { fish: 2 }, time: 240 * 60000 },
+  lapork: { in: { pork: 2 }, time: 360 * 60000 },
+  smokes: { in: { tobacco: 2 }, time: 120 * 60000, illegal: true }
 };
-const OTHER = { fert: { name: '化肥' }, poppy_seed: { name: '来历不明的种子' } };
+const OTHER = { fert: { name: '化肥' }, egg: { name: '鸡蛋' }, pork: { name: '猪肉' }, fish: { name: '鲜鱼' } };
 
 module.exports = function (D) {
   // D: getDb, save, townNote, addGold, uid, clean, json, withBody, worldPayload, statePayload,
@@ -70,7 +89,14 @@ module.exports = function (D) {
         u.freeUsed = !!(had || u.gotStarter);
       }
       if (typeof u.bank !== 'number') u.bank = 0;
+      // 罂粟换成烟叶
+      if (u.bag && (u.bag.poppy || u.bag.poppy_seed)) {
+        u.bag.tobacco = (u.bag.tobacco || 0) + (u.bag.poppy || 0) + (u.bag.poppy_seed || 0);
+        delete u.bag.poppy; delete u.bag.poppy_seed;
+      }
+      delete u.poppyAt;
     });
+    ((d.world || {}).plots || []).forEach((p) => { if (p && p.crop === 'poppy') p.crop = 'tobacco'; });
   }
 
   // 地图细化（100 米 -> 50 米）：按锚格记的地换成新号；地没了的挂牌、收购作废
@@ -199,6 +225,23 @@ module.exports = function (D) {
     unfreeze(t);
     t.state = state || 'void';
   }
+  // 冻结守地的钱：先用身上的，不够再动存款
+  function freeze(u, cost, useBank) {
+    const cash = Math.min(u.gold || 0, cost), rest = cost - cash;
+    if (rest > 0 && (!useBank || (u.bank || 0) < rest)) return false;
+    u.gold = (u.gold || 0) - cash;
+    if (rest > 0) u.bank -= rest;
+    return true;
+  }
+  function autoDefend(t, owner) {
+    const ad = owner.autoDefend;
+    if (!ad || !ad.on) return false;
+    const cost = Math.round(t.offer * (t.rate || TAKEOVER.defend));
+    if (ad.max && cost > ad.max) return false;
+    if (!freeze(owner, cost, ad.bank !== false)) return false;
+    t.defend = { by: owner.id, amount: cost, at: Date.now(), auto: true };
+    return true;
+  }
   function unfreeze(t) {
     const f = t.defend;
     if (!f) return;
@@ -213,15 +256,60 @@ module.exports = function (D) {
   // 收一块地的菜（大田 +25%；偶尔捡到罂粟种子），进 who 的仓库
   function harvestOne(who, q) {
     let got = q.size || 1;
-    if (got >= (D.BIG_FIELD || 9) && q.crop !== 'poppy') got = Math.round(got * 1.25);
+    if (got >= (D.BIG_FIELD || 9)) got = Math.round(got * 1.25);
+    got = Math.max(1, got - (q.stolen || 0)); delete q.stolen; delete q.stealers;
     who.bag = who.bag || {};
     who.bag[q.crop] = (who.bag[q.crop] || 0) + got;
-    if (q.crop !== 'poppy' && Math.random() < POPPY.seedChance) who.bag.poppy_seed = (who.bag.poppy_seed || 0) + 1;
     q.crop = null; q.plantedAt = 0; q.readyAt = 0; delete q.fert;
     return got;
   }
   // 收一家铺子的账（交 10% 税、分给合伙人），进 who 的金币
   function collectOne(who, q) { return D.Biz().collect(who, q); }
+
+  /* ---------------- 私烟：查有没有现货、处罚 ---------------- */
+  function dayRoll(u) { return D.dayRoll(u); }
+  function hasSmokes(u) {
+    if (((u.bag || {}).smokes || 0) > 0) return true;
+    return W.plotsOf(db().world, u.id).some((p) => (p.work || []).some((j) => j.recipe === 'smokes'));
+  }
+  function punishSmokes(t, rep, by, why) {
+    const now = Date.now();
+    t.bag = t.bag || {};
+    const had = t.bag.smokes || 0;
+    delete t.bag.smokes;
+    // 正在卷私烟的作坊：没收、查封
+    W.plotsOf(db().world, t.id).forEach((p) => {
+      if ((p.work || []).some((j) => j.recipe === 'smokes')) { p.work = p.work.filter((j) => j.recipe !== 'smokes'); p.sealedUntil = now + CONTRA.seal; }
+    });
+    const f = fine(t, Math.max(CONTRA.fineMin, ((t.gold || 0) + (t.bank || 0)) * CONTRA.fineRate), '贩卖私烟（' + why + '，没收 ' + had + ' 包）', by);
+    detain(t, CONTRA.hours, '贩卖私烟', by);
+    if (rep) {
+      const reward = Math.min(Math.round(f * CONTRA.reward), db().gov.treasury || 0);
+      rep.gold = (rep.gold || 0) + REPORT_DEPOSIT + reward;
+      if (reward) ledger('reward', -reward, '举报奖励给 ' + rep.name);
+    }
+    db().reports.forEach((x) => {
+      if (x.target === t.id && x.status === 'open') {
+        x.status = 'done';
+        const o = userOf(x.reporter); if (o && o !== rep) o.gold = (o.gold || 0) + REPORT_DEPOSIT;
+      }
+    });
+  }
+  // 晚上 8 点到第二天 5 点算同一晚
+  function nightKey(t) { return D.dateKey(t - 6 * HOUR); }
+
+  /* ---------------- 下江捕鱼 ---------------- */
+  function finishTrip(u) {
+    const d = db(), dk = D.dateKey(Date.now());
+    if (!d.river || d.river.d !== dk) d.river = { d: dk, n: 0 };
+    let n = Math.min(u.trip.n, FISHING.townCap - d.river.n);
+    n = Math.max(0, n);
+    d.river.n += n;
+    if (n) { u.bag = u.bag || {}; u.bag.fish = (u.bag.fish || 0) + n; }
+    u.tripLast = { at: Date.now(), n: n };
+    delete u.trip;
+    if (n) D.townNote(u.name + ' 下江打回 ' + n + ' 条鱼');
+  }
 
   /* ---------------- 定时结算（每个请求顺手跑一下） ---------------- */
   function tick(now) {
@@ -236,8 +324,10 @@ module.exports = function (D) {
       const buyer = userOf(t.by);
       if (!spot || !owner || !buyer || spot.owner !== t.owner || D.Biz().isRes(spot)) { voidTk(t); changed = true; return; }
       if (t.defend) {
-        // 守住了：双方冻结的钱原数退回，地保护 3 天
+        // 守住了：双方冻结的钱原数退回，服务费里 3% 补偿地主，地保护 24 小时
         voidTk(t, 'defended');
+        const comp = Math.round(t.offer * TAKEOVER.feeToOwner);
+        if (comp && (t.fee || 0) >= comp) { owner.gold = (owner.gold || 0) + comp; ledger('fee', -comp, '收购没成，服务费补偿 ' + owner.name); }
         spot.protectUntil = now + TAKEOVER.protect;
         D.townNote(owner.name + ' 守住了自己的地，' + buyer.name + ' 的收购没成');
         changed = true; return;
@@ -250,6 +340,8 @@ module.exports = function (D) {
       changed = true;
     });
     if (D.Biz().runStaff(now, STAFF_EVERY)) changed = true;
+    // 下江的船回来了
+    users().forEach((u) => { if (u.trip && u.trip.back <= now) { finishTrip(u); changed = true; } });
     if (D.Biz().tickContracts(now)) changed = true;
     // 只留最近 50 条结束了的收购记录
     const tk = db().takeovers;
@@ -335,8 +427,9 @@ module.exports = function (D) {
 
   /* ---------------- 物品 ---------------- */
   function itemName(k) { return (D.CROPS[k] || GOODS[k] || OTHER[k] || {}).name || k; }
-  function sellable(k) { return !!(D.CROPS[k] || GOODS[k]); }
-  function tradable(k) { return !!((D.CROPS[k] && !D.CROPS[k].hidden) || GOODS[k] || k === 'fert'); }
+  function sellable(k) { const it = D.Econ().ITEMS[k]; return !!(it && !it.contraband); }
+  // 玩家之间能交易的：烟叶专卖、私烟违法，都不能挂
+  function tradable(k) { const it = D.Econ().ITEMS[k]; return !!(it && !it.contraband && !it.monopoly); }
 
   /* ---------------- 给前端的数据 ---------------- */
   function payload(me) {
@@ -346,12 +439,12 @@ module.exports = function (D) {
       notices: d.notices.slice(0, 30),
       ledger: d.gov.ledger.slice(0, 40),
       tax: TAX, fertPrice: FERT_PRICE,
-      takeoverRule: TAKEOVER, bankRate: BANK_RATE, chamberRule: CHAMBER, reportDeposit: REPORT_DEPOSIT,
+      takeoverRule: TAKEOVER, bankRate: BANK_RATE, steal: STEAL, fishing: FISHING, contra: CONTRA, chamberRule: CHAMBER, reportDeposit: REPORT_DEPOSIT,
       goods: GOODS, recipes: RECIPES, items: Object.assign({}, OTHER),
       estate: d.estate.map((e) => ({ id: e.id, x: e.x, y: e.y, price: e.price, seller: nameOf(e.seller), mine: !!(me && e.seller === me.id), at: e.at })),
       takeovers: d.takeovers.filter((t) => t.state === 'open').map((t) => ({
         id: t.id, x: t.x, y: t.y, offer: t.offer, endsAt: t.endsAt, by: nameOf(t.by), owner: nameOf(t.owner),
-        defended: !!t.defend, defendBy: t.defend ? (t.defend.cid ? '商会' : '地主') : '', freeze: Math.round(t.offer * TAKEOVER.defend),
+        defended: !!t.defend, defendBy: t.defend ? (t.defend.cid ? '商会' : '地主') : '', freeze: Math.round(t.offer * (t.rate || TAKEOVER.defend)),
         mineBy: !!(me && t.by === me.id), mineOwner: !!(me && t.owner === me.id)
       })),
       jobs: d.jobs.map((j) => ({ id: j.id, kind: j.kind, wage: j.wage, employer: nameOf(j.employer), worker: j.worker ? nameOf(j.worker) : null,
@@ -366,7 +459,7 @@ module.exports = function (D) {
           o.log = (c.log || []).slice(0, 15);
           // 会员的地正被收购：会长可以用公款守
           o.threats = d.takeovers.filter((t) => t.state === 'open' && c.members.indexOf(t.owner) > -1).map((t) => ({
-            id: t.id, x: t.x, y: t.y, owner: nameOf(t.owner), by: nameOf(t.by), offer: t.offer, cost: Math.round(t.offer * TAKEOVER.defend), endsAt: t.endsAt, defended: !!t.defend }));
+            id: t.id, x: t.x, y: t.y, owner: nameOf(t.owner), by: nameOf(t.by), offer: t.offer, cost: Math.round(t.offer * (t.rate || TAKEOVER.defend)), endsAt: t.endsAt, defended: !!t.defend }));
         }
         return o;
       })
@@ -374,6 +467,7 @@ module.exports = function (D) {
     if (me) {
       out.me = {
         bank: me.bank || 0, freeUsed: !!me.freeUsed, chamber: me.chamber || null,
+        autoDefend: me.autoDefend || null, trip: me.trip ? { back: me.trip.back } : null, tripLast: me.tripLast || null,
         detainedUntil: detained(me) ? me.detainedUntil : 0, detainReason: detained(me) ? me.detainReason : '',
         shops: shopsOf(me).length,
         reports: d.reports.filter((r) => r.reporter === me.id).slice(0, 10).map((r) => ({ id: r.id, target: nameOf(r.target), status: r.status, at: r.at }))
@@ -412,7 +506,10 @@ module.exports = function (D) {
     if (spot.stockUntil && spot.stockUntil > now) v.stockUntil = spot.stockUntil;
     if (spot.work && spot.work.length) v.work = spot.work.map((j) => ({ recipe: j.recipe, qty: j.qty, readyAt: j.readyAt }));
     v.value = valueOf(spot);
-    if (t) { v.takeover.defended = !!t.defend; v.takeover.freeze = Math.round(t.offer * TAKEOVER.defend); }
+    if (t) { v.takeover.defended = !!t.defend; v.takeover.freeze = Math.round(t.offer * (t.rate || TAKEOVER.defend)); }
+    if (spot.scarecrowUntil > now) v.scarecrow = true;
+    if (spot.stealers) v.stolenBy = spot.stealers.length;
+    if (spot.sealedUntil > now) v.sealedUntil = spot.sealedUntil;
     return D.Biz().view(v, spot, meId);
   }
 
@@ -490,7 +587,7 @@ module.exports = function (D) {
       D.save(); ok('已释放');
     });
 
-    /* ---- 举报罂粟 ---- */
+    /* ---- 举报私烟 ---- */
     if (p === '/api/g2/report' && method === 'POST') return body((b) => {
       const spot = anchorOf(b.x, b.y);
       if (!spot || !spot.owner) return bad('这块地没人');
@@ -502,48 +599,45 @@ module.exports = function (D) {
       const r = { id: D.uid('r_'), reporter: me.id, target: target.id, x: spot.x, y: spot.y, at: now, status: 'open' };
       db().reports.unshift(r);
       if (db().reports.length > 200) db().reports.length = 200;
-      // 地里正长着罂粟：当场核实
-      if (spot.crop === 'poppy') {
-        punish(r, me.id);
+      // 有现货（仓库里有私烟、作坊正在卷私烟）：当场核实
+      if (hasSmokes(target)) {
+        punishSmokes(target, me, me.id, '举报核实');
+        r.status = 'done';
         D.save(); return ok('核实了，' + target.name + ' 受罚，你拿到奖励');
       }
-      r.note = target.poppyAt && now - target.poppyAt < DAY ? '最近卖过来历不明的东西' : '';
-      D.save(); ok('已举报，等镇政府核实');
+      r.note = target.smokesAt && now - target.smokesAt < DAY ? '最近在码头卖过私烟' : '';
+      D.save(); ok('没查到现货，等镇政府核实');
     });
     if ((m = p.match(/^\/api\/g2\/report\/([^/]+)$/)) && method === 'POST') return body((b) => {
       if (!admin()) return bad('没有权限', 403);
       const r = db().reports.find((x) => x.id === m[1] && x.status === 'open');
       if (!r) return bad('这条举报已处理', 404);
-      if (b.ok) { punish(r, me.id); D.save(); return ok('已核实并处罚'); }
+      if (b.ok) { const t = userOf(r.target); if (t) punishSmokes(t, userOf(r.reporter), me.id, '镇政府核实'); r.status = 'done'; D.save(); return ok('已核实并处罚'); }
       r.status = 'rejected';
       ledger('fee', REPORT_DEPOSIT, '不实举报押金充公');
       D.save(); ok('已驳回，押金充公');
     });
-    function punish(r, by) {
-      const t = userOf(r.target), rep = userOf(r.reporter);
-      r.status = 'done';
-      if (!t) return;
-      const spot = db().world.plots[W.index(r.x, r.y)];
-      if (spot && spot.owner === t.id && spot.crop === 'poppy') { spot.crop = null; spot.plantedAt = 0; spot.readyAt = 0; }
-      // 出事的那块地查封 24 小时：不能种、不能收、铺子停业
-      if (spot && spot.owner === t.id) spot.sealedUntil = Date.now() + POPPY.seal;
-      t.bag = t.bag || {};
-      delete t.bag.poppy; delete t.bag.poppy_seed;
-      const f = fine(t, Math.max(POPPY.fineMin, ((t.gold || 0) + (t.bank || 0)) * POPPY.fineRate), '种植罂粟', by);
-      detain(t, POPPY.hours, '种植罂粟', by);
-      if (rep) {
-        const reward = Math.min(Math.round(f * POPPY.reward), db().gov.treasury || 0);
-        rep.gold = (rep.gold || 0) + REPORT_DEPOSIT + reward;
-        if (reward) ledger('reward', -reward, '举报奖励给 ' + rep.name);
+
+    /* ---- 码头黑市：晚上卖私烟 ---- */
+    if (p === '/api/g2/black' && method === 'POST') return body((b) => {
+      const h = new Date(now + 8 * HOUR).getUTCHours();
+      if (!(h >= CONTRA.from || h < CONTRA.to)) return bad('黑市晚上 8 点以后才有人');
+      const have = (me.bag || {}).smokes || 0;
+      if (!have) return bad('你没有私烟');
+      const night = nightKey(now), bm = db().black = db().black && db().black.k === night ? db().black : { k: night, n: 0 };
+      const qty = Math.max(1, Math.min(have, Math.floor(Number(b.qty) || 1), CONTRA.nightCap - bm.n));
+      if (qty <= 0) return bad('今晚黑市的货收满了');
+      me.smokesAt = now;
+      if (Math.random() < CONTRA.catch) {
+        punishSmokes(me, null, null, '码头稽查当场抓获');
+        D.save(); return J(res, 200, { ok: false, caught: true, msg: '撞上烟草稽查！私烟没收，罚款加拘留', town: D.worldPayload(me), state: D.statePayload(me) });
       }
-      db().reports.forEach((x) => {
-        // 同一个人其他还开着的举报一起结了，押金退回
-        if (x !== r && x.target === t.id && x.status === 'open') {
-          x.status = 'done';
-          const o = userOf(x.reporter); if (o) o.gold = (o.gold || 0) + REPORT_DEPOSIT;
-        }
-      });
-    }
+      const unit = Math.round(CONTRA.price * (0.85 + Math.random() * 0.3));
+      me.bag.smokes -= qty; if (!me.bag.smokes) delete me.bag.smokes;
+      me.gold = (me.gold || 0) + unit * qty;
+      bm.n += qty;
+      D.save(); ok('黑市收了 ' + qty + ' 包，' + unit + ' 一包，到手 ' + unit * qty);
+    });
 
     /* ---- 钱庄 ---- */
     if (p === '/api/g2/bank' && method === 'POST') return body((b) => {
@@ -614,9 +708,20 @@ module.exports = function (D) {
       me.gold -= offer + fee;
       ledger('fee', fee, me.name + ' 发起收购的服务费');
       const owner = userOf(spot.owner);
-      db().takeovers.push({ id: D.uid('t_'), a: k, x: spot.x, y: spot.y, by: me.id, owner: owner.id, offer: offer, fee: fee, at: now, endsAt: now + TAKEOVER.notice, state: 'open', defend: null });
-      D.townNote(me.name + ' 要强制收购 ' + owner.name + ' 的地，出价 ' + offer + '，24 小时后见分晓');
-      D.save(); ok('已发起：出价冻结 24 小时，服务费 ' + fee + ' 已交');
+      // 7 天内这块地被收的次数决定守地要冻结多少
+      spot.tkHist = (spot.tkHist || []).filter((t) => t > now - TAKEOVER.window).concat(now);
+      const rate = TAKEOVER.ladder[Math.min(spot.tkHist.length, TAKEOVER.ladder.length) - 1];
+      const t = { id: D.uid('t_'), a: k, x: spot.x, y: spot.y, by: me.id, owner: owner.id, offer: offer, fee: fee, rate: rate, at: now, endsAt: now + TAKEOVER.notice, state: 'open', defend: null };
+      db().takeovers.push(t);
+      // 地主设了自动守地：钱够就自动冻结
+      const auto = autoDefend(t, owner);
+      D.townNote(me.name + ' 要强制收购 ' + owner.name + ' 的地，出价 ' + offer + '，6 小时后见分晓' + (auto ? '；' + owner.name + ' 已自动守地' : ''));
+      D.save(); ok(auto ? '对方设了自动守地，已经守住；6 小时后出价原数退回（服务费不退）' : '已发起：出价冻结 6 小时，服务费 ' + fee + ' 已交');
+    });
+    /* 自动守地设置：开关、最多冻结多少 */
+    if (p === '/api/g2/autodefend' && method === 'POST') return body((b) => {
+      me.autoDefend = { on: !!b.on, max: Math.max(0, Math.floor(Number(b.max) || 0)), bank: !!b.bank };
+      D.save(); ok(me.autoDefend.on ? '自动守地开了，最多冻结 ' + me.autoDefend.max : '自动守地关了');
     });
     if ((m = p.match(/^\/api\/g2\/takeover\/([^/]+)\/(accept|defend|cancel)$/)) && method === 'POST') return body((b) => {
       const t = db().takeovers.find((x) => x.id === m[1] && x.state === 'open');
@@ -639,14 +744,64 @@ module.exports = function (D) {
         D.townNote(me.name + ' 把地卖给了 ' + buyer.name + '，' + t.offer);
         D.save(); return ok('成交，到手 ' + t.offer);
       }
-      // 守地：冻结出价的 20%，到期原数退回
+      // 守地：按阶梯冻结出价的 20%/35%/50%，到期原数退回；身上不够可以动存款
       if (t.defend) return bad('已经在守了');
-      const cost = Math.round(t.offer * TAKEOVER.defend);
-      if ((me.gold || 0) < cost) return bad('守地要冻结 ' + cost + '，钱不够');
-      me.gold -= cost;
+      const cost = Math.round(t.offer * (t.rate || TAKEOVER.defend));
+      if (!freeze(me, cost, b.bank !== false)) return bad('守地要冻结 ' + cost + '（身上加存款都不够）');
       t.defend = { by: me.id, amount: cost, at: now };
       D.townNote(owner.name + ' 冻结 ' + cost + ' 守地');
       D.save(); ok('冻结了 ' + cost + '，到期原数退回，地保住了');
+    });
+
+    /* ---- 偷菜：熟了一小时没收，街坊能顺手摘一成 ---- */
+    if (p === '/api/g2/steal' && method === 'POST') return body((b) => {
+      const spot = anchorOf(b.x, b.y);
+      if (!spot || !spot.owner) return bad('这块地没人');
+      if (spot.owner === me.id) return bad('自己的菜去收就行');
+      if (!spot.crop || !(spot.readyAt <= now - STEAL.after)) return bad('菜还没熟透，主人还会来收');
+      if (spot.scarecrowUntil > now) return bad('地里立着稻草人，下不去手');
+      spot.stealers = spot.stealers || [];
+      if (spot.stealers.length >= STEAL.perCrop) return bad('这茬已经被摘过两回了');
+      if (spot.stealers.indexOf(me.id) > -1) return bad('这茬你已经摘过了');
+      const dd = dayRoll(me);
+      if ((dd.steal || 0) >= STEAL.perDay) return bad('今天摘得够多了');
+      const owner = userOf(spot.owner);
+      const total = Math.round((spot.size || 1) * ((spot.size || 1) >= (D.BIG_FIELD || 9) ? 1.25 : 1));
+      // 摘一成；地小（4 格以下）摘一个都太狠，不让摘；主人至少留一个
+      let n = Math.floor(total * STEAL.share);
+      if (n < 1 && total >= 4) n = 1;
+      n = Math.min(n, total - (spot.stolen || 0) - 1);
+      if (n < 1) return bad('地太小，就这么几个，下不去手');
+      spot.stolen = (spot.stolen || 0) + n;
+      spot.stealers.push(me.id);
+      dd.steal = (dd.steal || 0) + 1;
+      me.bag = me.bag || {}; me.bag[spot.crop] = (me.bag[spot.crop] || 0) + n;
+      D.townNote(me.name + ' 顺手摘了 ' + (owner ? owner.name : '') + ' ' + n + ' 个' + itemName(spot.crop));
+      D.save(); ok('摘了 ' + n + ' 个' + itemName(spot.crop));
+    });
+    if (p === '/api/g2/scarecrow' && method === 'POST') return body((b) => {
+      const spot = anchorOf(b.x, b.y);
+      if (!spot || spot.owner !== me.id) return bad('这块地不是你的');
+      if (spot.kind === 'shop') return bad('稻草人立在田里');
+      if ((me.gold || 0) < STEAL.scarecrow) return bad('稻草人要 ' + STEAL.scarecrow);
+      me.gold -= STEAL.scarecrow;
+      spot.scarecrowUntil = Math.max(spot.scarecrowUntil || 0, now) + STEAL.scareDays * DAY;
+      D.save(); ok('立了个稻草人，护 ' + STEAL.scareDays + ' 天');
+    });
+
+    /* ---- 下江捕鱼：码头租船，一小时回来 ---- */
+    if (p === '/api/g2/fish' && method === 'POST') return body(() => {
+      if (me.trip) return bad('船还没回来，' + Math.ceil((me.trip.back - now) / 60000) + ' 分钟后');
+      const dd = dayRoll(me);
+      if ((dd.trips || 0) >= FISHING.perDay) return bad('今天出过 ' + FISHING.perDay + ' 趟了，明天再来');
+      const river = db().river && db().river.d === D.dateKey(now) ? db().river.n : 0;
+      if (river >= FISHING.townCap) return bad('今天江里的鱼被打得差不多了');
+      if ((me.gold || 0) < FISHING.cost) return bad('租船要 ' + FISHING.cost);
+      me.gold -= FISHING.cost;
+      dd.trips = (dd.trips || 0) + 1;
+      const n = Math.floor(Math.random() * (FISHING.max + 1));
+      me.trip = { back: now + FISHING.hours * HOUR, n: n, at: now };
+      D.save(); ok('船出去了，一小时后回来');
     });
 
     /* ---- 化肥 ---- */
@@ -693,14 +848,20 @@ module.exports = function (D) {
       if (spot.shopType !== 'workshop') return bad('这里不是作坊');
       const r = RECIPES[String(b.recipe || '')];
       if (!r) return bad('没有这种做法');
-      const qty = Math.max(1, Math.min(20, Math.floor(Number(b.qty) || 1)));
+      const qty = Math.max(1, Math.min(200, Math.floor(Number(b.qty) || 1)));
       spot.work = spot.work || [];
-      if (spot.work.length >= (spot.size || 1)) return bad('作坊满了（' + (spot.size || 1) + ' 个位子）');
+      const free = (spot.size || 1) - spot.work.length;
+      if (free <= 0) return bad('作坊满了（' + (spot.size || 1) + ' 个位子）');
       me.bag = me.bag || {};
       for (const k in r.in) if ((me.bag[k] || 0) < r.in[k] * qty) return bad('原料不够：要 ' + r.in[k] * qty + ' 个' + itemName(k));
       for (const k in r.in) { me.bag[k] -= r.in[k] * qty; if (!me.bag[k]) delete me.bag[k]; }
-      spot.work.push({ recipe: String(b.recipe), qty: qty, readyAt: now + r.time * qty });
-      D.save(); ok('开工了');
+      // 一单自动分到空闲的位子上一起做，玩家不用拆单
+      const slots = Math.min(free, qty), per = Math.floor(qty / slots);
+      for (let i = 0; i < slots; i++) {
+        const q = per + (i < qty % slots ? 1 : 0);
+        spot.work.push({ recipe: String(b.recipe), qty: q, readyAt: now + r.time * q });
+      }
+      D.save(); ok('开工了，分到 ' + slots + ' 个位子一起做' + (r.illegal ? '（私烟违法，小心被查）' : ''));
     });
     if (p === '/api/g2/workshop/collect' && method === 'POST') return body((b) => {
       const spot = anchorOf(b.x, b.y);
@@ -846,7 +1007,7 @@ module.exports = function (D) {
         const owner = userOf(t.owner);
         if (!owner || owner.chamber !== c.id) return bad('只能帮会员守地');
         if (t.defend) return bad('已经在守了');
-        const cost = Math.round(t.offer * TAKEOVER.defend);
+        const cost = Math.round(t.offer * (t.rate || TAKEOVER.defend));
         if ((c.fund || 0) < cost) return bad('公款不够，要冻结 ' + cost);
         c.fund -= cost;
         t.defend = { by: me.id, cid: c.id, amount: cost, at: now };
@@ -882,9 +1043,9 @@ module.exports = function (D) {
   }
 
   return {
-    TAX, GOODS, RECIPES, OTHER, POPPY,
+    TAX, GOODS, RECIPES, OTHER, POPPY, tradeRate, FARM_ITEMS,
     migrate, tick, gate, payload, plotExtra, route, onReset, dropDeals, bankInterest, ledger, tax, settlePendingTo,
     itemName, sellable, tradable, detained, notice, remap, openTakeover, returnWork, harvestOne, plantOn, valueOf,
-    fertPrice: () => FERT_PRICE
+    fertPrice: () => FERT_PRICE, STEAL, FISHING, CONTRA, TAKEOVER
   };
 };
