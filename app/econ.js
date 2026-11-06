@@ -17,23 +17,23 @@
 
 const DAY = 86400000, HOUR = 3600000;
 
-// 物品：P0 基准价（一件），serv 一件拆几份零卖，unit 份的量词，food 吃一件回多少饱食，fresh 会坏，retail 能不能在铺子里卖
+// 物品：P0 基准价（一件），serv 一件拆几份零卖（一份零售大约 5–25 金币，客人买得勤，铺子里看得到一笔一笔进账），unit 份的量词，food 吃一件回多少饱食，fresh 会坏，retail 能不能在铺子里卖
 const ITEMS = {
   radish: { name: '白萝卜', P0: 12, serv: 6, unit: '斤', food: 30, fresh: true },
-  tomato: { name: '番茄', P0: 60, serv: 10, unit: '斤', food: 45, fresh: true },
+  tomato: { name: '番茄', P0: 60, serv: 12, unit: '斤', food: 45, fresh: true },
   corn: { name: '玉米', P0: 30, serv: 8, unit: '穗', food: 25, fresh: false },
-  chrys: { name: '菊花', P0: 110, serv: 10, unit: '枝', food: 0, fresh: true },
-  berry: { name: '草莓', P0: 200, serv: 20, unit: '盒', food: 60, fresh: true },
-  melon: { name: '西瓜', P0: 600, serv: 12, unit: '块', food: 85, fresh: true },
+  chrys: { name: '菊花', P0: 110, serv: 20, unit: '枝', food: 0, fresh: true },
+  berry: { name: '草莓', P0: 200, serv: 30, unit: '盒', food: 60, fresh: true },
+  melon: { name: '西瓜', P0: 600, serv: 40, unit: '块', food: 85, fresh: true },
   egg: { name: '鸡蛋', P0: 36, serv: 12, unit: '个', food: 40, fresh: true },
-  pork: { name: '猪肉', P0: 160, serv: 10, unit: '斤', food: 70, fresh: true },
-  fish: { name: '鲜鱼', P0: 90, serv: 6, unit: '条', food: 55, fresh: true },
+  pork: { name: '猪肉', P0: 160, serv: 20, unit: '斤', food: 70, fresh: true },
+  fish: { name: '鲜鱼', P0: 90, serv: 12, unit: '条', food: 55, fresh: true },
   pickle: { name: '腌萝卜', P0: 60, serv: 6, unit: '罐', food: 50 },
-  ketchup: { name: '番茄酱', P0: 280, serv: 14, unit: '瓶', food: 60 },
-  jam: { name: '草莓酱', P0: 600, serv: 20, unit: '罐', food: 70 },
-  juice: { name: '西瓜汁', P0: 880, serv: 20, unit: '杯', food: 90 },
-  lafish: { name: '腊鱼', P0: 300, serv: 8, unit: '条', food: 80 },
-  lapork: { name: '腊肉', P0: 480, serv: 10, unit: '块', food: 90 },
+  ketchup: { name: '番茄酱', P0: 280, serv: 28, unit: '瓶', food: 60 },
+  jam: { name: '草莓酱', P0: 600, serv: 40, unit: '罐', food: 70 },
+  juice: { name: '西瓜汁', P0: 880, serv: 60, unit: '杯', food: 90 },
+  lafish: { name: '腊鱼', P0: 300, serv: 24, unit: '条', food: 80 },
+  lapork: { name: '腊肉', P0: 480, serv: 30, unit: '块', food: 90 },
   fert: { name: '化肥', P0: 20, serv: 1, unit: '袋', food: 0, noRetail: true },
   tobacco: { name: '烟叶', P0: 120, serv: 1, unit: '斤', food: 0, noRetail: true, monopoly: true },
   smokes: { name: '私烟', P0: 600, serv: 10, unit: '包', food: 0, noRetail: true, contraband: true }
@@ -62,7 +62,19 @@ const ECON = {
   importRate: 1.6, importDelay: 3 * HOUR, importDay: 0.5, // 进口：行情价 1.6 倍（只当应急），3 小时到货；每天最多进货架容量的一半
   priceExp: 3, refMarkup: 1.5,                  // 平价的加价，算客人偏好用                                   // 店价贵一点客人就少很多
   agglo: 0.12, radius: 6, chamber: 0.05, hall: 0.1,
-  maxEvents: 40
+  maxEvents: 40,
+  eventChance: 0.45, eventWait: 10 * 60000       // 每天四成多的机会出一件事；AI 十分钟没挑就随机挑
+};
+/* 市场随机事件：规则出候选，AI（有的话）挑一个、写一句话，没有就随机挑。效果都有上限，只管今天 */
+const EVENT_ITEMS = ['radish', 'tomato', 'corn', 'egg', 'pork', 'fish', 'berry', 'melon', 'chrys'];
+const EVENTS = {
+  buyer: { name: '外地客商', fx: (k) => ({ want: { [k]: 1.4 } }), text: (n) => '外地客商来镇上收' + n + '，今天' + n + '好卖' },
+  glut: { name: '外地货', fx: (k) => ({ price: { [k]: 0.92 } }), text: (n) => '外地的' + n + '运进来不少，' + n + '行情往下走' },
+  short: { name: '外地歉收', fx: (k) => ({ price: { [k]: 1.1 } }), text: (n) => '外地' + n + '歉收，' + n + '行情往上走' },
+  fair: { name: '逢集', fx: () => ({ tour: 1.5 }), text: () => '今天逢集，四里八乡的人都来了，游客多了五成' },
+  rain: { name: '连阴雨', fx: () => ({ tour: 0.7, rot: 2 }), text: () => '连阴雨，游客少了三成，生鲜坏得快' },
+  flower: { name: '赏花', fx: () => ({ pool: { flower: 1.4, cafe: 1.2 } }), text: () => '丹江边上花开了，赏花喝茶的人多，花店、咖啡馆好卖' },
+  wedding: { name: '办喜事', fx: () => ({ pool: { diner: 1.4 } }), text: () => '镇上有人家办喜事，饭馆生意好' }
 };
 
 module.exports = function (D) {
@@ -157,7 +169,7 @@ module.exports = function (D) {
     if (running || (!force && dt < 30000)) return false;
     if (dt <= 0) return false;
     running = true;
-    try { step(e, Math.min(dt, 3 * DAY), now); } finally { running = false; }
+    try { step(e, Math.min(dt, 3 * DAY), now); eventTick(now); } finally { running = false; }
     e.last = now;
     return true;
   }
@@ -181,7 +193,8 @@ module.exports = function (D) {
     const st = e.stat.items;
     Object.keys(POOLS).forEach((pk) => {
       const pool = POOLS[pk];
-      const spend = (pool.base != null ? pool.base + e.N * pool.perRes : e.N * pool.res + e.T * pool.tour) * dtDay * hf;
+      const fx = eventFx(e, t1), Teff = e.T * (fx.tour || 1);
+      const spend = (pool.base != null ? pool.base + e.N * pool.perRes : e.N * pool.res + Teff * pool.tour) * dtDay * hf * ((fx.pool || {})[pool.use] || 1);
       if (spend <= 0) return;
       const sellers = all.filter((p) => p.shopType === pool.use && !(p.sealedUntil > t1) && ownerOk(p, t1));
       // 外地客商只跟货栈打交道：镇上没有货栈，这笔需求就不存在（不算缺货）
@@ -189,7 +202,7 @@ module.exports = function (D) {
       if (pool.rooms) return lodging(e, pool, sellers, att, spend, t0, t1);
       const wsum = Object.keys(pool.w).reduce((a, k) => a + pool.w[k], 0);
       Object.keys(pool.w).forEach((k) => {
-        let want = spend * pool.w[k] / wsum;                     // 这一段时间全镇想在这样东西上花的钱
+        let want = spend * pool.w[k] / wsum * ((fx.want || {})[k] || 1);   // 这一段时间全镇想在这样东西上花的钱
         const s = st[k] = st[k] || { want: 0, sold: 0, station: 0, short: 0 };
         s.want += want;
         if (!sellers.some((p) => servLeft(p, k) > 0)) { s.short += want; return; }   // 全镇都没货：真缺口
@@ -257,7 +270,7 @@ module.exports = function (D) {
     p.rot = p.rot || {};
     Object.keys(p.shelf || {}).forEach((k) => {
       if (!ITEMS[k] || !ITEMS[k].fresh) return;
-      const loss = p.shelf[k] * 0.03 * days + (p.rot[k] || 0);
+      const loss = p.shelf[k] * 0.03 * days * (eventFx(state(), t1).rot || 1) + (p.rot[k] || 0);
       const n = Math.min(p.shelf[k], Math.floor(loss));
       p.shelf[k] -= n; p.rot[k] = loss - n;
       if (p.shelf[k] <= 0) { delete p.shelf[k]; delete p.rot[k]; }
@@ -331,6 +344,68 @@ module.exports = function (D) {
     const total = ECON.stationBase + e.N * ECON.stationPerRes;
     e.station = { _total: total, _cap: Math.round(total * 0.35), tobacco: ECON.tobaccoBudget };
     Object.keys(ITEMS).forEach((k) => { if (!ITEMS[k].noRetail) e.station[k] = e.station._cap; });
+    rollEvent(e, dk, t, old);
+  }
+
+  /* ---------------- 随机事件 ---------------- */
+  function rollEvent(e, dk, t, old) {
+    if (!old.d || Math.random() >= ECON.eventChance) { e.event = { d: dk, none: true }; return; }
+    const items = (old.items || {});
+    const ratio = (k, f) => { const s = items[k]; return s && s.want > 1 ? (s[f] || 0) / s.want : 0; };
+    const pickBy = (f) => EVENT_ITEMS.slice().sort((a, b) => ratio(b, f) - ratio(a, f) || Math.random() - 0.5)[0];
+    const rnd = () => EVENT_ITEMS[Math.floor(Math.random() * EVENT_ITEMS.length)];
+    const pool = [
+      { type: 'buyer', k: Math.random() < 0.5 ? pickBy('short') : rnd() },
+      { type: 'glut', k: Math.random() < 0.5 ? pickBy('station') : rnd() },
+      { type: 'short', k: rnd() },
+      { type: new Date(t + 8 * HOUR).getUTCDay() % 6 === 0 ? 'fair' : 'wedding' },
+      { type: 'rain' }, { type: 'flower' }, { type: 'fair' }
+    ];
+    const cands = [];
+    while (cands.length < 3 && pool.length) {
+      const c = pool.splice(Math.floor(Math.random() * pool.length), 1)[0];
+      if (cands.some((x) => x.type === c.type)) continue;
+      c.text = EVENTS[c.type].text(c.k ? ITEMS[c.k].name : '');
+      cands.push(c);
+    }
+    e.event = { d: dk, cands: cands, pick: -1, at: t };
+  }
+  // 今天生效的事件效果（没有就是空的）
+  function eventFx(e, t) {
+    const ev = e.event;
+    if (!ev || ev.none || ev.pick < 0 || ev.d !== dayKey(t)) return {};
+    const c = ev.cands[ev.pick];
+    return c ? EVENTS[c.type].fx(c.k) : {};
+  }
+  // 等 AI 挑的事件：给 AI 的题目
+  function eventAsk() {
+    const e = state(), ev = e.event;
+    if (!ev || ev.none || ev.pick >= 0 || !ev.cands) return null;
+    return { cands: ev.cands.map((c) => c.text), N: e.N, T: e.T };
+  }
+  // 挑定一个事件：AI 写的话要像样（不带数字、长度合适），不然用模板
+  function chooseEvent(i, text, by) {
+    const e = state(), ev = e.event;
+    if (!ev || ev.none || ev.pick >= 0 || !ev.cands) return false;
+    i = Math.floor(Number(i));
+    if (!(i >= 0 && i < ev.cands.length)) i = Math.floor(Math.random() * ev.cands.length);
+    const c = ev.cands[i];
+    let t = String(text || '').replace(/\s+/g, '').replace(/^["“'《]+|["”'》]+$/g, '');
+    const nm = c.k ? ITEMS[c.k].name : '';
+    if (t.length < 6 || t.length > 40 || /[0-9０-９a-zA-Z<>{}]/.test(t) || (nm && t.indexOf(nm) < 0)) t = c.text;
+    ev.pick = i; ev.text = t; ev.by = by || 'rule';
+    const fx = EVENTS[c.type].fx(c.k);
+    Object.keys(fx.price || {}).forEach((k) => {
+      const it = ITEMS[k];
+      e.P[k] = Math.max(it.P0 * ECON.priceMin, Math.min(it.P0 * ECON.priceMax, price(k) * fx.price[k]));
+    });
+    if (D.townNote) D.townNote('【' + EVENTS[c.type].name + '】' + t);
+    return true;
+  }
+  function eventTick(now) {
+    const e = state(), ev = e.event;
+    if (ev && !ev.none && ev.pick < 0 && ev.cands && now - ev.at > ECON.eventWait) return chooseEvent(-1, '', 'rule');
+    return false;
   }
   // 按人口算每样东西一天的需求（货值）
   function baseWant(e) {
@@ -402,8 +477,9 @@ module.exports = function (D) {
         station: stationPrice(k), stationLeft: it.monopoly ? (e.station.tobacco || 0) : Math.min(e.station[k] || 0, e.station._total || 0),
         imp: it.noRetail ? (k === 'fert' ? 9 : null) : importPrice(k), retail: !it.noRetail, fresh: !!it.fresh, food: it.food };
     });
-    return { N: e.N, T: e.T, sat: { basic: Math.round((e.sat.basic || 0) * 100), all: Math.round((e.sat.all || 0) * 100) }, items: items, hist: e.hist.slice(0, 7) };
+    const ev = e.event && !e.event.none && e.event.pick >= 0 && e.event.d === dayKey(now0()) ? { text: e.event.text, type: e.event.cands[e.event.pick].type, k: e.event.cands[e.event.pick].k || null, name: EVENTS[e.event.cands[e.event.pick].type].name } : null;
+    return { event: ev, N: e.N, T: e.T, sat: { basic: Math.round((e.sat.basic || 0) * 100), all: Math.round((e.sat.all || 0) * 100) }, items: items, hist: e.hist.slice(0, 7) };
   }
 
-  return { ITEMS, POOLS, ECON, HOURLY, state, price, run, stationSell, stationPrice, importPrice, estimate, board, servLeft, takeServ, shops, attract };
+  return { EVENTS, eventAsk, chooseEvent, eventTick, ITEMS, POOLS, ECON, HOURLY, state, price, run, stationSell, stationPrice, importPrice, estimate, board, servLeft, takeServ, shops, attract };
 };

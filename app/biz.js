@@ -491,6 +491,7 @@ module.exports = function (D) {
     const mine = p.owner === meId;
     v.sales = (p.sales || []).filter((e) => e.t > now - 15 * 60000).map((e) => mine ? e : { t: e.t, k: e.k, n: e.n });
     if (p.imports && mine) v.imports = p.imports.map((im) => ({ k: im.k, n: im.n, at: im.at }));
+    if (mine) v.impLeft = Math.max(0, Math.floor(shelfCap(p) * D.Econ().ECON.importDay) - (p.impDay && p.impDay.d === D.dateKey(now) ? p.impDay.n : 0));
     if (u.players) v.fertPrice = p.fertPrice || G().fertPrice();
     if (p.owner === meId) {
       v.shelf = {};

@@ -29,7 +29,8 @@
   ];
   var CROPC = {
     radish: [0x8fbf5f, 0xf2efe6], tomato: [0x5f9447, 0xd5452f], poppy: [0x8aa58a, 0xd2302c],
-    berry: [0x4f8a45, 0xd23a4a], melon: [0x4f8048, 0x3f6b3a], chrys: [0x5f8f4a, 0xf2c230]
+    berry: [0x4f8a45, 0xd23a4a], melon: [0x4f8048, 0x3f6b3a], chrys: [0x5f8f4a, 0xf2c230],
+    corn: [0x6f9a45, 0xe8c040], tobacco: [0x8aa04a, 0xc9b36a]
   };
   var SHOPC = {
     home: { wall: P.wall, roof: P.tile }, yard: { wall: P.wall, roof: P.tile },
@@ -40,7 +41,8 @@
     diner: { wall: 0xf0d9b0, roof: P.tile, flag: 0xc95a46 },
     farmshop: { wall: 0xe4dcc0, roof: 0x55634a, flag: 0x5f7a4f },
     inn: { wall: P.wall, roof: P.tile, flag: 0xb8432e },
-    depot: { wall: 0xd9c49a, roof: 0x5a5148, flag: 0x8a5a3b }
+    depot: { wall: 0xd9c49a, roof: 0x5a5148, flag: 0x8a5a3b },
+    coop: { wall: 0xe2c48c, roof: 0xa8432e }, pigpen: { wall: 0xd8ccb2, roof: P.tile }, pond: { wall: P.stone, roof: P.tile }
   };
   // 外观：0 本色（按用途）、1 白墙黛瓦、2 木楼红檐
   var LOOKS = [null, { wall: 0xf4efe4, roof: 0x3f474f }, { wall: 0xb98a5a, roof: 0x8e3b2c }];
@@ -1380,7 +1382,7 @@
       // 每一格先铺自己的地面（同块之间无缝）
       if (!c.owner) { emptyPlot(B, x, y, X, gy, Z, t, c); continue; }
       var built = c.kind === 'shop';
-      plate(B, c, x, y, X, gy, Z, built ? 0xd9ccb0 : P.soil, 0.025);
+      plate(B, c, x, y, X, gy, Z, built ? (c.shop === 'pond' ? P.grassDeep : c.shop === 'pigpen' || c.shop === 'coop' ? 0xcbbf98 : 0xd9ccb0) : P.soil, 0.025);
       if (!built && c.crop) crop(B, c, X, gy, Z, now, c.anchor !== false);
       if (c.anchor === false) continue;
       // 下面的只在锚格画一次：篱笆、旗子、房子、标记、名牌
@@ -1396,6 +1398,7 @@
         // 房子按地块大小拉伸：一格是小屋，两格是长屋/两间门脸，四格是大院
         building(B, c, bx);
         if (c.pending) S.markers.push({ x: bx.X, y: bx.top + 1.15, z: bx.Z, kind: 'coin' });
+        if (c.ranch && c.ranch.readyAt && c.ranch.readyAt <= now && mine) S.markers.push({ x: bx.X, y: bx.top + 0.8, z: bx.Z });
       }
       if (c.forSale) {
         var fs2 = bpt(bx, 1, 0, 0.2), ff = { x: fs2[0], y: bx.top, z: fs2[1], r: -bx.ang };
@@ -1482,6 +1485,21 @@
         cyl(B, null, px, gy, pz, 0.012, 0.22 * s + 0.04, cc[0], 4);
         ball(B, null, px, gy + 0.06, pz, 0.05 * s, cc[0], 0.6);
         if (st >= 1) ball(B, null, px, gy + 0.22 * s + 0.05, pz, 0.045 * s + 0.01, st >= 2 ? cc[1] : 0xc9d08a, 0.7);
+      } else if (c.crop === 'corn') {
+        // 玉米：一根高秆，两片斜叶，熟了秆上挂黄棒子
+        cyl(B, null, px, gy, pz, 0.014, 0.5 * s + 0.05, cc[0], 4);
+        cone(B, null, px - 0.04, gy + 0.12 * s, pz, 0.03, 0.2 * s, cc[0], 4);
+        cone(B, null, px + 0.04, gy + 0.22 * s, pz + 0.02, 0.03, 0.18 * s, 0x86ad55, 4);
+        if (st >= 2) ball(B, null, px + 0.03, gy + 0.3 * s, pz + 0.02, 0.03, st === 3 ? cc[1] : 0xb9c97a, 1.9);
+        if (st === 3) cone(B, null, px, gy + 0.5 * s + 0.05, pz, 0.02, 0.06, 0xd9b45a, 4);
+      } else if (c.crop === 'tobacco') {
+        // 烟叶：宽大的叶子一层层，熟了叶子发黄
+        var tc = st === 3 ? cc[1] : cc[0];
+        cyl(B, null, px, gy, pz, 0.012, 0.36 * s + 0.04, 0x7a8a3a, 4);
+        ball(B, null, px, gy + 0.05, pz, 0.09 * s, tc, 0.35);
+        ball(B, null, px, gy + 0.16 * s, pz, 0.075 * s, st >= 2 ? tc : 0x9ab55a, 0.35);
+        if (st >= 1) ball(B, null, px, gy + 0.28 * s, pz, 0.05 * s, 0x9ab55a, 0.4);
+        if (st === 3) ball(B, null, px, gy + 0.36 * s + 0.05, pz, 0.018, 0xe9c6d2);
       } else if (c.crop === 'poppy') {
         cyl(B, null, px, gy, pz, 0.01, 0.3 * s + 0.04, cc[0], 4);
         ball(B, null, px - 0.03, gy + 0.08, pz, 0.04 * s, cc[0], 0.5);
@@ -1538,6 +1556,59 @@
       box(B, f, 0.28, 0.86, -0.2, 0.13, 0.04, 0.13, 0x5a4636);
       [-0.28, -0.14].forEach(function (px) { ball(B, f, px, 0.05, 0.34, 0.07, 0xd8c39a, 0.8); });
       cyl(B, f, 0.2, 0, 0.34, 0.06, 0.13, P.wood, 8);
+      return;
+    }
+    if (c.shop === 'coop') {
+      // 鸡舍：红顶木屋、竹篱笆围个鸡场，几只白鸡；出栏了门口一篮蛋
+      var cr = c.ranch || {}, ripe = cr.readyAt && cr.readyAt <= Date.now() - (S.skew || 0), fed = !!cr.readyAt;
+      hall(B, f, -0.18, -0.18, 0.46, 0.42, 0.26, { wall: sc.wall, roof: sc.roof, rise: 0.16 });
+      box(B, f, -0.18, 0, 0.035, 0.1, 0.16, 0.02, 0x6f5a45);
+      box(B, f, -0.06, 0.16, 0.03, 0.08, 0.05, 0.02, 0x4a3420);
+      for (var q = -0.4; q <= 0.41; q += 0.1) { cyl(B, f, q, 0, 0.4, 0.008, 0.14, P.woodLight, 4); cyl(B, f, 0.4, 0, q, 0.008, 0.14, P.woodLight, 4); }
+      box(B, f, 0, 0.1, 0.4, 0.82, 0.012, 0.012, P.woodLight); box(B, f, 0.4, 0.1, 0, 0.012, 0.012, 0.82, P.woodLight);
+      var hk = 1.3 / Math.max(1.3, Math.max(f.sx, f.sz));
+      var hens = fed ? [[0.14, 0.18], [0.26, -0.02], [0.05, 0.3], [0.28, 0.26], [-0.12, 0.26]] : [[0.18, 0.2], [-0.1, 0.28]];
+      hens.forEach(function (h, i) {
+        ball(B, f, h[0], 0.05 * hk, h[1], 0.045 * hk, 0xf8f4ea, 0.85 / hk);
+        ball(B, f, h[0] + 0.035 * hk, 0.09 * hk, h[1], 0.022 * hk, 0xf8f4ea, 1 / hk);
+        box(B, f, h[0] + 0.05 * hk, 0.1 * hk, h[1], 0.012 * hk, 0.02, 0.01 * hk, 0xd8382a);
+      });
+      cyl(B, f, 0.18, 0, -0.26, 0.07, 0.04, P.wood, 8);
+      if (ripe) { cyl(B, f, 0.05, 0, 0.1, 0.07, 0.06, 0xb48a5e, 8); [[0.03, 0.08], [0.07, 0.11], [0.05, 0.13]].forEach(function (e2) { ball(B, f, e2[0], 0.07, e2[1], 0.022, 0xfbf3e2, 1.25); }); }
+      return;
+    }
+    if (c.shop === 'pigpen') {
+      // 猪圈：石砌矮墙围一圈，后面一间瓦棚，泥坑里几头粉猪，门口食槽
+      var pr = c.ranch || {}, pfed = !!pr.readyAt;
+      box(B, f, 0, 0, 0, 0.86, 0.012, 0.86, 0x9c7a52);
+      box(B, f, 0, 0, -0.43, 0.88, 0.12, 0.05, P.stone); box(B, f, 0, 0, 0.43, 0.88, 0.12, 0.05, P.stone);
+      box(B, f, -0.43, 0, 0, 0.05, 0.12, 0.88, P.stone); box(B, f, 0.43, 0, 0, 0.05, 0.12, 0.88, P.stone);
+      box(B, f, 0.2, 0, 0.43, 0.16, 0.13, 0.06, P.wood);
+      hall(B, f, 0, -0.3, 0.8, 0.2, 0.2, { wall: sc.wall, roof: sc.roof, rise: 0.1 });
+      [-0.3, 0, 0.3].forEach(function (px) { box(B, f, px, 0, -0.19, 0.03, 0.2, 0.03, P.wood); });
+      ball(B, f, 0.1, 0.012, 0.12, 0.22, 0x7d5f3e, 0.08);
+      var pk = 1.3 / Math.max(1.3, Math.max(f.sx, f.sz));
+      var pigs = pfed ? [[-0.2, 0.08], [0.06, 0.2], [0.24, 0], [-0.02, -0.02], [0.28, 0.24]] : [[0.05, 0.12]];
+      pigs.forEach(function (g) {
+        ball(B, f, g[0], 0.07 * pk, g[1], 0.075 * pk, 0xf0a3a0, 0.75 / pk);
+        ball(B, f, g[0] + 0.08 * pk, 0.075 * pk, g[1], 0.035 * pk, 0xf6b8b4, 1 / pk);
+        box(B, f, g[0] + 0.115 * pk, 0.07 * pk, g[1], 0.012 * pk, 0.025, 0.03 * pk, 0xe58f8a);
+      });
+      box(B, f, -0.2, 0, 0.32, 0.28, 0.05, 0.08, P.woodLight);
+      if (pr.readyAt && pr.readyAt <= Date.now() - (S.skew || 0)) box(B, f, -0.2, 0.05, 0.32, 0.24, 0.025, 0.06, 0xe8c36a);
+      return;
+    }
+    if (c.shop === 'pond') {
+      // 鱼塘：石岸围一汪水，几片荷叶、一座小木台；放了鱼苗水面有涟漪
+      var po = c.ranch || {};
+      box(B, f, 0, -0.01, 0, 0.9, 0.05, 0.9, P.stone);
+      box(B, f, 0, 0, 0, 0.8, 0.045, 0.8, po.readyAt ? 0x5f9fae : 0x7fb5b8);
+      [[-0.22, -0.2, 0.07], [0.25, 0.16, 0.06], [-0.05, 0.24, 0.05], [0.18, -0.25, 0.045]].forEach(function (l) { ball(B, f, l[0], 0.05, l[1], l[2], 0x5f9a4f, 0.12); });
+      ball(B, f, -0.2, 0.07, -0.18, 0.025, 0xf2a6c0);
+      box(B, f, 0.32, 0.03, -0.02, 0.2, 0.025, 0.16, P.woodLight);
+      [[0.24, -0.08], [0.24, 0.04], [0.4, -0.08], [0.4, 0.04]].forEach(function (k) { cyl(B, f, k[0], -0.02, k[1], 0.012, 0.06, P.wood, 4); });
+      if (po.readyAt) [[-0.05, -0.05], [0.08, 0.06]].forEach(function (r2) { cyl(B, f, r2[0], 0.046, r2[1], 0.06, 0.004, 0x9fd0d6, 12); });
+      if (po.readyAt && po.readyAt <= Date.now() - (S.skew || 0)) cyl(B, f, 0.32, 0.055, -0.02, 0.05, 0.05, 0x9c7a52, 8);
       return;
     }
     if (c.shop === 'depot' || c.bld === 'depot') {

@@ -41,6 +41,10 @@ bucket_name = "jingziguan-backup"
 binding = "MEDIA"
 bucket_name = "jingziguan-media"
 
+# 市场随机事件：每天最多问一次，让 AI 从规则给的候选里挑一个、写一句话（见 cf/town.js marketEvent）
+[ai]
+binding = "AI"
+
 [vars]
 SITE_ORIGIN = "https://jingziguan.vip"
 

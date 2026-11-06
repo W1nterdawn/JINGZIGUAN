@@ -471,6 +471,7 @@
   .tfx svg{width:22px;height:22px}
   .tfx.bad{color:#d0503a}
   .tfx.food{color:#2f9e78}
+  .tfx.coin{color:#c98a12;font-size:15px}
   @keyframes fxUp{0%{opacity:0;transform:translate(-50%,-30%) scale(.6)}15%{opacity:1;transform:translate(-50%,-60%) scale(1.15)}
     100%{opacity:0;transform:translate(-50%,-260%) scale(1)}}
   @media (prefers-reduced-motion:reduce){.tfx,.tm-pulse,.chip.food.crit{animation:none}}
@@ -1326,6 +1327,79 @@
   .bz-uses button b em.neg{color:#b8432e}
   .bz-uses button span{font-size:14px;font-weight:800;color:#a1741c}
   .chip.jail{background:#3a2a1c;color:#fff;font-size:12px;font-weight:700;padding:0 10px}
+
+  /* ---- 2.0 优化：行情牌、实时成交、养殖、码头、种植计划 ---- */
+  .ec-pop{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:0 0 12px}
+  .ec-pop>div{display:flex;align-items:center;gap:7px;padding:9px 10px;border-radius:13px;background:#fffaf0;border:1px solid #efe3cb;min-width:0}
+  .ec-pop .ti.sm{width:26px;height:26px;flex:0 0 auto}
+  .ec-pop span{min-width:0}.ec-pop em{display:block;font-style:normal;font-size:10.5px;color:#9a8a72}
+  .ec-pop b{display:block;font-size:13.5px;font-weight:800;color:#3a2a1c;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .ec-pop b.in{color:#3f8a68}.ec-pop b.out{color:#b8432e}
+  .ec-grp{margin:0 0 12px}
+  .ec-grp h4{margin:0 2px 6px;font-size:12px;font-weight:700;color:#8b7b66;letter-spacing:1px}
+  .ec-rows{border-radius:14px;background:#fffaf0;border:1px solid #efe3cb;overflow:hidden}
+  .ec-row{display:flex;align-items:center;gap:8px;padding:8px 10px;border-top:1px solid #f3ead8}
+  .ec-row:first-child{border-top:0}
+  .ec-row>.ti.sm{width:28px;height:28px;flex:0 0 auto}
+  .ec-n{flex:1 1 auto;min-width:0}.ec-n b{display:block;font-size:13px;color:#3a2a1c}
+  .ec-n em{display:block;font-style:normal;font-size:10.5px;color:#9a8a72;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ec-bar{position:relative;flex:0 0 64px;height:6px;border-radius:4px;background:#efe5d2}
+  .ec-bar i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:linear-gradient(90deg,#e8c27a,#c98a2c)}
+  .ec-bar b{position:absolute;top:-3px;width:2px;height:12px;margin-left:-1px;background:#8b7b66;border-radius:1px}
+  .ec-p{flex:0 0 66px;text-align:right}.ec-p b{display:block;font-size:15px;font-weight:800;color:#3a2a1c;font-variant-numeric:tabular-nums}
+  .ec-chg{display:block;font-style:normal;font-size:10.5px;font-weight:700;font-variant-numeric:tabular-nums}
+  .ec-chg.up{color:#c2563a}.ec-chg.down{color:#3f8a68}.ec-chg.flat{color:#b9ab95}
+  .ec-hist{display:flex;align-items:flex-end;gap:6px;height:92px;padding:8px 10px;border-radius:14px;background:#fffaf0;border:1px solid #efe3cb}
+  .ec-hist>div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;min-width:0}
+  .ec-hist i{display:block;width:70%;border-radius:4px 4px 2px 2px;background:linear-gradient(180deg,#e8b45a,#c98a2c)}
+  .ec-hist em{font-style:normal;font-size:10px;color:#9a8a72;margin-top:3px}.ec-hist b{font-size:9.5px;color:#6b5a3e;font-weight:600}
+  .ec-live{display:flex;align-items:center;gap:8px;padding:2px 2px 6px;font-size:12px}
+  .ec-live b{color:#3a2a1c}.ec-live span{margin-left:auto;color:#8b7b66;font-variant-numeric:tabular-nums}
+  .ec-dot{width:8px;height:8px;border-radius:50%;background:#c7b48c;flex:0 0 auto}
+  .ec-dot.on{background:#3f9a6e;animation:ecPulse 1.6s ease-out infinite}
+  @keyframes ecPulse{0%{box-shadow:0 0 0 0 rgba(63,154,110,.45)}100%{box-shadow:0 0 0 9px rgba(63,154,110,0)}}
+  .ec-feed{display:flex;flex-direction:column;gap:2px;margin:0 0 10px;padding:6px 8px;border-radius:13px;background:#fffaf0;border:1px solid #efe3cb;max-height:190px;overflow:auto}
+  .ec-feed>div{display:flex;align-items:center;gap:8px;padding:4px 2px;font-size:12.5px;animation:ecIn .35s ease-out both}
+  .ec-feed>div:nth-child(2){animation-delay:.05s}.ec-feed>div:nth-child(3){animation-delay:.1s}
+  .ec-feed .ti.sm{width:22px;height:22px;flex:0 0 auto}
+  .ec-feed span{flex:1;color:#3a2a1c;min-width:0}.ec-feed em{font-style:normal;font-size:11px;color:#9a8a72}
+  .ec-feed b{color:#a1741c;font-weight:800;font-variant-numeric:tabular-nums;min-width:44px;text-align:right}
+  @keyframes ecIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+  .ec-ranch{display:flex;align-items:center;gap:12px;padding:12px;border-radius:15px;margin:0 0 10px;background:#fffaf0;border:1px solid #efe3cb}
+  .ec-ranch.ready{background:#eaf6ee;border-color:#cfe3d3}.ec-ranch.grow{background:#fbf3df;border-color:#efe0bb}
+  .ec-r-ico .ti.xl{width:50px;height:50px;padding:4px;border-radius:14px;background:#fff;box-shadow:inset 0 0 0 1px #ead7ae}
+  .ec-ranch>div:last-child{flex:1;min-width:0}
+  .ec-ranch b{display:block;font-size:14px;color:#3a2a1c}.ec-ranch span{display:block;font-size:11.5px;color:#8b7b66;margin-top:3px;line-height:1.45}
+  .ec-ranch .tc-bar{margin-top:7px}
+  .ec-black{display:flex;align-items:center;gap:10px;padding:11px 12px;border-radius:15px;margin:4px 0 10px;background:#ece8e1;color:#6b6257}
+  .ec-black .ti.sm{width:30px;height:30px;flex:0 0 auto;opacity:.55}
+  .ec-black b{display:block;font-size:13.5px}.ec-black span{display:block;font-size:11.5px;margin-top:2px;line-height:1.45}
+  .ec-black.on{background:linear-gradient(135deg,#2c2620,#463a2c);color:#efe3c8}.ec-black.on .ti.sm{opacity:1}
+  .ec-black.on span{color:#c9b99a}
+  button.danger,.ghost.danger{color:#b8432e!important}
+  .t2-menu button.danger b{color:#b8432e}
+  .ec-plan-head{display:flex;align-items:center;gap:6px;margin:0 0 8px}
+  .ec-plan-head b{flex:1;font-size:13px;color:#3a2a1c}
+  .ec-plan-head .t2-btn{width:auto;height:auto;margin:0;padding:6px 10px;font-size:12px}
+  .ec-plots{display:grid;grid-template-columns:1fr 1fr;gap:6px;max-height:240px;overflow:auto;padding:2px;margin:0 0 10px}
+  .ec-plots button{position:relative;display:flex;align-items:center;gap:7px;padding:8px 26px 8px 8px;border-radius:12px;border:1.5px solid #ecdfc4;background:#fffaf0;font:inherit;text-align:left;cursor:pointer;min-width:0}
+  .ec-plots button .ti.sm{width:24px;height:24px;flex:0 0 auto}
+  .ec-plots button span{min-width:0}.ec-plots b{display:block;font-size:12.5px;color:#3a2a1c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ec-plots em{display:block;font-style:normal;font-size:10.5px;color:#9a8a72;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ec-plots i{position:absolute;right:8px;top:50%;width:14px;height:14px;margin-top:-7px;border-radius:50%;border:1.5px solid #d6c5a1;background:#fff}
+  .ec-plots button.on{border-color:#3f9a6e;background:#f3faf5}
+  .ec-plots button.on i{border-color:#3f9a6e;background:#3f9a6e;box-shadow:inset 0 0 0 2.5px #fff}
+  .ec-opts{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:0 0 12px}
+  .ec-opts button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:9px 4px;border-radius:13px;border:1.5px solid #ecdfc4;background:#fffaf0;font:inherit;cursor:pointer;min-width:0}
+  .ec-opts button .ti.sm{width:28px;height:28px}
+  .ec-opts b{font-size:12.5px;color:#3a2a1c}.ec-opts em{font-style:normal;font-size:10px;color:#9a8a72;text-align:center;line-height:1.3}
+  .ec-opts button.on{border-color:#c2563a;background:#fdf1ea}.ec-opts button.on b{color:#b8432e}
+  .ec-tools{margin:0 0 12px}
+  .ec-event{display:flex;align-items:center;gap:9px;padding:10px 12px;margin:0 0 12px;border-radius:14px;background:linear-gradient(135deg,#fdf1df,#f8e2c4);border:1px solid #efd3a5}
+  .ec-event i{flex:0 0 auto;font-style:normal;font-size:11px;font-weight:800;color:#fff;background:#c2563a;border-radius:7px;padding:3px 7px;letter-spacing:1px}
+  .ec-event b{flex:1;font-size:13px;color:#5a3a1c;line-height:1.45}
+  .ec-event .ti.sm{width:26px;height:26px;flex:0 0 auto}
+  @media (prefers-reduced-motion:reduce){.ec-dot.on,.ec-feed>div{animation:none}}
 
   /* 游客：只逛小镇，金币、饱食度、回我的地都不显示，右上角换成登录 */
   .chip.login{display:none;cursor:pointer;border:0;font:inherit;gap:6px;background:#c2563a;color:#fff}
@@ -2506,18 +2580,25 @@
       title = (p.title ? p.title + ' · ' : (p.home ? '我家 · ' : '')) + p.name;
       if (p.residential) { sub = pos + ' · ' + (p.bldName || '') + ' · 住伙计'; go = '看看'; }
       else if (p.shop === 'workshop') { sub = pos + ' · ' + ((p.work || []).length ? (p.work || []).length + ' 份在做' : '空着'); go = '加工'; }
+      else if (p.ranch) {
+        var rk = p.ranch, now0 = Date.now();
+        sub = pos + ' · ' + (!rk.readyAt ? '空着' : rk.readyAt <= now0 ? '出栏了 · ' + rk.n + ' 个' : fmtSpan(rk.readyAt - now0) + '后出栏');
+        go = !rk.readyAt ? '喂' : rk.readyAt <= now0 ? '收' : '看看';
+        ready = !!rk.readyAt && rk.readyAt <= now0;
+        if (rk.readyAt > now0) bar = '<div class="pc-bar"><i style="width:' + Math.max(4, Math.round((1 - (rk.readyAt - now0) / (rk.hours * 3600000)) * 100)) + '%"></i></div>';
+      }
       else {
         var trn = { hot: '红火', ok: '一般', cold: '冷清' }[p.trade] || '';
         sub = pos + ' · ' + trn + ' · 货架 ' + (p.shelfN || 0) + '/' + (p.shelfCap || 0) + (p.pending > 0 ? ' · 待收 ' + fmtGold(p.pending) : '');
         go = p.pending > 0 ? '收账' : '经营';
         if (p.shelfCap) bar = '<div class="pc-bar shelf"><i style="width:' + Math.max(3, Math.min(100, Math.round((p.shelfN || 0) / p.shelfCap * 100))) + '%"></i></div>';
       }
-      ready = p.pending > 0;
+      if (!p.ranch) ready = p.pending > 0;
     } else if (p.crop) {
       icon = p.crop;
       ready = !!p.ready;
       title = p.name + (ready ? ' · 可以收了' : ' · 还差 ' + fmtSpan(p.left));
-      sub = pos + ' · 卖掉值 ' + p.sell;
+      sub = pos + ' · 行情 ' + fmtGold(livePrice(p.crop) * (p.n || 1)) + (p.plan && window.TownEcon ? ' · ' + TownEcon.planName(p.plan) : '');
       go = ready ? '收菜' : '看进度';
       if (!ready && p.grow) {
         var pc = Math.max(4, Math.min(100, Math.round((1 - p.left / p.grow) * 100)));
@@ -2526,7 +2607,7 @@
     } else {
       icon = 'soil';
       title = p.title || '空地';
-      sub = pos + ' · 空着';
+      sub = pos + ' · 空着' + (p.plan && window.TownEcon ? ' · ' + TownEcon.planName(p.plan) : '');
       go = '去种';
     }
     return '<div class="plot-card' + (ready ? ' ready' : '') + '" data-x="' + p.x + '" data-y="' + p.y + '">'
@@ -2535,14 +2616,11 @@
       + '<span class="pc-go">' + go + '</span></div>';
   }
 
-  // 今天卖给系统多少了：超过档位会打折
-  function sysNote(d) {
-    var t = (d.cfg && d.cfg.sysTiers) || [], sold = d.sysSold || 0;
-    if (!t.length) return '';
-    var a = t[0][0], b = t[1] && t[1][0];
-    var txt = '今天卖给系统 ' + sold + '。每天前 ' + a + ' 照价，' + (b ? '到 ' + b + ' 打七折，再多打四折' : '再多打折') + '；集市上卖给人不打折。';
-    return '<p class="sub" style="margin:8px 2px 0;font-size:12px">' + txt + '</p>';
-  }
+  // 收购站：按行情价六成收，每样每天有额度；农产品交 3% 税，其他 6%
+  function stationOf(k) { var it = ((townData && townData.econ) || {}).items || {}; return it[k] || null; }
+  function isFarmItem(k) { return !!(((townData.cfg || {}).crops || {})[k]) || k === 'egg' || k === 'pork' || k === 'fish'; }
+  function stationTax(k) { var T = ((townData.g2 || {}).tax) || {}; return isFarmItem(k) ? (T.farm != null ? T.farm : 0.03) : (T.goods != null ? T.goods : 0.06); }
+  function livePrice(k) { var it = stationOf(k); return it ? it.P : (itemOf(k).sell || 0); }
   function bagHTML(d) {
     var keys = Object.keys(d.bag || {}).filter(function (k) { return (d.bag[k] || 0) > 0; });
     if (!keys.length) {
@@ -2552,17 +2630,17 @@
       var crop = (d.cfg.crops || {})[k], good = (d.cfg.goods || {})[k], other = (d.cfg.items || {})[k];
       var c = crop || good || other || { name: k, sell: 0 };
       var n = d.bag[k];
-      var base = crop ? Math.round(c.sell * (d.cfg.sellRate || 0.8)) : (good ? Math.round(c.sell * 0.9) : 0);
+      var st = stationOf(k), base = st ? st.station : 0;
       var full = (d.stats.hunger || 0) >= 100;
-      var canEat = !!c.food, canSell = !!(crop || good), canList = !!((crop && !crop.hidden) || good || k === 'fert');
+      var canEat = !!c.food, canSell = !!(st && st.station && k !== 'smokes'), canList = !!((crop && !crop.hidden) || good || k === 'fert');
       return '<div class="bag-item">'
         + '<div class="bi-top">' + tagHTML(k) + '<b>' + esc(c.name) + '</b><em>×' + n + '</em></div>'
         + '<div class="bag-ops">'
         + (canEat ? '<button data-eat="' + k + '"' + (full ? ' disabled' : '') + '>' + tagHTML('eat', 'sm') + '吃</button>' : '')
-        + (canSell ? '<button data-sell="' + k + '">' + tagHTML('sell', 'sm') + base + '</button>' : '')
+        + (canSell ? '<button data-sell="' + k + '" title="卖给收购站">' + tagHTML('sell', 'sm') + base + '</button>' : '')
         + (canList ? '<button class="pri" data-list="' + k + '">' + tagHTML('market', 'sm') + '挂单</button>' : '')
         + '</div></div>';
-    }).join('') + '</div>' + sysNote(d);
+    }).join('') + '</div><p class="sub" style="margin:8px 2px 0;font-size:12px">按钮上的数是收购站价（行情六成，每天额度有限）。卖给铺子、集市、合同能拿行情价；农产品卖出交 3% 税，自己吃不收。</p>';
   }
 
   // 我的家底：现金、地、房、存粮各占多少，一根横条看比例
@@ -2576,7 +2654,8 @@
     });
     Object.keys(d.bag || {}).forEach(function (k) {
       var c = (cfg.crops || {})[k];
-      if (c) food += Math.round(c.sell * (cfg.sellRate || 0.8)) * (d.bag[k] || 0);
+      var st0 = stationOf(k);
+      if (c || st0) food += (st0 ? st0.station : Math.round(c.sell * 0.6)) * (d.bag[k] || 0);
     });
     var bank = ((d.g2 || {}).me || {}).bank || 0;
     var parts = [['金币', d.gold || 0, '#f2c94c'], ['存款', bank, '#d39a3a'], ['地', land, '#c8a96b'], ['房', house, '#5f6b74'], ['存粮', food, '#7fbf5a']];
@@ -2605,7 +2684,7 @@
     }
 
     html += '<div class="pane-head" style="margin-top:16px"><h3>粮仓</h3>'
-      + '<span class="ph-hint">每天吃 1 份 · 断粮 3 天饿死</span></div>' + bagHTML(d);
+      + '<span class="ph-hint">每天吃够 80 点 · 断粮 3 天饿死</span></div>' + bagHTML(d);
     html += '<div class="pane-tools"><button class="ghost" id="paneTf">' + tagHTML('transfer', 'sm') + '转金币</button><button class="ghost" data-close>关闭</button></div>';
 
     if (window.Town2) html = html.replace('<div class="pane-tools">', Town2.mineExtra(d) + '<div class="pane-tools">');
@@ -2853,14 +2932,15 @@
     rerender: function (t) { renderPane(t); }, users: function () { return (state && state.users) || []; },
     // 仓库用：资产条、粮仓、地块卡片，以及它们的点击
     asset: function (d) { return assetHTML(d); }, bag: function (d) { return bagHTML(d); }, plotCard: function (p) { return plotCardHTML(p); },
-    bindMine: function (pane) { bindMinePane(pane); }, transfer: function () { openTransfer(); }
+    bindMine: function (pane) { bindMinePane(pane); }, transfer: function () { openTransfer(); },
+    fx: function (t, x, y, k, dl) { townFx(t, x, y, k, dl); }, rename: function (p) { openRename(p); }
   };
   function loadTownScripts(done) {
     if (townScripts) { townScripts.push(done); return; }
     townScripts = [done];
     var base = (document.querySelector('script[src*="townicons.js"]') || {}).src || '/townicons.js';
     base = base.replace(/townicons\.js.*$/, '');
-    var files = ['vendor/three.min.js', 'terrain.js', 'town3d.js', 'townmap.js', 'town2.js', 'townbiz.js'];
+    var files = ['vendor/three.min.js', 'terrain.js', 'town3d.js', 'townmap.js', 'town2.js', 'townbiz.js', 'townecon.js'];
     var tip = $('townLoadTip');
     (function next(i) {
       if (i >= files.length) { var cbs = townScripts; townScripts = []; cbs.forEach(function (f) { f(); }); return; }
@@ -3046,7 +3126,7 @@
       } else if (p.crop) {
         var c = (townData.cfg.crops || {})[p.crop] || {};
         title = (p.title ? p.title + ' · ' : '') + (c.name || p.name) + (p.ready ? ' · 熟了' : '');
-        sub = p.ready ? '值 ' + (c.sell || p.sell) + ' 金币' : '还差 ' + fmtSpan(p.left);
+        sub = p.ready ? '行情 ' + livePrice(p.crop) + ' 一个' + (p.stolenBy ? ' · 被摘过 ' + p.stolenBy + ' 回' : '') : '还差 ' + fmtSpan(p.left);
         if (!p.ready && p.grow) {
           bar = '<div class="tc-bar"><i style="width:' + Math.max(4, Math.round((1 - p.left / p.grow) * 100)) + '%"></i></div>';
         }
@@ -3163,14 +3243,14 @@
     var crops = townData.cfg.crops || {};
     var gold = townData.gold || 0;
     var n = p.n || 1;
-    var html = '<h3>种什么</h3><p class="sub">' + (n > 1 ? n + ' 格大块，种子和收成都按 ' + n + ' 倍算' : '熟了能卖钱，也能留着当口粮') + ' · 你有 <b class="gold-t">' + fmtGold(gold) + '</b> 金币</p><div class="seed-list">';
+    var html = '<h3>种什么</h3><p class="sub">' + (n > 1 ? n + ' 格大块，种子和收成都按 ' + n + ' 倍算' : '熟了能卖钱，也能留着当口粮') + '；按现在的行情估，种的人多了会跌 · 你有 <b class="gold-t">' + fmtGold(gold) + '</b> 金币</p><div class="seed-list">';
     Object.keys(crops).forEach(function (k) {
-      var c = crops[k], cost = c.seed * n, earn = c.sell * n, short = cost - gold;
-      if (c.hidden) { if (!((townData.bag || {}).poppy_seed > 0)) return; short = 0; }
+      var c = crops[k], cost = c.seed * n, earn = livePrice(k) * n, short = cost - gold;
+      if (c.hidden) return;
       html += '<button class="seed" data-crop="' + k + '"' + (short > 0 ? ' disabled' : '') + '>'
         + '<span class="seed-ico">' + tagHTML(k, 'xl') + '</span>'
         + '<span class="seed-main"><b>' + c.name + '</b>'
-        + '<span class="seed-meta"><i class="m-t">' + fmtSpan(c.grow) + '熟</i><i class="m-s">卖 ' + fmtGold(earn) + '</i><i class="m-p">赚 ' + fmtGold(earn - cost) + '</i></span></span>'
+        + '<span class="seed-meta"><i class="m-t">' + fmtSpan(c.grow) + '熟</i><i class="m-s">行情 ' + fmtGold(earn) + '</i><i class="m-p">赚 ' + fmtGold(earn - cost) + '</i>' + (k === 'tobacco' ? '<i class="m-t">专卖收购</i>' : k === 'corn' ? '<i class="m-t">也是饲料</i>' : '') + '</span></span>'
         + '<span class="seed-buy">' + (short > 0 ? '<em>差 ' + fmtGold(short) + '</em>' : '') + '<strong>' + fmtGold(cost) + '</strong></span></button>';
     });
     html += '</div><button class="ghost" id="toBuild">改成盖房</button>'
@@ -3196,7 +3276,7 @@
       + '<p class="sub">' + esc(placeText(p)) + ' · '
       + (ready ? '熟了，可以收了' : '还差 ' + fmtSpan(p.left)) + '</p>'
       + '<div class="grow-bar"><i style="width:' + pc + '%"></i></div>'
-      + '<div class="kv"><span>卖给别人</span><b>' + (c.sell || p.sell) + ' 金币</b></div>'
+      + '<div class="kv"><span>现在行情</span><b>' + livePrice(p.crop) + ' 金币 / 个</b></div>'
       + '<div class="kv"><span>吃掉能回</span><b>' + (c.food || 30) + ' 饱食度</b></div>';
 
     if (ready) html += '<button class="pri" id="doHarvest">收菜</button>';
@@ -3302,52 +3382,47 @@
     return (c.crops || {})[k] || (c.goods || {})[k] || (c.items || {})[k] || { name: k, sell: 0 };
   }
   // 卖给系统：按今天已经卖了多少分档打折（和后端 SYS_TIERS 一样算）
-  function sysEstimate(gross) {
-    var t = (townData.cfg && townData.cfg.sysTiers) || [[null, 1]], at = townData.sysSold || 0, left = gross, out = 0, lo = 0;
-    for (var i = 0; i < t.length && left > 0; i++) {
-      var cap = t[i][0] == null ? Infinity : t[i][0];
-      var take = Math.min(left, Math.max(0, cap - Math.max(at, lo)));
-      out += take * t[i][1]; left -= take; at += take; lo = cap;
-    }
-    return Math.round(out);
-  }
   function openSellForm(k) {
-    var c = itemOf(k), good = !!((townData.cfg.goods || {})[k]);
-    var have = (townData.bag || {})[k] || 0;
-    var unit = good ? (c.sell || 0) : Math.round((c.sell || 0) * (townData.cfg.sellRate || 0.8));
-    var html = '<h3>' + tagHTML(k, 'sm') + ' 卖' + esc(c.name) + '给系统</h3>'
-      + '<p class="sub">单价 ' + unit + (good ? '，交 10% 税' : '（市价八折）') + '。集市上卖给人不打折</p>'
+    var c = itemOf(k), st = stationOf(k) || {}, rate = stationTax(k);
+    var have = (townData.bag || {})[k] || 0, unit = st.station || 0, leftG = st.stationLeft || 0;
+    var cap = unit ? Math.min(have, Math.floor(leftG / unit)) : 0;
+    var html = '<h3>' + tagHTML(k, 'sm') + ' 卖' + esc(c.name) + '给收购站</h3>'
+      + '<p class="sub">收购站按行情价六成收：现在 ' + unit + ' 一个（行情 ' + (st.P || 0) + '），交 ' + Math.round(rate * 100) + '% 税。今天' + (k === 'tobacco' ? '专卖' : '这样东西') + '还能收 ' + cap + ' 个，收满就不收了</p>'
       + '<label class="fl">数量（有 ' + have + '）</label>'
-      + '<div class="t2-two"><input class="fi" id="sq" type="number" min="1" max="' + have + '" value="' + have + '"><button class="ghost" id="sqAll">全部</button></div>'
-      + '<div class="kv"><span>能换</span><b id="sqGet"></b></div>'
+      + '<div class="t2-two"><input class="fi" id="sq" type="number" min="1" max="' + have + '" value="' + Math.max(1, cap) + '"><button class="ghost" id="sqAll">能卖的全卖</button></div>'
+      + '<div class="kv"><span>到手</span><b id="sqGet"></b></div>'
       + '<p class="sub" id="sqTip" style="margin-top:4px"></p>'
-      + '<button class="pri" id="doSell">卖掉</button><button class="ghost" data-close>取消</button>';
+      + '<button class="pri" id="doSell"' + (cap ? '' : ' disabled') + '>卖掉</button>'
+      + (k !== 'tobacco' ? '<button class="ghost" id="toList">挂到集市（按行情卖给人）</button>' : '')
+      + '<button class="ghost" data-close>取消</button>';
     openModal(html);
     function upd() {
-      var q = Math.max(0, Math.min(have, Math.floor(Number($('sq').value) || 0)));
-      var full = unit * q, got = sysEstimate(full), tx = good ? Math.round(got * 0.1) : 0;
-      $('sqGet').textContent = (got - tx) + ' 金币';
-      $('sqTip').textContent = got < full ? '今天卖给系统的多了，这次打折少拿 ' + (full - got) : '';
+      var q = Math.max(0, Math.min(have, Math.floor(Number($('sq').value) || 0))), n = Math.min(q, cap);
+      var got = unit * n, tx = Math.round(got * rate);
+      $('sqGet').textContent = fmtGold(got - tx) + ' 金币' + (tx ? '（税 ' + tx + '）' : '');
+      $('sqTip').textContent = q > cap ? '今天只能收 ' + cap + ' 个，多的留在仓库' : '';
     }
     $('sq').addEventListener('input', upd);
-    $('sqAll').addEventListener('click', function () { $('sq').value = have; upd(); });
+    $('sqAll').addEventListener('click', function () { $('sq').value = cap; upd(); });
     upd();
     $('doSell').addEventListener('click', function () {
-      var q = Math.max(1, Math.min(have, Math.floor(Number($('sq').value) || 0)));
+      var q = Math.max(1, Math.min(cap, Math.floor(Number($('sq').value) || 0)));
       closeModal();
       townAct('/api/town/bag/sell', { crop: k, qty: q });
     });
+    var tl = $('toList');
+    if (tl) tl.addEventListener('click', function () { openMarketForm(k); });
   }
 
   function openMarketForm(k) {
     var c = itemOf(k);
     var have = (townData.bag || {})[k] || 0;
-    var suggest = Math.max(1, Math.round((c.sell || (k === 'fert' ? ((townData.g2 || {}).fertPrice || 15) : 10)) * 1.15));
+    var suggest = Math.max(1, Math.round(k === 'fert' ? ((townData.g2 || {}).fertPrice || 15) : (livePrice(k) || 10)));
     var html = '<h3>' + tagHTML(k, 'sm') + ' 挂' + esc(c.name) + '到集市</h3>'
-      + '<p class="sub">成交抽 5% 手续费，卖不出去可以随时撤</p>'
+      + '<p class="sub">成交交 ' + (isFarmItem(k) ? '3' : '5') + '% 税，卖不出去可以随时撤</p>'
       + '<label class="fl">数量（最多 ' + have + '）</label>'
       + '<input class="fi" id="mq" type="number" min="1" max="' + have + '" value="1">'
-      + '<label class="fl">单价（' + (c.sell ? '系统收 ' + Math.round(c.sell * ((townData.cfg.goods || {})[k] ? 0.9 : 0.8)) + '，' : '') + '建议 ' + suggest + '）</label>'
+      + '<label class="fl">单价（' + (stationOf(k) ? '收购站 ' + stationOf(k).station + '，行情 ' : '建议 ') + suggest + '）</label>'
       + '<input class="fi" id="mp" type="number" min="1" max="99999" value="' + suggest + '">'
       + '<button class="pri" id="doList">挂上去</button><button class="ghost" data-close>取消</button>';
     openModal(html);

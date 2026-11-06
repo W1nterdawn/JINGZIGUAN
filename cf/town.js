@@ -54,7 +54,30 @@ export class Town extends DurableObject {
   async alarm() {
     await this.ready;
     try { if (globalThis.__salonTick) globalThis.__salonTick(); } catch (e) { console.log('[tick] ' + e.message); }
+    try { await this.marketEvent(); } catch (e) { console.log('[event] ' + e.message); }
     await this.ctx.storage.setAlarm(Date.now() + 5 * 60000);
+  }
+
+  // 市场随机事件：规则出了候选，请 Workers AI 挑一个、写一句镇上的话。
+  // AI 只决定挑哪个、怎么说，效果在 econ.js 里写死、有上限；AI 不可用或答得不像样就随机挑、用模板
+  async marketEvent() {
+    if (!this.env.AI || !globalThis.__salonEventAsk) return;
+    const q = globalThis.__salonEventAsk();
+    if (!q) return;
+    const list = q.cands.map((t, i) => i + '. ' + t).join('\n');
+    const messages = [
+      { role: 'system', content: '你是豫西南丹江边古镇荆紫关的说书人。从候选里挑一件今天最可能发生、最有意思的事，用一句不超过 30 个字的口语中文写成镇上的消息。不要写数字。只回 JSON：{"pick":序号,"text":"一句话"}' },
+      { role: 'user', content: '小镇 ' + q.N + ' 人，今天游客 ' + q.T + '。候选：\n' + list }
+    ];
+    let out = null;
+    for (const model of ['@cf/meta/llama-3.1-8b-instruct', '@cf/qwen/qwen1.5-14b-chat-awq']) {
+      try {
+        const r = await this.env.AI.run(model, { messages: messages, max_tokens: 120, temperature: 0.9 });
+        const m = String((r && r.response) || '').match(/\{[\s\S]*?\}/);
+        if (m) { out = JSON.parse(m[0]); break; }
+      } catch (e) { console.log('[event] ' + model + ' ' + e.message); }
+    }
+    if (out) globalThis.__salonEventSet(out.pick, out.text);
   }
 
   // 每日备份到 R2：data/日期.json 一份，图片只传还没备份过的；数据留 30 天

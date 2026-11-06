@@ -439,6 +439,8 @@ module.exports = function (D) {
       notices: d.notices.slice(0, 30),
       ledger: d.gov.ledger.slice(0, 40),
       tax: TAX, fertPrice: FERT_PRICE,
+      river: d.river && d.river.d === D.dateKey(Date.now()) ? d.river.n : 0,
+      blackLeft: CONTRA.nightCap - (d.black && d.black.k === nightKey(Date.now()) ? d.black.n : 0),
       takeoverRule: TAKEOVER, bankRate: BANK_RATE, steal: STEAL, fishing: FISHING, contra: CONTRA, chamberRule: CHAMBER, reportDeposit: REPORT_DEPOSIT,
       goods: GOODS, recipes: RECIPES, items: Object.assign({}, OTHER),
       estate: d.estate.map((e) => ({ id: e.id, x: e.x, y: e.y, price: e.price, seller: nameOf(e.seller), mine: !!(me && e.seller === me.id), at: e.at })),
@@ -468,6 +470,7 @@ module.exports = function (D) {
       out.me = {
         bank: me.bank || 0, freeUsed: !!me.freeUsed, chamber: me.chamber || null,
         autoDefend: me.autoDefend || null, trip: me.trip ? { back: me.trip.back } : null, tripLast: me.tripLast || null,
+        today: (function () { const dd = me.daily && me.daily.d === D.dateKey(Date.now()) ? me.daily : {}; return { steal: dd.steal || 0, trips: dd.trips || 0 }; })(),
         detainedUntil: detained(me) ? me.detainedUntil : 0, detainReason: detained(me) ? me.detainReason : '',
         shops: shopsOf(me).length,
         reports: d.reports.filter((r) => r.reporter === me.id).slice(0, 10).map((r) => ({ id: r.id, target: nameOf(r.target), status: r.status, at: r.at }))
@@ -507,6 +510,7 @@ module.exports = function (D) {
     if (spot.work && spot.work.length) v.work = spot.work.map((j) => ({ recipe: j.recipe, qty: j.qty, readyAt: j.readyAt }));
     v.value = valueOf(spot);
     if (t) { v.takeover.defended = !!t.defend; v.takeover.freeze = Math.round(t.offer * (t.rate || TAKEOVER.defend)); }
+    else { const n = (spot.tkHist || []).filter((x) => x > now - TAKEOVER.window).length; v.tkRate = TAKEOVER.ladder[Math.min(n, TAKEOVER.ladder.length - 1)]; }
     if (spot.scarecrowUntil > now) v.scarecrow = true;
     if (spot.stealers) v.stolenBy = spot.stealers.length;
     if (spot.sealedUntil > now) v.sealedUntil = spot.sealedUntil;

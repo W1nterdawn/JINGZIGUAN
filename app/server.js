@@ -74,7 +74,7 @@ const BIG_FIELD = 9;         // 9 格以上的田收成 +25%
 const TOWN_LOG_MAX = 120;
 
 // 市场引擎：全镇居民、游客、外地客商按预算买东西，价格由供需决定（见 econ.js）
-const Econ = require('./econ.js')({ getDb: () => db, world: world, Biz: () => Biz, dateKey: (ts) => dateKey(ts) });
+const Econ = require('./econ.js')({ getDb: () => db, world: world, Biz: () => Biz, dateKey: (ts) => dateKey(ts), townNote: (t) => townNote(t) });
 // 2.0 商业（建筑、铺子经营、伙计、供货合同、合伙）见 biz.js
 const Biz = require('./biz.js')({
   getDb: () => db, world: world, CROPS: CROPS, G2: () => G2, Econ: () => Econ, uid: (x) => uid(x), townNote: (t) => townNote(t),
@@ -467,6 +467,9 @@ globalThis.__salonTick = function () {
   if (changed || econSig() !== before) { save(); return true; }
   return false;
 };
+// 市场随机事件：有 AI（Cloudflare Workers AI）就让它从候选里挑一个、写一句话；平台层调用，这里只出题、收答案
+globalThis.__salonEventAsk = function () { return Econ.eventAsk(); };
+globalThis.__salonEventSet = function (pick, text) { if (Econ.chooseEvent(pick, text, 'ai')) { save(); return true; } return false; };
 if (!process.env.CF_DEPLOY && !process.argv.includes('--dry-run')) setInterval(function () { try { globalThis.__salonTick(); } catch (e) { console.error('[tick]', e); } }, Number(process.env.TICK_MS) || 300000).unref();
 
 globalThis.__salonReload = function () {
@@ -937,7 +940,7 @@ function townRank() {
 // 小镇的固定配置（地图、作物、价格），登录和游客都一样
 function townCfg() {
   return {
-    crops: CROPS, shops: SHOPS, goods: G2.GOODS, recipes: G2.RECIPES, items: G2.OTHER,
+    crops: CROPS, shops: SHOPS, goods: G2.GOODS, recipes: G2.RECIPES, items: Object.assign({}, G2.OTHER, Econ.ITEMS),
     w: world.W, h: world.H,
     mapVersion: world.MAP_VERSION,
     landmarks: world.landmarkList(),
@@ -948,7 +951,7 @@ function townCfg() {
     hungerMax: world.HUNGER_MAX,
     hungerMeal: world.HUNGER_MEAL,
     newbieDays: world.NEWBIE_DAYS,
-    fee: MARKET_FEE, sellRate: SELL_TO_SHOP, settleCap: SHOP_SETTLE_CAP, bigField: BIG_FIELD, items: Econ.ITEMS
+    fee: MARKET_FEE, sellRate: SELL_TO_SHOP, settleCap: SHOP_SETTLE_CAP, bigField: BIG_FIELD
   };
 }
 
@@ -1922,7 +1925,7 @@ function api(req, res, url) {
   if (p === '/api/food/eat' && method === 'POST') {
     return withBody(req, res, (body) => {
       const crop = String(body.crop || '');
-      const c = CROPS[crop] || G2.GOODS[crop];
+      const c = CROPS[crop] || G2.GOODS[crop] || Econ.ITEMS[crop];
       if (!c || !c.food) return json(res, 400, { error: '这个不能吃' });
       if ((me.bag[crop] || 0) < 1) return json(res, 400, { error: '背包里没有' });
       if ((me.hunger || 0) >= world.HUNGER_MAX) return json(res, 400, { error: '已经很饱了' });
