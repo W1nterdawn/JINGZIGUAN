@@ -20,7 +20,7 @@
     if (it && it.P) return it.P;
     var c = cfg(); var x = (c.crops || {})[k] || (c.goods || {})[k]; return x ? x.sell : (k === 'fert' ? ((D().g2 || {}).fertPrice || 20) : 0);
   }
-  function impPrice(k) { var it = ((D().econ || {}).items || {})[k]; return k === 'fert' ? ((BZ().biz || {}).fertImport || 9) : (it && it.imp) || Math.round(refPrice(k) * 1.6); }
+  function impPrice(k) { var it = ((D().econ || {}).items || {})[k]; return k === 'fert' ? ((BZ().biz || {}).fertImport || 9) : (it && it.imp) || Math.round(refPrice(k) * 1.2); }
   function xy(p) { return { x: p.ax != null ? p.ax : p.x, y: p.ay != null ? p.ay : p.y }; }
   function cur(p) { var q = UI.plotAt(p.x, p.y); return q && q.owner ? q : p; }
   function go(path, body) { return UI.act(path, body); }
@@ -171,7 +171,7 @@
         var h = bag[k] || 0, imp = impPrice(k);
         return '<div class="t2-row">' + K.ic(k) + '<span>' + esc(itemName(k)) + '<em>仓库 ' + h + ' ' + bu(k) + ' · 进口 ' + imp + '/' + bu(k) + '</em></span>'
           + (h ? '<button class="t2-btn" data-on="' + k + '">上架</button>' : '') + '<button class="t2-btn ghost" data-imp="' + k + '">进口</button></div>';
-      }).join('') + '</div><p class="sub">进口：行情 1.6 倍，3 小时到，今天还能进 ' + (p.impLeft != null ? p.impLeft : '—') + ' 个。</p>';
+      }).join('') + '</div><p class="sub">进口：行情 1.2 倍，3 小时到，今天还能进 ' + (p.impLeft != null ? p.impLeft : '—') + ' 个。</p>';
       var canOn = sells.filter(function (k) { return (bag[k] || 0) > 0; }).length;
       // 补货：默认「自动摆满」（店伙计把仓库里能卖的都摆上），想细调就「按货单」
       var bp = p.bplan, hasHand = ((BZ().me || {}).staff || []).some(function (x) { return x.role === 'shop'; });
@@ -316,7 +316,7 @@
   function openImport(p, k, back) {
     var at = xy(p), unit = impPrice(k), onWay = (p.imports || []).reduce(function (a, im) { return a + im.n; }, 0);
     var room = Math.max(0, Math.min((p.shelfCap || 0) - (p.shelfN || 0) - onWay, p.impLeft != null ? p.impLeft : 999));
-    UI.open('<h3>' + K.ic(k) + ' 进口' + esc(itemName(k)) + '</h3><p class="sub">' + unit + ' 一' + bu(k) + '（行情 ' + refPrice(k) + ' 的 1.6 倍），3 小时后到货直接上架。今天还能进 ' + room + ' ' + bu(k) + '</p>'
+    UI.open('<h3>' + K.ic(k) + ' 进口' + esc(itemName(k)) + '</h3><p class="sub">' + unit + ' 一' + bu(k) + '（行情 ' + refPrice(k) + ' 的 1.2 倍），3 小时后到货直接上架。今天还能进 ' + room + ' ' + bu(k) + '</p>'
       + '<label class="fl">数量</label><div class="t2-two"><input class="fi" id="imN" type="number" min="1" max="' + room + '" value="' + Math.min(room, 10) + '" inputmode="numeric"><button class="ghost" id="imMax">放满</button></div>'
       + '<div class="kv"><span>要花</span><b id="imC"></b></div><button class="pri" id="imGo"' + (room ? '' : ' disabled') + '>进口</button><button class="ghost" id="imBack">返回</button>');
     function upd() { $('imC').textContent = gold(unit * Math.max(0, Math.floor(Number($('imN').value) || 0))); }

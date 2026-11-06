@@ -1284,6 +1284,8 @@ function api(req, res, url) {
   const method = req.method;
   const me = currentUser(req);
   if (p !== '/api/health' && rateLimited(req, me, method !== 'GET')) return json(res, 429, { error: '太快了，歇一下再点' });
+  // 记一下今天来过（算活跃玩家，基础需求跟着涨）；一天只写一次
+  if (me && !me.tourist) { const dk = dateKey(Date.now()); if (me.activeDay !== dk) { me.activeDay = dk; save(); } }
 
   /* --- 公开 --- */
   if (method === 'GET' && p === '/api/health') {
@@ -1857,20 +1859,25 @@ function api(req, res, url) {
       const c = CROPS[String(body.crop || '')];
       if (!c || c.hidden) return json(res, 400, { error: '没有这种作物' });
       const now = Date.now(), seen = new Set();
-      let n = 0, cells = 0, cost = 0, poor = 0;
+      let n = 0, cells = 0, cost = 0, poor = 0, room = Biz.batchCap(me, 'farm'), over = 0;
+      // 一次种一块不用伙计；一次种好几块要农工，每个农工一次管 8 块
+      const want = (Array.isArray(body.plots) ? body.plots : []).length;
+      if (want > 1 && !room) return json(res, 400, { error: '批量种要雇农工（每个管 8 块）；也可以一块块种' });
+      if (want <= 1) room = 1;
       (Array.isArray(body.plots) ? body.plots : []).slice(0, 300).forEach((xy) => {
         const spot = world.anchorAt(db.world, Math.floor(Number(xy.x)), Math.floor(Number(xy.y)));
         if (!spot || seen.has(spot) || spot.owner !== me.id || spot.kind === 'shop' || spot.crop || spot.sealedUntil > now) return;
         seen.add(spot);
+        if (room <= 0) { over++; return; }
         const seed = Math.round(c.seed * (spot.size || 1) * Econ.cpi());
         if ((me.gold || 0) < seed) { poor++; return; }
-        me.gold -= seed; cost += seed; cells += spot.size || 1; n++;
+        me.gold -= seed; cost += seed; cells += spot.size || 1; n++; room--;
         spot.crop = String(body.crop); spot.plantedAt = now; spot.readyAt = now + c.grow; delete spot.fert; delete spot.order;
       });
       if (!n) return json(res, 400, { error: poor ? '买不起种子' : '没有能种的空地' });
       G2.book(me, 'out', 'seed', cost, '种' + c.name + ' ' + n + ' 块 ' + cells + ' 格');
       save();
-      return json(res, 200, { ok: true, msg: '种下 ' + n + ' 块' + c.name + '，种子 ' + cost + (poor ? '（钱不够，' + poor + ' 块没种）' : ''), town: worldPayload(me), state: statePayload(me) });
+      return json(res, 200, { ok: true, msg: '种下 ' + n + ' 块' + c.name + '，种子 ' + cost + (poor ? '（钱不够，' + poor + ' 块没种）' : '') + (over ? '（农工一次管不过来，' + over + ' 块没种）' : ''), town: worldPayload(me), state: statePayload(me) });
     });
   }
 
@@ -1879,12 +1886,14 @@ function api(req, res, url) {
   if (p === '/api/world/harvestAll' && method === 'POST') {
     return withBody(req, res, () => {
       const now = Date.now(), got = {};
-      let n = 0, stolen = 0;
+      let n = 0, stolen = 0, room = Biz.batchCap(me, 'farm');
+      if (!room) return json(res, 400, { error: '一键收菜要雇农工（每个管 8 块）；也可以一块块点地收' });
       me.bag = me.bag || {};
       db.world.plots.forEach((spot, i) => {
         if (!spot || spot.owner !== me.id || !spot.crop || !CROPS[spot.crop] || now < spot.readyAt) return;
         if (db.world.part && db.world.part[i] >= 0 && db.world.part[i] !== i) return;
-        if (spot.sealedUntil > now) return;
+        if (spot.sealedUntil > now || room <= 0) return;
+        room--;
         let g = spot.size || 1;
         if (g >= BIG_FIELD) g = Math.round(g * 1.25);
         stolen += spot.stolen || 0;

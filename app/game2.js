@@ -899,15 +899,17 @@ module.exports = function (D) {
     // 批量施肥：选好的在长的地一起施（化肥用完就停）
     if (p === '/api/g2/fert/useMany' && method === 'POST') return body((b) => {
       const seen = new Set();
-      let n = 0, bags = 0, lack = 0;
+      let n = 0, bags = 0, lack = 0, room = D.Biz && D.Biz().batchCap ? D.Biz().batchCap(me, 'farm') : 0;
+      if (!room) return bad('批量施肥要雇农工（每个管 8 块）；也可以一块块施');
       (Array.isArray(b.plots) ? b.plots : []).slice(0, 300).forEach((xy) => {
         const spot = anchorOf(xy.x, xy.y);
         if (!spot || seen.has(spot) || spot.owner !== me.id || spot.sealedUntil > now || !spot.crop || !spot.readyAt || spot.readyAt <= now || spot.fert) return;
         seen.add(spot);
         const need = spot.size || 1;
+        if (room <= 0) return;
         if (((me.bag || {}).fert || 0) < need) { lack++; return; }
         me.bag.fert -= need; if (!me.bag.fert) delete me.bag.fert;
-        spot.readyAt = now + Math.round((spot.readyAt - now) / 2); spot.fert = true; n++; bags += need;
+        spot.readyAt = now + Math.round((spot.readyAt - now) / 2); spot.fert = true; n++; bags += need; room--;
       });
       if (!n) return bad(lack ? '化肥不够，先去买' : '没有能施肥的地');
       D.save(); ok('给 ' + n + ' 块施了肥，用 ' + bags + ' 袋' + (lack ? '（化肥不够，' + lack + ' 块没施）' : ''));

@@ -1011,13 +1011,16 @@ module.exports = function (D) {
     /* 收账 */
     // 一键收账：自己所有铺子一起收（查封的跳过）
     if (p === '/api/biz/collectAll' && method === 'POST') return body(() => {
+      // 一键收账要店伙计：每个店伙计一次管 3 家；单家点进去收不用
+      let room = ((me.staff || []).filter((x) => x.role === 'shop').length) * ((STAFF.shop || {}).cap || 3);
+      if (!room) return bad('一键收账要雇店伙计（每个管 ' + ((STAFF.shop || {}).cap || 3) + ' 家）；也可以一家家点进去收');
       let sum = 0, n = 0;
       const part = db().world.part || [];
       db().world.plots.forEach((s, i) => {
         if (!s || s.owner !== me.id || s.kind !== 'shop' || !s.shopType || (part[i] >= 0 && part[i] !== i)) return;
-        if (s.sealedUntil > now) return;
+        if (s.sealedUntil > now || room <= 0) return;
         const net = collect(me, s);
-        if (net) { sum += net; n++; }
+        if (net) { sum += net; n++; room--; }
       });
       if (!n) return bad('还没进账');
       D.townNote(me.name + ' 收了 ' + n + ' 家铺子的账 +' + sum);
@@ -1184,6 +1187,6 @@ module.exports = function (D) {
   return {
     BUILDINGS, USES, PRICES, STAFF, BIZ, CONTRACT, LEGACY_BLD,
     migrate, settle, collect, demandOf, estDaily, upkeepOf, buildCost, buildValue, bldOf, useOf, isRes, isComm,
-    priceLevel: markupOf, PRICES_LIST: PRICES, isRanch, ranchFeed, ranchCollect, bestCrop, shelfCap, shelfCount, unshelf, stockFrom, canSell, lodging, runStaff, tickContracts, payPartnersOnSale, view, payload, route, invalidate, ref
+    batchCap: (u, role) => ((u && u.staff) || []).filter((x) => x.role === role).length * ((STAFF[role] || {}).cap || 0), priceLevel: markupOf, PRICES_LIST: PRICES, isRanch, ranchFeed, ranchCollect, bestCrop, shelfCap, shelfCount, unshelf, stockFrom, canSell, lodging, runStaff, tickContracts, payPartnersOnSale, view, payload, route, invalidate, ref
   };
 };
