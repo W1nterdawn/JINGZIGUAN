@@ -40,14 +40,14 @@ const ITEMS = {
 };
 // 消费池：居民、游客每人每天花多少；item 权重；哪种店接这个池；mult 店里做成成品的加价（饭馆把菜做成菜）
 const POOLS = {
-  grocery: { name: '买菜', use: 'grocery', res: 8, tour: 2, mult: 1,
+  grocery: { name: '买菜', use: 'grocery', res: 11, tour: 3, mult: 1,
     w: { radish: 14, tomato: 12, corn: 7, egg: 14, pork: 12, fish: 8, berry: 6, melon: 8, chrys: 3, pickle: 6, ketchup: 4, jam: 2, lafish: 2, lapork: 2 } },
-  diner: { name: '吃饭', use: 'diner', res: 2.2, tour: 10, mult: 1.35,
+  diner: { name: '吃饭', use: 'diner', res: 3, tour: 13, mult: 1.35,
     w: { radish: 10, tomato: 14, corn: 6, egg: 14, pork: 22, fish: 18, pickle: 8, ketchup: 8 } },
-  cafe: { name: '喝茶咖啡', use: 'cafe', res: 0.8, tour: 8, mult: 1.4, w: { juice: 40, jam: 25, berry: 20, melon: 15 } },
-  flower: { name: '买花', use: 'flower', res: 0.5, tour: 3, mult: 1.2, w: { chrys: 70, berry: 30 } },
-  lodging: { name: '住宿', use: 'inn', res: 0, tour: 12, mult: 1, rooms: true },
-  trade: { name: '外地客商', use: 'depot', base: 800, perRes: 1, mult: 1,
+  cafe: { name: '喝茶咖啡', use: 'cafe', res: 1.1, tour: 11, mult: 1.4, w: { juice: 40, jam: 25, berry: 20, melon: 15 } },
+  flower: { name: '买花', use: 'flower', res: 0.7, tour: 4, mult: 1.2, w: { chrys: 70, berry: 30 } },
+  lodging: { name: '住宿', use: 'inn', res: 0, tour: 16, mult: 1, rooms: true },
+  trade: { name: '外地客商', use: 'depot', base: 1000, perRes: 1.3, mult: 1,
     w: { pickle: 10, ketchup: 10, jam: 10, juice: 8, lafish: 14, lapork: 14, melon: 8, pork: 8, egg: 6, fish: 6, corn: 6 } }
 };
 // 一天里客人什么时候多：早市、午饭、晚饭最热闹，半夜几乎没人（北京时间）
@@ -62,6 +62,8 @@ const ECON = {
   importRate: 1.6, importDelay: 3 * HOUR, importDay: 0.5, // 进口：行情价 1.6 倍（只当应急），3 小时到货；每天最多进货架容量的一半
   priceExp: 3, refMarkup: 1.5,                  // 平价的加价，算客人偏好用                                   // 店价贵一点客人就少很多
   agglo: 0.12, radius: 6, chamber: 0.05, hall: 0.1,
+  // 「去外面买 / 不买了」的客人，折成几家标准一格店：店越大、地段越好，抢回来的越多
+  outside: { grocery: 3, diner: 2, cafe: 2, flower: 1.5, inn: 2, depot: 2 },
   maxEvents: 40,
   eventChance: 0.45, eventWait: 10 * 60000       // 每天四成多的机会出一件事；AI 十分钟没挑就随机挑
 };
@@ -74,7 +76,12 @@ const EVENTS = {
   fair: { name: '逢集', fx: () => ({ tour: 1.5 }), text: () => '今天逢集，四里八乡的人都来了，游客多了五成' },
   rain: { name: '连阴雨', fx: () => ({ tour: 0.7, rot: 2 }), text: () => '连阴雨，游客少了三成，生鲜坏得快' },
   flower: { name: '赏花', fx: () => ({ pool: { flower: 1.4, cafe: 1.2 } }), text: () => '丹江边上花开了，赏花喝茶的人多，花店、咖啡馆好卖' },
-  wedding: { name: '办喜事', fx: () => ({ pool: { diner: 1.4 } }), text: () => '镇上有人家办喜事，饭馆生意好' }
+  wedding: { name: '办喜事', fx: () => ({ pool: { diner: 1.4 } }), text: () => '镇上有人家办喜事，饭馆生意好' },
+  // 下面几件事会留下长久的影响：口味（咖啡、花）慢慢变高，某条街热起来或冷下去
+  cafeTrend: { name: '网红打卡', fx: () => ({ pool: { cafe: 1.5 } }), keep: { taste: 'cafe' }, text: () => '有人把镇上的咖啡馆拍到网上，来喝咖啡的人越来越多' },
+  flowerShow: { name: '花会', fx: () => ({ pool: { flower: 1.5 } }), keep: { taste: 'flower' }, text: () => '镇上办花会，买花的人多了，往后也常有人来' },
+  streetHot: { name: '街上热闹', fx: () => ({}), keep: { heat: 1.15 }, text: (n, d) => d + '一带开了几家新铺子，越来越热闹' },
+  roadWork: { name: '修路', fx: () => ({}), keep: { heat: 0.88 }, text: (n, d) => d + '在修路，这几天去的人少了' }
 };
 
 module.exports = function (D) {
@@ -115,7 +122,26 @@ module.exports = function (D) {
     return out;
   }
   function markup(p) { return B().priceLevel(p).m; }
-  function locOf(p, use) {
+  // 地段：街名（临街的）或最近的村镇。热度每天随机走一点、慢慢回到 1，随机事件能推一把
+  function districtOf(p) {
+    const f = W.frontOf(p.x, p.y);
+    if (f) return f;
+    let best = '', bd = 1e9;
+    (W.PLACES || []).forEach((pl) => { const d = Math.hypot(pl.x - p.x, pl.y - p.y); if (d < bd) { bd = d; best = pl.name; } });
+    return best || '镇上';
+  }
+  function heatOf(p) { const h = (state().heat || {})[districtOf(p)]; return h || 1; }
+  function locInfo(p) {
+    const base = locBase(p, p.shopType), heat = p.shopType === 'depot' ? 1 : heatOf(p);
+    return { base: Math.round(base * 100) / 100, heat: Math.round(heat * 100) / 100, district: districtOf(p) };
+  }
+  function locOf(p, use) { return locBase(p, use) * (use === 'depot' ? 1 : heatOf(p)); }
+  // 每样店有一份「去外面买 / 不买了」的客人，按标准一格店的倍数算
+  function outside(pool) { return ECON.outside[pool.use] || 2; }
+  // 口味：咖啡、花随着小镇发展，被随机事件一点点推高（上限跟人口走）
+  function taste(e, use) { return ((e.taste || {})[use]) || 1; }
+  function tasteCap(e) { return 1.4 + 1.6 * Math.max(0, Math.min(1, (e.N - ECON.N0) / 1400)); }
+  function locBase(p, use) {
     if (use === 'inn') {
       let best = 99;
       W.landmarkList().forEach((l) => { const dd = Math.hypot(l.x + l.w / 2 - p.x, l.y + l.h / 2 - p.y); if (dd < best) best = dd; });
@@ -123,6 +149,17 @@ module.exports = function (D) {
     }
     if (use === 'depot') return W.frontOf(p.x, p.y) ? 1 : 0.5;
     return Math.max(0.35, Math.min(2.4, W.priceAt(p.x, p.y) / 350));
+  }
+  // 地段热度：每天随机走 ±4%，每天往 1 回 15%，在 0.75–1.35 之间
+  function driftHeat(e) {
+    const h = e.heat = e.heat || {};
+    const ds = {};
+    shops().forEach((p) => { if (p.shopType !== 'depot') ds[districtOf(p)] = 1; });
+    Object.keys(ds).forEach((d) => {
+      const v = h[d] || 1;
+      h[d] = Math.round(Math.max(0.75, Math.min(1.35, v + (1 - v) * 0.15 + (Math.random() - 0.5) * 0.08)) * 1000) / 1000;
+    });
+    Object.keys(h).forEach((d) => { if (!ds[d]) delete h[d]; });
   }
   function attract(p, all) {
     const b = B().bldOf(p), u = B().useOf(p) || {};
@@ -194,7 +231,7 @@ module.exports = function (D) {
     Object.keys(POOLS).forEach((pk) => {
       const pool = POOLS[pk];
       const fx = eventFx(e, t1), Teff = e.T * (fx.tour || 1);
-      const spend = (pool.base != null ? pool.base + e.N * pool.perRes : e.N * pool.res + Teff * pool.tour) * dtDay * hf * ((fx.pool || {})[pool.use] || 1);
+      const spend = (pool.base != null ? pool.base + e.N * pool.perRes : e.N * pool.res + Teff * pool.tour) * dtDay * hf * ((fx.pool || {})[pool.use] || 1) * taste(e, pool.use);
       if (spend <= 0) return;
       const sellers = all.filter((p) => p.shopType === pool.use && !(p.sealedUntil > t1) && ownerOk(p, t1));
       // 外地客商只跟货栈打交道：镇上没有货栈，这笔需求就不存在（不算缺货）
@@ -206,8 +243,12 @@ module.exports = function (D) {
         const s = st[k] = st[k] || { want: 0, sold: 0, station: 0, short: 0 };
         s.want += want;
         if (!sellers.some((p) => servLeft(p, k) > 0)) { s.short += want; return; }   // 全镇都没货：真缺口
-        // 有货的店按吸引力 × 价格分
+        // 有货的店按吸引力 × 价格分；另有一份「去外面买 / 不买了」：店越大、地段越好，留在镇上的客人越多
         let open = sellers.filter((p) => servLeft(p, k) > 0);
+        const ws0 = open.reduce((a, p) => a + att.get(p) * Math.pow(ECON.refMarkup / markup(p), ECON.priceExp), 0);
+        const outW = outside(pool);
+        s.out = (s.out || 0) + want * outW / (ws0 + outW);
+        want = want * ws0 / (ws0 + outW);
         for (let pass = 0; pass < 2 && want > 0.01 && open.length; pass++) {
           const w = open.map((p) => att.get(p) * Math.pow(ECON.refMarkup / markup(p), ECON.priceExp));
           const ws = w.reduce((a, b) => a + b, 0);
@@ -253,7 +294,7 @@ module.exports = function (D) {
   function lodging(e, pool, sellers, att, spend, t0, t1) {
     if (!sellers.length) { e.stat.lodgeWant = (e.stat.lodgeWant || 0) + spend; return; }
     const w = sellers.map((p) => att.get(p) * Math.pow(ECON.refMarkup / markup(p), ECON.priceExp));
-    const ws = w.reduce((a, b) => a + b, 0);
+    const ws = w.reduce((a, b) => a + b, 0) + outside(pool);
     sellers.forEach((p, i) => {
       let g = spend * w[i] / ws * markup(p);
       const fk = Object.keys(p.shelf || {}).find((k) => ITEMS[k] && ITEMS[k].food && p.shelf[k] > 0);
@@ -344,6 +385,7 @@ module.exports = function (D) {
     const total = ECON.stationBase + e.N * ECON.stationPerRes;
     e.station = { _total: total, _cap: Math.round(total * 0.35), tobacco: ECON.tobaccoBudget };
     Object.keys(ITEMS).forEach((k) => { if (!ITEMS[k].noRetail) e.station[k] = e.station._cap; });
+    if (old.d) driftHeat(e);
     rollEvent(e, dk, t, old);
   }
 
@@ -354,18 +396,25 @@ module.exports = function (D) {
     const ratio = (k, f) => { const s = items[k]; return s && s.want > 1 ? (s[f] || 0) / s.want : 0; };
     const pickBy = (f) => EVENT_ITEMS.slice().sort((a, b) => ratio(b, f) - ratio(a, f) || Math.random() - 0.5)[0];
     const rnd = () => EVENT_ITEMS[Math.floor(Math.random() * EVENT_ITEMS.length)];
+    const ds = Object.keys(e.heat || {});
+    const dist = () => ds[Math.floor(Math.random() * ds.length)];
+    const dev = Math.max(0, Math.min(1, (e.N - ECON.N0) / 1400));
     const pool = [
+      { type: Math.random() < 0.5 ? 'cafeTrend' : 'flowerShow' },
       { type: 'buyer', k: Math.random() < 0.5 ? pickBy('short') : rnd() },
       { type: 'glut', k: Math.random() < 0.5 ? pickBy('station') : rnd() },
       { type: 'short', k: rnd() },
       { type: new Date(t + 8 * HOUR).getUTCDay() % 6 === 0 ? 'fair' : 'wedding' },
       { type: 'rain' }, { type: 'flower' }, { type: 'fair' }
     ];
+    if (ds.length) pool.push({ type: 'streetHot', place: dist() }, { type: 'roadWork', place: dist() });
+    // 小镇越发展，越常出咖啡、花的新风尚
+    if (Math.random() < 0.3 + 0.5 * dev) pool.push({ type: Math.random() < 0.5 ? 'cafeTrend' : 'flowerShow' });
     const cands = [];
     while (cands.length < 3 && pool.length) {
       const c = pool.splice(Math.floor(Math.random() * pool.length), 1)[0];
       if (cands.some((x) => x.type === c.type)) continue;
-      c.text = EVENTS[c.type].text(c.k ? ITEMS[c.k].name : '');
+      c.text = EVENTS[c.type].text(c.k ? ITEMS[c.k].name : '', c.place || '');
       cands.push(c);
     }
     e.event = { d: dk, cands: cands, pick: -1, at: t };
@@ -391,7 +440,7 @@ module.exports = function (D) {
     if (!(i >= 0 && i < ev.cands.length)) i = Math.floor(Math.random() * ev.cands.length);
     const c = ev.cands[i];
     let t = String(text || '').replace(/\s+/g, '').replace(/^["“'《]+|["”'》]+$/g, '');
-    const nm = c.k ? ITEMS[c.k].name : '';
+    const nm = c.k ? ITEMS[c.k].name : (c.place || '');
     if (t.length < 6 || t.length > 40 || /[0-9０-９a-zA-Z<>{}]/.test(t) || (nm && t.indexOf(nm) < 0)) t = c.text;
     ev.pick = i; ev.text = t; ev.by = by || 'rule';
     const fx = EVENTS[c.type].fx(c.k);
@@ -399,6 +448,9 @@ module.exports = function (D) {
       const it = ITEMS[k];
       e.P[k] = Math.max(it.P0 * ECON.priceMin, Math.min(it.P0 * ECON.priceMax, price(k) * fx.price[k]));
     });
+    const keep = EVENTS[c.type].keep;
+    if (keep && keep.taste) { e.taste = e.taste || {}; e.taste[keep.taste] = Math.round(Math.min(tasteCap(e), (e.taste[keep.taste] || 1) * 1.08) * 1000) / 1000; }
+    if (keep && keep.heat && c.place) { e.heat = e.heat || {}; e.heat[c.place] = Math.max(0.75, Math.min(1.35, (e.heat[c.place] || 1) * keep.heat)); }
     if (D.townNote) D.townNote('【' + EVENTS[c.type].name + '】' + t);
     return true;
   }
@@ -450,18 +502,20 @@ module.exports = function (D) {
     if (!u) return null;
     const pool = Object.keys(POOLS).map((k) => POOLS[k]).find((q) => q.use === p.shopType);
     if (!pool) return null;
-    const spend = pool.base != null ? pool.base + e.N * pool.perRes : e.N * pool.res + e.T * pool.tour;
+    const spend = (pool.base != null ? pool.base + e.N * pool.perRes : e.N * pool.res + e.T * pool.tour) * taste(e, pool.use);
     const all = shops();
     const mine = all.indexOf(p) < 0 ? all.concat([p]) : all;
     const rivals = mine.filter((q) => q !== p && q.shopType === p.shopType);
     const wMe = attract(p, mine) * Math.pow(ECON.refMarkup / markup(p), ECON.priceExp);
     // 同行按「有货」算权重
     const wOther = rivals.reduce((a, q) => a + attract(q, mine) * Math.pow(ECON.refMarkup / markup(q), ECON.priceExp) * (stocked(q) ? 1 : 0.1), 0);
-    const share = wMe / (wMe + wOther);
+    const share = wMe / (wMe + wOther + outside(pool));
     const gross = spend * share;
     // 成本：按行情价进货的成本（饭馆、咖啡馆有加价）
     const cost = gross / ((pool.mult || 1) * markup(p));
-    return { gross: Math.round(gross), cost: Math.round(pool.rooms ? gross * 0.15 : cost), share: Math.round(share * 100), rivals: rivals.length, upkeep: B().upkeepOf(p), pool: pool.name };
+    const L = locInfo(p);
+    return { gross: Math.round(gross), cost: Math.round(pool.rooms ? gross * 0.15 : cost), share: Math.round(share * 100), rivals: rivals.length, upkeep: B().upkeepOf(p), pool: pool.name,
+      loc: L.base, heat: L.heat, district: L.district };
   }
   function stocked(p) { return Object.keys(p.shelf || {}).some((k) => p.shelf[k] > 0) || p.shopType === 'inn'; }
 
@@ -478,8 +532,8 @@ module.exports = function (D) {
         imp: it.noRetail ? (k === 'fert' ? 9 : null) : importPrice(k), retail: !it.noRetail, fresh: !!it.fresh, food: it.food };
     });
     const ev = e.event && !e.event.none && e.event.pick >= 0 && e.event.d === dayKey(now0()) ? { text: e.event.text, type: e.event.cands[e.event.pick].type, k: e.event.cands[e.event.pick].k || null, name: EVENTS[e.event.cands[e.event.pick].type].name } : null;
-    return { event: ev, N: e.N, T: e.T, sat: { basic: Math.round((e.sat.basic || 0) * 100), all: Math.round((e.sat.all || 0) * 100) }, items: items, hist: e.hist.slice(0, 7) };
+    return { taste: e.taste || {}, heat: e.heat || {}, event: ev, N: e.N, T: e.T, sat: { basic: Math.round((e.sat.basic || 0) * 100), all: Math.round((e.sat.all || 0) * 100) }, items: items, hist: e.hist.slice(0, 7) };
   }
 
-  return { EVENTS, eventAsk, chooseEvent, eventTick, ITEMS, POOLS, ECON, HOURLY, state, price, run, stationSell, stationPrice, importPrice, estimate, board, servLeft, takeServ, shops, attract };
+  return { locInfo, districtOf, EVENTS, eventAsk, chooseEvent, eventTick, ITEMS, POOLS, ECON, HOURLY, state, price, run, stationSell, stationPrice, importPrice, estimate, board, servLeft, takeServ, shops, attract };
 };

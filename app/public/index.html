@@ -350,7 +350,7 @@
   #townMap.night .t3-label{color:#f3ead2;text-shadow:0 0 4px rgba(10,15,35,.9),0 0 8px rgba(10,15,35,.7)}
   #townMap.night .t3-label.lm,#townMap.night .t3-label.home,#townMap.night .t3-label.pin{text-shadow:none}
   #townMap.night .t3-label.river{color:#9fd0cc}
-  .t3-labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+  .t3-labels{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:1}  /* 自成一层，名牌再怎么排也压不到地块卡片、按钮上 */
   .t3-label{position:absolute;left:0;top:0;white-space:nowrap;font-weight:700;line-height:1;will-change:transform;
     font-size:12px;letter-spacing:1px;color:#5e5240;text-shadow:0 0 3px #f6f1e4,0 0 3px #f6f1e4,0 0 6px #f6f1e4}
   .t3-label.road{font-size:11px;color:#7a6b52}
@@ -525,7 +525,7 @@
   .asset-keys{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:8px;font-size:11px;color:#6b5f49}
   .asset-keys span{display:flex;align-items:center;gap:5px;font-variant-numeric:tabular-nums}
   .asset-keys i{width:8px;height:8px;border-radius:2px;display:block}
-  .rank-row .rank-name{flex:0 1 auto;max-width:5.5em}
+  .rank-row .rank-name{flex:0 0 5.2em;max-width:5.2em}
   .rank-bar{flex:1;height:8px;border-radius:4px;background:#f1ebde;overflow:hidden;margin:0 8px;min-width:30px}
   .rank-bar i{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,#f0c75e,#dfa53f)}
   .rank-row.me .rank-bar i{background:linear-gradient(90deg,#ff8a6b,#f2593f)}
@@ -1287,6 +1287,20 @@
   .bz-stats em{display:block;font-style:normal;font-size:10.5px;color:#9a8a72}
   .bz-stats b{display:block;font-size:14.5px;font-weight:800;color:#3a2a1c;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
   .bz-stats b.in{color:#3f8a68}.bz-stats b.out{color:#b8432e}
+  .bz-stats.four{grid-template-columns:repeat(4,1fr)}
+  @media (max-width:400px){.bz-stats.four{grid-template-columns:repeat(2,1fr)}}
+  .bz-note{margin:-4px 2px 10px;font-size:11px;line-height:1.5}
+  .bz-loc{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;padding:8px 12px;margin:0 0 10px;border-radius:13px;background:#f6f1e6;font-size:12px}
+  .bz-loc>span:first-child{color:#8b7b66}
+  .bz-loc b{color:#3a2a1c}.bz-loc em{font-style:normal;font-weight:800;color:#a1741c;font-variant-numeric:tabular-nums}
+  .bz-loc i{font-style:normal;font-size:11px;font-weight:700;padding:1px 7px;border-radius:99px;background:#efe9dc;color:#8b7b66}
+  .bz-loc i.up{background:#fbe6df;color:#c2563a}.bz-loc i.down{background:#e4eef2;color:#4f7a8a}
+  .bz-loc .bz-loc-tip{flex-basis:100%;font-size:10.5px;color:#a8977c}
+  .ec-trend{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .ec-trend>div{display:flex;align-items:center;gap:8px;padding:9px 10px;border-radius:13px;background:#fffaf0;border:1px solid #efe3cb;min-width:0}
+  .ec-trend .ti.sm{width:28px;height:28px;flex:0 0 auto}
+  .ec-trend span{min-width:0}.ec-trend b{display:block;font-size:13px;color:#3a2a1c}.ec-trend em{display:block;font-style:normal;font-size:10.5px;color:#9a8a72}
+  .ec-bar.heat i{background:linear-gradient(90deg,#8fb8c8,#e8b45a 55%,#c2563a)}
   .bz-trade{display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:13px;margin:0 0 10px;font-size:12px;background:#f6f1e6}
   .bz-trade i{flex:0 0 auto;width:9px;height:9px;border-radius:50%;background:#c7b48c}
   .bz-trade b{flex:0 0 auto;color:#3a2a1c}.bz-trade span{color:#8b7b66;min-width:0;line-height:1.4}
@@ -1319,7 +1333,20 @@
   .bz-dot.hot{background:#eaf6ee;color:#2f7a55}.bz-dot.ok{background:#fbf3df;color:#a1741c}
   .bz-go{color:#c2b392;font-size:18px;font-weight:400}
   .t2-row[data-vx]{cursor:pointer}
-  .t2-row .t2-btn,.t2-row .t2-btn.ghost{width:auto;height:auto;flex:0 0 auto;margin:0;padding:7px 11px;font-size:12.5px}
+  .t2-row .t2-btn,.t2-row .t2-btn.ghost{width:auto;height:auto;flex:0 0 auto;margin:0;padding:7px 11px;font-size:12.5px;white-space:nowrap}
+  /* 一行放不下文字和按钮时，按钮换到下一行，别把文字挤成一竖条 */
+  .t2-row{flex-wrap:wrap}
+  .t2-row>span{flex:1 1 150px}
+  /* 顶部分页：字不换行；窄屏收起图标 */
+  .t2-tabs button{min-width:0;white-space:nowrap}
+  .t2-tabs button span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  @media (max-width:380px){
+    .t2-tabs{gap:2px;padding:3px}
+    .t2-tabs button{font-size:12px;padding:7px 0;gap:3px}
+    .t2-tabs button .ti.sm{display:none}
+    .ec-bar{flex-basis:38px}
+    .ec-p{flex-basis:54px}
+  }
   .t2-row>span{text-align:left}
   .t2-row>.ti.sm{align-self:center;flex:0 0 auto;width:26px;height:26px}
   .bz-uses button b{font-size:14.5px}

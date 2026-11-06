@@ -168,12 +168,13 @@ module.exports = function (D) {
   function demandOf(p) {
     const est = D.Econ().estimate(p);
     if (!est) return null;
-    return { pot: est.gross, daily: est.gross, comp: est.share / 100, rivals: est.rivals, near: 0, cost: est.cost, pool: est.pool };
+    return { pot: est.gross, daily: est.gross, comp: est.share / 100, rivals: est.rivals, near: 0, cost: est.cost, pool: est.pool, loc: est.loc, heat: est.heat, district: est.district };
   }
   function upkeepOf(p) {
     const u = useOf(p);
     if (!u || u.res) return 0;
-    return Math.round((u.upkeep || 0) * (p.size || 1) * bldOf(p).up);
+    // 大铺子每格开支递减（一个掌柜管得过来）：8 格约是 1 格的 5.9 倍
+    return Math.round((u.upkeep || 0) * Math.pow(p.size || 1, 0.85) * bldOf(p).up);
   }
   // 满货时一天大概能赚多少：营业额 − 进货成本（按行情价）− 营业税 − 开支（给界面看）
   function estDaily(p) {
@@ -496,7 +497,7 @@ module.exports = function (D) {
     if (p.owner === meId) {
       v.shelf = {};
       Object.keys(p.shelf || {}).forEach((k) => { v.shelf[k] = Math.floor(p.shelf[k]); });
-      if (dm) v.demand = { pot: dm.pot, rivals: dm.rivals, comp: Math.round(dm.comp * 100), cost: dm.cost, pool: dm.pool };
+      if (dm) v.demand = { pot: dm.pot, rivals: dm.rivals, comp: Math.round(dm.comp * 100), cost: dm.cost, pool: dm.pool, loc: dm.loc, heat: dm.heat, district: dm.district };
       if (p.open) v.open = Object.assign({}, p.open);
       v.partners = (p.partners || []).map((s) => ({ name: nameOf(s.uid), pct: s.pct, paid: s.paid || 0 }));
       if (p.today && p.today.d === D.dateKey(now)) v.today = { rev: Math.round(p.today.rev), n: p.today.n || 0 };

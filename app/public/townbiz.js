@@ -114,13 +114,22 @@
         + '<button class="pri" id="bzStaff">' + K.ic('user') + ' 管理伙计</button>';
     } else {
       var tr = TRADE[p.trade] || TRADE.ok, dm = p.demand || {};
-      html += '<div class="bz-stats">'
+      // 卖货进账：客人一天大概花多少（扣税和开支）；用自家的货上架，这些都是你的。毛利：要是货按行情价买进来，还剩多少
+      var dm0 = p.demand || {}, taxR = (((D().g2 || {}).tax || {}).shop || 0.06);
+      var income = dm0.pot ? Math.round(dm0.pot * (1 - taxR) - (p.upkeep || 0)) : null;
+      html += '<div class="bz-stats four">'
         + '<div><em>今天营业</em><b>' + gold((p.today || {}).rev || 0) + '</b></div>'
-        + '<div><em>满货日入</em><b class="' + (p.daily >= 0 ? 'in' : 'out') + '">' + (p.daily >= 0 ? '+' : '') + gold(p.daily) + '</b></div>'
-        + '<div><em>开支</em><b>' + gold(p.upkeep || 0) + '/天</b></div></div>';
+        + (income != null ? '<div><em>满货进账/天</em><b class="' + (income >= 0 ? 'in' : 'out') + '">' + (income >= 0 ? '+' : '') + gold(income) + '</b></div>' : '')
+        + '<div><em>' + (income != null ? '毛利/天' : '满货日入') + '</em><b class="' + (p.daily >= 0 ? 'in' : 'out') + '">' + (p.daily >= 0 ? '+' : '') + gold(p.daily) + '</b></div>'
+        + '<div><em>开支</em><b>' + gold(p.upkeep || 0) + '/天</b></div></div>'
+        + (income != null ? '<p class="sub bz-note">进账：客人一天花的钱扣掉税和开支，自家种的货上架这些都归你；毛利：货要是按行情价买进来还剩多少</p>' : '');
       if (p.shop !== 'farmshop') {
         html += '<div class="bz-trade ' + tr[1] + '"><i></i><b>' + tr[0] + '</b><span>'
           + (dm.pot ? '客流 ' + gold(dm.pot) + '/天' : '') + (dm.rivals ? ' · 同行 ' + dm.rivals + ' 家，抢走 ' + (100 - dm.comp) + '%' : ' · 附近没同行') + (dm.near ? ' · 商圈 ' + dm.near + ' 家' : '') + '</span></div>';
+        if (dm.loc) {
+          var ht = dm.heat || 1, arrow = ht > 1.02 ? '<i class="up">热 ↑' + Math.round((ht - 1) * 100) + '%</i>' : ht < 0.98 ? '<i class="down">冷 ↓' + Math.round((1 - ht) * 100) + '%</i>' : '<i>平稳</i>';
+          html += '<div class="bz-loc"><span>地段</span><b>' + esc(dm.district || '') + '</b><em>×' + dm.loc.toFixed(2) + '</em>' + arrow + '<span class="bz-loc-tip">地价越高、越临大街客人越多；街上的热度每天会变</span></div>';
+        }
         if (window.TownEcon) html += TownEcon.salesHTML(p, true);
       }
       if (p.sealedUntil > Date.now()) html += '<p class="sub warn">查封整顿中，' + UI.span(p.sealedUntil - Date.now()) + '后恢复营业</p>';

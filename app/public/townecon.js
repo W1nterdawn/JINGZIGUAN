@@ -65,10 +65,25 @@
     });
     return html;
   }
+  // 风尚（咖啡、花）和各条街的热度
+  function trendHTML() {
+    var e = E(), ta = e.taste || {}, H = e.heat || {};
+    var ds = Object.keys(H).sort(function (a, b) { return H[b] - H[a]; });
+    var html = '<div class="ec-grp"><h4>风尚</h4><div class="ec-trend">'
+      + [['cafe', '喝咖啡', 'cafe'], ['flower', '买花', 'flower']].map(function (t) {
+        var v = ta[t[0]] || 1;
+        return '<div>' + K.ic(t[2]) + '<span><b>' + t[1] + '</b><em>' + (v > 1.005 ? '比开镇时多 ' + Math.round((v - 1) * 100) + '%' : '刚起步') + '</em></span></div>';
+      }).join('') + '</div><p class="sub">小镇越热闹，越常有人把咖啡馆、花会传出去，喝咖啡、买花的人一点点变多</p></div>';
+    if (ds.length) html += '<div class="ec-grp"><h4>街上热度</h4><div class="ec-rows">' + ds.map(function (d) {
+      var v = H[d], pct = Math.max(4, Math.min(100, Math.round((v - 0.75) / 0.6 * 100)));
+      return '<div class="ec-row"><span class="ec-n"><b>' + esc(d) + '</b><em>' + (v > 1.02 ? '热闹' : v < 0.98 ? '冷清' : '平常') + '</em></span><span class="ec-bar heat"><i style="width:' + pct + '%"></i><b style="left:' + Math.round(0.25 / 0.6 * 100) + '%"></b></span><span class="ec-p"><b>×' + v.toFixed(2) + '</b></span></div>';
+    }).join('') + '</div></div>';
+    return html;
+  }
   function openBoard() {
     var e = E(), hist = (e.hist || []).slice(0, 7).reverse();
     var html = '<h3>' + K.ic('chart') + ' 行情牌</h3><p class="sub">批发价：全镇缺货就涨、卖不动就跌，每天最多涨跌一成二。铺子在这个价上加价卖给客人；收购站按六成兜底，额度有限</p>'
-      + boardHTML(false);
+      + boardHTML(false) + trendHTML();
     if (hist.length > 1) {
       var mx = Math.max.apply(null, hist.map(function (h) { return h.sold || 0; })) || 1;
       html += '<div class="ec-grp"><h4>最近几天全镇成交</h4><div class="ec-hist">' + hist.map(function (h) {
