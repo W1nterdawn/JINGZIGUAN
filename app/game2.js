@@ -89,6 +89,12 @@ module.exports = function (D) {
       d.gov.ledger.unshift({ at: Date.now(), kind: 'fund', amount: 100000, text: '镇政府启动资金' });
       d.gov.seedFund = true;
     }
+    // 第二笔：改建住宅启动资金 1000000（只加一次，记进收支公开）
+    if (!d.gov.seedFund2) {
+      d.gov.treasury = Math.round((d.gov.treasury || 0) + 1000000);
+      d.gov.ledger.unshift({ at: Date.now(), kind: 'fund', amount: 1000000, text: '镇政府启动资金（改建住宅）' });
+      d.gov.seedFund2 = true;
+    }
     ['notices', 'reports', 'estate', 'takeovers', 'jobs', 'chambers'].forEach((k) => { if (!Array.isArray(d[k])) d[k] = []; });
     (d.users || []).forEach((u) => {
       // 免费第一块地：已经有过地的人视为用过了
@@ -168,7 +174,7 @@ module.exports = function (D) {
     return f;
   }
   // 拘留时不能做的事：生产和买卖。守地、接受收购、撤自己的挂牌和收购、存取钱、吃饭这些保住家产的事照样能做
-  const PRODUCTION = /^\/api\/(world\/(buy|plant|harvest|build|collect|demolish)|town\/(bag\/sell|market|transfer)|g2\/(estate(\/[^/]+\/buy)?$|takeover$|fert|uproot|workshop|jobs$|jobs\/[^/]+\/take|work)|biz\/(build|convert|price|shelf|import|collect|fert|contract|partner|buy))/;
+  const PRODUCTION = /^\/api\/(world\/(buy|plant|harvest|build|collect|demolish)|town\/(bag\/sell|market|transfer)|g2\/(estate(\/[^/]+\/buy)?$|takeover$|fert|uproot|workshop|jobs$|jobs\/[^/]+\/take|work)|biz\/(build|convert|price|shelf|import|collect|fert|contract|partner|buy|order))/;
   function gate(me, p, method) {
     if (method === 'GET' || method === 'DELETE' || !detained(me)) return null;
     if (!PRODUCTION.test(p)) return null;
@@ -507,7 +513,7 @@ module.exports = function (D) {
       out.me = {
         bank: me.bank || 0, freeUsed: !!me.freeUsed, chamber: me.chamber || null,
         autoDefend: me.autoDefend || null, trip: me.trip ? { back: me.trip.back } : null, tripLast: me.tripLast || null,
-        bookLog: (me.bookLog || []).slice(-80),
+        bookLog: (me.bookLog || []).slice(-80), expUsed: D.Econ && D.Econ().guardMap ? D.Econ().guardMap(me.id) : {},
         book: me.book && me.book.d === D.dateKey(Date.now()) ? me.book : null, bookPrev: me.book && me.book.d !== D.dateKey(Date.now()) ? me.book : (me.bookPrev || null),
         today: (function () { const dd = me.daily && me.daily.d === D.dateKey(Date.now()) ? me.daily : {}; return { steal: dd.steal || 0, trips: dd.trips || 0 }; })(),
         detainedUntil: detained(me) ? me.detainedUntil : 0, detainReason: detained(me) ? me.detainReason : '',
@@ -888,6 +894,23 @@ module.exports = function (D) {
       spot.readyAt = now + Math.round((spot.readyAt - now) / 2);
       spot.fert = true;
       D.save(); ok('施肥了，快一半');
+    });
+
+    // 批量施肥：选好的在长的地一起施（化肥用完就停）
+    if (p === '/api/g2/fert/useMany' && method === 'POST') return body((b) => {
+      const seen = new Set();
+      let n = 0, bags = 0, lack = 0;
+      (Array.isArray(b.plots) ? b.plots : []).slice(0, 300).forEach((xy) => {
+        const spot = anchorOf(xy.x, xy.y);
+        if (!spot || seen.has(spot) || spot.owner !== me.id || spot.sealedUntil > now || !spot.crop || !spot.readyAt || spot.readyAt <= now || spot.fert) return;
+        seen.add(spot);
+        const need = spot.size || 1;
+        if (((me.bag || {}).fert || 0) < need) { lack++; return; }
+        me.bag.fert -= need; if (!me.bag.fert) delete me.bag.fert;
+        spot.readyAt = now + Math.round((spot.readyAt - now) / 2); spot.fert = true; n++; bags += need;
+      });
+      if (!n) return bad(lack ? '化肥不够，先去买' : '没有能施肥的地');
+      D.save(); ok('给 ' + n + ' 块施了肥，用 ' + bags + ' 袋' + (lack ? '（化肥不够，' + lack + ' 块没施）' : ''));
     });
 
     /* ---- 铲除 ---- */

@@ -101,7 +101,7 @@
   }
 
   /* ================= 经营一家铺子 ================= */
-  var SP = { key: '', page: '' };
+  var SP = { key: '', page: '' }, SPB = { key: '' };
   function openShop(p0, page) {
     var p = cur(p0), at = xy(p), U = (BZ().uses || {})[p.shop] || {}, B = (BZ().buildings || {})[p.bld] || {};
     var key = at.x + ',' + at.y;
@@ -173,14 +173,26 @@
           + (h ? '<button class="t2-btn" data-on="' + k + '">上架</button>' : '') + '<button class="t2-btn ghost" data-imp="' + k + '">进口</button></div>';
       }).join('') + '</div><p class="sub">进口：行情 1.6 倍，3 小时到，今天还能进 ' + (p.impLeft != null ? p.impLeft : '—') + ' 个。</p>';
       var canOn = sells.filter(function (k) { return (bag[k] || 0) > 0; }).length;
-      // 经营计划
-      if (window.TownEcon) {
-        var bp = p.bplan, bpHTML = bp ? '<div class="t2-list">' + Object.keys(bp.items).map(function (k) {
-          return '<div class="t2-row tight">' + K.ic(k) + '<span>' + esc(itemName(k)) + '<em>保持 ' + bp.items[k] + ' ' + bu(k) + ' · 货架上 ' + ((p.shelf || {})[k] || 0) + '</em></span></div>';
-        }).join('') + '</div><p class="sub">不够时：仓库' + (bp.market ? ' → 集市（' + (bp.market < 100 ? '比行情便宜才买' : bp.market > 100 ? '贵一成以内也买' : '不贵于行情') + '）' : '') + (bp.import ? ' → 进口（赚钱才进）' : '') + ' · 定价' + (bp.price === 'auto' ? '跟着卖' : '固定') + '</p>'
-          : '<p class="sub">还没定。定了货单，店伙计只补这几样，不够去集市买或进口。</p>';
-        bpHTML += '<button class="ghost bz-line" id="bzPlan">' + K.ic('scroll') + (bp ? ' 改计划' : ' 定经营计划') + '</button>';
+      // 补货：默认「自动摆满」（店伙计把仓库里能卖的都摆上），想细调就「按货单」
+      var bp = p.bplan, hasHand = ((BZ().me || {}).staff || []).some(function (x) { return x.role === 'shop'; });
+      if (SPB.key !== key || SP.page !== 'plan') SPB = { key: key, mode: bp ? 'list' : 'auto', items: Object.assign({}, (bp || {}).items || {}), market: bp && bp.market != null ? bp.market : 100, imp: !!(bp && bp.import), price: (bp && bp.price) || 'fixed', also: {} };
+      var EI = ((D().econ || {}).items) || {}, sellsL = U.sells || [];
+      var sameShops = (D().plots || []).filter(function (q) { return q.owner === me() && q.anchor !== false && q.shop === p.shop && !(q.x === at.x && q.y === at.y); });
+      var bpHTML = (hasHand ? '' : '<div class="bk-warn">' + K.ic('user') + '<span><b>还没有店伙计</b>雇了才会自动补货<button class="t2-link" id="bpHire">去雇</button></span></div>')
+        + '<div class="bz-seg t2-seg"><button data-bpm="auto" class="' + (SPB.mode === 'auto' ? 'on' : '') + '"><b>自动摆满</b></button><button data-bpm="list" class="' + (SPB.mode === 'list' ? 'on' : '') + '"><b>按货单</b></button></div>';
+      if (SPB.mode === 'auto') bpHTML += '<p class="t2-note">仓库里能卖的都摆上货架，过剩的先摆。</p>';
+      else {
+        bpHTML += '<div class="t2-sec"><b>每样保持几' + '份</b></div><div class="t2-rows">' + sellsL.map(function (k) {
+          var n = SPB.items[k] || 0, it = EI[k] || {};
+          return '<div class="t2-line t2-step-row">' + K.ic(k) + '<span class="t2-row-m"><b>' + esc(itemName(k)) + (it.glut ? '<i class="t2-tag w">过剩</i>' : '') + '</b><em>仓库 ' + (bag[k] || 0) + ' · 行情 ' + (it.P || 0) + '</em></span>'
+            + '<span class="t2-step"><button data-bst="' + k + '" data-d="-5" aria-label="减"' + (n ? '' : ' disabled') + '>−</button><b>' + (n || '不卖') + '</b><button data-bst="' + k + '" data-d="5" aria-label="加">+</button></span></div>';
+        }).join('') + '</div>'
+          + '<div class="t2-sec"><b>仓库不够时</b></div><div class="bz-seg">' + [[0, '只用仓库'], [90, '便宜才买'], [100, '不贵就买'], [110, '贵点也买']].map(function (o) { return '<button data-bpk="' + o[0] + '" class="' + (SPB.market === o[0] ? 'on' : '') + '"><b>' + o[1] + '</b></button>'; }).join('') + '</div>'
+          + '<label class="t2-sw"><span><b>还不够就进口</b><em>有赚头才进</em></span><input type="checkbox" id="bpImp2"' + (SPB.imp ? ' checked' : '') + '><i></i></label>'
+          + '<div class="t2-sec"><b>定价</b></div><div class="bz-seg t2-seg"><button data-bpr="fixed" class="' + (SPB.price === 'fixed' ? 'on' : '') + '"><b>固定不变</b></button><button data-bpr="auto" class="' + (SPB.price === 'auto' ? 'on' : '') + '"><b>跟着卖得快慢调</b></button></div>';
       }
+      if (sameShops.length) bpHTML += '<div class="t2-sec"><b>同样用到</b></div><div class="t2-chips t2-chips-pick">' + sameShops.map(function (q) { var k2 = q.x + ',' + q.y; return '<button data-bpa="' + k2 + '" class="' + (SPB.also[k2] ? 'on' : '') + '">' + esc(q.title || q.name) + '</button>'; }).join('') + '</div>';
+      bpHTML += '<button class="pri" id="bpSave">保存</button>';
       // 合伙
       var pt = p.partners || [];
       var ptHTML = (pt.length ? '<div class="t2-list">' + pt.map(function (s) {
@@ -190,7 +202,7 @@
       var row = function (pg, icon, t, hint) { return '<button class="t2-line" data-sp="' + pg + '">' + K.ic(icon) + '<span class="t2-row-m"><b>' + t + '</b>' + (hint ? '<em>' + hint + '</em>' : '') + '</span><i class="t2-chev-r"></i></button>'; };
       var pages = {
         stock: ['上货', stockHTML], price: [priceT, priceHTML], flow: ['流水', flowHTML],
-        plan: ['经营计划', bpHTML], partner: ['合伙', ptHTML + '<p class="sub">收账时按股份分钱。</p>']
+        plan: ['补货', bpHTML], partner: ['合伙', ptHTML + '<p class="sub">收账时按股份分钱。</p>']
       };
       if (SP.page && pages[SP.page] && (SP.page !== 'flow' || flowHTML) && (SP.page !== 'plan' || window.TownEcon)) {
         html = '<div class="t2-nav"><button class="t2-back" id="spBack">‹ ' + esc(title) + '</button><b>' + pages[SP.page][0] + '</b><i></i></div>' + pages[SP.page][1];
@@ -201,7 +213,7 @@
           + row('stock', 'harvest', '上货', canOn ? '仓库里有 ' + canOn + ' 样能上' : '仓库里没有能卖的')
           + (priceHTML ? row('price', 'coin', priceT, priceHint) : '')
           + (flowHTML ? row('flow', 'chart', '流水', '今天 ' + gold((p.today || {}).rev || 0)) : '')
-          + (window.TownEcon ? row('plan', 'scroll', '经营计划', bp ? Object.keys(bp.items).length + ' 样货' : '没定') : '')
+          + row('plan', 'scroll', '补货', !hasHand ? '没有店伙计' : bp ? '按货单 · ' + Object.keys(bp.items).length + ' 样' : '自动摆满')
           + row('partner', 'transfer', '合伙', pt.length ? pt.length + ' 人' : '没有')
           + '</div>';
       }
@@ -237,7 +249,22 @@
     sh.querySelectorAll('[data-imp]').forEach(function (b) { b.addEventListener('click', function () { openImport(p, b.getAttribute('data-imp'), back); }); });
     sh.querySelectorAll('[data-bb]').forEach(function (b) { b.addEventListener('click', function () { if (confirm('按入伙价回购 ' + b.getAttribute('data-bb') + ' 的股份？')) call('/api/biz/partner', { op: 'buyback', x: at.x, y: at.y, name: b.getAttribute('data-bb') }).then(back); }); });
     bind('bzPt', function () { openPartner(p); });
-    bind('bzPlan', function () { TownEcon.bizPlan([p]); });
+    // 补货页
+    var reopen = function () { openShop(p0, 'plan'); };
+    sh.querySelectorAll('[data-bpm]').forEach(function (b) { b.addEventListener('click', function () { SPB.mode = b.getAttribute('data-bpm'); if (SPB.mode === 'list' && !Object.keys(SPB.items).length) (U.sells || []).forEach(function (k) { var it = ((D().econ || {}).items || {})[k] || {}; if ((bag[k] || 0) > 0 && !it.glut) SPB.items[k] = 10; }); reopen(); }); });
+    sh.querySelectorAll('[data-bst]').forEach(function (b) { b.addEventListener('click', function () { var k = b.getAttribute('data-bst'); SPB.items[k] = Math.max(0, (SPB.items[k] || 0) + Number(b.getAttribute('data-d'))); if (!SPB.items[k]) delete SPB.items[k]; reopen(); }); });
+    sh.querySelectorAll('[data-bpk]').forEach(function (b) { b.addEventListener('click', function () { SPB.market = +b.getAttribute('data-bpk'); reopen(); }); });
+    sh.querySelectorAll('[data-bpr]').forEach(function (b) { b.addEventListener('click', function () { SPB.price = b.getAttribute('data-bpr'); reopen(); }); });
+    sh.querySelectorAll('[data-bpa]').forEach(function (b) { b.addEventListener('click', function () { var k = b.getAttribute('data-bpa'); if (SPB.also[k]) delete SPB.also[k]; else SPB.also[k] = 1; reopen(); }); });
+    var imp2 = $('bpImp2'); if (imp2) imp2.addEventListener('change', function () { SPB.imp = imp2.checked; });
+    bind('bpHire', function () { UI.close(); UI.pane('mine'); });
+    bind('bpSave', function () {
+      var plots = [at].concat(Object.keys(SPB.also).map(function (k) { var a = k.split(','); return { x: +a[0], y: +a[1] }; }));
+      if (SPB.mode === 'list' && !Object.keys(SPB.items).length) return UI.toast('货单是空的：加几样，或者选「自动摆满」');
+      var plan = SPB.mode === 'list' ? { items: SPB.items, market: SPB.market, import: SPB.imp, price: SPB.price } : null;
+      if (!plan && !p.bplan && !Object.keys(SPB.also).length) { openShop(p0, ''); return UI.toast('已经是自动摆满'); }
+      call('/api/biz/bplan', { plots: plots, plan: plan }).then(function () { SPB.key = ''; openShop(p0, ''); });
+    });
     if (window.TownEcon) TownEcon.bindEat(p);
     sh.querySelectorAll('[data-a]').forEach(function (b) {
       b.addEventListener('click', function () {
@@ -350,9 +377,9 @@
       return '<button data-hire="' + k + '"' + (list.length >= room ? ' disabled' : '') + '>' + K.ic(k === 'farm' ? 'harvest' : 'grocery') + '<b>雇' + r.name + '</b><span>' + r.wage + '/天 · 管 ' + r.cap + (k === 'farm' ? ' 块地' : ' 家店') + '</span></button>';
     }).join('') + '</div>';
     var prefs = '<div class="t2-sws">'
-      + sw('spR', pr.replant !== false, '收完补种', '有种植计划照计划，没有照原样')
       + sw('spD', pr.feed !== false, '喂牲口、收蛋肉鱼', '用仓库的玉米喂')
-      + sw('spF', !!pr.fert, '在长的顺手施肥', '有化肥就施')
+      + sw('spF', !!pr.fert, '在长的顺手施肥', '用仓库里的化肥')
+      + sw('spB', !!pr.fertBuy, '化肥不够就去买', '先找最便宜的农资店')
       + sw('spS', pr.restock !== false, '补货上架', '')
       + sw('spC', pr.collect !== false, '自动收账', '')
       + '<label class="t2-sw"><span><b>口粮留几份</b><em>补货时每种菜留下</em></span><input class="fi bz-keep" id="spK" type="number" min="0" max="99" value="' + (pr.keep != null ? pr.keep : 5) + '" inputmode="numeric"></label>'
@@ -368,9 +395,9 @@
     root.querySelectorAll('[data-hire]').forEach(function (b) { b.addEventListener('click', function () { var k = b.getAttribute('data-hire'), r = (BZ().staffRule || {})[k] || {}; if (confirm('雇一个' + r.name + '？每天 ' + r.wage + ' 工钱，今天的先付。')) call('/api/biz/staff', { op: 'hire', role: k }); }); });
     root.querySelectorAll('[data-sf]').forEach(function (b) { b.addEventListener('click', function () { if (confirm('辞退这个伙计？今天的工钱不退。')) call('/api/biz/staff', { op: 'fire', id: b.getAttribute('data-sf') }); }); });
     root.querySelectorAll('[data-sr]').forEach(function (b) { b.addEventListener('click', function () { call('/api/biz/staff', { op: 'role', id: b.getAttribute('data-sr'), role: b.getAttribute('data-to') }); }); });
-    ['spR', 'spF', 'spS', 'spC', 'spD'].forEach(function (id) {
+    ['spF', 'spB', 'spS', 'spC', 'spD'].forEach(function (id) {
       var el = $(id);
-      if (el) el.addEventListener('change', function () { call('/api/biz/staff', { op: 'prefs', replant: $('spR').checked, fert: $('spF').checked, restock: $('spS').checked, collect: $('spC').checked, feed: $('spD').checked }); });
+      if (el) el.addEventListener('change', function () { call('/api/biz/staff', { op: 'prefs', fert: $('spF').checked, fertBuy: $('spB').checked, restock: $('spS').checked, collect: $('spC').checked, feed: $('spD').checked }); });
     });
     var k = $('spK');
     if (k) k.addEventListener('change', function () { call('/api/biz/staff', { op: 'prefs', keep: Math.floor(Number(k.value) || 0) }); });

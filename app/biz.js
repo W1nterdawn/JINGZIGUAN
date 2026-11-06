@@ -22,15 +22,15 @@
 const DAY = 86400000, HOUR = 3600000;
 
 const BUILDINGS = {
-  house: { name: '民房', min: 1, cost: 300, cap: 1, up: 1, uses: ['home'], desc: '一层瓦房' },
-  yard: { name: '院落', min: 4, cost: 450, cap: 1, up: 1, uses: ['yard', 'inn'], desc: '四合院、民宿' },
-  store: { name: '铺面', min: 1, cost: 600, cap: 1, up: 1, uses: ['grocery', 'diner', 'cafe', 'flower', 'farmshop'], desc: '临街门脸' },
-  tower: { name: '商楼', min: 2, cost: 1100, cap: 1.8, up: 1.5, uses: ['grocery', 'diner', 'cafe', 'flower', 'farmshop'], desc: '两层，货架和客人多八成' },
-  workshop: { name: '作坊', min: 2, cost: 900, cap: 1, up: 1, uses: ['workshop'], desc: '加工农产品' },
-  depot: { name: '货栈', min: 2, cost: 700, cap: 1, up: 1, uses: ['depot'], desc: '批发给外地客商' },
-  coop: { name: '鸡舍', min: 2, cost: 400, cap: 1, up: 1, uses: ['coop'], desc: '喂玉米，下鸡蛋' },
-  pigpen: { name: '猪圈', min: 4, cost: 500, cap: 1, up: 1, uses: ['pigpen'], desc: '喂玉米，出猪肉' },
-  pond: { name: '鱼塘', min: 2, cost: 600, cap: 1, up: 1, uses: ['pond'], desc: '挖在田里，放鱼苗养鱼', field: true }
+  house: { name: '民房', min: 1, cost: 240, cap: 1, up: 1, uses: ['home'], desc: '一层瓦房' },
+  yard: { name: '院落', min: 4, cost: 360, cap: 1, up: 1, uses: ['yard', 'inn'], desc: '四合院、民宿' },
+  store: { name: '铺面', min: 1, cost: 480, cap: 1, up: 1, uses: ['grocery', 'diner', 'cafe', 'flower', 'farmshop'], desc: '临街门脸' },
+  tower: { name: '商楼', min: 2, cost: 880, cap: 1.8, up: 1.5, uses: ['grocery', 'diner', 'cafe', 'flower', 'farmshop'], desc: '两层，货架和客人多八成' },
+  workshop: { name: '作坊', min: 2, cost: 720, cap: 1, up: 1, uses: ['workshop'], desc: '加工农产品' },
+  depot: { name: '货栈', min: 2, cost: 560, cap: 1, up: 1, uses: ['depot'], desc: '批发给外地客商' },
+  coop: { name: '鸡舍', min: 1, cost: 250, cap: 1, up: 1, uses: ['coop'], desc: '喂玉米，下鸡蛋' },
+  pigpen: { name: '猪圈', min: 2, cost: 350, cap: 1, up: 1, uses: ['pigpen'], desc: '喂玉米，出猪肉' },
+  pond: { name: '鱼塘', min: 1, cost: 400, cap: 1, up: 1, uses: ['pond'], desc: '挖在田里，放鱼苗养鱼', field: true }
 };
 const FOOD = ['radish', 'tomato', 'corn', 'berry', 'melon', 'egg', 'pork', 'fish'];
 const GOODS_ALL = ['pickle', 'ketchup', 'jam', 'juice'];
@@ -69,7 +69,7 @@ const BIZ = {
   maxPartner: 0.49
 };
 const STAFF = {
-  farm: { name: '农工', wage: 30, cap: 8, desc: '熟了就收、补种、施肥' },
+  farm: { name: '农工', wage: 30, cap: 8, desc: '熟了就收、施肥、喂牲口，交代的地帮你种' },
   shop: { name: '店伙计', wage: 50, cap: 3, desc: '补货上架、收账、作坊续做' }
 };
 const CONTRACT = { maxOpen: 5, maxDays: 14, missLimit: 2, tax: 0.05 };
@@ -137,6 +137,8 @@ module.exports = function (D) {
       Object.keys(p.shelf).forEach((k) => { const n = Math.floor(p.shelf[k] + 1e-9); if (n > 0) p.shelf[k] = n; else delete p.shelf[k]; });
       delete p.stockUntil; delete p.stockFrom;
     });
+    // 不再自动补种：旧的「收完种什么」计划作废
+    (d.world.plots || []).forEach((p) => { if (p && p.plan) delete p.plan; });
     (d.users || []).forEach((u) => {
       if (!Array.isArray(u.staff)) u.staff = [];
       if (typeof u.gold === 'number' && u.gold % 1) u.gold = Math.floor(u.gold);   // 金币只能是整数
@@ -296,7 +298,8 @@ module.exports = function (D) {
       if (farms) {
         // 先管熟了的，再管在长的
         // 田和圈舍、鱼塘都归农工管；先管熟了的
-        const fl = mine.filter((q) => (q.kind !== 'shop' || isRanch(q)) && !(q.sealedUntil > now)).sort((a, b) => (a.readyAt || 9e15) - (b.readyAt || 9e15)).slice(0, farms);
+        const key = (q) => (q.order && !q.crop ? 0 : (q.readyAt || 9e15));
+        const fl = mine.filter((q) => (q.kind !== 'shop' || isRanch(q)) && !(q.sealedUntil > now)).sort((a, b) => key(a) - key(b)).slice(0, farms);
         fl.forEach((q) => {
           if (isRanch(q)) {
             if (q.readyAt && q.readyAt <= now) { ranchCollect(u, q); log.harvest++; }
@@ -308,21 +311,15 @@ module.exports = function (D) {
             last = q.crop;
             G().harvestOne(u, q); log.harvest++;
           }
-          // 按这块地的计划种：指定作物 / 跟行情种最赚钱的 / 原样补种（默认）/ 空着
-          if (!q.crop) {
-            const plan = q.plan || (pr.replant === false ? 'none' : 'same');
-            let crop = plan === 'auto' ? bestCrop(q) : plan === 'same' ? last : plan === 'none' ? null : (D.CROPS[plan] ? plan : null);
-            // 原样补种的东西全镇已经过剩（卖不掉）：改种行情上最划算、不过剩的；指定作物的照主人的意思种
-            if (crop && plan === 'same' && D.Econ().glut(crop)) { crop = bestCrop(q); log.skipGlut = (log.skipGlut || 0) + 1; }
-            if (crop) {
-              const seed = Math.round(D.CROPS[crop].seed * (q.size || 1) * cpi());
-              // 留够钱：身上至少留两天工钱（或主人定的数），不把钱全花在种子上
-              if ((u.gold || 0) - seed >= reserve) { u.gold -= seed; G().book(u, 'out', 'seed', seed, '农工补种' + D.CROPS[crop].name + ' ' + (q.size || 1) + ' 格'); G().plantOn(q, crop, now); log.plant++; }
-              else log.skipCash = (log.skipCash || 0) + 1;
-            }
+          // 不再自动补种：只种主人交代过的（一次性），种完就把交代划掉
+          if (!q.crop && q.order && D.CROPS[q.order]) {
+            const crop = q.order, seed = Math.round(D.CROPS[crop].seed * (q.size || 1) * cpi());
+            // 留够钱：身上至少留两天工钱（或主人定的数）
+            if ((u.gold || 0) - seed >= reserve) { u.gold -= seed; G().book(u, 'out', 'seed', seed, '农工种' + D.CROPS[crop].name); G().plantOn(q, crop, now); delete q.order; log.plant++; }
+            else log.skipCash = (log.skipCash || 0) + 1;
           }
           // 施肥：每块地自己的计划（不施 / 有化肥就施 / 没有就买来施），没定就看总开关
-          const fm = q.pfert || (pr.fert ? 'have' : 'off');
+          const fm = q.pfert || (pr.fert ? (pr.fertBuy ? 'buy' : 'have') : 'off');
           if (fm !== 'off' && q.kind !== 'shop' && q.crop && q.readyAt > now && !q.fert) {
             const need = q.size || 1;
             u.bag = u.bag || {};
@@ -495,7 +492,7 @@ module.exports = function (D) {
       if (base < floor) return;
       n = Math.min(n, Math.floor(Dp * (base / floor - 1) - v) + 1);
       if (n <= 0) return;
-      const r = E.stationSell(k, n, now);
+      const r = E.stationSell(k, n, now, u.id);
       if (!r.n) return;
       u.bag[k] -= r.n; if (!u.bag[k]) delete u.bag[k];
       const rate = G().FARM_ITEMS[k] ? G().TAX.farm : G().GOODS[k] ? G().TAX.goods : G().TAX.market;
@@ -626,7 +623,7 @@ module.exports = function (D) {
 
   /* ---------------- 给前端的数据 ---------------- */
   function view(v, p, meId) {
-    if (p && p.owner === meId && p.plan) v.plan = p.plan;
+    if (p && p.owner === meId && p.order) v.order = p.order;
     if (p && p.owner === meId && p.pfert) v.pfert = p.pfert;
     if (p && p.owner === meId && p.bplan) v.bplan = p.bplan;
     if (p && p.owner === meId && p.wplan) v.wplan = p.wplan;
@@ -859,6 +856,27 @@ module.exports = function (D) {
       save(); ok(me.sellPlan.on ? '农工会把多余的货在外销价不低于行情 ' + me.sellPlan.minPct + '% 时卖掉，每样留够 ' + me.sellPlan.keepDays + ' 天' : '不再自动外销');
     });
 
+    // 交给农工种：选好的地，空着的马上种、在长的收完再种一次（一次性，不会一直补种）；农工每人最多管 8 块
+    if (p === '/api/biz/order' && method === 'POST') return body((b) => {
+      const crop = b.crop == null || b.crop === '' ? null : String(b.crop);
+      if (crop && !(D.CROPS[crop] && !D.CROPS[crop].hidden)) return bad('没有这种作物');
+      const hands = (me.staff || []).filter((x) => x.role === 'farm').length;
+      if (crop && !hands) return bad('先雇个农工');
+      const mineAll = db().world.plots.filter((q) => q.owner === me.id && q.order);
+      const seen = new Set();
+      let room = hands * ((STAFF.farm || {}).cap || 8) - mineAll.length, n = 0, full = 0;
+      (Array.isArray(b.plots) ? b.plots : []).slice(0, 300).forEach((xy) => {
+        const s = W.anchorAt(db().world, Math.floor(Number(xy.x)), Math.floor(Number(xy.y)));
+        if (!s || s.owner !== me.id || s.kind === 'shop' || seen.has(s)) return;
+        seen.add(s);
+        if (!crop) { if (s.order) { delete s.order; n++; } return; }
+        if (!s.order) { if (room <= 0) { full++; return; } room--; }
+        s.order = crop; n++;
+      });
+      if (!n) return bad(full ? '农工忙不过来：每个农工最多管 ' + ((STAFF.farm || {}).cap || 8) + ' 块' : '没选到自己的田');
+      save(); ok(crop ? n + ' 块交给农工种' + D.CROPS[crop].name + (full ? '（' + full + ' 块农工管不过来）' : '') : '取消了 ' + n + ' 块的交代');
+    });
+
     if (p === '/api/biz/plan' && method === 'POST') return body((b) => {
       const plan = b.plan == null || b.plan === '' ? null : String(b.plan);
       const fert = b.fert == null || b.fert === '' ? null : String(b.fert);
@@ -1062,7 +1080,7 @@ module.exports = function (D) {
       }
       if (b.op === 'prefs') {
         const pr = me.staffPrefs || {};
-        ['replant', 'fert', 'restock', 'collect', 'feed'].forEach((k) => { if (b[k] !== undefined) pr[k] = !!b[k]; });
+        ['fert', 'fertBuy', 'restock', 'collect', 'feed'].forEach((k) => { if (b[k] !== undefined) pr[k] = !!b[k]; });
         if (b.keep !== undefined) pr.keep = Math.max(0, Math.min(99, Math.floor(Number(b.keep) || 0)));
         if (b.reserve !== undefined) pr.reserve = Math.max(0, Math.min(1000000, Math.floor(Number(b.reserve) || 0)));
         me.staffPrefs = pr;

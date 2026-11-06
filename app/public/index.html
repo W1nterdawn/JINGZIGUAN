@@ -1625,6 +1625,24 @@
   .t2-acts button.pri{background:#2e9a6a;border-color:#2e9a6a;color:#fff;box-shadow:none;margin:0;width:auto}
   .t2-acts button{margin:0;width:auto}.t2-acts button:disabled{opacity:.5}
   .t2-acts .ti.sm{width:22px;height:22px}
+  .t2-pick .t2-ck{flex:0 0 auto;width:22px;height:22px;border-radius:50%;border:2px solid #d9c9a8;background:#fff;position:relative}
+  .t2-pick.on{border-color:#3f9a6e;background:#f3faf5}.t2-pick.on .t2-ck{border-color:#2e9a6a;background:#2e9a6a}
+  .t2-pick.on .t2-ck::after{content:'';position:absolute;left:6px;top:2px;width:5px;height:10px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+  .t2-pick em i{font-style:normal;color:#a06a10;font-weight:600}
+  .t2-bar{position:sticky;bottom:-1px;z-index:3;display:flex;gap:8px;margin:12px -4px 0;padding:10px 4px 12px;background:linear-gradient(180deg,rgba(255,250,240,0),#fffaf0 28%)}
+  .t2-bar button{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;min-height:46px;margin:0;border-radius:14px;border:1px solid #ecdfc4;background:#fff;font:inherit;font-size:14px;font-weight:700;color:#5b4a35;cursor:pointer;box-shadow:0 2px 8px rgba(92,64,38,.12)}
+  .t2-bar button.pri{background:#2e9a6a;border-color:#2e9a6a;color:#fff}.t2-bar button:disabled{opacity:.45;box-shadow:none}
+  .t2-bar button small{font-size:11px;font-weight:500;opacity:.7;margin-left:2px}.t2-bar .ti.sm{width:22px;height:22px}
+  .t2-tag{font-style:normal;font-size:11px;font-weight:700;padding:1px 6px;border-radius:99px;margin-left:6px;vertical-align:1px}.t2-tag.w{background:#fbe6df;color:#b8432e}.t2-tag.g{background:#e3f4ea;color:#2e7d55}
+  .t2-step-row{cursor:default}
+  .t2-step{flex:0 0 auto;display:flex;align-items:center;gap:2px;background:#f4ecdc;border-radius:12px;padding:3px}
+  .t2-step button{width:34px;height:34px;border:0;border-radius:10px;background:#fff;font:inherit;font-size:18px;font-weight:700;color:#5b4a35;cursor:pointer;padding:0;box-shadow:0 1px 2px rgba(92,64,38,.15)}
+  .t2-step button:disabled{opacity:.35;box-shadow:none}
+  .t2-step b{min-width:40px;text-align:center;font-size:14px;color:#3a2a1c}
+  .t2-chips-pick{display:flex;flex-wrap:wrap;gap:8px}
+  .t2-chips-pick button{min-height:34px;padding:6px 12px;border-radius:99px;border:1.5px solid #ecdfc4;background:#fff;font:inherit;font-size:13px;color:#5b4a35;cursor:pointer}
+  .t2-chips-pick button.on{border-color:#2e9a6a;background:#e3f4ea;color:#2e7d55;font-weight:700}
+  .t2-row-q.in{color:#2e9a6a}.t2-row-q.out{color:#b8432e}.t2-row-q small{font-size:11px;font-weight:500;margin-left:1px}
   .h3-q{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;min-width:26px;min-height:26px;box-sizing:border-box;margin-left:8px;padding:0;border-radius:50%;border:1px solid #ecdfc4;background:#fffaf0;color:#8b7b66;font:inherit;font-size:12px;font-weight:700;vertical-align:2px;cursor:pointer}
   .bz-q{margin-left:6px}.bz-rows{margin:12px 0 4px}.bz-rows .t2-line .ti.sm{width:26px;height:26px}
   .ec-event{display:flex;align-items:center;gap:9px;padding:10px 12px;margin:0 0 12px;border-radius:14px;background:linear-gradient(135deg,#fdf1df,#f8e2c4);border:1px solid #efd3a5}
@@ -3656,7 +3674,9 @@
   // 外销报价（和服务器同一个算法）：第 i 批的收价 = 起收价 ÷ (1 + (最近外销量 + i) ÷ 外销深度)，不低于保底价
   function expQuote(k, qty) {
     var st = stationOf(k) || {}, base = st.expBase || 0, D = st.expDepth || 1, v = st.expVol || 0, fl = st.expFloor || 1, g = 0, first = 0, last = 0;
-    for (var i = 0; i < qty; i++) { var u = Math.max(fl, base / (1 + (v + i) / D)); g += u; if (!i) first = u; last = u; }
+    // 农作物保底按人算：今天前 guardN 批不低于种子钱 ×1.2，之后不低于种子钱
+    var used = ((((townData || {}).g2 || {}).me || {}).expUsed || {})[k] || 0, seed = st.seed || 0;
+    for (var i = 0; i < qty; i++) { var gf = seed ? seed * (used + i < (st.guardN || 24) ? (st.guardMul || 1.2) : 1) : 0; var u = Math.max(fl, gf, base / (1 + (v + i) / D)); g += u; if (!i) first = u; last = u; }
     return { gold: Math.floor(g), first: Math.round(first), last: Math.round(last) };
   }
   function openSellForm(k) {
@@ -3664,7 +3684,11 @@
     var have = (townData.bag || {})[k] || 0;
     var html = '<h3>' + tagHTML(k, 'sm') + ' 卖' + esc(c.name) + '给收购站（外销）</h3>'
       + '<p class="sub">外地照收，不限量；但一次卖得越多越便宜，几天不卖价格慢慢回来。</p>'
-      + '<p class="sub keep">现在一' + u + ' ' + (st.station || 0) + ' · 行情 ' + (st.P || 0) + ' · 最低 ' + (st.expFloor || 0) + ' · 税 ' + Math.round(rate * 100) + '%</p>'
+      + (function () {
+        var used = ((((townData || {}).g2 || {}).me || {}).expUsed || {})[k] || 0, n = st.guardN || 24, left = Math.max(0, n - used);
+        var fl = st.seed ? Math.round(st.seed * (left ? (st.guardMul || 1.2) : 1)) : (st.expFloor || 0);
+        return '<p class="sub keep">现在一' + u + ' ' + Math.max(st.station || 0, fl) + ' · 行情 ' + (st.P || 0) + ' · 保底 ' + fl + (st.seed ? '（今天还剩 ' + left + ' ' + u + '）' : '') + ' · 税 ' + Math.round(rate * 100) + '%</p>';
+      })()
       + (st.glut ? '<p class="sub warn">' + esc(c.name) + '全镇存货够卖 ' + st.days + ' 天，已经过剩：外销价会一路往下走</p>' : '')
       + (function () {
         // 快和贵二选一：外销马上到手但越卖越便宜；上铺子一批卖得多，但要等客人一份一份买

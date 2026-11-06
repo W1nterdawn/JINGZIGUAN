@@ -9,8 +9,8 @@
 const W = require('../world.js');
 
 const CROPS = {
-  radish: { seed: 5, grow: 5 * 60000 }, tomato: { seed: 20, grow: 40 * 60000 }, corn: { seed: 8, grow: 60 * 60000 },
-  chrys: { seed: 28, grow: 120 * 60000 }, berry: { seed: 55, grow: 180 * 60000 }, melon: { seed: 140, grow: 480 * 60000 }
+  radish: { seed: 3, grow: 5 * 60000 }, tomato: { seed: 10, grow: 40 * 60000 }, corn: { seed: 4, grow: 60 * 60000 },
+  chrys: { seed: 14, grow: 120 * 60000 }, berry: { seed: 28, grow: 180 * 60000 }, melon: { seed: 70, grow: 480 * 60000 }
 };
 const STEP = 10 * 60000, DAY = 86400000;
 const MK = 1.5;   // 平价加价
@@ -40,7 +40,7 @@ const db = { users: [], world: { w: W.W, h: W.H, plots: W.blankPlots() }, chambe
 db.world.part = W.buildParcels(db.world);
 const G2stub = { fertPrice: () => 20, GOODS: {}, detained: () => false, itemName: (k) => k, tax: (k, a) => Math.round(a), TAX: { shop: 0.1 } };
 const Biz = require('../biz.js')({ getDb: () => db, world: W, CROPS: CROPS, G2: () => G2stub, uid: () => 'x' + Math.random(), townNote: () => {}, dateKey: dateKey, save: () => {} });
-const Econ = require('../econ.js')({ getDb: () => db, world: W, Biz: () => Biz, dateKey: dateKey });
+const Econ = require('../econ.js')({ CROPS: CROPS, getDb: () => db, world: W, Biz: () => Biz, dateKey: dateKey });
 const IT = Econ.ITEMS;
 
 // ---------- 摆摊：机器人、地、铺子 ----------
@@ -201,9 +201,11 @@ function stationStep(f) {
     if (sell <= 0) return;
     const D = Econ.expDepth(k), v = Econ.expVol(k, NOW);
     // 第 i 批收价 = base / (1 + (v+i)/D) ≥ 0.7 base  →  v + i ≤ 0.43 D
-    sell = Math.min(sell, Math.floor(0.43 * D - v));
+    // 保底额度（每人每天每样前 24 批不倒贴）先卖掉，其余照市价划算才卖
+    const guardLeft = Econ.seedCost(k) ? Math.max(0, 24 - Econ.guardUsed(f.id, k, NOW)) : 0;
+    sell = Math.min(sell, Math.max(guardLeft, Math.floor(0.43 * D - v)));
     if (sell <= 0) return;
-    const r = Econ.stationSell(k, sell, NOW);
+    const r = Econ.stationSell(k, sell, NOW, f.id);
     if (r.n) { const net = Math.round(r.gold * (1 - FARM_TAX)); f.bag[k] -= r.n; f.gold += net; f.earned += net; f.station = (f.station || 0) + net; db.gov.treasury += r.gold - net; }
   });
 }

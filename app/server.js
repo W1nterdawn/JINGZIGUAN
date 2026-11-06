@@ -53,16 +53,16 @@ const GOLD_CAP = { post: 5, comment: 12 };
 // 2.0 起一格 50 米，种子按一格算，一格收一件。sell 是基准价，真正的行情价由市场引擎（econ.js）按供需浮动。
 // food：吃掉能回多少饱食度
 const CROPS = {
-  radish: { name: '白萝卜', seed: 5, grow: 5 * 60000, sell: 12, food: 30, icon: '🥕' },
-  tomato: { name: '番茄', seed: 20, grow: 40 * 60000, sell: 60, food: 45, icon: '🍅' },
+  radish: { name: '白萝卜', seed: 3, grow: 5 * 60000, sell: 12, food: 30, icon: '🥕' },
+  tomato: { name: '番茄', seed: 10, grow: 40 * 60000, sell: 60, food: 45, icon: '🍅' },
   // 玉米：人能吃，也是鸡、猪、鱼的饲料
-  corn: { name: '玉米', seed: 8, grow: 60 * 60000, sell: 30, food: 25, icon: '' },
-  berry: { name: '草莓', seed: 55, grow: 180 * 60000, sell: 200, food: 60, icon: '🍓' },
-  melon: { name: '西瓜', seed: 140, grow: 480 * 60000, sell: 600, food: 85, icon: '🍉' },
+  corn: { name: '玉米', seed: 4, grow: 60 * 60000, sell: 30, food: 25, icon: '' },
+  berry: { name: '草莓', seed: 28, grow: 180 * 60000, sell: 200, food: 60, icon: '🍓' },
+  melon: { name: '西瓜', seed: 70, grow: 480 * 60000, sell: 600, food: 85, icon: '🍉' },
   // 菊花：不能吃，花店、杂货铺收；荆紫关一带种得多
-  chrys: { name: '菊花', seed: 28, grow: 120 * 60000, sell: 110, food: 0, icon: '' },
+  chrys: { name: '菊花', seed: 14, grow: 120 * 60000, sell: 110, food: 0, icon: '' },
   // 烟叶：合法种，按专卖价卖给收购站；私自在作坊卷成私烟去码头黑市卖，违法，会被查
-  tobacco: { name: '烟叶', seed: 30, grow: 240 * 60000, sell: 120, food: 0, icon: '' }
+  tobacco: { name: '烟叶', seed: 15, grow: 240 * 60000, sell: 120, food: 0, icon: '' }
 };
 // kind：house 住人、shop 做买卖，3D 场景按 kind 决定房子长相
 // 房子：建筑、经营用途、货架、伙计、合同、合伙都在 biz.js。这里的 SHOPS 只是给旧代码用的对照表（名字、长相、按默认建筑的每格造价）
@@ -74,7 +74,7 @@ const BIG_FIELD = 9;         // 9 格以上的田收成 +25%
 const TOWN_LOG_MAX = 120;
 
 // 市场引擎：全镇居民、游客、外地客商按预算买东西，价格由供需决定（见 econ.js）
-const Econ = require('./econ.js')({ getDb: () => db, world: world, Biz: () => Biz, dateKey: (ts) => dateKey(ts), townNote: (t) => townNote(t), book: (u, d, c, n) => G2.book(u, d, c, n) });
+const Econ = require('./econ.js')({ CROPS: CROPS, getDb: () => db, world: world, Biz: () => Biz, dateKey: (ts) => dateKey(ts), townNote: (t) => townNote(t), book: (u, d, c, n) => G2.book(u, d, c, n) });
 // 2.0 商业（建筑、铺子经营、伙计、供货合同、合伙）见 biz.js
 // 非锚格不重复带的大字段（同一块地的锚格里都有）
 const HEAVY_CELL_KEYS = ['sales', 'salesAll', 'hist', 'buy', 'shelf', 'demand', 'imports', 'partners', 'bplan', 'wplan', 'open', 'today', 'work', 'takeover'];
@@ -1851,6 +1851,29 @@ function api(req, res, url) {
     });
   }
 
+  // 自己批量种：选好的空地一起种同一样（钱不够就种到够为止）
+  if (p === '/api/world/plantMany' && method === 'POST') {
+    return withBody(req, res, (body) => {
+      const c = CROPS[String(body.crop || '')];
+      if (!c || c.hidden) return json(res, 400, { error: '没有这种作物' });
+      const now = Date.now(), seen = new Set();
+      let n = 0, cells = 0, cost = 0, poor = 0;
+      (Array.isArray(body.plots) ? body.plots : []).slice(0, 300).forEach((xy) => {
+        const spot = world.anchorAt(db.world, Math.floor(Number(xy.x)), Math.floor(Number(xy.y)));
+        if (!spot || seen.has(spot) || spot.owner !== me.id || spot.kind === 'shop' || spot.crop || spot.sealedUntil > now) return;
+        seen.add(spot);
+        const seed = Math.round(c.seed * (spot.size || 1) * Econ.cpi());
+        if ((me.gold || 0) < seed) { poor++; return; }
+        me.gold -= seed; cost += seed; cells += spot.size || 1; n++;
+        spot.crop = String(body.crop); spot.plantedAt = now; spot.readyAt = now + c.grow; delete spot.fert; delete spot.order;
+      });
+      if (!n) return json(res, 400, { error: poor ? '买不起种子' : '没有能种的空地' });
+      G2.book(me, 'out', 'seed', cost, '种' + c.name + ' ' + n + ' 块 ' + cells + ' 格');
+      save();
+      return json(res, 200, { ok: true, msg: '种下 ' + n + ' 块' + c.name + '，种子 ' + cost + (poor ? '（钱不够，' + poor + ' 块没种）' : ''), town: worldPayload(me), state: statePayload(me) });
+    });
+  }
+
   /* 收菜 */
   // 一键收菜：所有熟了的地一起收（查封的跳过）
   if (p === '/api/world/harvestAll' && method === 'POST') {
@@ -2038,7 +2061,7 @@ function api(req, res, url) {
       let qty = Math.max(1, Math.floor(Number(body.qty) || 1));
       if (qty > have) qty = have;
       if (!qty) return json(res, 400, { error: '背包里没有' });
-      const r = Econ.stationSell(crop, qty);
+      const r = Econ.stationSell(crop, qty, undefined, me.id);
       if (!r.n) return json(res, 400, { error: r.why || '收购站不收' });
       me.bag[crop] -= r.n;
       if (!me.bag[crop]) delete me.bag[crop];
