@@ -41,14 +41,14 @@ const ITEMS = {
 // 消费池：居民、游客每人每天花多少；item 权重；哪种店接这个池；mult 店里做成成品的加价（饭馆把菜做成菜）
 const POOLS = {
   grocery: { name: '买菜', use: 'grocery', res: 11, tour: 3, mult: 1,
-    w: { radish: 14, tomato: 12, corn: 7, egg: 14, pork: 12, fish: 8, berry: 6, melon: 8, chrys: 3, pickle: 6, ketchup: 4, jam: 2, lafish: 2, lapork: 2 } },
+    w: { radish: 14, tomato: 12, corn: 7, egg: 14, pork: 12, fish: 8, berry: 6, melon: 8, chrys: 3, pickle: 6, ketchup: 4, jam: 2, juice: 2, lafish: 2, lapork: 2 } },
   diner: { name: '吃饭', use: 'diner', res: 3, tour: 13, mult: 1.35,
     w: { radish: 10, tomato: 14, corn: 6, egg: 14, pork: 22, fish: 18, pickle: 8, ketchup: 8 } },
   cafe: { name: '喝茶咖啡', use: 'cafe', res: 1.1, tour: 11, mult: 1.4, w: { juice: 40, jam: 25, berry: 20, melon: 15 } },
   flower: { name: '买花', use: 'flower', res: 0.7, tour: 4, mult: 1.2, w: { chrys: 70, berry: 30 } },
   lodging: { name: '住宿', use: 'inn', res: 0, tour: 16, mult: 1, rooms: true },
   trade: { name: '外地客商', use: 'depot', base: 1000, perRes: 1.3, mult: 1,
-    w: { pickle: 10, ketchup: 10, jam: 10, juice: 8, lafish: 14, lapork: 14, melon: 8, pork: 8, egg: 6, fish: 6, corn: 6 } }
+    w: { pickle: 10, ketchup: 10, jam: 10, juice: 8, lafish: 14, lapork: 14, melon: 8, pork: 8, egg: 6, fish: 6, corn: 6, radish: 4, tomato: 6, berry: 6, chrys: 6 } }
 };
 // 一天里客人什么时候多：早市、午饭、晚饭最热闹，半夜几乎没人（北京时间）
 const HOURLY = [0.15, 0.1, 0.1, 0.1, 0.15, 0.4, 0.9, 1.2, 1.1, 1.0, 1.1, 1.6, 1.7, 1.2, 0.9, 0.9, 1.1, 1.6, 1.9, 1.8, 1.4, 1.0, 0.6, 0.3];
