@@ -492,6 +492,26 @@
   .bk-bar.in i{background:#7fbf8f}.bk-bar.out i{background:#e39a82}
   .bk-row b{flex:0 0 auto;min-width:56px;text-align:right;font-variant-numeric:tabular-nums}
   @media (max-width:380px){.bk-bar{flex-basis:36px}}
+  .ec-macro{margin-top:-6px}
+  .plan-now{margin:8px 0 0}.plan-now .ghost{font-size:12.5px;padding:10px 6px;line-height:1.35}
+  .plan-now .ghost .ti.sm{width:20px;height:20px;vertical-align:-5px}
+  .ec-opts button.warn em{color:#b8432e}
+  .bp-quick{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
+  .bp-quick button{border:1.5px solid #ecdfc4;background:#fff;border-radius:99px;padding:5px 11px;font:inherit;font-size:12px;color:#5a4630;cursor:pointer}
+  .bp-items{display:flex;flex-direction:column;gap:5px;max-height:260px;overflow:auto;margin:0 0 12px;padding:2px}
+  .bp-item{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:12px;border:1.5px solid #ecdfc4;background:#fffaf0}
+  .bp-item.on{border-color:#3f9a6e;background:#f3faf5}
+  .bp-item .ti.sm{width:26px;height:26px;flex:0 0 auto}
+  .bp-item span{flex:1;min-width:0}.bp-item b{display:block;font-size:13px;color:#3a2a1c}
+  .bp-item em{display:block;font-style:normal;font-size:10.5px;color:#9a8a72;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .bp-item .fi{flex:0 0 72px;width:72px;height:36px;margin:0;text-align:center}
+  .bp-mkt{grid-template-columns:1fr 1fr}
+  .bp-mkt b{font-size:12px!important;line-height:1.35}
+  .bp-ws{padding:12px;margin:0 0 12px;border-radius:15px;background:#fffaf0;border:1px solid #efe3cb}
+  .bp-ws h4{display:flex;align-items:center;gap:8px;margin:0 0 4px;font-size:14px;color:#3a2a1c}
+  .bp-ws h4 .ti.sm{width:24px;height:24px}.bp-ws h4 span{margin-left:auto;font-size:11.5px;font-weight:500;color:#9a8a72}
+  .bp-ws .fi{margin:6px 0 0}
+  .bp-ws .t2-two .fi:last-child{flex:0 0 72px;text-align:center}
   .bag-glut{font-style:normal;font-size:10px;font-weight:700;margin-left:4px;padding:1px 6px;border-radius:99px;background:#fbe6df;color:#b8432e;vertical-align:1px}
   .sell-vs{display:flex;flex-direction:column;gap:2px;padding:9px 12px;margin:0 0 10px;border-radius:13px;background:#f6f1e6;font-size:12px}
   .sell-vs b{font-size:12.5px;color:#5a4630}.sell-vs span{color:#8b7b66;line-height:1.5}
@@ -3379,7 +3399,8 @@
     var n = p.n || 1;
     var html = '<h3>种什么</h3><p class="sub">' + (n > 1 ? n + ' 格大块，种子和收成都按 ' + n + ' 倍算' : '熟了能卖钱，也能留着当口粮') + '；按现在的行情估，种的人多了会跌 · 你有 <b class="gold-t">' + fmtGold(gold) + '</b> 金币</p><div class="seed-list">';
     Object.keys(crops).forEach(function (k) {
-      var c = crops[k], cost = c.seed * n, earn = livePrice(k) * n, short = cost - gold;
+      var cpiNow = (((townData.econ || {}).cpi) || 1);
+      var c = crops[k], cost = Math.round(c.seed * n * cpiNow), earn = livePrice(k) * n, short = cost - gold;
       if (c.hidden) return;
       html += '<button class="seed" data-crop="' + k + '"' + (short > 0 ? ' disabled' : '') + '>'
         + '<span class="seed-ico">' + tagHTML(k, 'xl') + '</span>'

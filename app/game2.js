@@ -436,6 +436,10 @@ module.exports = function (D) {
   /* ---------------- 物品 ---------------- */
   function itemName(k) { return (D.CROPS[k] || GOODS[k] || OTHER[k] || {}).name || k; }
   // 每人今天的进出账（按类记，给仓库页的「今日账本」看）；只留今天和昨天
+  function cpi() { const E = D.Econ && D.Econ(); return (E && E.cpi) ? E.cpi() : 1; }
+  function fertPrice() { return Math.round(FERT_PRICE * cpi()); }
+  function fishCost() { return Math.round(FISHING.cost * cpi()); }
+  function scareCost() { return Math.round(STEAL.scarecrow * cpi()); }
   function book(u, dir, cat, n) {
     n = Math.round(Number(n) || 0);
     if (!u || n <= 0) return;
@@ -456,10 +460,10 @@ module.exports = function (D) {
       treasury: d.gov.treasury || 0,
       notices: d.notices.slice(0, 30),
       ledger: d.gov.ledger.slice(0, 40),
-      tax: TAX, fertPrice: FERT_PRICE,
+      tax: TAX, fertPrice: fertPrice(), cpi: cpi(),
       river: d.river && d.river.d === D.dateKey(Date.now()) ? d.river.n : 0,
       blackLeft: CONTRA.nightCap - (d.black && d.black.k === nightKey(Date.now()) ? d.black.n : 0),
-      takeoverRule: TAKEOVER, bankRate: BANK_RATE, steal: STEAL, fishing: FISHING, contra: CONTRA, chamberRule: CHAMBER, reportDeposit: REPORT_DEPOSIT,
+      takeoverRule: TAKEOVER, bankRate: BANK_RATE, steal: Object.assign({}, STEAL, { scarecrow: scareCost() }), fishing: Object.assign({}, FISHING, { cost: fishCost() }), contra: CONTRA, chamberRule: CHAMBER, reportDeposit: REPORT_DEPOSIT,
       goods: GOODS, recipes: RECIPES, items: Object.assign({}, OTHER),
       estate: d.estate.map((e) => ({ id: e.id, x: e.x, y: e.y, price: e.price, seller: nameOf(e.seller), mine: !!(me && e.seller === me.id), at: e.at })),
       takeovers: d.takeovers.filter((t) => t.state === 'open').map((t) => ({
@@ -818,8 +822,8 @@ module.exports = function (D) {
       const spot = anchorOf(b.x, b.y);
       if (!spot || spot.owner !== me.id) return bad('这块地不是你的');
       if (spot.kind === 'shop') return bad('稻草人立在田里');
-      if ((me.gold || 0) < STEAL.scarecrow) return bad('稻草人要 ' + STEAL.scarecrow);
-      me.gold -= STEAL.scarecrow; book(me, 'out', 'other', STEAL.scarecrow);
+      if ((me.gold || 0) < scareCost()) return bad('稻草人要 ' + scareCost());
+      const sc = scareCost(); me.gold -= sc; book(me, 'out', 'other', sc);
       spot.scarecrowUntil = Math.max(spot.scarecrowUntil || 0, now) + STEAL.scareDays * DAY;
       D.save(); ok('立了个稻草人，护 ' + STEAL.scareDays + ' 天');
     });
@@ -831,8 +835,8 @@ module.exports = function (D) {
       if ((dd.trips || 0) >= FISHING.perDay) return bad('今天出过 ' + FISHING.perDay + ' 趟了，明天再来');
       const river = db().river && db().river.d === D.dateKey(now) ? db().river.n : 0;
       if (river >= FISHING.townCap) return bad('今天江里的鱼被打得差不多了');
-      if ((me.gold || 0) < FISHING.cost) return bad('租船要 ' + FISHING.cost);
-      me.gold -= FISHING.cost; book(me, 'out', 'other', FISHING.cost);
+      if ((me.gold || 0) < fishCost()) return bad('租船要 ' + fishCost());
+      const fc = fishCost(); me.gold -= fc; book(me, 'out', 'other', fc);
       dd.trips = (dd.trips || 0) + 1;
       const n = Math.floor(Math.random() * (FISHING.max + 1));
       me.trip = { back: now + FISHING.hours * HOUR, n: n, at: now };
@@ -842,7 +846,7 @@ module.exports = function (D) {
     /* ---- 化肥 ---- */
     if (p === '/api/g2/fert/buy' && method === 'POST') return body((b) => {
       const n = Math.max(1, Math.min(50, Math.floor(Number(b.qty) || 1)));
-      const cost = n * FERT_PRICE;
+      const cost = n * fertPrice();
       if ((me.gold || 0) < cost) return bad('要 ' + cost + ' 金币');
       me.gold -= cost; book(me, 'out', 'fert', cost);   // 化肥是外面进的，钱流出小镇（回收金币）
       me.bag = me.bag || {};
@@ -1081,6 +1085,6 @@ module.exports = function (D) {
     TAX, GOODS, RECIPES, OTHER, POPPY, tradeRate, FARM_ITEMS,
     book, unitOf, migrate, tick, gate, payload, plotExtra, route, onReset, dropDeals, bankInterest, ledger, tax, settlePendingTo,
     itemName, sellable, tradable, detained, notice, remap, openTakeover, returnWork, harvestOne, plantOn, valueOf,
-    fertPrice: () => FERT_PRICE, STEAL, FISHING, CONTRA, TAKEOVER
+    fertPrice: fertPrice, cpi: cpi, STEAL, FISHING, CONTRA, TAKEOVER
   };
 };

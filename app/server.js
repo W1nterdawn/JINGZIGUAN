@@ -76,7 +76,26 @@ const TOWN_LOG_MAX = 120;
 // 市场引擎：全镇居民、游客、外地客商按预算买东西，价格由供需决定（见 econ.js）
 const Econ = require('./econ.js')({ getDb: () => db, world: world, Biz: () => Biz, dateKey: (ts) => dateKey(ts), townNote: (t) => townNote(t), book: (u, d, c, n) => G2.book(u, d, c, n) });
 // 2.0 商业（建筑、铺子经营、伙计、供货合同、合伙）见 biz.js
+// 集市成交（玩家买、伙计按经营计划进货都走这里）：买家付钱、卖家收钱扣税、货进买家仓库、记账
+function marketTrade(me, order, qty) {
+  const idx = db.market.indexOf(order), seller = db.users.find((u) => u.id === order.sellerId);
+  if (idx < 0 || !seller || qty <= 0) return 0;
+  qty = Math.min(qty, order.qty);
+  const cost = qty * order.price;
+  if ((me.gold || 0) < cost) return 0;
+  me.gold -= cost; G2.book(me, 'out', 'market', cost);
+  const fee = G2.tax('market', cost * G2.tradeRate(order.crop), '集市成交税');
+  const income = cost - fee;
+  seller.gold = (seller.gold || 0) + income; G2.book(seller, 'in', 'market', income);
+  me.bag = me.bag || {};
+  me.bag[order.crop] = (me.bag[order.crop] || 0) + qty;
+  order.qty -= qty;
+  if (order.qty <= 0) db.market.splice(idx, 1);
+  townNote(me.name + ' 从 ' + seller.name + ' 那里买了 ' + qty + ' ' + G2.unitOf(order.crop) + G2.itemName(order.crop));
+  return qty;
+}
 const Biz = require('./biz.js')({
+  marketTrade: (u, o, q) => marketTrade(u, o, q),
   getDb: () => db, world: world, CROPS: CROPS, G2: () => G2, Econ: () => Econ, uid: (x) => uid(x), townNote: (t) => townNote(t),
   dateKey: (ts) => dateKey(ts), save: () => save(), clean: (a, b) => clean(a, b), json: (a, b, c) => json(a, b, c),
   withBody: (a, b, c) => withBody(a, b, c), worldPayload: (me) => worldPayload(me), statePayload: (me) => statePayload(me)
@@ -1774,7 +1793,7 @@ function api(req, res, url) {
       if (spot.crop) return json(res, 400, { error: '地里还长着东西' });
       const c = CROPS[String(body.crop || '')];
       if (!c) return json(res, 400, { error: '没有这种作物' });
-      const seed = c.seed * (spot.size || 1);
+      const seed = Math.round(c.seed * (spot.size || 1) * Econ.cpi());
       if ((me.gold || 0) < seed) {
         return json(res, 400, { error: '买不起种子，还差 ' + (seed - (me.gold || 0)) });
       }
@@ -1836,7 +1855,7 @@ function api(req, res, url) {
       if (!s) return json(res, 400, { error: '没有这种房子' });
       const size = spot.size || 1;
       if (s.min && size < s.min) return json(res, 400, { error: s.name + '要 ' + s.min + ' 格的大块地' });
-      const cost = s.cost * size;
+      const cost = Math.round(s.cost * size * Econ.cpi());
       if ((me.gold || 0) < cost) {
         return json(res, 400, { error: '金币不够，还差 ' + (cost - (me.gold || 0)) });
       }
@@ -2012,18 +2031,10 @@ function api(req, res, url) {
       if (qty > order.qty) qty = order.qty;
       const cost = qty * order.price;
       if ((me.gold || 0) < cost) return json(res, 400, { error: '金币不够，需要 ' + cost });
-      me.gold -= cost; G2.book(me, 'out', 'market', cost);
-      const fee = G2.tax('market', cost * G2.tradeRate(order.crop), '集市成交税');
-      const income = cost - fee;
-      seller.gold = (seller.gold || 0) + income; G2.book(seller, 'in', 'market', income);
-      me.bag = me.bag || {};
-      me.bag[order.crop] = (me.bag[order.crop] || 0) + qty;
-      order.qty -= qty;
-      if (order.qty <= 0) db.market.splice(idx, 1);
-      townNote(me.name + ' 从 ' + seller.name + ' 那里买了 ' + qty + ' ' + G2.unitOf(order.crop) + G2.itemName(order.crop));
+      marketTrade(me, order, qty);
       save();
       return json(res, 200, {
-        ok: true, msg: '买到了 ' + qty + ' 个，花了 ' + cost,
+        ok: true, msg: '买到了 ' + qty + ' ' + G2.unitOf(order.crop) + '，花了 ' + cost,
         town: worldPayload(me), state: statePayload(me)
       });
     });

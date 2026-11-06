@@ -56,7 +56,8 @@ const HSUM = HOURLY.reduce((a, b) => a + b, 0);
 const ECON = {
   N0: 600, Nmin: 300, Nmax: 20000,
   growth: 0.03, shrink: 0.01,                    // 吃得饱、买得到每天最多 +3%，缺东西每天最多 −1%
-  capBase: 1000, capPerHome: 50,                 // 人口上限：1000 + 每个住处单位 50 人（瓦房每格 1、四合院每格 1.5）
+  capBase: 1000, capPerHome: 50,
+  cpiUp: 0.003, cpiDown: 0.003, m0Min: 150,      // 物价指数：每天最多 +0.3% / −0.3%；人均基准最低 150                 // 人口上限：1000 + 每个住处单位 50 人（瓦房每格 1、四合院每格 1.5）
   T0: 40,                                        // 起步游客/天
   priceMin: 0.6, priceMax: 2.2, dayMove: 0.12,   // 行情价（批发价）范围、每天最多涨跌
   // 收购站 = 外销：按行情价六成起收，不设上限；最近外销得越多价越低（外地市场也会饱和），量每天减半，几天不卖价就回来
@@ -121,7 +122,11 @@ module.exports = function (D) {
     if (W.setLandIndex) W.setLandIndex(e.land || landIdx(e));
     return e;
   }
-  function price(k) { return state().P[k] || (ITEMS[k] || {}).P0 || 0; }
+  // 物价指数：全镇人均的钱（玩家金币 + 存款 + 金库，除以人口）比开局多了多少，开平方；每天最多涨 0.5%、跌 0.3%，不低于 1
+  function cpi() { return state().cpi || 1; }
+  // 某样东西现在的基准价 = 原价 × 物价指数（行情围着它转）
+  function P0(k) { return ((ITEMS[k] || {}).P0 || 0) * cpi(); }
+  function price(k) { return state().P[k] || P0(k); }
   function bjHour(t) { return new Date(t + 8 * HOUR).getUTCHours(); }
   function dayKey(t) { return D.dateKey(t); }
 
@@ -245,7 +250,7 @@ module.exports = function (D) {
     Object.keys(POOLS).forEach((pk) => {
       const pool = POOLS[pk];
       const fx = eventFx(e, t1), Teff = e.T * (fx.tour || 1);
-      const spend = (pool.base != null ? pool.base + e.N * pool.perRes : e.N * pool.res + Teff * pool.tour) * dtDay * hf * ((fx.pool || {})[pool.use] || 1) * taste(e, pool.use);
+      const spend = (pool.base != null ? pool.base + e.N * pool.perRes : e.N * pool.res + Teff * pool.tour) * dtDay * hf * ((fx.pool || {})[pool.use] || 1) * taste(e, pool.use) * cpi();
       if (spend <= 0) return;
       const sellers = all.filter((p) => p.shopType === pool.use && !(p.sealedUntil > t1) && ownerOk(p, t1));
       // 外地客商只跟货栈打交道：镇上没有货栈，这笔需求就不存在（不算缺货）
@@ -360,15 +365,28 @@ module.exports = function (D) {
       const stockDays = stock / Math.max(0.5, dailyWant);
       const short = s.want > 1 ? Math.min(1, (s.short || 0) / s.want) : 0;
       const dump = s.want > 1 ? Math.min(1, s.station / s.want) : 0;
-      let r = 0.3 * short - 0.12 * Math.max(0, Math.min(3, (stockDays - 3) / 3)) - 0.4 * dump + 0.06 * (it.P0 / price(k) - 1);
+      let r = 0.3 * short - 0.12 * Math.max(0, Math.min(3, (stockDays - 3) / 3)) - 0.4 * dump + 0.06 * (P0(k) / price(k) - 1);
       r = Math.max(-ECON.dayMove, Math.min(ECON.dayMove, r));
-      e.P[k] = Math.max(it.P0 * ECON.priceMin, Math.min(it.P0 * ECON.priceMax, price(k) * (1 + r * dtDay)));
+      e.P[k] = Math.max(P0(k) * ECON.priceMin, Math.min(P0(k) * ECON.priceMax, price(k) * (1 + r * dtDay)));
     });
   }
 
   /* ---------------- 过日子：人口、游客、收购站预算、昨日行情 ---------------- */
   // 地价指数：人口翻倍地价约涨 1.6 倍（(人口/600)^0.7），在 0.8–4 倍之间
-  function landIdx(e) { return Math.round(Math.max(0.8, Math.min(4, Math.pow(e.N / ECON.N0, 0.7))) * 1000) / 1000; }
+  function landIdx(e) { return Math.round(Math.max(0.8, Math.min(4, Math.pow(e.N / ECON.N0, 0.7))) * (e.cpi || 1) * 1000) / 1000; }
+  // 全镇的钱：玩家金币 + 存款 + 镇政府金库（金库发补助不改变总量，物价不会因为发补助跳）
+  function moneySupply() {
+    const d = db();
+    return (d.users || []).reduce((a, u) => a + Math.max(0, u.gold || 0) + Math.max(0, u.bank || 0), 0) + ((d.gov || {}).treasury || 0);
+  }
+  function rollCpi(e) {
+    const m = moneySupply() / Math.max(1, e.N);
+    if (!e.m0) e.m0 = Math.max(ECON.m0Min, m);           // 第一次算的时候定基准
+    const target = Math.max(1, Math.sqrt(m / e.m0));
+    const c = e.cpi || 1;
+    e.cpi = Math.round(Math.max(1, Math.min(c * (1 + ECON.cpiUp), Math.max(c * (1 - ECON.cpiDown), target))) * 10000) / 10000;
+    e.money = Math.round(m * Math.max(1, e.N));
+  }
   // 小镇住得下多少人：大家盖的民房、院落越多越多
   function popCap() {
     let homes = 0;
@@ -400,7 +418,9 @@ module.exports = function (D) {
       const N1 = e.N * (1 + g);
       e.N = Math.round(Math.max(ECON.Nmin, Math.min(ECON.Nmax, g > 0 ? Math.min(cap, N1) : N1)));
       e.growth = Math.round(g * 1000) / 10;
+      rollCpi(e);
       e.land = landIdx(e);
+      if (e.hist[0]) { e.hist[0].cpi = e.cpi; e.hist[0].money = e.money; }
       // 游客：跟玩得好不好（全部满足度）、民宿多不多有关
       const inns = shops().filter((p) => p.shopType === 'inn').reduce((a, p) => a + (p.size || 1), 0);
       e.T = Math.round(Math.max(20, Math.min(e.N, (ECON.T0 + inns * 4) * (0.5 + e.sat.all))));
@@ -491,7 +511,7 @@ module.exports = function (D) {
     const fx = EVENTS[c.type].fx(c.k);
     Object.keys(fx.price || {}).forEach((k) => {
       const it = ITEMS[k];
-      e.P[k] = Math.max(it.P0 * ECON.priceMin, Math.min(it.P0 * ECON.priceMax, price(k) * fx.price[k]));
+      e.P[k] = Math.max(P0(k) * ECON.priceMin, Math.min(P0(k) * ECON.priceMax, price(k) * fx.price[k]));
     });
     const keep = EVENTS[c.type].keep;
     if (keep && keep.taste) { e.taste = e.taste || {}; e.taste[keep.taste] = Math.round(Math.min(tasteCap(e), (e.taste[keep.taste] || 1) * 1.08) * 1000) / 1000; }
@@ -510,7 +530,7 @@ module.exports = function (D) {
     Object.keys(POOLS).forEach((pk) => {
       const pool = POOLS[pk];
       if (!pool.w) return;
-      const spend = pool.base != null ? pool.base + e.N * pool.perRes : e.N * pool.res + e.T * pool.tour;
+      const spend = (pool.base != null ? pool.base + e.N * pool.perRes : e.N * pool.res + e.T * pool.tour) * (e.cpi || 1);
       const ws = Object.keys(pool.w).reduce((a, k) => a + pool.w[k], 0);
       Object.keys(pool.w).forEach((k) => { out[k] = (out[k] || 0) + spend * pool.w[k] / ws; });
     });
@@ -535,8 +555,8 @@ module.exports = function (D) {
   // 外销深度：外地市场吃下多少批这样东西，收价就跌一半（按金币折算，人口越多越深）
   function expDepth(k) {
     const it = ITEMS[k], e = state();
-    const gold = it.monopoly ? ECON.tobaccoDepth : ECON.expDepth + e.N * ECON.expPerRes;
-    return Math.max(2, gold / it.P0);
+    const gold = (it.monopoly ? ECON.tobaccoDepth : ECON.expDepth + e.N * ECON.expPerRes) * cpi();
+    return Math.max(2, gold / P0(k));   // 金币和价格一起随物价指数涨，比值不变
   }
   // 最近外销了多少（每 expHalf 减半）
   function expVol(k, now) {
@@ -546,12 +566,12 @@ module.exports = function (D) {
   }
   function expBase(k) {
     const it = ITEMS[k];
-    return (it.monopoly ? it.P0 : Math.min(price(k), it.P0)) * ECON.station;
+    return (it.monopoly ? P0(k) : Math.min(price(k), P0(k))) * ECON.station;
   }
   // 第 v 批的收价
   function expUnit(k, v) {
     const it = ITEMS[k];
-    return Math.max(it.P0 * ECON.expFloor, expBase(k) / (1 + v / expDepth(k)));
+    return Math.max(P0(k) * ECON.expFloor, expBase(k) / (1 + v / expDepth(k)));
   }
   // 报价：卖 qty 批一共拿多少（不成交）
   function stationQuote(k, qty, now) {
@@ -587,7 +607,7 @@ module.exports = function (D) {
     if (!u) return null;
     const pool = Object.keys(POOLS).map((k) => POOLS[k]).find((q) => q.use === p.shopType);
     if (!pool) return null;
-    const spend = (pool.base != null ? pool.base + e.N * pool.perRes : e.N * pool.res + e.T * pool.tour) * taste(e, pool.use);
+    const spend = (pool.base != null ? pool.base + e.N * pool.perRes : e.N * pool.res + e.T * pool.tour) * taste(e, pool.use) * cpi();
     const all = shops();
     const mine = all.indexOf(p) < 0 ? all.concat([p]) : all;
     const rivals = mine.filter((q) => q !== p && q.shopType === p.shopType);
@@ -612,14 +632,14 @@ module.exports = function (D) {
     Object.keys(ITEMS).forEach((k) => {
       const it = ITEMS[k];
       const P = price(k), prev = e.prev[k] || P;
-      items[k] = { name: it.name, P: Math.round(P), P0: it.P0, chg: Math.round((P / prev - 1) * 1000) / 10, serv: it.serv, unit: it.unit,
+      items[k] = { name: it.name, P: Math.round(P), P0: Math.round(P0(k)), chg: Math.round((P / prev - 1) * 1000) / 10, serv: it.serv, unit: it.unit,
         glut: !it.noRetail && glut(k), days: it.noRetail ? null : Math.round(stockDays(k) * 10) / 10,
-        station: stationPrice(k), expBase: Math.round(expBase(k)), expDepth: Math.round(expDepth(k) * 10) / 10, expVol: Math.round(expVol(k) * 10) / 10, expFloor: Math.round(it.P0 * ECON.expFloor),
+        station: stationPrice(k), expBase: Math.round(expBase(k)), expDepth: Math.round(expDepth(k) * 10) / 10, expVol: Math.round(expVol(k) * 10) / 10, expFloor: Math.round(P0(k) * ECON.expFloor),
         imp: it.noRetail ? (k === 'fert' ? 9 : null) : importPrice(k), retail: !it.noRetail, fresh: !!it.fresh, food: it.food };
     });
     const ev = e.event && !e.event.none && e.event.pick >= 0 && e.event.d === dayKey(now0()) ? { text: e.event.text, type: e.event.cands[e.event.pick].type, k: e.event.cands[e.event.pick].k || null, name: EVENTS[e.event.cands[e.event.pick].type].name } : null;
-    return { land: e.land || landIdx(e), cap: popCap(), growth: e.growth || 0, taste: e.taste || {}, heat: e.heat || {}, event: ev, N: e.N, T: e.T, sat: { basic: Math.round((e.sat.basic || 0) * 100), all: Math.round((e.sat.all || 0) * 100) }, items: items, hist: e.hist.slice(0, 7) };
+    return { cpi: e.cpi || 1, money: e.money || 0, land: e.land || landIdx(e), cap: popCap(), growth: e.growth || 0, taste: e.taste || {}, heat: e.heat || {}, event: ev, N: e.N, T: e.T, sat: { basic: Math.round((e.sat.basic || 0) * 100), all: Math.round((e.sat.all || 0) * 100) }, items: items, hist: e.hist.slice(0, 7) };
   }
 
-  return { popCap, stockDays, glut, stationQuote, expVol, expDepth, locInfo, districtOf, EVENTS, eventAsk, chooseEvent, eventTick, ITEMS, POOLS, ECON, HOURLY, state, price, run, stationSell, stationPrice, importPrice, estimate, board, servLeft, takeServ, shops, attract };
+  return { cpi, P0, popCap, stockDays, glut, stationQuote, expVol, expDepth, locInfo, districtOf, EVENTS, eventAsk, chooseEvent, eventTick, ITEMS, POOLS, ECON, HOURLY, state, price, run, stationSell, stationPrice, importPrice, estimate, board, servLeft, takeServ, shops, attract };
 };

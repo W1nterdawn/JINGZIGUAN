@@ -167,6 +167,14 @@
           + (h ? '<button class="t2-btn" data-on="' + k + '">上架</button>' : '') + '<button class="t2-btn ghost" data-imp="' + k + '">进口</button></div>';
       }).join('') + '</div><p class="sub">进口按行情 1.6 倍、3 小时到货，今天还能进 ' + (p.impLeft != null ? p.impLeft : '—') + ' 个，只当应急；自己种、在集市买、签供货合同更划算</p>';
       html += K.fold('bz-stock', 'harvest', '上货', '', stockHTML, !sk.length);
+      // 经营计划
+      if (window.TownEcon) {
+        var bp = p.bplan, bpHTML = bp ? '<div class="t2-list">' + Object.keys(bp.items).map(function (k) {
+          return '<div class="t2-row tight">' + K.ic(k) + '<span>' + esc(itemName(k)) + '<em>保持 ' + bp.items[k] + ' ' + bu(k) + ' · 货架上 ' + ((p.shelf || {})[k] || 0) + '</em></span></div>';
+        }).join('') + '</div><p class="sub">不够时：仓库' + (bp.market ? ' → 集市（' + (bp.market < 100 ? '比行情便宜才买' : bp.market > 100 ? '贵一成以内也买' : '不贵于行情') + '）' : '') + (bp.import ? ' → 进口（赚钱才进）' : '') + ' · 定价' + (bp.price === 'auto' ? '跟着卖' : '固定') + '</p>'
+          : '<p class="sub">还没定：店伙计会把仓库里能卖的都摆上。定了货单，伙计只补这几样，不够还会去集市、进口</p>';
+        html += K.fold('bz-plan', 'scroll', '经营计划', bp ? Object.keys(bp.items).length + ' 样货' : '没定', bpHTML + '<button class="ghost bz-line" id="bzPlan">' + K.ic('scroll') + (bp ? ' 改计划' : ' 定经营计划') + '</button>', !!bp);
+      }
       // 合伙
       var pt = p.partners || [];
       var ptHTML = (pt.length ? '<div class="t2-list">' + pt.map(function (s) {
@@ -198,6 +206,7 @@
     sh.querySelectorAll('[data-imp]').forEach(function (b) { b.addEventListener('click', function () { openImport(p, b.getAttribute('data-imp'), back); }); });
     sh.querySelectorAll('[data-bb]').forEach(function (b) { b.addEventListener('click', function () { if (confirm('按入伙价回购 ' + b.getAttribute('data-bb') + ' 的股份？')) call('/api/biz/partner', { op: 'buyback', x: at.x, y: at.y, name: b.getAttribute('data-bb') }).then(back); }); });
     bind('bzPt', function () { openPartner(p); });
+    bind('bzPlan', function () { TownEcon.bizPlan([p]); });
     if (window.TownEcon) TownEcon.bindEat(p);
     sh.querySelectorAll('[data-a]').forEach(function (b) {
       b.addEventListener('click', function () {
@@ -312,12 +321,13 @@
     var prefs = '<div class="t2-sws">'
       + sw('spR', pr.replant !== false, '收完照计划补种', '没定计划的按原样种 · 种子钱照付')
       + sw('spD', pr.feed !== false, '喂牲口、收蛋肉鱼', '用仓库里的玉米喂鸡舍、猪圈、鱼塘')
-      + sw('spF', !!pr.fert, '在长的顺手施肥', '用仓库里的化肥')
+      + sw('spF', !!pr.fert, '在长的顺手施肥', '没在种植计划里单独定的地：有化肥就施（单独定的照计划，可以设成没有就买）')
       + sw('spS', pr.restock !== false, '补货上架', '仓库里的货自动摆上货架')
       + sw('spC', pr.collect !== false, '收账', '进账自动收回来（照样交税）')
       + '<label class="t2-sw"><span><b>口粮留几份</b><em>补货时每种菜留下的数量</em></span><input class="fi bz-keep" id="spK" type="number" min="0" max="99" value="' + (pr.keep != null ? pr.keep : 5) + '" inputmode="numeric"></label>'
       + '<label class="t2-sw"><span><b>身上至少留</b><em>补种不会把钱花到这条线以下（不填就留两天工钱）</em></span><input class="fi bz-keep" id="spM" type="number" min="0" value="' + (pr.reserve || '') + '" placeholder="' + 2 * (M.wages || 0) + '" inputmode="numeric"></label></div>';
     var last = M.last ? '<p class="sub">上次 ' + hm(M.last.at) + '：收 ' + M.last.harvest + ' 块 · 种/喂 ' + M.last.plant + ' · 上架 ' + M.last.stock + ' · 收账 ' + gold(M.last.coins)
+      + (M.last.fert ? ' · 施肥 ' + M.last.fert + ' 块' : '') + (M.last.fertBuy ? ' · 买化肥 ' + M.last.fertBuy + ' 袋' : '') + (M.last.buy ? ' · 集市进货 ' + M.last.buy : '') + (M.last.imp ? ' · 进口 ' + M.last.imp : '') + (M.last.sold ? ' · 外销 ' + M.last.sold : '') + (M.last.made ? ' · 作坊出货 ' + M.last.made : '') + (M.last.price ? ' · 调价 ' + M.last.price + ' 次' : '')
       + (M.last.skipGlut ? ' · ' + M.last.skipGlut + ' 块原来种的已经过剩，改种行情好的' : '') + (M.last.skipCash ? ' · <b class="out">' + M.last.skipCash + ' 块钱不够留底，先空着</b>' : '') + '</p>' : '';
     return head + rows + hire + K.fold('st-pref', 'rename', '干活的规矩', '', prefs, false) + last;
   }

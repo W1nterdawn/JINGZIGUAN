@@ -200,7 +200,8 @@
       return '<div class="t2-row tight">' + ic(j.recipe) + '<span><b>' + esc(G[j.recipe].name) + ' ' + (j.out || j.qty) + ' ' + BU(j.recipe) + '</b><em>' + j.qty + ' 批</em></span><b>' + (j.readyAt <= Date.now() ? '好了' : left(j.readyAt)) + '</b></div>';
     }).join('') + '</div>';
     if (ready.length) html += '<button class="pri" id="wsGet">收货</button>';
-    html += '<div class="t2-menu">' + Object.keys(R).map(function (k) {
+    if (window.TownEcon) html += TownEcon.workshopPlanHTML(p);
+    html += '<h4 class="bk-h">手动下单</h4><div class="t2-menu">' + Object.keys(R).map(function (k) {
       var need = Object.keys(R[k].in).map(function (i) { return R[k].in[i] + ' ' + BU(i) + itemName(i) + '（有 ' + (bag[i] || 0) + '）'; }).join('、');
       var lp = window.TownEcon ? TownEcon.price(k) : G[k].sell, out = R[k].out || 1;
       return '<button data-r="' + k + '"' + (R[k].illegal ? ' class="danger"' : '') + '>' + ic(k) + '<b>' + esc(G[k].name) + (R[k].illegal ? ' · 违法，只能夜里去码头卖' : ' · 行情 ' + lp + '/' + BU(k)) + '<i>一批：' + need + ' → ' + out + ' ' + BU(k) + esc(G[k].name) + '</i></b><span>' + UI.span(R[k].time) + '</span></button>';
@@ -208,6 +209,7 @@
     UI.open(html);
     var g = $('wsGet');
     if (g) g.addEventListener('click', function () { UI.close(); act('/api/g2/workshop/collect', { x: x, y: y }); });
+    if (window.TownEcon) TownEcon.bindWorkshopPlan(p, function () { setTimeout(function () { var q = UI.plotAt(p.x, p.y); if (q) openWorkshop(q); }, 0); });
     UI.sheet().querySelectorAll('[data-r]').forEach(function (b) {
       b.addEventListener('click', function () {
         var k = b.getAttribute('data-r'), inp = R[k].in, max = 200;
@@ -323,7 +325,9 @@
       ['boat', '码头', '白天租船下江打鱼，30 一趟，一小时回来；晚上有夜市。'],
       ['home', '住宅', '住宅不产金币，是伙计住的地方（每格 1 个），不能被强制收购。'],
       ['user', '伙计', '农工收菜、照计划补种、喂牲口；店伙计补货收账。人不在线也干，按天发工钱。'],
-      ['plan', '种植计划', '仓库里一次选很多块地，定好收完种什么：跟行情、原样、指定作物、空着。'],
+      ['plan', '种植计划', '仓库里一次选很多块地（能按空着、在长、熟了、没施肥筛），定好收完种什么、要不要施肥（不施、有就施、没有就买来施）；也能一键给选中的地施肥、立稻草人。'],
+      ['scroll', '经营计划', '给铺子定货单：每样保持多少，不够先从仓库补，再去集市找不贵的、再看进口划不划算，可以跟着销量自动调价；作坊能定生产计划，仓库能开「余货外销」。都由伙计执行。'],
+      ['coin', '物价和地价', '全镇的钱越多，物价指数越高（每天最多涨 0.3%）：种子、房子、工钱、开支、商品基准价跟着涨。人口越多地价越高，盖住宅能让小镇住更多人。'],
       ['barn', '单位', '一格地收一茬就是一批：一车西瓜、一筐萝卜；作坊一个位子一次做一批，一车西瓜榨一桶西瓜汁（60 杯）。铺子里零卖时再拆成一块、一杯。仓库里的生鲜每天坏 1%，加工品、玉米、烟叶不坏。'],
       ['eat', '吃饭', '一家人加伙计每天要吃够 80 饱食点，自动从仓库先吃最划算的；也能进别人的饭馆吃一顿。'],
       ['workshop', '加工', '榨汁 1 小时、熬酱 1–2 小时、腌萝卜 6 小时（一缸 10 坛）、腊鱼 12 小时、腊肉 24 小时（一架 8 挂）。腊货晚上下单，伙计第二天收。腊月正月家家置办年货，腊货腌菜好卖几倍。'],

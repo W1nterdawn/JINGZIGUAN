@@ -110,11 +110,11 @@ function farmerStep(u) {
         const share = ((dw[k] || 0) / Econ.price(k)) / farmers + 10;
         if ((u.bag[k] || 0) > share) return;
         const glut = 1;
-        const v = (Econ.price(k) * 0.9 * glut - CROPS[k].seed) / (CROPS[k].grow / 3600000) * (0.85 + Math.random() * 0.3);
+        const v = (Econ.price(k) * 0.9 * glut - CROPS[k].seed * Econ.cpi()) / (CROPS[k].grow / 3600000) * (0.85 + Math.random() * 0.3);
         if (v > bv) { bv = v; best = k; }
       });
       if (bv <= 0) return;
-      const cost = CROPS[best].seed * (p.size || 1);
+      const cost = Math.round(CROPS[best].seed * (p.size || 1) * Econ.cpi());
       if (u.gold >= cost) { u.gold -= cost; u.spent = (u.spent || 0) + cost; p.crop = best; p.readyAt = NOW + CROPS[best].grow; }
     }
   });
@@ -234,17 +234,17 @@ for (let step = 0; step < DAYS * DAY / STEP; step++) {
   if ((step + 1) % (DAY / STEP) === 0) {
     bots.forEach(collectAll);
     // 伙计工钱：农户 30/天/8 块，开店 50/天/3 家
-    bots.forEach((u) => { const w = u.kind === 'farm' ? 30 * Math.ceil(u.fields.length / 8) : u.kind === 'ranch' ? 30 : 50; u.gold -= w; u.spent = (u.spent || 0) + w; });
+    bots.forEach((u) => { const w = Math.round((u.kind === 'farm' ? 30 * Math.ceil(u.fields.length / 8) : u.kind === 'ranch' ? 30 : 50) * Econ.cpi()); u.gold -= w; u.spent = (u.spent || 0) + w; });
     const e = Econ.state(), P = (k) => Math.round(Econ.price(k));
     const g = bots.reduce((a, u) => a + u.gold, 0);
-    daily.push({ land: Econ.board().land, cap: Econ.popCap(), day: daily.length + 1, N: e.N, T: e.T, sat: Math.round((e.sat.all || 0) * 100), basic: Math.round((e.sat.basic || 0) * 100),
+    daily.push({ cpi: Econ.cpi(), land: Econ.board().land, cap: Econ.popCap(), day: daily.length + 1, N: e.N, T: e.T, sat: Math.round((e.sat.all || 0) * 100), basic: Math.round((e.sat.basic || 0) * 100),
       radish: P('radish'), tomato: P('tomato'), corn: P('corn'), melon: P('melon'), juice: P('juice'), pork: P('pork'), gold: g });
   }
 }
 if (process.env.DBG) { const st = Econ.state(); ["melon","juice","radish","corn","tomato"].forEach((k) => { const s = st.stat.items[k] || {}; let shelf = 0; db.world.plots.forEach((p) => { if (p.kind === "shop") shelf += (p.shelf || {})[k] || 0; }); const bag = bots.reduce((a, u) => a + (u.bag[k] || 0), 0); console.log(k, "want", Math.round(s.want), "sold", Math.round(s.sold), "short", Math.round(s.short), "station", Math.round(s.station), "shelf", shelf, "bags", bag, "P", Math.round(Econ.price(k)), "dayWant", Math.round((st.stat.dayWant || {})[k] || 0)); }); }
 console.log('场景 ' + scenario + '：' + SCEN.farm + ' 个种地的，铺子 ' + (SCEN.shops.join('、') || '无') + '，' + DAYS + ' 天\n');
-console.log('天  人口  上限  游客 满足% 基本% 地价× 萝卜 番茄 玉米 西瓜 西瓜汁 猪肉  全体金币');
-daily.forEach((d) => { if (d.day <= 3 || d.day % 5 === 0) console.log([d.day, d.N, d.cap, d.T, d.sat, d.basic, d.land, d.radish, d.tomato, d.corn, d.melon, d.juice, d.pork, d.gold].map((x) => String(x).padStart(5)).join(' ')); });
+console.log('天  人口  上限  游客 满足% 基本% 物价× 地价× 萝卜 番茄 玉米 西瓜 西瓜汁 猪肉  全体金币');
+daily.forEach((d) => { if (d.day <= 3 || d.day % 5 === 0) console.log([d.day, d.N, d.cap, d.T, d.sat, d.basic, d.cpi.toFixed(3), d.land, d.radish, d.tomato, d.corn, d.melon, d.juice, d.pork, d.gold].map((x) => String(x).padStart(5)).join(' ')); });
 // 期末存货（农户仓库、铺子货架）按行情价算进身家
 bots.forEach((u) => {
   let v = 0;
