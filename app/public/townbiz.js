@@ -133,6 +133,7 @@
           html += '<div class="bz-loc"><span>地段</span><b>' + esc(dm.district || '') + '</b><em>×' + dm.loc.toFixed(2) + '</em>' + arrow + '<span class="bz-loc-tip">地价越高、越临大街客人越多；街上的热度每天会变</span></div>';
         }
         if (window.TownEcon) html += TownEcon.salesHTML(p, true);
+        if (window.TownEcon) html += K.fold('bz-flow', 'chart', '流水', '今天 ' + gold((p.today || {}).rev || 0), TownEcon.shopFlowHTML(p), false);
       }
       if (!(p.shelfN > 0) && p.shop !== 'farmshop' && !U.tourist && p.upkeep) html += '<div class="bk-warn">' + K.ic('barn') + '<span><b>货架空着</b>每天还要付开支 ' + gold(p.upkeep) + '，空货架一分钱不进</span></div>';
       if (p.sealedUntil > Date.now()) html += '<p class="sub warn">查封整顿中，' + UI.span(p.sealedUntil - Date.now()) + '后恢复营业</p>';
@@ -454,12 +455,19 @@
     if (!U.res) html += '<div class="bz-trade ' + tr[1] + '"><i></i><b>' + tr[0] + '</b><span>' + (lv ? '定价' + lv.name : '') + (p.rivals ? ' · 附近同行 ' + p.rivals + ' 家' : '') + ' · 货架 ' + (p.shelfN || 0) + '/' + (p.shelfCap || 0) + '</span></div>';
     else html += '<p class="sub">住宅，不能强制收购</p>';
     if (!U.res && window.TownEcon) html += TownEcon.salesHTML(p, false);
+    // 货架上的货：玩家也能买
+    var bk = Object.keys(p.buy || {});
+    if (bk.length && window.TownEcon) html += K.fold('os-shelf', 'barn', '货架', bk.length + ' 样 · 能买', '<div class="t2-list">' + bk.map(function (k) {
+      return '<div class="t2-row tight">' + K.ic(k) + '<span>' + esc(itemName(k)) + '<em>' + (p.shelf[k] || 0) + ' ' + bu(k) + ' · 一' + bu(k) + ' ' + gold(p.buy[k]) + '</em></span><button class="t2-btn" data-osb="' + k + '">买</button></div>';
+    }).join('') + '</div>', true);
     if (window.TownEcon) html += TownEcon.eatHTML(p);
     if (p.shop === 'farmshop' && p.shelfN) html += '<button class="pri" id="osF">' + K.ic('fert') + ' 在这儿买化肥 ' + p.fertPrice + '/袋</button>';
     if (p.myPct) html += '<p class="sub">你在这家店占 ' + Math.round(p.myPct * 100) + '%</p>';
     html += '<button class="ghost" id="osV">看看' + esc(p.ownerName) + '的全部家当</button><button class="ghost" data-close>关闭</button>';
     UI.open(html);
     bind('osF', function () { fertAt(xy(p)); });
+    K.bindFolds(UI.sheet());
+    UI.sheet().querySelectorAll('[data-osb]').forEach(function (b) { b.addEventListener('click', function () { TownEcon.buyFromShop(p, b.getAttribute('data-osb')); }); });
     if (window.TownEcon) TownEcon.bindEat(p);
     bind('osV', function () { openVillager(p.owner); });
   }

@@ -76,6 +76,8 @@ const TOWN_LOG_MAX = 120;
 // 市场引擎：全镇居民、游客、外地客商按预算买东西，价格由供需决定（见 econ.js）
 const Econ = require('./econ.js')({ getDb: () => db, world: world, Biz: () => Biz, dateKey: (ts) => dateKey(ts), townNote: (t) => townNote(t), book: (u, d, c, n) => G2.book(u, d, c, n) });
 // 2.0 商业（建筑、铺子经营、伙计、供货合同、合伙）见 biz.js
+// 非锚格不重复带的大字段（同一块地的锚格里都有）
+const HEAVY_CELL_KEYS = ['sales', 'salesAll', 'hist', 'buy', 'shelf', 'demand', 'imports', 'partners', 'bplan', 'wplan', 'open', 'today', 'work', 'takeover'];
 // 集市成交（玩家买、伙计按经营计划进货都走这里）：买家付钱、卖家收钱扣税、货进买家仓库、记账
 function marketTrade(me, order, qty) {
   const idx = db.market.indexOf(order), seller = db.users.find((u) => u.id === order.sellerId);
@@ -83,10 +85,10 @@ function marketTrade(me, order, qty) {
   qty = Math.min(qty, order.qty);
   const cost = qty * order.price;
   if ((me.gold || 0) < cost) return 0;
-  me.gold -= cost; G2.book(me, 'out', 'market', cost);
+  me.gold -= cost; G2.book(me, 'out', 'market', cost, '集市买' + G2.itemName(order.crop) + ' ' + qty + ' ' + G2.unitOf(order.crop));
   const fee = G2.tax('market', cost * G2.tradeRate(order.crop), '集市成交税');
   const income = cost - fee;
-  seller.gold = (seller.gold || 0) + income; G2.book(seller, 'in', 'market', income);
+  seller.gold = (seller.gold || 0) + income; G2.book(seller, 'in', 'market', income, me.name + ' 买' + G2.itemName(order.crop) + ' ' + qty + ' ' + G2.unitOf(order.crop));
   me.bag = me.bag || {};
   me.bag[order.crop] = (me.bag[order.crop] || 0) + qty;
   order.qty -= qty;
@@ -501,6 +503,8 @@ let saveTimer = null;
 function save() {
   // 数据变了：铺子客流的缓存作废（会馆、商会、定价都会影响客流）
   if (typeof Biz !== 'undefined') Biz.invalidate();
+  if (typeof Econ !== 'undefined') Econ.invalidate();
+  world.invalidate();
   if (saveTimer) return;
   saveTimer = setTimeout(() => {
     saveTimer = null;
@@ -859,7 +863,8 @@ function townNote(text) {
 
 function addGold(u, n, text) {
   if (!u || !n) return 0;
-  u.gold = Math.max(0, (u.gold || 0) + n);
+  // 扣钱最多扣到 0；已经欠着的（管理员撤回交易留下的负数）不会被一笔进账清零，进账先还债
+  u.gold = Math.max(Math.min(0, u.gold || 0), (u.gold || 0) + n);
   const d = dayRoll(u);
   d.gold = (d.gold || 0) + n;
   if (text) townNote(text);
@@ -1016,10 +1021,22 @@ function worldPayload(me) {
     if (hr && hr.starved) G2.onReset(u);
   });
 
-  const plots = db.world.plots.map(function (p) {
+  // 一块地只算一次（锚格）；同一块地的其他格复用锚格的结果，去掉货架、成交这些大字段（界面取地块时按锚格取）
+  const W0 = world.W, part = db.world.part || [], full = new Array(db.world.plots.length);
+  function viewAt(i) {
+    if (full[i]) return full[i];
+    const p = db.world.plots[i];
     const v = world.plotView(db, p, now, CROPS, SHOPS);
     if (v.owner) G2.plotExtra(v, world.anchorAt(db.world, p.x, p.y), me.id);
-
+    full[i] = v;
+    return v;
+  }
+  const plots = db.world.plots.map(function (p, i) {
+    const a = part[i];
+    if (a == null || a < 0 || a === i) return viewAt(i);
+    const v = Object.assign({}, viewAt(a));
+    HEAVY_CELL_KEYS.forEach(function (k) { delete v[k]; });
+    v.x = p.x; v.y = p.y; v.anchor = false;
     return v;
   });
   // 每个人的家：最早落成的那座住宅；没有住宅就用最早的铺子
@@ -1238,10 +1255,35 @@ function signToken(userId) {
 }
 
 /* ---------------- 业务接口 ---------------- */
+// 限流：每人（游客按 IP）10 秒内最多 80 个请求、其中写操作最多 40 个；超了返回 429，不拖慢全镇
+const RATE = new Map();
+const RATE_N = Number(process.env.RATE_N) || 80, RATE_W = Number(process.env.RATE_W) || 40;
+function rateKey(req, me) {
+  if (me) return 'u:' + me.id;
+  const h = req.headers || {};
+  return 'ip:' + String(h['cf-connecting-ip'] || (h['x-forwarded-for'] || '').split(',')[0] || (req.socket && req.socket.remoteAddress) || '?').trim();
+}
+function rateLimited(req, me, write) {
+  const now = Date.now(), k = rateKey(req, me);
+  let r = RATE.get(k);
+  if (!r || now - r.t > 10000) { r = { t: now, n: 0, w: 0 }; RATE.set(k, r); }
+  r.n++; if (write) r.w++;
+  if (RATE.size > 5000) { for (const [kk, v] of RATE) if (now - v.t > 10000) RATE.delete(kk); }
+  return r.n > RATE_N || r.w > RATE_W;
+}
+// 游客看到的小镇人人一样：3 秒内共用一份，刷屏、爬虫都压不垮
+let GUEST_CACHE = { at: 0, body: null };
+function guestPayloadCached() {
+  const now = Date.now();
+  if (GUEST_CACHE.body && now - GUEST_CACHE.at < 3000) return GUEST_CACHE.body;
+  GUEST_CACHE = { at: now, body: guestWorldPayload() };
+  return GUEST_CACHE.body;
+}
 function api(req, res, url) {
   const p = url.pathname;
   const method = req.method;
   const me = currentUser(req);
+  if (p !== '/api/health' && rateLimited(req, me, method !== 'GET')) return json(res, 429, { error: '太快了，歇一下再点' });
 
   /* --- 公开 --- */
   if (method === 'GET' && p === '/api/health') {
@@ -1269,7 +1311,7 @@ function api(req, res, url) {
 
   // 小镇谁都能逛（只读）；打卡、广场和小镇里的所有操作都要登录
   if (method === 'GET' && p === '/api/town' && !me) {
-    return json(res, 200, guestWorldPayload());
+    return json(res, 200, guestPayloadCached());
   }
 
   /* --- 以下全部需要登录 --- */
@@ -1762,7 +1804,7 @@ function api(req, res, url) {
       if ((me.gold || 0) < price) {
         return json(res, 400, { error: '金币不够，还差 ' + (price - (me.gold || 0)) });
       }
-      me.gold -= price; G2.book(me, 'out', 'land', price);
+      me.gold -= price; G2.book(me, 'out', 'land', price, '买地 ' + (spot.size || 1) + ' 格');
       if (freeFirst) me.freeUsed = true;
       world.setParcelOwner(db.world, ai, me.id);
       spot.size = n;
@@ -1797,7 +1839,7 @@ function api(req, res, url) {
       if ((me.gold || 0) < seed) {
         return json(res, 400, { error: '买不起种子，还差 ' + (seed - (me.gold || 0)) });
       }
-      me.gold -= seed; G2.book(me, 'out', 'seed', seed);
+      me.gold -= seed; G2.book(me, 'out', 'seed', seed, '种' + c.name + ' ' + (spot.size || 1) + ' 格');
       spot.crop = String(body.crop);
       spot.plantedAt = Date.now();
       spot.readyAt = spot.plantedAt + c.grow;
@@ -1980,7 +2022,7 @@ function api(req, res, url) {
       const net = r.gold - tx;
       const u = G2.unitOf(crop);
       addGold(me, net, me.name + ' 把 ' + r.n + ' ' + u + G2.itemName(crop) + '外销了 +' + net);
-      if (G2.book) G2.book(me, 'in', 'station', net);
+      if (G2.book) G2.book(me, 'in', 'station', net, '外销' + G2.itemName(crop) + ' ' + r.n + ' ' + u);
       save();
       return json(res, 200, {
         ok: true, msg: '收购站收了 ' + r.n + ' ' + u + '，均价 ' + r.unit + ' 一' + u + (r.n > 1 && r.first !== r.last ? '（头一' + u + ' ' + r.first + '，最后一' + u + ' ' + r.last + '）' : '') + '，到手 ' + net + '（税 ' + tx + '）', gain: net,

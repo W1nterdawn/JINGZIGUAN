@@ -409,26 +409,39 @@ function discountOf(n) {
 }
 // 地价指数：小镇人口越多地越值钱（市场引擎每天换天时更新）。只影响买卖、估值，不影响地段好坏
 let LAND_INDEX = 1;
-function setLandIndex(k) { LAND_INDEX = Math.max(0.5, Math.min(5, Number(k) || 1)); }
+function setLandIndex(k) { LAND_INDEX = Math.max(0.5, Math.min(6, Number(k) || 1)); }
 function landIndex() { return LAND_INDEX; }
+// 按地段分化：核心地段（基础地价高）涨得多，荒野偏僻涨得少。权重 = 基础地价/350，限 0.3–1.5
+function cellIndex(base) { return Math.pow(LAND_INDEX, Math.max(0.3, Math.min(1.5, base / 350))); }
 function parcelPrice(world, a) {
   const cells = parcelCells(world, a);
   let sum = 0;
-  cells.forEach(function (i) { sum += priceAt(i % W, Math.floor(i / W)); });
+  cells.forEach(function (i) { const b = priceAt(i % W, Math.floor(i / W)); sum += b * cellIndex(b); });
   const boost = clusterBoost(world, a % W, Math.floor(a / W));
-  return Math.round(sum * discountOf(cells.length) * boost * LAND_INDEX / 10) * 10;
+  return Math.round(sum * discountOf(cells.length) * boost / 10) * 10;
 }
 // 商圈：附近（150 米内）每多一家铺子，地价涨 8%，最多涨 50%（按铺子算，不按格算）
 function clusterBoost(world, x, y) {
-  const seen = {};
-  let n = 0;
-  for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
-    const q = anchorAt(world, x + dx, y + dy);
-    if (!q || seen[q.x + ',' + q.y]) continue;
-    seen[q.x + ',' + q.y] = 1;
-    if (q.owner && q.kind === 'shop' && q.shopType && q.shopType !== 'home' && q.shopType !== 'yard') n++;
-  }
-  return Math.min(1.5, 1 + 0.08 * n);
+  const g = clusterGrid(world);
+  return Math.min(1.5, 1 + 0.08 * (g[y * W + x] || 0));
+}
+// 每格附近（地块外框往外 3 格内）有几家铺子：每 3 秒算一张表，算地价时直接查（原来每格都要扫 7×7）
+let CLUSTER = { at: 0, world: null, grid: null };
+function invalidate() { CLUSTER.grid = null; }
+function clusterGrid(world) {
+  const now = Date.now();
+  if (CLUSTER.grid && CLUSTER.world === world && now - CLUSTER.at < 3000) return CLUSTER.grid;
+  const grid = new Uint8Array(W * H), part = world.part || [];
+  (world.plots || []).forEach(function (q, i) {
+    if (!q || !q.owner || q.kind !== 'shop' || !q.shopType || q.shopType === 'home' || q.shopType === 'yard') return;
+    if (part[i] >= 0 && part[i] !== i) return;
+    const b = part.length ? parcelBox(world, i) : { x: q.x, y: q.y, w: 1, h: 1 };
+    for (let yy = Math.max(0, b.y - 3); yy <= Math.min(H - 1, b.y + b.h - 1 + 3); yy++) {
+      for (let xx = Math.max(0, b.x - 3); xx <= Math.min(W - 1, b.x + b.w - 1 + 3); xx++) grid[yy * W + xx]++;
+    }
+  });
+  CLUSTER = { at: now, world: world, grid: grid };
+  return grid;
 }
 // 整块地过户 / 收回
 function setParcelOwner(world, a, uid) {
@@ -748,7 +761,7 @@ function viewOf(db, p, now, CROPS, SHOPS, t, box) {
   if (!p.owner) {
     const v = { x: p.x, y: p.y, terrain: t, owner: null, kind: null };
     if (canBuy(p.x, p.y)) {
-      v.price = box ? parcelPrice(db.world, index(p.x, p.y)) : Math.round(priceAt(p.x, p.y) * LAND_INDEX / 10) * 10;
+      v.price = box ? parcelPrice(db.world, index(p.x, p.y)) : Math.round(priceAt(p.x, p.y) * cellIndex(priceAt(p.x, p.y)) / 10) * 10;
       v.front = frontOf(p.x, p.y);
       v.shopRate = shopRate(p.x, p.y);
     } else if (t === 'road' || t === 'bridge') {
@@ -794,7 +807,7 @@ function viewOf(db, p, now, CROPS, SHOPS, t, box) {
 
 module.exports = {
   W, H, GEO, MAP, ROADS, MAP_VERSION, PLACES, MAX_PLOTS, clusterBoost, HUNGER_MAX, HUNGER_MEAL, HUNGER_DAY, NEWBIE_DAYS, HUNGER_EAT_COST, HUNGER_NEED,
-  riverRow, terrainAt, priceAt, canBuy, canBuild, shopRate, shopDaily,
-  setLandIndex, landIndex, PARCEL_DISCOUNT, buildParcels, parcelCells, anchorIndex, anchorAt, parcelBox, parcelPrice, setParcelOwner, clearParcel, frontOf, roadName, landmarkAt, landmarkList, clearPlot, blankPlots, index, plotAt, plotsOf, findFreeSpot,
+  invalidate, riverRow, terrainAt, priceAt, canBuy, canBuild, shopRate, shopDaily,
+  setLandIndex, landIndex, cellIndex, PARCEL_DISCOUNT, buildParcels, parcelCells, anchorIndex, anchorAt, parcelBox, parcelPrice, setParcelOwner, clearParcel, frontOf, roadName, landmarkAt, landmarkList, clearPlot, blankPlots, index, plotAt, plotsOf, findFreeSpot,
   grantStarterPlot, initWorld, settleHunger, plotView
 };

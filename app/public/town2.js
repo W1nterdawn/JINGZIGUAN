@@ -205,8 +205,18 @@
       var need = Object.keys(R[k].in).map(function (i) { return R[k].in[i] + ' ' + BU(i) + itemName(i) + '（有 ' + (bag[i] || 0) + '）'; }).join('、');
       var lp = window.TownEcon ? TownEcon.price(k) : G[k].sell, out = R[k].out || 1;
       return '<button data-r="' + k + '"' + (R[k].illegal ? ' class="danger"' : '') + '>' + ic(k) + '<b>' + esc(G[k].name) + (R[k].illegal ? ' · 违法，只能夜里去码头卖' : ' · 行情 ' + lp + '/' + BU(k)) + '<i>一批：' + need + ' → ' + out + ' ' + BU(k) + esc(G[k].name) + '</i></b><span>' + UI.span(R[k].time) + '</span></button>';
-    }).join('') + '</div><button class="ghost" data-close>关闭</button>';
+    }).join('') + '</div>'
+      + '<div class="bz-acts"><button data-wa="convert">' + ic('build') + '<span>改造</span></button><button data-wa="estate">' + ic('buy') + '<span>' + (p.forSale ? '改价 / 撤牌' : '挂牌') + '</span></button><button data-wa="demolish" class="danger">' + ic('demolish') + '<span>拆掉</span></button></div>'
+      + '<button class="ghost" data-close>关闭</button>';
     UI.open(html);
+    UI.sheet().querySelectorAll('[data-wa]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var a = b.getAttribute('data-wa');
+        if (a === 'estate') return openEstate(p);
+        if (a === 'convert' && window.TownBiz && TownBiz.convert) return TownBiz.convert(p);
+        if (a === 'demolish') { if ((p.work || []).length) return UI.toast('作坊里还有活没干完'); if (!confirm('拆掉作坊？退建筑的三成。')) return; UI.close(); act('/api/world/demolish', { x: x, y: y }); }
+      });
+    });
     var g = $('wsGet');
     if (g) g.addEventListener('click', function () { UI.close(); act('/api/g2/workshop/collect', { x: x, y: y }); });
     if (window.TownEcon) TownEcon.bindWorkshopPlan(p, function () { setTimeout(function () { var q = UI.plotAt(p.x, p.y); if (q) openWorkshop(q); }, 0); });
@@ -224,7 +234,8 @@
   }
   function openEstate(p) {
     var x = p.ax != null ? p.ax : p.x, y = p.ay != null ? p.ay : p.y;
-    var e = (g2().estate || []).find(function (q) { return q.x === x && q.y === y && q.mine; });
+    // 挂牌记在地块的锚格上；不管从哪一格点进来都按锚格找
+    var e = (g2().estate || []).find(function (q) { if (!q.mine) return false; if (q.x === x && q.y === y) return true; var a = UI.plotAt(q.x, q.y) || {}; return (a.ax != null ? a.ax : a.x) === x && (a.ay != null ? a.ay : a.y) === y; });
     UI.open('<h3>' + (e ? '改价' : '挂牌出售') + '</h3><p class="sub">估值 ' + gold(p.value || 0) + ' · 成交交 5% 税</p>'
       + '<label class="fl">价格</label><input class="fi" id="esP" type="number" min="1" value="' + (e ? e.price : (p.value || '')) + '">'
       + '<button class="pri" id="esGo">' + (e ? '改价' : '挂牌') + '</button>'
@@ -581,16 +592,17 @@
   function marketPane(d, orig) {
     var pane = $('pane-market');
     if (!pane) return;
-    var tab = ['goods', 'contract', 'estate', 'jobs'].indexOf(cur.market) > -1 ? cur.market : 'goods';
+    var tab = ['goods', 'shelf', 'contract', 'estate', 'jobs'].indexOf(cur.market) > -1 ? cur.market : 'goods';
     var G = d.g2 || {};
     var nE = (G.estate || []).length + (G.takeovers || []).length, nJ = (G.jobs || []).filter(function (j) { return !j.worker; }).length;
     pane.className = 'town-pane t2-pane';
     var nK = (((d.biz || {}).contracts) || []).filter(function (c) { return c.state === 'open' && !c.mineBuyer; }).length;
-    pane.innerHTML = tabs('t2mTabs', [['goods', '货物', 'market'], ['contract', '合同' + (nK ? ' ' + nK : ''), 'scroll'], ['estate', '地产' + (nE ? ' ' + nE : ''), 'buy'], ['jobs', '招工' + (nJ ? ' ' + nJ : ''), 'user']], tab) + '<div id="t2mBody"></div>';
+    pane.innerHTML = tabs('t2mTabs', [['goods', '挂单', 'market'], ['shelf', '货架', 'grocery'], ['contract', '合同' + (nK ? ' ' + nK : ''), 'scroll'], ['estate', '地产' + (nE ? ' ' + nE : ''), 'buy'], ['jobs', '招工' + (nJ ? ' ' + nJ : ''), 'user']], tab) + '<div id="t2mBody"></div>';
     bindTabs(pane, 't2mTabs', function (t) { setTab('market', t); });
     var body = $('t2mBody');
     if (tab === 'goods') { orig(d, body); body.insertAdjacentHTML('beforeend', '<button class="ghost" data-close>关闭</button>'); return; }
-    if (tab === 'contract' && window.TownBiz) TownBiz.contracts(body);
+    if (tab === 'shelf' && window.TownEcon) { body.innerHTML = TownEcon.shelfMarketHTML(); TownEcon.bindShelfMarket(body); }
+    else if (tab === 'contract' && window.TownBiz) TownBiz.contracts(body);
     else if (tab === 'estate') mktEstate(body, G); else mktJobs(body, G);
     body.insertAdjacentHTML('beforeend', '<button class="ghost" data-close>关闭</button>');
     bindFolds(body);
@@ -599,18 +611,19 @@
     var E = G.estate || [], T = G.takeovers || [];
     var html = fold('e-list', 'buy', '挂牌的地', (E.length ? E.length + ' 块 · ' : '') + '卖家交 5% 税', (E.length ? '<div class="t2-list">' + E.map(function (e) {
       var p = UI.plotAt(e.x, e.y) || {};
-      return '<div class="t2-row"><span>' + esc(UI.place(p) || '一块地') + (p.n > 1 ? ' · ' + p.n + ' 格' : '') + (p.kind === 'shop' ? ' · ' + esc(p.name || '') : '') + '<em>' + esc(e.seller) + '</em></span>'
-        + '<b>' + gold(e.price) + '</b><button class="t2-btn' + (e.mine ? ' ghost' : '') + '" data-e="' + e.id + '" data-x="' + e.x + '" data-y="' + e.y + '">' + (e.mine ? '看' : '买') + '</button></div>';
+      return '<div class="t2-row">' + ic(p.kind === 'shop' ? ((window.TownBiz && TownBiz.USE_ICON[p.shop]) || 'home') : (p.crop || (p.terrain === 'lot' ? 'lot' : 'field'))) + '<span>' + esc(p.title || UI.place(p) || '一块地') + (p.n > 1 ? ' · ' + p.n + ' 格' : '') + (p.kind === 'shop' ? ' · ' + esc(p.name || '') : '') + '<em>' + esc(e.seller) + (p.value ? ' · 估值 ' + gold(p.value) : '') + '</em></span>'
+        + '<b>' + gold(e.price) + '</b><button class="t2-btn ghost" data-eg="1" data-x="' + e.x + '" data-y="' + e.y + '">定位</button>'
+        + (e.mine ? '<button class="t2-btn ghost" data-eo="' + e.id + '">撤牌</button>' : '<button class="t2-btn" data-e="' + e.id + '">买</button>') + '</div>';
     }).join('') + '</div>' : empty('没人卖地', '自己的地点「更多」可以挂牌')), true);
     html += fold('e-tk', 'flag', '正在收购', T.length ? T.length + ' 起' : '', (T.length ? '<div class="t2-list">' + T.map(function (t) {
       return '<div class="t2-row"><span>' + esc(t.by) + ' 收 ' + esc(t.owner) + ' 的地<em>剩 ' + left(t.endsAt) + '</em></span><b>' + gold(t.offer) + '</b>'
         + (t.mineBy ? '<button class="t2-btn ghost" data-tc="' + t.id + '">撤</button>' : '') + (t.mineOwner ? '<button class="t2-btn" data-tx="' + t.x + '" data-ty="' + t.y + '">应对</button>' : '') + '</div>';
     }).join('') + '</div>' : empty('没有收购')), true);
     body.innerHTML = html;
+    body.querySelectorAll('[data-eg]').forEach(function (b) { b.addEventListener('click', function () { var p = UI.plotAt(Number(b.getAttribute('data-x')), Number(b.getAttribute('data-y'))); UI.close(); if (p) UI.focus(p); }); });
+    body.querySelectorAll('[data-eo]').forEach(function (b) { b.addEventListener('click', function () { if (confirm('撤牌？')) act('/api/g2/estate/' + b.getAttribute('data-eo'), null, 'DELETE'); }); });
     body.querySelectorAll('[data-e]').forEach(function (b) {
       b.addEventListener('click', function () {
-        var p = UI.plotAt(Number(b.getAttribute('data-x')), Number(b.getAttribute('data-y')));
-        if (b.textContent === '看') { UI.close(); if (p) UI.focus(p); return; }
         var e = E.find(function (q) { return q.id === b.getAttribute('data-e'); });
         if (e && confirm('花 ' + gold(e.price) + ' 买下？')) act('/api/g2/estate/' + e.id + '/buy', {}, 'POST');
       });
@@ -661,7 +674,7 @@
     var html = UI.asset(d);
     if (!mine.length) html += empty('还没有地', '点地图上的空地，第一块免费');
     else {
-      html += fold('m-staff', 'user', '伙计', ((B().me || {}).staff || []).length ? ((B().me || {}).staff || []).length + ' 个 · ' + gold((B().me || {}).wages || 0) + '/天' : '地多了雇人干', window.TownBiz ? TownBiz.staffHTML() : '', !!((B().me || {}).staff || []).length);
+      html += fold('m-staff', 'user', '伙计', ((B().me || {}).staff || []).length ? ((B().me || {}).staff || []).length + ' 个 · ' + gold((B().me || {}).wages || 0) + '/天' : '地多了雇人干', window.TownBiz ? TownBiz.staffHTML() : '', false);
       if (window.TownBiz) html += TownBiz.offersHTML();
       if (window.TownEcon) html += TownEcon.mineTools();
       if (window.TownEcon) html += TownEcon.bookFold();
@@ -673,15 +686,15 @@
       biz = biz.filter(function (p) { return res.indexOf(p) < 0 && pens.indexOf(p) < 0; });
       var penReady = pens.filter(function (p) { return p.ranch.readyAt && p.ranch.readyAt <= Date.now(); }).length;
       if (ready.length) html += fold('m-ready', 'harvest', '能收的', ready.length + ' 块 · ' + cells(ready) + ' 格', cardList(ready), true);
-      if (grow.length) html += fold('m-grow', 'plant', '在长的', grow.length + ' 块 · 最快 ' + UI.span(grow[0].left || 0), cardList(grow), grow.length <= 6);
-      if (idle.length) html += fold('m-idle', 'soil', '空着的', idle.length + ' 块 · ' + cells(idle) + ' 格', cardList(idle), idle.length <= 6);
-      if (biz.length) html += fold('m-biz', 'grocery', '铺子', biz.length + ' 家 · 满货日入 ' + gold(biz.reduce(function (a, p) { return a + (p.daily || 0); }, 0)), cardList(biz), biz.length <= 6);
-      if (pens.length) html += fold('m-pen', 'coop', '养殖', pens.length + ' 座' + (penReady ? ' · ' + penReady + ' 座能收' : ''), cardList(pens), true);
-      if (res.length) html += fold('m-work', 'workshop', '作坊 · 货栈', res.length + ' 座', cardList(res), res.length <= 4);
-      if (homes.length) html += fold('m-home', 'home', '住宅', homes.length + ' 座', cardList(homes), homes.length <= 4);
+      if (grow.length) html += fold('m-grow', 'plant', '在长的', grow.length + ' 块 · 最快 ' + UI.span(grow[0].left || 0), cardList(grow), false);
+      if (idle.length) html += fold('m-idle', 'soil', '空着的', idle.length + ' 块 · ' + cells(idle) + ' 格', cardList(idle), false);
+      if (biz.length) html += fold('m-biz', 'grocery', '铺子', biz.length + ' 家 · 满货日入 ' + gold(biz.reduce(function (a, p) { return a + (p.daily || 0); }, 0)), cardList(biz), biz.length <= 3);
+      if (pens.length) html += fold('m-pen', 'coop', '养殖', pens.length + ' 座' + (penReady ? ' · ' + penReady + ' 座能收' : ''), cardList(pens), penReady > 0);
+      if (res.length) html += fold('m-work', 'workshop', '作坊 · 货栈', res.length + ' 座', cardList(res), false);
+      if (homes.length) html += fold('m-home', 'home', '住宅', homes.length + ' 座', cardList(homes), false);
     }
     var bagN = Object.keys(d.bag || {}).filter(function (k) { return d.bag[k] > 0; }).length;
-    html += fold('m-bag', 'barn', '粮仓', (bagN ? bagN + ' 种 · ' : '') + '每天吃够 80 点', UI.bag(d), true);
+    html += fold('m-bag', 'barn', '粮仓', (bagN ? bagN + ' 种 · ' : '') + '每天吃够 80 点', UI.bag(d), false);
     html += fold('m-more', 'coin', '钱庄 · 化肥 · 转账', '存款 ' + gold(M.bank || 0), '<div class="t2-grid">'
       + '<button data-h="bank">' + ic('collect') + '<b>钱庄</b><span>存款 ' + gold(M.bank || 0) + '</span></button>'
       + '<button data-h="fertbuy">' + ic('fert') + '<b>买化肥</b><span>' + (G.fertPrice || 15) + ' 一袋 · 有 ' + ((d.bag || {}).fert || 0) + '</span></button>'

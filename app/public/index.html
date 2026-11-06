@@ -493,6 +493,60 @@
   .bk-row b{flex:0 0 auto;min-width:56px;text-align:right;font-variant-numeric:tabular-nums}
   @media (max-width:380px){.bk-bar{flex-basis:36px}}
   .ec-macro{margin-top:-6px}
+  .bd-tabs{margin:0 0 12px}
+  .bd-kpis{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin:0 0 12px}
+  @media (min-width:560px){.bd-kpis{grid-template-columns:repeat(3,1fr)}}
+  .bd-kpi{position:relative;display:flex;align-items:flex-start;gap:7px;padding:10px;border-radius:14px;background:#fffaf0;border:1px solid #efe3cb;min-width:0;overflow:hidden}
+  .bd-kpi>.ti.sm{width:24px;height:24px;flex:0 0 auto}
+  .bd-kpi span{min-width:0;flex:1}.bd-kpi em{display:block;font-style:normal;font-size:10.5px;color:#9a8a72}
+  .bd-kpi b{display:block;font-size:16px;font-weight:800;color:#3a2a1c;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .bd-kpi i{display:block;font-style:normal;font-size:10px;color:#a8977c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .bd-kpi .spk{position:absolute;right:8px;top:9px}
+  .spk{flex:0 0 auto;overflow:visible}.spk polyline{fill:none;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
+  .spk.up polyline{stroke:#c2563a}.spk.up circle{fill:#c2563a}.spk.down polyline{stroke:#3f8a68}.spk.down circle{fill:#3f8a68}
+  .bd-card{padding:12px;margin:0 0 12px;border-radius:15px;background:#fffaf0;border:1px solid #efe3cb}
+  .bd-card h4{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px;margin:0 0 8px;font-size:14px;color:#3a2a1c}
+  .bd-card h4 span{font-size:10.5px;font-weight:500;color:#9a8a72}
+  .bd-flow{display:flex;align-items:center;gap:8px;padding:5px 0;font-size:12.5px}
+  .bd-flow>span{flex:0 0 92px;color:#3a2a1c}.bd-flow>span em{display:block;font-style:normal;font-size:10px;color:#a8977c}
+  .bd-flow>i{flex:1;height:8px;border-radius:5px;background:#efe5d2;overflow:hidden}.bd-flow>i>i{display:block;height:100%;border-radius:5px}
+  .bd-flow>i.in>i{background:#7fbf8f}.bd-flow>i.out>i{background:#e39a82}.bd-flow>i.mid>i{background:#e8b45a}.bd-flow>i.gov>i{background:#8fa7c2}
+  .bd-flow>b{flex:0 0 64px;text-align:right;font-variant-numeric:tabular-nums;color:#3a2a1c}
+  .bd-net{margin:8px 0 0;font-size:12px;color:#8b7b66}.bd-net b.in{color:#3f8a68}.bd-net b.out{color:#b8432e}
+  .bd-detail{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;padding:8px 12px 12px}
+  .bd-detail>div{padding:7px 9px;border-radius:11px;background:#fff;border:1px solid #f1e7d4}
+  .bd-detail em{display:block;font-style:normal;font-size:10.5px;color:#9a8a72}.bd-detail b{font-size:14px;color:#3a2a1c;font-variant-numeric:tabular-nums}
+  .sm-item>summary .spk{margin:0 4px}
+  .bd-shop{cursor:pointer;text-decoration:none}
+  .fl-hist{height:96px}
+  .fl-col{display:flex;flex-direction:column-reverse;justify-content:flex-start;width:70%;height:calc(100% - 16px)}
+  .fl-hist>div.none .fl-col{border-bottom:2px solid #efe3cb}.fl-hist em{white-space:nowrap}
+  .fl-col i{display:block;width:100%}.fl-col i.npc{background:#e8b45a;border-radius:0 0 2px 2px}.fl-col i.ply{background:#7fa7c2;border-radius:4px 4px 0 0}
+  .fl-key i{display:inline-block;width:9px;height:9px;border-radius:2px;margin:0 3px 0 6px;vertical-align:-1px}.fl-key i.npc{background:#e8b45a}.fl-key i.ply{background:#7fa7c2}
+  .bk-item>summary>span:nth-child(2){flex:1 1 auto}
+  .bk-item>summary .bk-bar{flex:0 0 50px}
+  .bk-item>summary>b{flex:0 0 auto;min-width:52px;text-align:right;font-variant-numeric:tabular-nums;font-size:13px}
+  .bk-del{flex:0 0 auto;width:28px;height:28px;min-width:28px;min-height:28px;padding:0;box-sizing:border-box;border:0;border-radius:50%;background:#f1eee8;color:#9a8a72;font-size:16px;line-height:1;cursor:pointer}
+  .bk-del:hover{background:#fbe6df;color:#b8432e}
+  .bk-clear{margin-top:10px}
+  /* 多层卡片：<details> 默认收起，点开看下一层 */
+  .sm-list{display:flex;flex-direction:column;gap:6px}
+  .sm-item{border-radius:14px;background:#fffaf0;border:1px solid #efe3cb;overflow:hidden}
+  .sm-item>summary{display:flex;align-items:center;gap:9px;padding:10px 12px;cursor:pointer;list-style:none}
+  .sm-item>summary::-webkit-details-marker{display:none}
+  .sm-item>summary .ti.sm{width:28px;height:28px;flex:0 0 auto}
+  .sm-item>summary>span{min-width:0}.sm-item>summary>span:nth-child(2){flex:1}
+  .sm-item b{display:block;font-size:13.5px;color:#3a2a1c}.sm-item em{display:block;font-style:normal;font-size:10.5px;color:#9a8a72;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .sm-px{text-align:right;flex:0 0 auto}.sm-px b{color:#a1741c;font-variant-numeric:tabular-nums}
+  .sm-arr{flex:0 0 auto;width:8px;height:8px;border-right:2px solid #c2b392;border-bottom:2px solid #c2b392;transform:rotate(45deg);margin:0 2px 3px 4px;transition:transform .2s}
+  .sm-item[open]>summary .sm-arr{transform:rotate(-135deg);margin-bottom:-3px}
+  .sm-item[open]>summary{border-bottom:1px dashed #efe3cb}
+  .sm-shops{display:flex;flex-direction:column;padding:4px 8px 8px}
+  .sm-shop{display:flex;align-items:center;gap:6px;padding:7px 4px;border-bottom:1px dashed #f1e7d4}
+  .sm-shop:last-child{border-bottom:0}
+  .sm-shop>span:first-child{flex:1;min-width:0}
+  .sm-u{flex:0 0 auto;text-align:right}.sm-u b{font-size:13px;color:#3a2a1c;font-variant-numeric:tabular-nums}
+  .sm-shop .t2-btn{width:auto;height:auto;margin:0;padding:6px 10px;font-size:12px;flex:0 0 auto}
   .plan-now{margin:8px 0 0}.plan-now .ghost{font-size:12.5px;padding:10px 6px;line-height:1.35}
   .plan-now .ghost .ti.sm{width:20px;height:20px;vertical-align:-5px}
   .ec-opts button.warn em{color:#b8432e}
@@ -1218,6 +1272,7 @@
   .t2-tabs button{display:flex;align-items:center;justify-content:center;gap:5px}
   .t2-tabs button .ti.sm{width:18px;height:18px;opacity:.75}
   .t2-tabs button.on .ti.sm{opacity:1}
+  @media (max-width:420px){ .t2-tabs button:not(.on) .ti.sm{display:none} .t2-tabs button{gap:3px} }
   .t2-hero{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:16px;background:linear-gradient(135deg,#fbf1dc,#f5e4c2);border:1px solid #ead7ae;margin:0 0 12px}
   .t2-hero .ti.lg{width:42px;height:42px;filter:drop-shadow(0 2px 2px rgba(90,60,30,.15))}
   .t2-hero-t{flex:1;min-width:0}
@@ -2597,9 +2652,12 @@
   function townMe() { return state && state.me ? state.me.id : ''; }
   function townW() { return (townData && townData.cfg && townData.cfg.w) || 15; }
 
+  // 取一格的地块信息：同一块地的非锚格只带了简要信息，这里统一给锚格那份完整的
   function plotAt(x, y) {
     if (!townData || !townData.plots) return null;
-    return townData.plots[y * townW() + x] || null;
+    var c = townData.plots[y * townW() + x] || null;
+    if (c && c.anchor === false && c.ax != null) return townData.plots[c.ay * townW() + c.ax] || c;
+    return c;
   }
 
   function userById(id) {
