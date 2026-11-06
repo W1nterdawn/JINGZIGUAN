@@ -27,7 +27,10 @@ const SCEN = {
   farm6: { farm: 6, shops: ['grocery', 'diner'] },
   full: { farm: 3, ranch: ['egg', 'fish'], shops: ['grocery', 'diner', 'inn'] },
   full2: { farm: 3, ranch: ['egg', 'pork', 'fish'], shops: ['grocery', 'grocery', 'diner', 'cafe', 'inn'] },
-  crowd: { farm: 2, shops: ['grocery', 'grocery', 'grocery', 'grocery', 'grocery', 'grocery'] }
+  crowd: { farm: 2, shops: ['grocery', 'grocery', 'grocery', 'grocery', 'grocery', 'grocery'] },
+  // 线上的规模：大农户每人 150 格，铺子十几家，住宅 28 格
+  real: { farm: 4, cells: 150, ranch: ['egg', 'pork'], shops: ['grocery', 'grocery', 'grocery', 'grocery', 'diner', 'diner', 'cafe', 'cafe', 'flower', 'depot', 'depot', 'inn'], homes: 28 },
+  realfarm: { farm: 8, cells: 150, shops: [], homes: 28 }
 }[scenario];
 if (!SCEN) { console.error('没有这个场景：' + scenario); process.exit(1); }
 
@@ -59,7 +62,7 @@ for (let i = 0; i < SCEN.farm; i++) {
   // 每人 4 块田，凑 30 格左右
   const free = anchors().filter((p) => W.terrainAt(p.x, p.y) === 'field').sort((a, b) => W.parcelCells(db.world, W.index(b.x, b.y)).length - W.parcelCells(db.world, W.index(a.x, a.y)).length);
   let cells = 0;
-  for (const p of free) { if (cells >= 30) break; if (p.owner) continue; own(p, u.id); u.fields.push(p); cells += p.size; }
+  for (const p of free) { if (cells >= (SCEN.cells || 30)) break; if (p.owner) continue; own(p, u.id); u.fields.push(p); cells += p.size; }
 }
 (SCEN.ranch || []).forEach((what, i) => {
   const u = { id: 'r' + i, name: '养殖' + i, gold: 5000, bag: {}, kind: 'ranch', what: what, pens: [], earned: 0 };
@@ -80,6 +83,12 @@ SCEN.shops.forEach((use, i) => {
   u.capital += ((BUILD[p.bld] || 600) + (FIT[use] || 0)) * p.size;
   u.shopsOwned.push(p);
 });
+// 住宅：决定小镇住得下多少人（给第一个农户）
+if (SCEN.homes) {
+  const owner = bots[0];
+  let hc = 0;
+  for (const p of anchors().filter((q) => W.terrainAt(q.x, q.y) === 'lot')) { if (hc >= SCEN.homes) break; if (p.owner) continue; own(p, owner.id); p.kind = 'shop'; p.shopType = 'home'; p.bld = 'house'; hc += p.size; }
+}
 const POOL_OF = {}; Object.keys(Econ.POOLS).forEach((k) => { POOL_OF[Econ.POOLS[k].use] = Econ.POOLS[k]; });
 
 // ---------- 每一步 ----------
@@ -228,14 +237,14 @@ for (let step = 0; step < DAYS * DAY / STEP; step++) {
     bots.forEach((u) => { const w = u.kind === 'farm' ? 30 * Math.ceil(u.fields.length / 8) : u.kind === 'ranch' ? 30 : 50; u.gold -= w; u.spent = (u.spent || 0) + w; });
     const e = Econ.state(), P = (k) => Math.round(Econ.price(k));
     const g = bots.reduce((a, u) => a + u.gold, 0);
-    daily.push({ day: daily.length + 1, N: e.N, T: e.T, sat: Math.round((e.sat.all || 0) * 100), basic: Math.round((e.sat.basic || 0) * 100),
+    daily.push({ land: Econ.board().land, cap: Econ.popCap(), day: daily.length + 1, N: e.N, T: e.T, sat: Math.round((e.sat.all || 0) * 100), basic: Math.round((e.sat.basic || 0) * 100),
       radish: P('radish'), tomato: P('tomato'), corn: P('corn'), melon: P('melon'), juice: P('juice'), pork: P('pork'), gold: g });
   }
 }
 if (process.env.DBG) { const st = Econ.state(); ["melon","juice","radish","corn","tomato"].forEach((k) => { const s = st.stat.items[k] || {}; let shelf = 0; db.world.plots.forEach((p) => { if (p.kind === "shop") shelf += (p.shelf || {})[k] || 0; }); const bag = bots.reduce((a, u) => a + (u.bag[k] || 0), 0); console.log(k, "want", Math.round(s.want), "sold", Math.round(s.sold), "short", Math.round(s.short), "station", Math.round(s.station), "shelf", shelf, "bags", bag, "P", Math.round(Econ.price(k)), "dayWant", Math.round((st.stat.dayWant || {})[k] || 0)); }); }
 console.log('场景 ' + scenario + '：' + SCEN.farm + ' 个种地的，铺子 ' + (SCEN.shops.join('、') || '无') + '，' + DAYS + ' 天\n');
-console.log('天  人口  游客 满足% 基本% 萝卜 番茄 玉米 西瓜 西瓜汁 猪肉  全体金币');
-daily.forEach((d) => { if (d.day <= 3 || d.day % 5 === 0) console.log([d.day, d.N, d.T, d.sat, d.basic, d.radish, d.tomato, d.corn, d.melon, d.juice, d.pork, d.gold].map((x) => String(x).padStart(5)).join(' ')); });
+console.log('天  人口  上限  游客 满足% 基本% 地价× 萝卜 番茄 玉米 西瓜 西瓜汁 猪肉  全体金币');
+daily.forEach((d) => { if (d.day <= 3 || d.day % 5 === 0) console.log([d.day, d.N, d.cap, d.T, d.sat, d.basic, d.land, d.radish, d.tomato, d.corn, d.melon, d.juice, d.pork, d.gold].map((x) => String(x).padStart(5)).join(' ')); });
 // 期末存货（农户仓库、铺子货架）按行情价算进身家
 bots.forEach((u) => {
   let v = 0;

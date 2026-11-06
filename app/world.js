@@ -407,12 +407,16 @@ function discountOf(n) {
   Object.keys(PARCEL_DISCOUNT).forEach(function (k) { if (+k <= n) d = PARCEL_DISCOUNT[k]; });
   return Math.max(0.7, d);
 }
+// 地价指数：小镇人口越多地越值钱（市场引擎每天换天时更新）。只影响买卖、估值，不影响地段好坏
+let LAND_INDEX = 1;
+function setLandIndex(k) { LAND_INDEX = Math.max(0.5, Math.min(5, Number(k) || 1)); }
+function landIndex() { return LAND_INDEX; }
 function parcelPrice(world, a) {
   const cells = parcelCells(world, a);
   let sum = 0;
   cells.forEach(function (i) { sum += priceAt(i % W, Math.floor(i / W)); });
   const boost = clusterBoost(world, a % W, Math.floor(a / W));
-  return Math.round(sum * discountOf(cells.length) * boost / 10) * 10;
+  return Math.round(sum * discountOf(cells.length) * boost * LAND_INDEX / 10) * 10;
 }
 // 商圈：附近（150 米内）每多一家铺子，地价涨 8%，最多涨 50%（按铺子算，不按格算）
 function clusterBoost(world, x, y) {
@@ -744,7 +748,7 @@ function viewOf(db, p, now, CROPS, SHOPS, t, box) {
   if (!p.owner) {
     const v = { x: p.x, y: p.y, terrain: t, owner: null, kind: null };
     if (canBuy(p.x, p.y)) {
-      v.price = box ? parcelPrice(db.world, index(p.x, p.y)) : priceAt(p.x, p.y);
+      v.price = box ? parcelPrice(db.world, index(p.x, p.y)) : Math.round(priceAt(p.x, p.y) * LAND_INDEX / 10) * 10;
       v.front = frontOf(p.x, p.y);
       v.shopRate = shopRate(p.x, p.y);
     } else if (t === 'road' || t === 'bridge') {
@@ -791,6 +795,6 @@ function viewOf(db, p, now, CROPS, SHOPS, t, box) {
 module.exports = {
   W, H, GEO, MAP, ROADS, MAP_VERSION, PLACES, MAX_PLOTS, clusterBoost, HUNGER_MAX, HUNGER_MEAL, HUNGER_DAY, NEWBIE_DAYS, HUNGER_EAT_COST, HUNGER_NEED,
   riverRow, terrainAt, priceAt, canBuy, canBuild, shopRate, shopDaily,
-  PARCEL_DISCOUNT, buildParcels, parcelCells, anchorIndex, anchorAt, parcelBox, parcelPrice, setParcelOwner, clearParcel, frontOf, roadName, landmarkAt, landmarkList, clearPlot, blankPlots, index, plotAt, plotsOf, findFreeSpot,
+  setLandIndex, landIndex, PARCEL_DISCOUNT, buildParcels, parcelCells, anchorIndex, anchorAt, parcelBox, parcelPrice, setParcelOwner, clearParcel, frontOf, roadName, landmarkAt, landmarkList, clearPlot, blankPlots, index, plotAt, plotsOf, findFreeSpot,
   grantStarterPlot, initWorld, settleHunger, plotView
 };

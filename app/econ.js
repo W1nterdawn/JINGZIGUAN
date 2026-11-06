@@ -40,21 +40,23 @@ const ITEMS = {
 };
 // 消费池：居民、游客每人每天花多少；item 权重；哪种店接这个池；mult 店里做成成品的加价（饭馆把菜做成菜）
 const POOLS = {
-  grocery: { name: '买菜', use: 'grocery', res: 11, tour: 3, mult: 1,
+  grocery: { name: '买菜', use: 'grocery', res: 16.5, tour: 4.5, mult: 1,
     w: { radish: 14, tomato: 12, corn: 7, egg: 14, pork: 12, fish: 8, berry: 6, melon: 8, chrys: 3, pickle: 6, ketchup: 4, jam: 2, juice: 2, lafish: 2, lapork: 2 } },
-  diner: { name: '吃饭', use: 'diner', res: 3, tour: 13, mult: 1.35,
+  diner: { name: '吃饭', use: 'diner', res: 4.5, tour: 19.5, mult: 1.35,
     w: { radish: 10, tomato: 14, corn: 6, egg: 14, pork: 22, fish: 18, pickle: 8, ketchup: 8, lafish: 6, lapork: 6 } },
-  cafe: { name: '喝茶咖啡', use: 'cafe', res: 1.1, tour: 11, mult: 1.4, w: { juice: 40, jam: 25, berry: 20, melon: 15 } },
-  flower: { name: '买花', use: 'flower', res: 0.7, tour: 4, mult: 1.2, w: { chrys: 70, berry: 30 } },
-  lodging: { name: '住宿', use: 'inn', res: 0, tour: 16, mult: 1, rooms: true },
-  trade: { name: '外地客商', use: 'depot', base: 1000, perRes: 1.6, mult: 1,
+  cafe: { name: '喝茶咖啡', use: 'cafe', res: 1.65, tour: 16.5, mult: 1.4, w: { juice: 40, jam: 25, berry: 20, melon: 15 } },
+  flower: { name: '买花', use: 'flower', res: 1.05, tour: 6, mult: 1.2, w: { chrys: 70, berry: 30 } },
+  lodging: { name: '住宿', use: 'inn', res: 0, tour: 24, mult: 1, rooms: true },
+  trade: { name: '外地客商', use: 'depot', base: 1500, perRes: 2.4, mult: 1,
     w: { pickle: 10, ketchup: 10, jam: 10, juice: 8, lafish: 14, lapork: 14, melon: 8, pork: 8, egg: 6, fish: 6, corn: 6, radish: 4, tomato: 6, berry: 6, chrys: 6 } }
 };
 // 一天里客人什么时候多：早市、午饭、晚饭最热闹，半夜几乎没人（北京时间）
 const HOURLY = [0.15, 0.1, 0.1, 0.1, 0.15, 0.4, 0.9, 1.2, 1.1, 1.0, 1.1, 1.6, 1.7, 1.2, 0.9, 0.9, 1.1, 1.6, 1.9, 1.8, 1.4, 1.0, 0.6, 0.3];
 const HSUM = HOURLY.reduce((a, b) => a + b, 0);
 const ECON = {
-  N0: 600, Nmin: 300, Nmax: 5000, growth: 0.01,  // 人口每天最多 ±1%
+  N0: 600, Nmin: 300, Nmax: 20000,
+  growth: 0.03, shrink: 0.01,                    // 吃得饱、买得到每天最多 +3%，缺东西每天最多 −1%
+  capBase: 1000, capPerHome: 50,                 // 人口上限：1000 + 每个住处单位 50 人（瓦房每格 1、四合院每格 1.5）
   T0: 40,                                        // 起步游客/天
   priceMin: 0.6, priceMax: 2.2, dayMove: 0.12,   // 行情价（批发价）范围、每天最多涨跌
   // 收购站 = 外销：按行情价六成起收，不设上限；最近外销得越多价越低（外地市场也会饱和），量每天减半，几天不卖价就回来
@@ -116,6 +118,7 @@ module.exports = function (D) {
     e.sat = e.sat || { basic: 1, all: 1 };
     e.hist = e.hist || [];                    // 最近 14 天：人口、游客、成交额
     if (!e.last) e.last = Date.now();
+    if (W.setLandIndex) W.setLandIndex(e.land || landIdx(e));
     return e;
   }
   function price(k) { return state().P[k] || (ITEMS[k] || {}).P0 || 0; }
@@ -184,7 +187,7 @@ module.exports = function (D) {
 
   /* ---------------- 货架：按份零卖 ---------------- */
   // 这家店还能卖几份 k
-  function servLeft(p, k) { return (p.shelf[k] || 0) * ITEMS[k].serv + ((p.open || {})[k] || 0); }
+  function servLeft(p, k) { return ((p.shelf || {})[k] || 0) * ITEMS[k].serv + ((p.open || {})[k] || 0); }
   // 卖 n 份：先卖开封的，不够再拆一件
   function takeServ(p, k, n) {
     p.open = p.open || {};
@@ -364,6 +367,14 @@ module.exports = function (D) {
   }
 
   /* ---------------- 过日子：人口、游客、收购站预算、昨日行情 ---------------- */
+  // 地价指数：人口翻倍地价约涨 1.6 倍（(人口/600)^0.7），在 0.8–4 倍之间
+  function landIdx(e) { return Math.round(Math.max(0.8, Math.min(4, Math.pow(e.N / ECON.N0, 0.7))) * 1000) / 1000; }
+  // 小镇住得下多少人：大家盖的民房、院落越多越多
+  function popCap() {
+    let homes = 0;
+    shops().forEach((p) => { const u = B().useOf(p); if (u && u.res) homes += (p.size || 1) * (u.lodge || 1); });
+    return Math.round(Math.min(ECON.Nmax, ECON.capBase + homes * ECON.capPerHome));
+  }
   function rollDay(e, t) {
     const dk = dayKey(t);
     if (e.stat.d === dk) return;
@@ -382,9 +393,14 @@ module.exports = function (D) {
       });
       const lw = old.lodgeWant || 0, ls = old.lodgeSold || 0;
       e.sat = { basic: bw ? bs / bw : 0, all: aw + lw ? (as + ls) / (aw + lw) : 0 };
-      // 人口：基本需求满足 70% 以上才会涨，低于 40% 就流失
-      const g = Math.max(-ECON.growth, Math.min(ECON.growth, ECON.growth * (e.sat.basic - 0.55) / 0.3));
-      e.N = Math.round(Math.max(ECON.Nmin, Math.min(ECON.Nmax, e.N * (1 + g))));
+      // 人口：基本需求（菜、蛋肉鱼）满足得越好涨得越快，最多每天 +3%；缺吃的就流失；住处不够就涨不上去，超了慢慢往下走
+      let g = Math.max(-ECON.shrink, Math.min(ECON.growth, ECON.growth * (e.sat.basic - 0.6) / 0.35));
+      const cap = popCap();
+      if (e.N >= cap) g = Math.min(g, e.N > cap ? -ECON.shrink : 0);
+      const N1 = e.N * (1 + g);
+      e.N = Math.round(Math.max(ECON.Nmin, Math.min(ECON.Nmax, g > 0 ? Math.min(cap, N1) : N1)));
+      e.growth = Math.round(g * 1000) / 10;
+      e.land = landIdx(e);
       // 游客：跟玩得好不好（全部满足度）、民宿多不多有关
       const inns = shops().filter((p) => p.shopType === 'inn').reduce((a, p) => a + (p.size || 1), 0);
       e.T = Math.round(Math.max(20, Math.min(e.N, (ECON.T0 + inns * 4) * (0.5 + e.sat.all))));
@@ -602,8 +618,8 @@ module.exports = function (D) {
         imp: it.noRetail ? (k === 'fert' ? 9 : null) : importPrice(k), retail: !it.noRetail, fresh: !!it.fresh, food: it.food };
     });
     const ev = e.event && !e.event.none && e.event.pick >= 0 && e.event.d === dayKey(now0()) ? { text: e.event.text, type: e.event.cands[e.event.pick].type, k: e.event.cands[e.event.pick].k || null, name: EVENTS[e.event.cands[e.event.pick].type].name } : null;
-    return { taste: e.taste || {}, heat: e.heat || {}, event: ev, N: e.N, T: e.T, sat: { basic: Math.round((e.sat.basic || 0) * 100), all: Math.round((e.sat.all || 0) * 100) }, items: items, hist: e.hist.slice(0, 7) };
+    return { land: e.land || landIdx(e), cap: popCap(), growth: e.growth || 0, taste: e.taste || {}, heat: e.heat || {}, event: ev, N: e.N, T: e.T, sat: { basic: Math.round((e.sat.basic || 0) * 100), all: Math.round((e.sat.all || 0) * 100) }, items: items, hist: e.hist.slice(0, 7) };
   }
 
-  return { stockDays, glut, stationQuote, expVol, expDepth, locInfo, districtOf, EVENTS, eventAsk, chooseEvent, eventTick, ITEMS, POOLS, ECON, HOURLY, state, price, run, stationSell, stationPrice, importPrice, estimate, board, servLeft, takeServ, shops, attract };
+  return { popCap, stockDays, glut, stationQuote, expVol, expDepth, locInfo, districtOf, EVENTS, eventAsk, chooseEvent, eventTick, ITEMS, POOLS, ECON, HOURLY, state, price, run, stationSell, stationPrice, importPrice, estimate, board, servLeft, takeServ, shops, attract };
 };
