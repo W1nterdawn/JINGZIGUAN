@@ -30,7 +30,7 @@ const TAKEOVER = { mult: 1.5, notice: 24 * HOUR, fee: 0.05, defend: 0.2, protect
 const BANK_RATE = 0.001;               // 日息 0.1%
 const CHAMBER = { minShops: 3, fee: 5000, boost: 0.05 };
 const REPORT_DEPOSIT = 50;
-const POPPY = { seedChance: 0.03, fineMin: 500, fineRate: 0.3, hours: 12, reward: 0.2 };
+const POPPY = { seedChance: 0.03, fineMin: 500, fineRate: 0.3, hours: 4, reward: 0.2, seal: 24 * HOUR };
 const STAFF_EVERY = Number(process.env.HIRE_EVERY) || 60000;   // 伙计每分钟巡一遍
 const LEDGER_MAX = 300, NOTICE_MAX = 60;
 
@@ -109,16 +109,8 @@ module.exports = function (D) {
 
   /* ---------------- 拘留 ---------------- */
   function detained(u, now) { return !!(u && u.detainedUntil && u.detainedUntil > (now || Date.now())); }
-  function release(u, now) {
-    if (!u.detainedAt) { delete u.detainedUntil; return; }
-    const dur = Math.max(0, Math.min(now, u.detainedUntil || now) - u.detainedAt);
-    // 关了多久，庄稼就晚熟多久、铺子就晚进账多久
-    W.plotsOf(db().world, u.id).forEach((p) => {
-      if (p.crop && p.readyAt) p.readyAt += dur;
-      if (p.kind === 'shop' && p.lastSettle) p.lastSettle += dur;
-      if (p.stockUntil) { p.stockUntil += dur; if (p.stockFrom) p.stockFrom += dur; }
-      (p.work || []).forEach((j) => { j.readyAt += dur; });
-    });
+  // 拘留只管人：本人不能生产买卖；庄稼照长、铺子照开、伙计照干。只有出事的那块地另外查封
+  function release(u) {
     delete u.detainedUntil; delete u.detainedAt; delete u.detainReason;
   }
   function detain(u, hours, reason, by) {
@@ -235,7 +227,7 @@ module.exports = function (D) {
   function tick(now) {
     let changed = false;
     users().forEach((u) => {
-      if (u.detainedUntil && u.detainedUntil <= now) { release(u, now); changed = true; }
+      if (u.detainedUntil && u.detainedUntil <= now) { release(u); changed = true; }
     });
     db().takeovers.forEach((t) => {
       if (t.state !== 'open' || t.endsAt > now) return;
@@ -533,6 +525,8 @@ module.exports = function (D) {
       if (!t) return;
       const spot = db().world.plots[W.index(r.x, r.y)];
       if (spot && spot.owner === t.id && spot.crop === 'poppy') { spot.crop = null; spot.plantedAt = 0; spot.readyAt = 0; }
+      // 出事的那块地查封 24 小时：不能种、不能收、铺子停业
+      if (spot && spot.owner === t.id) spot.sealedUntil = Date.now() + POPPY.seal;
       t.bag = t.bag || {};
       delete t.bag.poppy; delete t.bag.poppy_seed;
       const f = fine(t, Math.max(POPPY.fineMin, ((t.gold || 0) + (t.bank || 0)) * POPPY.fineRate), '种植罂粟', by);
@@ -570,6 +564,7 @@ module.exports = function (D) {
     if (p === '/api/g2/estate' && method === 'POST') return body((b) => {
       const spot = anchorOf(b.x, b.y);
       if (!spot || spot.owner !== me.id) return bad('这块地不是你的');
+      if (spot.sealedUntil > Date.now()) return bad('这块地被查封了');
       const price = Math.floor(Number(b.price) || 0);
       if (price < 1 || price > 9999999) return bad('价格不对');
       const k = aIdx(spot);
@@ -667,6 +662,7 @@ module.exports = function (D) {
     if (p === '/api/g2/fert/use' && method === 'POST') return body((b) => {
       const spot = anchorOf(b.x, b.y);
       if (!spot || spot.owner !== me.id) return bad('这块地不是你的');
+      if (spot.sealedUntil > Date.now()) return bad('这块地被查封了');
       if (!spot.crop || !spot.readyAt) return bad('地里没长东西');
       if (spot.readyAt <= now) return bad('已经熟了');
       if (spot.fert) return bad('这茬已经施过肥');
@@ -682,6 +678,7 @@ module.exports = function (D) {
     if (p === '/api/g2/uproot' && method === 'POST') return body((b) => {
       const spot = anchorOf(b.x, b.y);
       if (!spot || spot.owner !== me.id) return bad('这块地不是你的');
+      if (spot.sealedUntil > Date.now()) return bad('这块地被查封了');
       if (!spot.crop) return bad('地里没东西');
       const nm = itemName(spot.crop);
       spot.crop = null; spot.plantedAt = 0; spot.readyAt = 0; delete spot.fert;
@@ -692,6 +689,7 @@ module.exports = function (D) {
     if (p === '/api/g2/workshop/start' && method === 'POST') return body((b) => {
       const spot = anchorOf(b.x, b.y);
       if (!spot || spot.owner !== me.id) return bad('这块地不是你的');
+      if (spot.sealedUntil > Date.now()) return bad('这块地被查封了');
       if (spot.shopType !== 'workshop') return bad('这里不是作坊');
       const r = RECIPES[String(b.recipe || '')];
       if (!r) return bad('没有这种做法');
@@ -707,6 +705,7 @@ module.exports = function (D) {
     if (p === '/api/g2/workshop/collect' && method === 'POST') return body((b) => {
       const spot = anchorOf(b.x, b.y);
       if (!spot || spot.owner !== me.id) return bad('这块地不是你的');
+      if (spot.sealedUntil > Date.now()) return bad('这块地被查封了');
       const done = (spot.work || []).filter((j) => j.readyAt <= now);
       if (!done.length) return bad('还没做好');
       me.bag = me.bag || {};

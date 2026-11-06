@@ -45,7 +45,16 @@ export class Town extends DurableObject {
       globalThis.clearTimeout = function (t) { return clr.clearTimeout(t && t.id != null ? t.id : t); };
       require('../app/server.js');
       http.__started();
+      // 后台时钟：保证一直有一个 5 分钟后的唤醒
+      if (!(await ctx.storage.getAlarm())) await ctx.storage.setAlarm(Date.now() + 5 * 60000);
     });
+  }
+
+  // 定时唤醒：没人上线也结算（伙计、合同、收购、铺子），然后约好下一次
+  async alarm() {
+    await this.ready;
+    try { if (globalThis.__salonTick) globalThis.__salonTick(); } catch (e) { console.log('[tick] ' + e.message); }
+    await this.ctx.storage.setAlarm(Date.now() + 5 * 60000);
   }
 
   // 每日备份到 R2：data/日期.json 一份，图片只传还没备份过的；数据留 30 天

@@ -116,6 +116,8 @@ module.exports = function (D) {
       if (!p.bld) { p.bld = LEGACY_BLD[p.shopType] || 'store'; p.lastSettle = Date.now(); }
       if (!p.shelf || typeof p.shelf !== 'object') p.shelf = {};
       if (!p.price2) p.price2 = 2;
+      // 旧版货架有小数：取整，零头记进 carry
+      Object.keys(p.shelf).forEach((k) => { const n = Math.floor(p.shelf[k] + 1e-9); if (n > 0) p.shelf[k] = n; else delete p.shelf[k]; });
       delete p.stockUntil; delete p.stockFrom;
     });
     (d.users || []).forEach((u) => {
@@ -229,16 +231,21 @@ module.exports = function (D) {
     if (!u) return;
     if (u.res) { p.lastSettle = now; return; }
     const owner = userOf(p.owner);
-    if (owner && G().detained(owner, now)) return;     // 拘留期间停业，放出来时整体顺延
+    // 被查封的铺子停业（只封出事的那一块，店主被拘留时别的铺子照常营业）
+    if (p.sealedUntil && p.sealedUntil > now) { p.lastSettle = now; return; }
     const base = p.lastSettle || p.builtAt || now;
     const dt = now - base;
     if (dt < 30000) return;
     const days = dt / DAY;
     p.shelf = p.shelf || {};
-    // 生鲜损耗
+    // 生鲜损耗：按整件算，不满一件的记在账上，凑满一件再扣
+    p.rot = p.rot || {};
     Object.keys(p.shelf).forEach((k) => {
-      if (isFresh(k)) p.shelf[k] *= Math.pow(1 - BIZ.spoil, days);
-      if (p.shelf[k] < 0.01) delete p.shelf[k];
+      if (!isFresh(k)) return;
+      const loss = p.shelf[k] * BIZ.spoil * days + (p.rot[k] || 0);
+      const n = Math.min(p.shelf[k], Math.floor(loss));
+      p.shelf[k] -= n; p.rot[k] = loss - n;
+      if (p.shelf[k] <= 0) { delete p.shelf[k]; delete p.rot[k]; }
     });
     let rev = 0, sold = 0;
     const dm = demandOf(p);
@@ -247,15 +254,14 @@ module.exports = function (D) {
       if (u.tourist) {
         // 民宿：客房不要货，早餐吃掉一点生鲜（没有早餐少收两成）
         const meal = want * 0.15, tv = shelfValue(p);
-        const used = Math.min(meal, tv);
-        takeValue(p, used);
+        const used = takeValue(p, Math.min(meal, tv));
         rev = want * dm.m * (0.8 + 0.2 * (meal ? used / meal : 1));
         sold = want;
       } else {
-        const tv = shelfValue(p);
-        sold = Math.min(want, tv);
-        takeValue(p, sold);
-        rev = sold * (u.mult || 1) * dm.m + (want - sold) * BIZ.idle * dm.m;
+        sold = takeValue(p, want);
+        // 货卖完了只剩零碎收入，而且不会超过开支的一半：空店只会慢慢亏
+        const idle = Math.min((want - sold) * BIZ.idle * dm.m, upkeepOf(p) * days * 0.5);
+        rev = sold * (u.mult || 1) * dm.m + idle;
       }
     }
     const up = upkeepOf(p) * days;
@@ -271,12 +277,22 @@ module.exports = function (D) {
     p.today.rev += rev; p.today.sold += sold;
     p.lastSettle = now;
   }
-  // 按货值从货架上拿走（各样货按比例减少）
+  // 按货值卖货，只卖整件：便宜的先卖完；不够一件的货值记在账上（p.carry），下次凑满一件再卖。
+  // 返回真正卖掉的货值
   function takeValue(p, v) {
-    const tv = shelfValue(p);
-    if (!tv || v <= 0) return;
-    const f = Math.min(1, v / tv);
-    Object.keys(p.shelf).forEach((k) => { p.shelf[k] *= (1 - f); if (p.shelf[k] < 0.01) delete p.shelf[k]; });
+    if (v <= 0 || !p.shelf) return 0;
+    let budget = v + (p.carry || 0), sold = 0;
+    const keys = Object.keys(p.shelf).filter((k) => p.shelf[k] > 0 && ref(k) > 0).sort((a, b) => ref(a) - ref(b));
+    keys.forEach((k) => {
+      const n = Math.min(p.shelf[k], Math.floor(budget / ref(k)));
+      if (n <= 0) return;
+      p.shelf[k] -= n; budget -= n * ref(k); sold += n * ref(k);
+      if (!p.shelf[k]) delete p.shelf[k];
+    });
+    // 货架还有货：没花完的留到下次；货架空了就清零（客人走了）
+    const left = Object.keys(p.shelf).filter((k) => p.shelf[k] > 0);
+    p.carry = left.length ? Math.min(budget, Math.max.apply(null, left.map(ref))) : 0;
+    return sold;
   }
 
   /* ---------------- 收账：交税、按股分给合伙人 ---------------- */
@@ -355,7 +371,7 @@ module.exports = function (D) {
     db().users.forEach((u) => {
       if (!u.staff || !u.staff.length) return;
       if (payWages(u, now)) any = true;
-      if (G().detained(u, now) || !u.staff.length) return;
+      if (!u.staff.length) return;   // 店主被拘留时伙计照常干活
       const pr = u.staffPrefs || {};
       const farms = u.staff.filter((s) => s.role === 'farm').length * STAFF.farm.cap;
       const shops = u.staff.filter((s) => s.role === 'shop').length * STAFF.shop.cap;
@@ -363,7 +379,7 @@ module.exports = function (D) {
       const log = { at: now, harvest: 0, plant: 0, fert: 0, stock: 0, coins: 0 };
       if (farms) {
         // 先管熟了的，再管在长的
-        const fl = mine.filter((q) => q.kind !== 'shop').sort((a, b) => (a.readyAt || 9e15) - (b.readyAt || 9e15)).slice(0, farms);
+        const fl = mine.filter((q) => q.kind !== 'shop' && !(q.sealedUntil > now)).sort((a, b) => (a.readyAt || 9e15) - (b.readyAt || 9e15)).slice(0, farms);
         fl.forEach((q) => {
           if (q.crop && D.CROPS[q.crop] && q.readyAt && q.readyAt <= now && q.crop !== 'poppy') {
             const crop = q.crop;
@@ -378,7 +394,7 @@ module.exports = function (D) {
         });
       }
       if (shops) {
-        mine.filter((q) => q.kind === 'shop' && !isRes(q)).slice(0, shops).forEach((q) => {
+        mine.filter((q) => q.kind === 'shop' && !isRes(q) && !(q.sealedUntil > now)).slice(0, shops).forEach((q) => {
           const us = useOf(q);
           if (pr.restock !== false && us.sells) {
             // 值钱的先上架；口粮留几份
@@ -450,7 +466,7 @@ module.exports = function (D) {
       c.miss = (c.miss || 0) + 1;
     }
     c.left -= 1;
-    c.nextAt = now + DAY;
+    c.nextAt = (c.nextAt || now) + DAY;
     if (c.left <= 0) endContract(c, '到期');
     else if ((c.miss || 0) >= CONTRACT.missLimit) endContract(c, '连续 ' + CONTRACT.missLimit + ' 天没交货');
   }
@@ -465,7 +481,9 @@ module.exports = function (D) {
   function tickContracts(now) {
     let any = false;
     db().contracts.forEach((c) => {
-      if (c.state === 'active' && c.nextAt <= now) { deliver(c, now); any = true; }
+      // 没人上线的那几天也要逐天交货，不跳过
+      let guard = 0;
+      while (c.state === 'active' && c.nextAt <= now && guard++ < 30) { deliver(c, c.nextAt); any = true; }
     });
     // 只留最近 40 条结束的
     const cs = db().contracts;
@@ -560,9 +578,15 @@ module.exports = function (D) {
     if (!p.startsWith('/api/biz/')) return false;
     const J = D.json, now = Date.now();
     const ok = (msg, extra) => J(res, 200, Object.assign({ ok: true, msg: msg, town: D.worldPayload(me), state: D.statePayload(me) }, extra || {}));
-    const bad = (msg, code) => J(res, code || 400, { error: msg });
+    const bad = (msg, code) => J(res, code || 400, { error: sealedHit ? '这块地被查封了，解封前不能经营' : msg });
     const body = (fn) => D.withBody(req, res, (b) => { try { fn(b || {}); } catch (e) { console.error(e); bad('出错了，再试一次', 500); } });
-    const mine = (b) => { const s = W.anchorAt(db().world, Math.floor(Number(b.x)), Math.floor(Number(b.y))); return s && s.owner === me.id ? s : null; };
+    let sealedHit = false;
+    const mine = (b) => {
+      const s = W.anchorAt(db().world, Math.floor(Number(b.x)), Math.floor(Number(b.y)));
+      if (!s || s.owner !== me.id) return null;
+      if (s.sealedUntil > now) { sealedHit = true; return null; }
+      return s;
+    };
     const save = () => { invalidate(); D.save(); };
     let m;
 

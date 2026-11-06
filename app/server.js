@@ -461,6 +461,22 @@ try {
   db = blankDb();
 }
 // Cloudflare 上导入数据后热加载（Node 上用不到）：重新读 data.json，返回人数
+// 后台时钟：没人上线也照常结算（伙计干活、合同交货、收购到期、拘留到期、铺子卖货）。
+// Cloudflare 上由 Durable Object 的定时唤醒每 5 分钟调一次；本机用 setInterval。
+globalThis.__salonTick = function () {
+  const now = Date.now();
+  const before = econSig();
+  let changed = G2.tick(now);
+  (db.world.plots || []).forEach(function (p, i) {
+    if (!p || !p.owner || p.kind !== 'shop') return;
+    if (db.world.part && db.world.part[i] >= 0 && db.world.part[i] !== i) return;
+    settleShop(p, now);
+  });
+  if (changed || econSig() !== before) { save(); return true; }
+  return false;
+};
+if (!process.env.CF_DEPLOY && !process.argv.includes('--dry-run')) setInterval(function () { try { globalThis.__salonTick(); } catch (e) { console.error('[tick]', e); } }, Number(process.env.TICK_MS) || 300000).unref();
+
 globalThis.__salonReload = function () {
   db = migrate(JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')));
   persist();
@@ -1695,6 +1711,7 @@ function api(req, res, url) {
     return withBody(req, res, (body) => {
       const spot = world.anchorAt(db.world, Math.floor(Number(body.x)), Math.floor(Number(body.y)));
       if (!spot || spot.owner !== me.id) return json(res, 400, { error: '这块地不是你的' });
+      if (spot.sealedUntil > Date.now()) return json(res, 400, { error: '这块地被查封了，' + Math.ceil((spot.sealedUntil - Date.now()) / 3600000) + ' 小时后解封' });
       const title = clean(body.name, 8);
       if (title) spot.title = title; else delete spot.title;
       save();
@@ -1756,6 +1773,7 @@ function api(req, res, url) {
     return withBody(req, res, (body) => {
       const spot = world.anchorAt(db.world, Math.floor(Number(body.x)), Math.floor(Number(body.y)));
       if (!spot || spot.owner !== me.id) return json(res, 400, { error: '这块地不是你的' });
+      if (spot.sealedUntil > Date.now()) return json(res, 400, { error: '这块地被查封了，' + Math.ceil((spot.sealedUntil - Date.now()) / 3600000) + ' 小时后解封' });
       if (spot.kind === 'shop') return json(res, 400, { error: '这里盖了房子，种不了' });
       if (spot.crop) return json(res, 400, { error: '地里还长着东西' });
       const c = CROPS[String(body.crop || '')];
@@ -1786,6 +1804,7 @@ function api(req, res, url) {
     return withBody(req, res, (body) => {
       const spot = world.anchorAt(db.world, Math.floor(Number(body.x)), Math.floor(Number(body.y)));
       if (!spot || spot.owner !== me.id) return json(res, 400, { error: '这块地不是你的' });
+      if (spot.sealedUntil > Date.now()) return json(res, 400, { error: '这块地被查封了，' + Math.ceil((spot.sealedUntil - Date.now()) / 3600000) + ' 小时后解封' });
       if (!spot.crop || !CROPS[spot.crop]) return json(res, 400, { error: '这块地没有庄稼' });
       const c = CROPS[spot.crop];
       if (Date.now() < spot.readyAt) {
@@ -1816,6 +1835,7 @@ function api(req, res, url) {
     return withBody(req, res, (body) => {
       const spot = world.anchorAt(db.world, Math.floor(Number(body.x)), Math.floor(Number(body.y)));
       if (!spot || spot.owner !== me.id) return json(res, 400, { error: '这块地不是你的' });
+      if (spot.sealedUntil > Date.now()) return json(res, 400, { error: '这块地被查封了，' + Math.ceil((spot.sealedUntil - Date.now()) / 3600000) + ' 小时后解封' });
       if (spot.kind === 'shop') return json(res, 400, { error: '这里已经盖了房子' });
       if (spot.crop) return json(res, 400, { error: '先把地里的庄稼收了' });
       if (G2.openTakeover(spot)) return json(res, 400, { error: '正被收购，公示期间不能盖房' });
@@ -1854,6 +1874,7 @@ function api(req, res, url) {
     return withBody(req, res, (body) => {
       const spot = world.anchorAt(db.world, Math.floor(Number(body.x)), Math.floor(Number(body.y)));
       if (!spot || spot.owner !== me.id) return json(res, 400, { error: '这块地不是你的' });
+      if (spot.sealedUntil > Date.now()) return json(res, 400, { error: '这块地被查封了，' + Math.ceil((spot.sealedUntil - Date.now()) / 3600000) + ' 小时后解封' });
       if (spot.kind !== 'shop') return json(res, 400, { error: '这里没有铺子' });
       const net = Biz.collect(me, spot);
       if (!net) return json(res, 400, { error: '还没进账' });
@@ -1872,6 +1893,7 @@ function api(req, res, url) {
     return withBody(req, res, (body) => {
       const spot = world.anchorAt(db.world, Math.floor(Number(body.x)), Math.floor(Number(body.y)));
       if (!spot || spot.owner !== me.id) return json(res, 400, { error: '这块地不是你的' });
+      if (spot.sealedUntil > Date.now()) return json(res, 400, { error: '这块地被查封了，' + Math.ceil((spot.sealedUntil - Date.now()) / 3600000) + ' 小时后解封' });
       if (G2.openTakeover(spot)) return json(res, 400, { error: '正被收购，公示期间不能拆、不能退' });
       if (spot.kind === 'shop') {
         const s = SHOPS[spot.shopType] || { cost: 0, name: '房子' };
