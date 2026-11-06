@@ -378,10 +378,11 @@
     L.forEach(function (l) { if (l.amount >= 0) inSum += l.amount; else outSum -= l.amount; });
     var html = hero('hall', '镇政府金库', '只花库里有的钱，不印钱', '<b class="t2-num">' + gold(G.treasury || 0) + '</b>')
       + fold('v-tax', 'coin', '税率', '自己吃、自己用不收', '<div class="t2-chips"><i>铺子收账 ' + pct(T.shop) + '</i><i>农产品卖出 ' + pct(T.farm != null ? T.farm : 0.03) + '</i><i>集市、合同 ' + pct(T.market) + '</i><i>卖地 ' + pct(T.estate) + '</i><i>加工品卖收购站 ' + pct(T.goods) + '</i></div>', true)
-      + fold('v-ledger', 'scroll', '收支', L.length ? '近 ' + L.length + ' 笔 · 收 ' + gold(inSum) + ' · 支 ' + gold(outSum) : '', L.length ? '<div class="t2-list">' + L.map(function (l) {
-        return '<div class="t2-row"><span>' + esc(l.text) + '<em>' + hm(l.at) + '</em></span><b class="' + (l.amount >= 0 ? 'in' : 'out') + '">' + (l.amount >= 0 ? '+' : '') + gold(l.amount) + '</b></div>';
-      }).join('') + '</div>' : empty('还没有收支'), true);
+      + fold('v-ledger', 'scroll', '收支', L.length ? '近 ' + L.length + ' 笔 · 收 ' + gold(inSum) + ' · 支 ' + gold(outSum) : '', L.length ? '<div class="gv-led">' + L.map(function (l, i) {
+        return '<div class="gv-li' + (i >= 12 ? ' more' : '') + '"><span><b>' + esc(l.text) + '</b><em>' + hm(l.at) + '</em></span><i class="' + (l.amount >= 0 ? 'in' : 'out') + '">' + (l.amount >= 0 ? '+' : '') + gold(l.amount) + '</i></div>';
+      }).join('') + '</div>' + (L.length > 12 ? '<button class="t2-link" id="gvMore">再看 ' + (L.length - 12) + ' 笔</button>' : '') : empty('还没有收支'), true);
     body.innerHTML = html;
+    bind('gvMore', function () { body.querySelectorAll('.gv-li.more').forEach(function (x) { x.classList.remove('more'); }); var b = $('gvMore'); if (b) b.remove(); });
   }
   function pct(x) { return Math.round((x || 0) * 100) + '%'; }
   function govBank(body, G, d) {
@@ -409,11 +410,11 @@
           + (mine.lead ? '<button class="t2-btn" data-cdef="' + t.id + '"' + ((mine.fund || 0) < t.cost ? ' disabled' : '') + '>公款守 ' + gold(t.cost) + '</button>' : '<b>守地 ' + gold(t.cost) + '</b>') + '</div>';
       }).join('') + '</div>', true);
       var ids = mine.memberIds || [];
-      html += fold('c-mem', 'user', '会员', mine.size + ' 人', '<div class="t2-list">' + mine.members.map(function (n, i) {
+      html += fold('c-mem', 'user', '会员', mine.size + ' 人', mine.lead ? '<div class="t2-list">' + mine.members.map(function (n, i) {
         var id = ids[i], isLead = n === mine.leader;
         return '<div class="t2-row"><span>' + esc(n) + (isLead ? '<em>会长</em>' : '') + '</span>'
-          + (mine.lead && !isLead && id ? '<button class="t2-btn ghost" data-cpay="' + id + '">发公款</button><button class="t2-btn ghost" data-ckick="' + id + '">请出</button>' : '') + '</div>';
-      }).join('') + '</div>', true);
+          + (!isLead && id ? '<button class="t2-btn ghost" data-cpay="' + id + '">发公款</button><button class="t2-btn ghost" data-ckick="' + id + '">请出</button>' : '') + '</div>';
+      }).join('') + '</div>' : '<div class="t2-chips">' + mine.members.map(function (n) { return '<i>' + esc(n) + (n === mine.leader ? ' · 会长' : '') + '</i>'; }).join('') + '</div>', true);
       var lg = mine.log || [];
       html += fold('c-log', 'scroll', '公款流水', lg.length ? lg.length + ' 笔' : '', lg.length ? '<div class="t2-list">' + lg.map(function (l) {
         return '<div class="t2-row"><span>' + esc(l.text) + '<em>' + hm(l.at) + '</em></span><b class="' + (l.amount >= 0 ? 'in' : 'out') + '">' + (l.amount >= 0 ? '+' : '') + gold(l.amount) + '</b></div>';
@@ -458,7 +459,7 @@
     var A = G.admin || {}, us = A.users || [];
     var opts = us.map(function (u) { return '<option value="' + u.id + '">' + esc(u.name) + '</option>'; }).join('');
     var RP = A.reports || [], DT = A.detained || [];
-    var html = hero('lock', '执法', '处罚、拨款都会公示 · 罚款身上不够扣存款', '');
+    var html = hero('lock', '执法', '处罚会公示 · 罚款身上不够扣存款', '');
     html += fold('l-rep', 'flag', '举报待核实', RP.length ? RP.length + ' 条' : '', RP.length ? '<div class="t2-list">' + RP.map(function (r) {
       return '<div class="t2-row"><span>' + esc(r.reporter) + ' 举报 ' + esc(r.target) + '<em>' + hm(r.at) + (r.note ? ' · ' + esc(r.note) : '') + '</em></span>'
         + '<button class="t2-btn" data-rok="' + r.id + '">核实</button><button class="t2-btn ghost" data-rno="' + r.id + '">驳回</button></div>';
@@ -466,11 +467,10 @@
     html += fold('l-det', 'lock', '拘留中', DT.length ? DT.length + ' 人' : '', DT.length ? '<div class="t2-list">' + DT.map(function (u) {
       return '<div class="t2-row"><span>' + esc(u.name) + '<em>' + esc(u.reason) + ' · 剩 ' + left(u.until) + '</em></span><button class="t2-btn" data-rel="' + u.id + '">释放</button></div>';
     }).join('') + '</div>' : empty('没人被拘留'), true);
-    html += fold('l-act', 'rename', '处罚 / 拨款', '', '<select class="fi" id="lwU">' + opts + '</select>'
+    html += fold('l-act', 'rename', '处罚', '', '<select class="fi" id="lwU">' + opts + '</select>'
       + '<input class="fi" id="lwR" maxlength="40" placeholder="理由（必填，会公示）">'
-      + '<input class="fi" id="lwN" type="number" min="1" inputmode="numeric" placeholder="金额 / 小时">'
-      + '<div class="t2-three"><button class="ghost" id="lwFine">罚款</button><button class="ghost" id="lwJail">拘留</button><button class="pri" id="lwGrant">拨款</button></div>'
-      + '<p class="sub">拨款只能花金库里有的（现有 ' + gold(G.treasury || 0) + '）；拘留 1–72 小时。给一批人拨款去「拨款」页</p>', true);
+      + '<input class="fi" id="lwN" type="number" min="1" inputmode="numeric" placeholder="罚多少 / 拘留几小时（1–72）">'
+      + '<div class="t2-two"><button class="ghost" id="lwFine">罚款</button><button class="ghost" id="lwJail">拘留</button></div>', true);
     body.innerHTML = html;
     body.querySelectorAll('[data-rok]').forEach(function (b) { b.addEventListener('click', function () { if (confirm('核实并处罚？罚款 + 拘留。')) act('/api/g2/report/' + b.getAttribute('data-rok'), { ok: true }, 'POST'); }); });
     body.querySelectorAll('[data-rno]').forEach(function (b) { b.addEventListener('click', function () { act('/api/g2/report/' + b.getAttribute('data-rno'), { ok: false }, 'POST'); }); });
@@ -478,7 +478,6 @@
     var P = function (path, extra) { var r = val('lwR'); if (!r) return UI.toast('写理由'); var n = num('lwN'); if (!n) return UI.toast('填数字'); act(path, Object.assign({ to: val('lwU'), reason: r }, extra(n)), 'POST'); };
     bind('lwFine', function () { P('/api/g2/fine', function (n) { return { amount: n }; }); });
     bind('lwJail', function () { P('/api/g2/detain', function (n) { return { hours: n }; }); });
-    bind('lwGrant', function () { P('/api/g2/grant', function (n) { return { amount: n }; }); });
   }
 
   /* ================= 镇务 · 批量拨款（管理员） ================= */
@@ -508,21 +507,17 @@
             + '<span class="gr-m"><b>' + esc(u.name) + '</b><em>金币 ' + gold(u.gold) + ' · 存款 ' + gold(u.bank) + '</em></span>'
             + (on && GR.amt ? '<span class="gr-plus">+' + gold(GR.amt) + '</span>' : '') + '<span class="gr-ck"></span></button>';
         }).join('') + '</div>' : empty('还没有居民')) + '</div>';
-      html += '<div class="gr-sec"><h4><i>2</i>每人多少</h4><div class="gr-amts">' + [50, 100, 200, 500, 1000].map(function (v) {
-        return '<button data-ga="' + v + '" class="' + (GR.amt === v ? 'on' : '') + '">' + gold(v) + '</button>';
-      }).join('') + '</div><input class="fi" id="grN" type="number" min="1" inputmode="numeric" value="' + (GR.amt || '') + '" placeholder="自定金额"></div>';
+      html += '<div class="gr-sec"><h4><i>2</i>每人多少</h4><input class="fi" id="grN" type="number" min="1" inputmode="numeric" value="' + (GR.amt || '') + '" placeholder="金额"></div>';
       html += '<div class="gr-sec"><h4><i>3</i>用途<span>会公示</span></h4><input class="fi" id="grW" maxlength="40" placeholder="比如：活动奖励" value="' + esc(GR.why) + '"></div>';
       html += '<div id="grSumBox">' + sumHTML() + '</div>';
-      body.innerHTML = html + '<button class="ghost" data-close>关闭</button>';
+      body.innerHTML = html;
       bindAll();
     }
     function bindAll() {
       body.querySelectorAll('[data-gu]').forEach(function (b) { b.addEventListener('click', function () { var id = b.getAttribute('data-gu'); if (GR.sel[id]) delete GR.sel[id]; else GR.sel[id] = 1; draw(); }); });
-      body.querySelectorAll('[data-ga]').forEach(function (b) { b.addEventListener('click', function () { GR.amt = +b.getAttribute('data-ga'); draw(); }); });
       var nIn = $('grN');
       if (nIn) nIn.addEventListener('input', function () {
         GR.amt = Math.max(0, Math.floor(Number(nIn.value) || 0));
-        body.querySelectorAll('[data-ga]').forEach(function (x) { x.classList.toggle('on', +x.getAttribute('data-ga') === GR.amt); });
         body.querySelectorAll('.gr-plus').forEach(function (x) { x.textContent = '+' + gold(GR.amt); });
         refreshSum();
       });
@@ -572,8 +567,8 @@
     var html = fold('e-list', 'buy', '挂牌的地', (E.length ? E.length + ' 块 · ' : '') + '卖家交 5% 税', (E.length ? '<div class="t2-list">' + E.map(function (e) {
       var p = UI.plotAt(e.x, e.y) || {};
       return '<div class="t2-row">' + ic(p.kind === 'shop' ? ((window.TownBiz && TownBiz.USE_ICON[p.shop]) || 'home') : (p.crop || (p.terrain === 'lot' ? 'lot' : 'field'))) + '<span>' + esc(p.title || UI.place(p) || '一块地') + (p.n > 1 ? ' · ' + p.n + ' 格' : '') + (p.kind === 'shop' ? ' · ' + esc(p.name || '') : '') + '<em>' + esc(e.seller) + (p.value ? ' · 估值 ' + gold(p.value) : '') + '</em></span>'
-        + '<b>' + gold(e.price) + '</b><button class="t2-btn ghost" data-eg="1" data-x="' + e.x + '" data-y="' + e.y + '">定位</button>'
-        + (e.mine ? '<button class="t2-btn ghost" data-eo="' + e.id + '">撤牌</button>' : '<button class="t2-btn" data-e="' + e.id + '">买</button>') + '</div>';
+        + '<b>' + gold(e.price) + '</b><div class="es-acts"><button class="t2-btn ghost" data-eg="1" data-x="' + e.x + '" data-y="' + e.y + '">定位</button>'
+        + (e.mine ? '<button class="t2-btn ghost" data-eo="' + e.id + '">撤牌</button>' : '<button class="t2-btn" data-e="' + e.id + '">买</button>') + '</div></div>';
     }).join('') + '</div>' : empty('没人卖地', '自己的地点「更多」可以挂牌')), true);
     html += fold('e-tk', 'flag', '正在收购', T.length ? T.length + ' 起' : '', (T.length ? '<div class="t2-list">' + T.map(function (t) {
       return '<div class="t2-row"><span>' + esc(t.by) + ' 收 ' + esc(t.owner) + ' 的地<em>剩 ' + left(t.endsAt) + '</em></span><b>' + gold(t.offer) + '</b>'
@@ -726,7 +721,7 @@
           var it = UI.item(k), st = it.st || {};
           var sub = st.P ? '行情 ' + gold(st.P) + ' / ' + it.unit : '';
           if (st.glut) sub += (sub ? ' · ' : '') + '<i class="w">过剩</i>';
-          return '<button class="t2-row" data-item="' + k + '">' + ic(k) + '<span class="t2-row-m"><b>' + esc(it.name) + '</b>' + (sub ? '<em>' + sub + '</em>' : '') + '</span><span class="t2-row-q">' + it.n + ' ' + it.unit + '</span><i class="t2-chev-r"></i></button>';
+          return '<button class="t2-line" data-item="' + k + '">' + ic(k) + '<span class="t2-row-m"><b>' + esc(it.name) + '</b>' + (sub ? '<em>' + sub + '</em>' : '') + '</span><span class="t2-row-q">' + it.n + ' ' + it.unit + '</span><i class="t2-chev-r"></i></button>';
         }).join('') + '</div>' : empty('粮仓空了', '种点萝卜，5 分钟就熟'));
     } else if (page === 'item') {
       var it = UI.item(MP.item), st = it.st || {};

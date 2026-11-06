@@ -187,7 +187,7 @@
         return '<div class="t2-row">' + K.ic('user') + '<span>' + esc(s.name) + '<em>已分 ' + gold(s.paid) + '</em></span><b>' + Math.round(s.pct * 100) + '%</b><button class="t2-btn ghost" data-bb="' + esc(s.name) + '">回购</button></div>';
       }).join('') + '</div>' : '') + '<button class="ghost bz-line" id="bzPt">' + K.ic('transfer') + ' 请人入伙</button>';
       // 第一层：货架摆在面上；其余做成入口，点进去换页
-      var row = function (pg, icon, t, hint) { return '<button class="t2-row" data-sp="' + pg + '">' + K.ic(icon) + '<span class="t2-row-m"><b>' + t + '</b>' + (hint ? '<em>' + hint + '</em>' : '') + '</span><i class="t2-chev-r"></i></button>'; };
+      var row = function (pg, icon, t, hint) { return '<button class="t2-line" data-sp="' + pg + '">' + K.ic(icon) + '<span class="t2-row-m"><b>' + t + '</b>' + (hint ? '<em>' + hint + '</em>' : '') + '</span><i class="t2-chev-r"></i></button>'; };
       var pages = {
         stock: ['上货', stockHTML], price: [priceT, priceHTML], flow: ['流水', flowHTML],
         plan: ['经营计划', bpHTML], partner: ['合伙', ptHTML + '<p class="sub">收账时按股份分钱。</p>']
@@ -403,9 +403,10 @@
           : c.state === 'active' && c.mineSeller ? '<button class="t2-btn ghost" data-kq="' + c.id + '">不做了</button>' : '';
       return '<div class="t2-row">' + K.ic(c.item) + '<span>' + esc(c.name) + ' 每天 ' + c.qty + ' ' + bu(c.item) + ' · ' + c.days + ' 天<em>' + esc(c.buyer) + (c.seller ? ' ← ' + esc(c.seller) : '') + ' · ' + st + '</em></span><b>' + c.price + '/' + bu(c.item) + '</b>' + btn + '</div>';
     }
-    var html = K.hero('scroll', '供货合同', '买家定好每天要多少、单价、几天，钱先押上；卖家签了每天自动交货。连续 ' + (R.missLimit || 2) + ' 天交不上就作废');
-    html += K.fold('k-open', 'buy', '求购', open.length ? open.length + ' 份' : '', open.length ? '<div class="t2-list">' + open.map(row).join('') + '</div>' : K.empty('没人求购'), true);
-    html += K.fold('k-mine', 'transfer', '我的合同', mine.length ? mine.length + ' 份' : '', mine.length ? '<div class="t2-list">' + mine.map(row).join('') + '</div>' : K.empty('还没有'), true);
+    var html = K.hero('scroll', '供货合同', '买家押钱，卖家每天自动交货');
+    html += open.length ? K.fold('k-open', 'buy', '求购', open.length + ' 份', '<div class="t2-list">' + open.map(row).join('') + '</div>', true) : '';
+    html += mine.length ? K.fold('k-mine', 'transfer', '我的合同', mine.length + ' 份', '<div class="t2-list">' + mine.map(row).join('') + '</div>', true) : '';
+    if (!open.length && !mine.length) html += '<p class="t2-calm">现在没人求购，你也没有合同</p>';
     if (done.length) html += K.fold('k-done', 'guide', '结束的', done.length + ' 份', '<div class="t2-list">' + done.slice(-10).reverse().map(row).join('') + '</div>', false);
     // 发求购
     var items = Object.keys(cfg().crops || {}).filter(function (k) { return !cfg().crops[k].hidden; }).concat(Object.keys(cfg().goods || {}), ['fert']);
@@ -413,8 +414,8 @@
     var form = '<div class="t2-two"><select class="fi" id="kI">' + items.map(function (k) { return '<option value="' + k + '">' + esc(itemName(k)) + '（市价 ' + refPrice(k) + '）</option>'; }).join('') + '</select></div>'
       + '<div class="t2-three bz-in"><label><em>每天几批</em><input class="fi" id="kQ" type="number" min="1" value="10" inputmode="numeric"></label><label><em>一批的价</em><input class="fi" id="kP" type="number" min="1" inputmode="numeric"></label><label><em>几天</em><input class="fi" id="kD" type="number" min="1" max="' + (R.maxDays || 14) + '" value="3" inputmode="numeric"></label></div>'
       + (shops.length ? '<label class="fl">送到</label><select class="fi" id="kS"><option value="">我的仓库</option>' + shops.map(function (p) { return '<option value="' + p.x + ',' + p.y + '">' + esc(p.title || p.name) + '的货架</option>'; }).join('') + '</select>' : '')
-      + '<div class="kv"><span>要押</span><b id="kE">0</b></div><button class="pri" id="kGo">' + K.ic('scroll') + ' 挂出求购</button>';
-    html += K.fold('k-new', 'rename', '我要求购', '', form, !open.length && !mine.length);
+      + '<div class="kv"><span>要押</span><b id="kE">0</b></div><button class="pri" id="kGo">' + K.ic('scroll') + ' 挂出求购</button><p class="sub">连续 ' + (R.missLimit || 2) + ' 天交不上货，合同作废，押金退回</p>';
+    html += K.fold('k-new', 'rename', '我要求购', '', form, false);
     body.innerHTML = html;
     K.bindFolds(body);
     function upd() { var q = +($('kQ') || {}).value || 0, pr = +($('kP') || {}).value || 0, dd = +($('kD') || {}).value || 0; if ($('kE')) $('kE').textContent = gold(q * pr * dd); }

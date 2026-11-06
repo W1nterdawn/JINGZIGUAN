@@ -325,26 +325,26 @@
       var needFert = chosen.filter(function (p) { return p.crop && !p.ready && !p.fert; }).reduce(function (a, p) { return a + (p.n || 1); }, 0);
       var bigNoScare = chosen.filter(function (p) { return (p.n || 1) >= 4 && !p.scarecrow; });
       var opts = ['keep', 'auto', 'same'].concat(Object.keys(crops).filter(function (k) { return !crops[k].hidden; }), ['none']);
-      var html = '<h3>' + K.ic('plan') + ' 种植计划</h3><p class="sub">选几块地，定好收完种什么、要不要施肥，农工每分钟巡一遍照着办。' + (hands ? '你有 ' + hands + ' 个农工，能管 ' + hands * 8 + ' 块' : '还没雇农工：计划先存着，雇了人才会自动执行') + '</p>'
+      var html = '<h3>' + K.ic('plan') + ' 种植计划</h3><p class="sub keep">' + (hands ? hands + ' 个农工，能管 ' + hands * 8 + ' 块地' : '还没雇农工，计划先存着') + '</p>'
         + '<div class="gr-filters">' + FILT.map(function (f) { var c = farms.filter(function (p) { var o = filt; filt = f[0]; var r = passes(p); filt = o; return r; }).length; return '<button data-pf="' + f[0] + '" class="' + (filt === f[0] ? 'on' : '') + '"' + (c ? '' : ' disabled') + '>' + f[1] + '<em>' + c + '</em></button>'; }).join('') + '</div>'
-        + '<div class="ec-plan-head"><b>已选 ' + n + ' 块 · ' + cells + ' 格</b><button class="t2-btn ghost" id="plAll">选这些</button><button class="t2-btn ghost" id="plNone">清空</button></div>'
+        + '<div class="t2-sec"><b>选了 ' + n + ' 块 · ' + cells + ' 格</b><span><button class="t2-link" id="plAll">全选</button> <button class="t2-link" id="plNone">清空</button></span></div>'
         + '<div class="ec-plots">' + shown.map(function (p) {
           var k = p.x + ',' + p.y, on = !!sel[k], fm = fertOf(p);
           return '<button data-pk="' + k + '" class="' + (on ? 'on' : '') + '">' + K.ic(p.crop || 'soil') + '<span><b>' + esc(p.title || (p.crop ? p.name : '空地')) + '</b><em>' + (p.n || 1) + ' 格 · ' + esc(p.plan ? planName(p.plan) : '原样补种') + (fm !== 'off' ? ' · ' + (p.fert ? '已施肥' : FERT_NAME[fm]) : '') + (p.scarecrow ? ' · 稻草人' : '') + '</em></span><i></i></button>';
         }).join('') + '</div>'
-        + '<label class="fl">收完以后种什么</label><div class="ec-opts">' + opts.map(function (k) {
+        + '<div class="t2-sec"><b>收完种什么</b></div><div class="ec-opts">' + opts.map(function (k) {
           var c = crops[k], it = (E().items || {})[k] || {};
-          var sub = k === 'keep' ? '只改施肥，作物计划不动' : k === 'auto' ? '挑现在每小时最赚的、不过剩的' : k === 'same' ? '上一茬种什么还种什么（过剩就换）' : k === 'none' ? '收完不再种' : (it.glut ? '过剩 · ' : '') + '行情 ' + price(k) + ' · ' + UI.span(c.grow);
-          return '<button data-po="' + k + '" class="' + (plan === k ? 'on' : '') + (it.glut ? ' warn' : '') + '">' + K.ic(k === 'keep' ? 'lock' : k === 'auto' ? 'chart' : k === 'same' ? 'plant' : k === 'none' ? 'soil' : k) + '<b>' + esc(k === 'keep' ? '不改' : planName(k).replace(/^种/, '')) + '</b><em>' + esc(sub) + '</em></button>';
+          var sub = k === 'keep' || k === 'auto' || k === 'same' || k === 'none' ? '' : (it.glut ? '过剩 · ' : '') + price(k) + ' · ' + UI.span(c.grow);
+          return '<button data-po="' + k + '" class="' + (plan === k ? 'on' : '') + (it.glut ? ' warn' : '') + '">' + K.ic(k === 'keep' ? 'lock' : k === 'auto' ? 'chart' : k === 'same' ? 'plant' : k === 'none' ? 'soil' : k) + '<b>' + esc(k === 'keep' ? '不改' : k === 'auto' ? '挑赚钱的' : k === 'none' ? '不再种' : planName(k).replace(/^种/, '')) + '</b>' + (sub ? '<em>' + esc(sub) + '</em>' : '') + '</button>';
         }).join('') + '</div>'
-        + '<label class="fl">施肥（剩余时间减半，一格一袋）</label><div class="ec-opts bp-mkt">' + [['keep', '不改'], ['off', '不施肥'], ['have', '有化肥就施'], ['buy', '没有就买来施']].map(function (o) {
+        + '<div class="t2-sec"><b>施肥 · 快一半，一格一袋</b></div><div class="bz-seg">' + [['keep', '不改'], ['off', '不施'], ['have', '有就施'], ['buy', '没有就买']].map(function (o) {
           return '<button data-pz="' + o[0] + '" class="' + (fert === o[0] ? 'on' : '') + '"><b>' + o[1] + '</b></button>';
         }).join('') + '</div>'
-        + (fert === 'buy' ? '<p class="sub">农工先找最便宜的农资店，没有就按系统价 ' + (G().fertPrice || 20) + ' 一袋买，不会把钱花到留底线以下</p>' : '')
+        + (fert === 'buy' ? '<p class="sub">先找最便宜的农资店，没有就按系统价 ' + (G().fertPrice || 20) + ' 一袋</p>' : '')
         + '<button class="pri" id="plGo"' + (n && (plan !== 'keep' || fert !== 'keep') ? '' : ' disabled') + '>' + K.ic('plan') + ' 这 ' + n + ' 块改成「' + esc([plan !== 'keep' ? planName(plan) : '', fert !== 'keep' ? FERT_NAME[fert] : ''].filter(Boolean).join('、') || '…') + '」</button>'
         + '<div class="t2-two plan-now">'
-        + '<button class="ghost" id="plFert"' + (needFert ? '' : ' disabled') + '>' + K.ic('fert') + ' 现在就施肥（' + needFert + ' 袋，有 ' + ((D().bag || {}).fert || 0) + '）</button>'
-        + '<button class="ghost" id="plScare"' + (bigNoScare.length ? '' : ' disabled') + '>' + K.ic('scarecrow') + ' 立稻草人（' + bigNoScare.length + ' 块 · ' + gold((SR.scarecrow || 60) * bigNoScare.length) + '）</button></div>'
+        + '<button class="ghost" id="plFert"' + (needFert ? '' : ' disabled') + '>' + K.ic('fert') + ' 现在施肥 · ' + needFert + ' 袋</button>'
+        + '<button class="ghost" id="plScare"' + (bigNoScare.length ? '' : ' disabled') + '>' + K.ic('scarecrow') + ' 稻草人 · ' + gold((SR.scarecrow || 60) * bigNoScare.length) + '</button></div>'
         + '<button class="ghost" data-close>关闭</button>';
       UI.open(html);
       var sh = UI.sheet();
@@ -378,7 +378,7 @@
   }
 
   /* ================= 经营计划：铺子货单、补货来源、定价 ================= */
-  var MKT_OPTS = [[0, '不去集市'], [90, '比行情便宜一成以上才买'], [100, '不贵于行情就买'], [110, '贵一成以内也买']];
+  var MKT_OPTS = [[0, '只用仓库'], [90, '便宜才买'], [100, '不贵就买'], [110, '贵点也买']];
   function openBizPlan(pre) {
     var D0 = D(), U = ((D0.biz || {}).uses) || {};
     var shops = (D0.plots || []).filter(function (p) { return p.owner === me() && p.anchor !== false && p.kind === 'shop' && !p.residential && !p.ranch && p.shop !== 'workshop' && (U[p.shop] || {}).sells; });
@@ -394,25 +394,23 @@
     }
     function draw() {
       var n = Object.keys(sel).length, ks = sellsOf(), bag = D().bag || {}, I = E().items || {};
-      var html = '<h3>' + K.ic('scroll') + ' 经营计划</h3><p class="sub">给铺子定一张货单：每样保持多少，不够时去哪补、怎么定价。店伙计照着办（一个店伙计管 3 家）；不雇店伙计计划先存着</p>'
-        + '<div class="ec-plan-head"><b>选铺子 · ' + n + ' 家</b><button class="t2-btn ghost" id="bpAll">全选</button></div>'
+      var html = '<h3>' + K.ic('scroll') + ' 经营计划</h3><p class="sub">给铺子定货单、补货和定价，店伙计照着办。一个店伙计管 3 家；没雇的话，计划先存着。</p>'
+        + '<div class="t2-sec"><b>铺子 · 选了 ' + n + ' 家</b><button class="t2-link" id="bpAll">全选</button></div>'
         + '<div class="ec-plots">' + shops.map(function (p) {
           var k = p.x + ',' + p.y, on = !!sel[k];
           return '<button data-bs="' + k + '" class="' + (on ? 'on' : '') + '">' + K.ic((window.TownBiz && TownBiz.USE_ICON[p.shop]) || 'grocery') + '<span><b>' + esc(p.title || p.name) + '</b><em>' + esc((U[p.shop] || {}).name || '') + (p.bplan ? ' · 已有计划' : '') + '</em></span><i></i></button>';
         }).join('') + '</div>'
-        + '<label class="fl">货单（每样保持多少，0 就是不卖）</label>'
-        + '<div class="bp-quick"><button data-bq="0">全部清零</button><button data-bq="10">都 10</button><button data-bq="30">都 30</button><button data-bq="need">按缺的来</button></div>'
+        + '<div class="t2-sec"><b>货单 · 每样保持几' + '份</b><button class="t2-link" data-bq="need">按缺的自动填</button></div>'
         + '<div class="bp-items">' + ks.map(function (k) {
           var it = I[k] || {}, t = st.items[k] || 0;
-          return '<div class="bp-item' + (t ? ' on' : '') + '">' + K.ic(k) + '<span><b>' + esc(itemName(k)) + (it.glut ? '<i class="bag-glut">过剩</i>' : '') + '</b><em>仓库 ' + (bag[k] || 0) + ' ' + bu(k) + ' · 行情 ' + (it.P || 0) + '</em></span>'
+          return '<div class="bp-item' + (t ? ' on' : '') + '">' + K.ic(k) + '<span><b>' + esc(itemName(k)) + (it.glut ? '<i class="bag-glut">过剩</i>' : '') + '</b><em>仓库 ' + (bag[k] || 0) + ' · 行情 ' + (it.P || 0) + '</em></span>'
             + '<input class="fi" type="number" min="0" max="9999" inputmode="numeric" data-bi="' + k + '" value="' + (t || '') + '" placeholder="0"></div>';
         }).join('') + '</div>'
-        + '<label class="fl">仓库不够时，去集市进货</label><div class="ec-opts bp-mkt">' + MKT_OPTS.map(function (o) {
+        + '<div class="t2-sec"><b>仓库不够时，去集市</b></div><div class="bz-seg">' + MKT_OPTS.map(function (o) {
           return '<button data-bm="' + o[0] + '" class="' + (st.market === o[0] ? 'on' : '') + '"><b>' + o[1] + '</b></button>';
         }).join('') + '</div>'
-        + '<label class="t2-sw"><span><b>还不够就进口</b><em>行情 1.6 倍、3 小时到货；只在卖出去还赚钱时才进</em></span><input type="checkbox" id="bpImp"' + (st.imp ? ' checked' : '') + '><i></i></label>'
-        + '<label class="fl">定价</label><div class="bz-seg bk-seg"><button data-bpp="fixed" class="' + (st.price === 'fixed' ? 'on' : '') + '"><b>固定</b><span>用铺子现在的档</span></button><button data-bpp="auto" class="' + (st.price === 'auto' ? 'on' : '') + '"><b>跟着卖</b><span>卖得快涨一档，卖不动降一档</span></button></div>'
-        + '<p class="sub">伙计进货不会把钱花到「身上至少留」那条线以下；买了什么都记在今日账本里</p>'
+        + '<label class="t2-sw"><span><b>还不够就进口</b><em>有赚头才进</em></span><input type="checkbox" id="bpImp"' + (st.imp ? ' checked' : '') + '><i></i></label>'
+        + '<div class="t2-sec"><b>定价</b></div><div class="bz-seg t2-seg"><button data-bpp="fixed" class="' + (st.price === 'fixed' ? 'on' : '') + '"><b>固定不变</b></button><button data-bpp="auto" class="' + (st.price === 'auto' ? 'on' : '') + '"><b>跟着卖得快慢调</b></button></div>'
         + '<button class="pri" id="bpGo"' + (n ? '' : ' disabled') + '>' + K.ic('scroll') + ' 给这 ' + n + ' 家用上</button>'
         + ((pre || []).some(function (p) { return p.bplan; }) || shops.some(function (p) { return sel[p.x + ',' + p.y] && p.bplan; }) ? '<button class="ghost danger" id="bpOff">取消这几家的计划</button>' : '')
         + '<button class="ghost" data-close>关闭</button>';
