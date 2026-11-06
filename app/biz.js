@@ -991,6 +991,20 @@ module.exports = function (D) {
     });
 
     /* 收账 */
+    // 一键收账：自己所有铺子一起收（查封的跳过）
+    if (p === '/api/biz/collectAll' && method === 'POST') return body(() => {
+      let sum = 0, n = 0;
+      const part = db().world.part || [];
+      db().world.plots.forEach((s, i) => {
+        if (!s || s.owner !== me.id || s.kind !== 'shop' || !s.shopType || (part[i] >= 0 && part[i] !== i)) return;
+        if (s.sealedUntil > now) return;
+        const net = collect(me, s);
+        if (net) { sum += net; n++; }
+      });
+      if (!n) return bad('还没进账');
+      D.townNote(me.name + ' 收了 ' + n + ' 家铺子的账 +' + sum);
+      save(); ok(n + ' 家铺子进账 ' + sum + '（已扣税）', { gain: sum });
+    });
     if (p === '/api/biz/collect' && method === 'POST') return body((b) => {
       const s = mine(b);
       if (!s || s.kind !== 'shop') return bad('这里没有铺子');

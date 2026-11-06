@@ -1852,6 +1852,32 @@ function api(req, res, url) {
   }
 
   /* 收菜 */
+  // 一键收菜：所有熟了的地一起收（查封的跳过）
+  if (p === '/api/world/harvestAll' && method === 'POST') {
+    return withBody(req, res, () => {
+      const now = Date.now(), got = {};
+      let n = 0, stolen = 0;
+      me.bag = me.bag || {};
+      db.world.plots.forEach((spot, i) => {
+        if (!spot || spot.owner !== me.id || !spot.crop || !CROPS[spot.crop] || now < spot.readyAt) return;
+        if (db.world.part && db.world.part[i] >= 0 && db.world.part[i] !== i) return;
+        if (spot.sealedUntil > now) return;
+        let g = spot.size || 1;
+        if (g >= BIG_FIELD) g = Math.round(g * 1.25);
+        stolen += spot.stolen || 0;
+        g = Math.max(1, g - (spot.stolen || 0));
+        me.bag[spot.crop] = (me.bag[spot.crop] || 0) + g;
+        got[spot.crop] = (got[spot.crop] || 0) + g;
+        delete spot.stolen; delete spot.stealers;
+        spot.crop = null; spot.plantedAt = 0; spot.readyAt = 0; delete spot.fert;
+        n++;
+      });
+      if (!n) return json(res, 400, { error: '没有熟了的地' });
+      save();
+      const txt = Object.keys(got).map((k) => got[k] + ' ' + G2.unitOf(k) + CROPS[k].name).join('、');
+      return json(res, 200, { ok: true, msg: '收了 ' + n + ' 块地：' + txt + (stolen ? '（被街坊摘走 ' + stolen + '）' : ''), town: worldPayload(me), state: statePayload(me) });
+    });
+  }
   if (p === '/api/world/harvest' && method === 'POST') {
     return withBody(req, res, (body) => {
       const spot = world.anchorAt(db.world, Math.floor(Number(body.x)), Math.floor(Number(body.y)));

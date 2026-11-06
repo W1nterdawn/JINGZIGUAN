@@ -449,7 +449,7 @@
     var R = cfg().recipes || {}, wp = p.wplan || {}, G0 = cfg().goods || {};
     var opts = Object.keys(R).filter(function (k) { return !R[k].illegal; });
     return '<div class="bp-ws"><h4>' + K.ic('scroll') + ' 生产计划<span>' + (wp.recipe ? '在做：' + esc((G0[wp.recipe] || {}).name || wp.recipe) : '没定') + '</span></h4>'
-      + '<p class="sub">定好做什么，店伙计有原料、位子空着就开工，做好的收进仓库；做的东西全镇过剩了就先停</p>'
+      + '<p class="sub">店伙计照着做：有原料、有空位就开工</p>'
       + '<div class="t2-two"><select class="fi" id="wpR">' + opts.map(function (k) { return '<option value="' + k + '"' + (wp.recipe === k ? ' selected' : '') + '>' + esc((G0[k] || {}).name || k) + '</option>'; }).join('') + '</select>'
       + '<input class="fi" id="wpQ" type="number" min="1" max="20" value="' + (wp.qty || 1) + '" inputmode="numeric" title="每个位子一次做几批"></div>'
       + '<label class="t2-sw"><span><b>过剩就停</b><em>全镇存货够卖 5 天以上先不做</em></span><input type="checkbox" id="wpG"' + (wp.stopGlut !== false ? ' checked' : '') + '><i></i></label>'
@@ -571,11 +571,13 @@
       + (log.length ? '<button class="ghost bk-clear" id="bkClr">清空明细（合计不变）</button>' : '');
   }
   var bookTab = 'today';
+  function bookBody() {
+    return '<div class="bz-seg bk-seg"><button data-bk="today" class="' + (bookTab === 'today' ? 'on' : '') + '"><b>今天</b></button><button data-bk="prev" class="' + (bookTab === 'prev' ? 'on' : '') + '"><b>昨天</b></button></div><div id="bkBody">' + bookHTML(bookTab === 'prev' ? 'prev' : 'today') + '</div>';
+  }
   function bookFold() {
     var M = G().me || {}, b = M.book || {}, sum = function (o) { return Object.keys(o || {}).reduce(function (a, k) { return a + o[k]; }, 0); };
     var net = sum(b.in) - sum(b.out);
-    var inner = '<div class="bz-seg bk-seg"><button data-bk="today" class="' + (bookTab === 'today' ? 'on' : '') + '"><b>今天</b></button><button data-bk="prev" class="' + (bookTab === 'prev' ? 'on' : '') + '"><b>昨天</b></button></div><div id="bkBody">' + bookHTML(bookTab === 'prev' ? 'prev' : 'today') + '</div>';
-    return K.fold('m-book', 'scroll', '今日账本', M.book ? '净 ' + (net >= 0 ? '+' : '−') + gold(Math.abs(net)) : '钱从哪来、到哪去', inner, false);
+    return K.fold('m-book', 'scroll', '今日账本', M.book ? '净 ' + (net >= 0 ? '+' : '−') + gold(Math.abs(net)) : '钱从哪来、到哪去', bookBody(), false);
   }
   function bindBook(root) {
     function bindInner() {
@@ -613,7 +615,7 @@
   }
 
   window.TownEcon = {
-    shopFlowHTML: shopFlowHTML, shelfMarketHTML: shelfMarketHTML, bindShelfMarket: bindShelfMarket, buyFromShop: buyFromShop, bizPlan: openBizPlan, workshopPlanHTML: workshopPlanHTML, bindWorkshopPlan: bindWorkshopPlan, sellPlan: openSellPlan, bookFold: bookFold, bindBook: bindBook, bu: bu, su: su, board: openBoard, boardHTML: boardHTML, eventHTML: eventHTML, salesHTML: salesHTML, popSales: popSales, ranch: openRanch, eatHTML: eatHTML, bindEat: bindEat,
+    shopFlowHTML: shopFlowHTML, shelfMarketHTML: shelfMarketHTML, bindShelfMarket: bindShelfMarket, buyFromShop: buyFromShop, bizPlan: openBizPlan, workshopPlanHTML: workshopPlanHTML, bindWorkshopPlan: bindWorkshopPlan, sellPlan: openSellPlan, bookFold: bookFold, bookBody: bookBody, bindBook: bindBook, bu: bu, su: su, board: openBoard, boardHTML: boardHTML, eventHTML: eventHTML, salesHTML: salesHTML, popSales: popSales, ranch: openRanch, eatHTML: eatHTML, bindEat: bindEat,
     stealInfo: stealInfo, steal: steal, scarecrow: scarecrow, dock: openDock, autoDefend: openAutoDefend, plan: openPlan, planName: planName,
     report: report, mineTools: mineTools, bindMine: bindMine, price: price, itemName: itemName
   };
