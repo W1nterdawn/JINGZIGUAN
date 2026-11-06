@@ -341,14 +341,14 @@
     var pane = $('pane-gov');
     if (!pane) return;
     var list = [['money', '财政', 'coin'], ['bank', '钱庄', 'collect'], ['chamber', '商会', 'hall']];
-    if (isAdmin()) list.push(['law', '执法', 'lock']);
+    if (isAdmin()) { list.push(['grant', '拨款', 'transfer']); list.push(['law', '执法', 'lock']); }
     var tab = list.some(function (t) { return t[0] === cur.gov; }) ? cur.gov : 'money';
     if (!UI.state()) tab = 'money';
     pane.className = 'town-pane t2-pane';
     pane.innerHTML = tabs('t2vTabs', UI.state() ? list : [list[0]], tab) + '<div id="t2vBody"></div>';
     bindTabs(pane, 't2vTabs', function (t) { setTab('gov', t); });
     var body = $('t2vBody'), G = d.g2 || {};
-    ({ money: govMoney, bank: govBank, chamber: govChamber, law: govLaw })[tab](body, G, d);
+    ({ money: govMoney, bank: govBank, chamber: govChamber, law: govLaw, grant: govGrant })[tab](body, G, d);
     body.insertAdjacentHTML('beforeend', '<button class="ghost" data-close>关闭</button>');
     bindFolds(body);
   }
@@ -358,7 +358,7 @@
     var inSum = 0, outSum = 0;
     L.forEach(function (l) { if (l.amount >= 0) inSum += l.amount; else outSum -= l.amount; });
     var html = hero('hall', '镇政府金库', '只花库里有的钱，不印钱', '<b class="t2-num">' + gold(G.treasury || 0) + '</b>')
-      + fold('v-tax', 'coin', '税率', '种地免税', '<div class="t2-chips"><i>铺子收账 ' + pct(T.shop) + '</i><i>集市成交 ' + pct(T.market) + '</i><i>卖地 ' + pct(T.estate) + '</i><i>加工品 ' + pct(T.goods) + '</i><i>种地 免税</i></div>', true)
+      + fold('v-tax', 'coin', '税率', '自己吃、自己用不收', '<div class="t2-chips"><i>铺子收账 ' + pct(T.shop) + '</i><i>农产品卖出 ' + pct(T.farm != null ? T.farm : 0.03) + '</i><i>集市、合同 ' + pct(T.market) + '</i><i>卖地 ' + pct(T.estate) + '</i><i>加工品卖收购站 ' + pct(T.goods) + '</i></div>', true)
       + fold('v-ledger', 'scroll', '收支', L.length ? '近 ' + L.length + ' 笔 · 收 ' + gold(inSum) + ' · 支 ' + gold(outSum) : '', L.length ? '<div class="t2-list">' + L.map(function (l) {
         return '<div class="t2-row"><span>' + esc(l.text) + '<em>' + hm(l.at) + '</em></span><b class="' + (l.amount >= 0 ? 'in' : 'out') + '">' + (l.amount >= 0 ? '+' : '') + gold(l.amount) + '</b></div>';
       }).join('') + '</div>' : empty('还没有收支'), true);
@@ -451,7 +451,7 @@
       + '<input class="fi" id="lwR" maxlength="40" placeholder="理由（必填，会公示）">'
       + '<input class="fi" id="lwN" type="number" min="1" inputmode="numeric" placeholder="金额 / 小时">'
       + '<div class="t2-three"><button class="ghost" id="lwFine">罚款</button><button class="ghost" id="lwJail">拘留</button><button class="pri" id="lwGrant">拨款</button></div>'
-      + '<p class="sub">拨款只能花金库里有的（现有 ' + gold(G.treasury || 0) + '）；拘留 1–72 小时</p>', true);
+      + '<p class="sub">拨款只能花金库里有的（现有 ' + gold(G.treasury || 0) + '）；拘留 1–72 小时。给一批人拨款去「拨款」页</p>', true);
     body.innerHTML = html;
     body.querySelectorAll('[data-rok]').forEach(function (b) { b.addEventListener('click', function () { if (confirm('核实并处罚？罚款 + 拘留。')) act('/api/g2/report/' + b.getAttribute('data-rok'), { ok: true }, 'POST'); }); });
     body.querySelectorAll('[data-rno]').forEach(function (b) { b.addEventListener('click', function () { act('/api/g2/report/' + b.getAttribute('data-rno'), { ok: false }, 'POST'); }); });
@@ -460,6 +460,113 @@
     bind('lwFine', function () { P('/api/g2/fine', function (n) { return { amount: n }; }); });
     bind('lwJail', function () { P('/api/g2/detain', function (n) { return { hours: n }; }); });
     bind('lwGrant', function () { P('/api/g2/grant', function (n) { return { amount: n }; }); });
+  }
+
+  /* ================= 镇务 · 批量拨款（管理员） ================= */
+  // 选人、定每人多少、写用途，一次拨给一批人；每笔单独入账、公告公示。选的人跨刷新保留
+  var GR = { sel: {}, amt: 100, why: '', filter: 'all', q: '' };
+  var GR_FILTERS = [
+    ['all', '全部', function () { return true; }],
+    ['poor', '手头紧', function (u) { return u.gold + u.bank < 200; }],
+    ['hungry', '快断粮', function (u) { return u.hunger < 40; }],
+    ['newbie', '新来的', function (u) { return u.newbie; }],
+    ['staff', '雇了伙计', function (u) { return u.staff > 0; }]
+  ];
+  var GR_WHY = ['困难救济', '新人补助', '活动奖励', '受灾补偿', '公益回报'];
+  function govGrant(body, G) {
+    var us = ((G.admin || {}).users || []).slice().sort(function (a, b) { return (a.gold + a.bank) - (b.gold + b.bank); });
+    Object.keys(GR.sel).forEach(function (id) { if (!us.some(function (u) { return u.id === id; })) delete GR.sel[id]; });
+    var fl = (GR_FILTERS.find(function (f) { return f[0] === GR.filter; }) || GR_FILTERS[0])[2];
+    var shown = us.filter(function (u) { return fl(u) && (!GR.q || u.name.indexOf(GR.q) > -1); });
+    var tre = G.treasury || 0;
+    function sumHTML() {
+      var n = Object.keys(GR.sel).length, total = n * (GR.amt || 0), after = tre - total, ok = n > 0 && GR.amt > 0 && total <= tre && GR.why.trim();
+      return '<div class="gr-sum' + (total > tre ? ' over' : '') + '"><div><em>人数</em><b>' + n + '</b></div><div><em>每人</em><b>' + gold(GR.amt || 0) + '</b></div><div><em>合计</em><b>' + gold(total) + '</b></div><div><em>拨完金库剩</em><b>' + gold(after) + '</b></div></div>'
+        + (total > tre ? '<p class="sub warn">金库不够，还差 ' + gold(total - tre) + '：少选几个人或者少拨点</p>' : !n ? '<p class="sub">先选人</p>' : !GR.amt ? '<p class="sub">填每人多少</p>' : !GR.why.trim() ? '<p class="sub">写一下用途</p>' : '<p class="sub">每笔单独记进收支，公告里公示</p>')
+        + '<button class="pri" id="grGo"' + (ok ? '' : ' disabled') + '>' + ic('transfer') + (n ? ' 拨给 ' + n + ' 人，共 ' + gold(total) : ' 拨款') + '</button>';
+    }
+    function refreshSum() { var box = $('grSumBox'); if (box) { box.innerHTML = sumHTML(); bind('grGo', go); } }
+    function draw() {
+      var n = Object.keys(GR.sel).length;
+      var allOn = shown.length && shown.every(function (u) { return GR.sel[u.id]; });
+      var html = hero('transfer', '批量拨款', '选人、定每人多少、写用途，一次拨出去；每笔单独入账，公告公示', '<b class="t2-num">' + gold(tre) + '</b>');
+      // 1 选人
+      html += '<div class="gr-sec"><h4><i>1</i>选人<span>已选 ' + n + ' / ' + us.length + '</span></h4>'
+        + '<div class="gr-filters">' + GR_FILTERS.map(function (f) {
+          var c = us.filter(f[2]).length;
+          return '<button data-gf="' + f[0] + '" class="' + (GR.filter === f[0] ? 'on' : '') + '"' + (c ? '' : ' disabled') + '>' + f[1] + '<em>' + c + '</em></button>';
+        }).join('') + '</div>'
+        + '<div class="gr-tools"><input class="fi" id="grQ" placeholder="搜名字" value="' + esc(GR.q) + '">'
+        + '<button class="t2-btn ghost" id="grAll"' + (shown.length ? '' : ' disabled') + '>' + (allOn ? '取消这些' : '选这 ' + shown.length + ' 人') + '</button>'
+        + (n ? '<button class="t2-btn ghost" id="grClr">清空</button>' : '') + '</div>'
+        + (shown.length ? '<div class="gr-list">' + shown.map(function (u) {
+          var on = !!GR.sel[u.id], tags = [];
+          if (u.hunger < 40) tags.push('<i class="warn">饱食 ' + u.hunger + '</i>');
+          if (u.newbie) tags.push('<i class="new">新人</i>');
+          if (u.detained) tags.push('<i class="jail">拘留中</i>');
+          return '<button class="gr-u' + (on ? ' on' : '') + '" data-gu="' + u.id + '" data-gn="' + esc(u.name) + '" aria-pressed="' + on + '">'
+            + '<span class="gr-av" style="background:' + esc(u.fg || '#b9ab95') + '">' + esc(String(u.name || '?').slice(0, 1)) + '</span>'
+            + '<span class="gr-m"><b>' + esc(u.name) + tags.join('') + '</b><em>金币 ' + gold(u.gold) + ' · 存款 ' + gold(u.bank) + ' · ' + u.plots + ' 块地' + (u.staff ? ' · 伙计 ' + u.staff : '') + '</em></span>'
+            + (on && GR.amt ? '<span class="gr-plus">+' + gold(GR.amt) + '</span>' : '') + '<span class="gr-ck"></span></button>';
+        }).join('') + '</div>' : empty('没有符合的人', '换个筛选或搜索'));
+      // 筛选外面也选了人：列出来，免得拨给看不见的人
+      var hidden = us.filter(function (u) { return GR.sel[u.id] && shown.indexOf(u) < 0; });
+      if (hidden.length) html += '<p class="sub gr-hid">另外还选了：' + hidden.map(function (u) { return '<a data-gx="' + u.id + '">' + esc(u.name) + ' ×</a>'; }).join('') + '</p>';
+      html += '</div>';
+      // 2 每人多少
+      html += '<div class="gr-sec"><h4><i>2</i>每人多少</h4><div class="gr-amts">' + [50, 100, 200, 500, 1000].map(function (v) {
+        return '<button data-ga="' + v + '" class="' + (GR.amt === v ? 'on' : '') + '">' + gold(v) + '</button>';
+      }).join('') + '</div><input class="fi" id="grN" type="number" min="1" inputmode="numeric" value="' + (GR.amt || '') + '" placeholder="自定金额">'
+        + (n ? '<div class="gr-even"><button class="t2-btn ghost" id="grEven">把金库平分给这 ' + n + ' 人（每人 ' + gold(Math.floor(tre / n)) + '）</button></div>' : '') + '</div>';
+      // 3 用途
+      html += '<div class="gr-sec"><h4><i>3</i>用途<span>会公示</span></h4><div class="t2-chips gr-whys">' + GR_WHY.map(function (w) {
+        return '<button data-gw="' + w + '" class="' + (GR.why === w ? 'on' : '') + '">' + w + '</button>';
+      }).join('') + '</div><input class="fi" id="grW" maxlength="40" placeholder="或者自己写，最多 40 字" value="' + esc(GR.why) + '"></div>';
+      html += '<div id="grSumBox">' + sumHTML() + '</div>';
+      body.innerHTML = html + '<button class="ghost" data-close>关闭</button>';
+      bindAll();
+    }
+    function bindAll() {
+      body.querySelectorAll('[data-gf]').forEach(function (b) { b.addEventListener('click', function () { GR.filter = b.getAttribute('data-gf'); govGrant(body, G); }); });
+      body.querySelectorAll('[data-gu]').forEach(function (b) { b.addEventListener('click', function () { var id = b.getAttribute('data-gu'); if (GR.sel[id]) delete GR.sel[id]; else GR.sel[id] = 1; draw(); }); });
+      body.querySelectorAll('[data-ga]').forEach(function (b) { b.addEventListener('click', function () { GR.amt = +b.getAttribute('data-ga'); draw(); }); });
+      body.querySelectorAll('[data-gw]').forEach(function (b) { b.addEventListener('click', function () { GR.why = b.getAttribute('data-gw'); draw(); }); });
+      body.querySelectorAll('[data-gx]').forEach(function (b) { b.addEventListener('click', function () { delete GR.sel[b.getAttribute('data-gx')]; draw(); }); });
+      var q = $('grQ');
+      if (q) {
+        // 边打字边筛（只藏行），回车或离开输入框再整页重排
+        q.addEventListener('input', function () { var v = q.value.trim(); body.querySelectorAll('.gr-u').forEach(function (r) { r.style.display = !v || r.getAttribute('data-gn').indexOf(v) > -1 ? '' : 'none'; }); });
+        q.addEventListener('change', function () { GR.q = q.value.trim(); govGrant(body, G); });
+      }
+      var nIn = $('grN');
+      if (nIn) nIn.addEventListener('input', function () {
+        GR.amt = Math.max(0, Math.floor(Number(nIn.value) || 0));
+        body.querySelectorAll('[data-ga]').forEach(function (x) { x.classList.toggle('on', +x.getAttribute('data-ga') === GR.amt); });
+        body.querySelectorAll('.gr-plus').forEach(function (x) { x.textContent = '+' + gold(GR.amt); });
+        refreshSum();
+      });
+      var w = $('grW');
+      if (w) w.addEventListener('input', function () {
+        GR.why = w.value.trim();
+        body.querySelectorAll('[data-gw]').forEach(function (x) { x.classList.toggle('on', x.getAttribute('data-gw') === GR.why); });
+        refreshSum();
+      });
+      bind('grAll', function () { var allOn = shown.every(function (u) { return GR.sel[u.id]; }); shown.forEach(function (u) { if (allOn) delete GR.sel[u.id]; else GR.sel[u.id] = 1; }); draw(); });
+      bind('grClr', function () { GR.sel = {}; draw(); });
+      bind('grEven', function () { var n = Object.keys(GR.sel).length; if (n) { GR.amt = Math.floor(tre / n); draw(); } });
+      bind('grGo', go);
+    }
+    function go() {
+        var ids = Object.keys(GR.sel), names = us.filter(function (u) { return GR.sel[u.id]; }).map(function (u) { return u.name; });
+        if (!ids.length || !GR.amt || !GR.why.trim()) return;
+        if (!confirm('从金库拨款：\n每人 ' + GR.amt + ' 金币 × ' + ids.length + ' 人 = ' + (GR.amt * ids.length) + '\n给：' + names.slice(0, 20).join('、') + (names.length > 20 ? ' 等' : '') + '\n用途：' + GR.why + '\n\n会写进收支和公告，拨了不能撤回。')) return;
+        UI.api('/api/g2/grant', { tos: ids, amount: GR.amt, reason: GR.why }, 'POST').then(function (r) {
+          GR.sel = {};
+          if (r.town) UI.render(r.town);
+          UI.toast(r.msg || '已拨款');
+        }).catch(function (e) { UI.toast(e.message); });
+    }
+    draw();
   }
 
   /* ================= 集市：货物、地产、招工 ================= */

@@ -491,7 +491,11 @@ module.exports = function (D) {
       out.admin = {
         reports: d.reports.filter((r) => r.status === 'open').map((r) => ({ id: r.id, reporter: nameOf(r.reporter), target: nameOf(r.target), x: r.x, y: r.y, at: r.at, note: r.note || '' })),
         detained: users().filter((u) => detained(u)).map((u) => ({ id: u.id, name: u.name, until: u.detainedUntil, reason: u.detainReason || '' })),
-        users: users().filter((u) => u.claimed).map((u) => ({ id: u.id, name: u.name }))
+        users: users().filter((u) => u.claimed).map((u) => ({
+          id: u.id, name: u.name, fg: u.fg || '', gold: Math.floor(u.gold || 0), bank: Math.floor(u.bank || 0),
+          hunger: Math.round(u.hunger == null ? 100 : u.hunger), plots: W.plotsOf(d.world, u.id).length,
+          staff: (u.staff || []).length, newbie: Date.now() - (u.createdAt || 0) < 7 * DAY, detained: detained(u)
+        }))
       };
     }
     return out;
@@ -547,18 +551,26 @@ module.exports = function (D) {
       n.pinned = !n.pinned; D.save(); return ok(n.pinned ? '已置顶' : '已取消置顶');
     }
 
-    /* ---- 财政拨款（管理员，只能花金库里有的） ---- */
+    /* ---- 财政拨款（管理员，只能花金库里有的）：给一个人（to）或一批人（tos），每人同样的数 ---- */
     if (p === '/api/g2/grant' && method === 'POST') return body((b) => {
       if (!admin()) return bad('只有管理员能拨款', 403);
-      const to = userOf(String(b.to || '')), amt = Math.floor(Number(b.amount) || 0), why = D.clean(b.reason, 40);
-      if (!to) return bad('找不到这个人');
+      const ids = Array.isArray(b.tos) ? b.tos.slice(0, 200).map(String) : [String(b.to || '')];
+      const list = [];
+      ids.forEach((id) => { const u = userOf(id); if (u && u.claimed !== false && list.indexOf(u) < 0) list.push(u); });
+      const amt = Math.floor(Number(b.amount) || 0), why = D.clean(b.reason, 40);
+      if (!list.length) return bad('没选到人');
       if (amt < 1) return bad('金额至少 1');
+      if (amt > 1000000) return bad('一次一人最多 1000000');
       if (!why) return bad('写一下拨款用途');
-      if (amt > (db().gov.treasury || 0)) return bad('金库只有 ' + (db().gov.treasury || 0) + '，不够');
-      ledger('grant', -amt, '拨给 ' + to.name + '：' + why);
-      to.gold = (to.gold || 0) + amt;
-      notice('财政拨款', '拨给 ' + to.name + ' ' + amt + ' 金币：' + why, me.id, false);
-      D.save(); ok('已拨款');
+      const total = amt * list.length;
+      if (total > (db().gov.treasury || 0)) return bad('一共要 ' + total + '，金库只有 ' + (db().gov.treasury || 0) + '，不够');
+      list.forEach((to) => {
+        ledger('grant', -amt, '拨给 ' + to.name + '：' + why);
+        to.gold = (to.gold || 0) + amt;
+      });
+      const names = list.map((u) => u.name);
+      notice('财政拨款', (list.length > 1 ? '给 ' + list.length + ' 人每人拨 ' + amt + ' 金币，共 ' + total + '（' + names.slice(0, 12).join('、') + (names.length > 12 ? ' 等' : '') + '）' : '拨给 ' + names[0] + ' ' + amt + ' 金币') + '：' + why, me.id, false);
+      D.save(); ok(list.length > 1 ? '给 ' + list.length + ' 人各拨了 ' + amt + '，共 ' + total : '已拨款');
     });
 
     /* ---- 执法（管理员）：罚款、拘留、释放 ---- */
