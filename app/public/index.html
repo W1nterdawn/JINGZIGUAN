@@ -628,6 +628,13 @@
   .mkt-buy:hover{background:#2a8d6b}
   .mkt-buy.ghost{background:#f4f1ea;color:#7a756c}
   .mkt-buy.ghost:hover{background:#ece8dd}
+  .mkt-vs{display:inline-block;margin-top:4px;font-style:normal;font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:99px;background:#f1eee8;color:#8b7b66}
+  .mkt-vs.cheap{background:#e6f2ea;color:#2f7a55}.mkt-vs.dear{background:#fbe6df;color:#b8432e}
+  .buy-vs{display:flex;flex-direction:column;gap:2px;padding:9px 12px;margin:0 0 10px;border-radius:13px;background:#f6f1e6;font-size:12px}
+  .buy-vs b{font-size:13px;color:#5a4630}.buy-vs span{color:#8b7b66}
+  .buy-vs.cheap{background:#eaf6ee}.buy-vs.cheap b{color:#2f7a55}
+  .buy-vs.dear{background:#fbeee9}.buy-vs.dear b{color:#b8432e}
+  .kv b.in{color:#3f8a68}.kv b.out{color:#b8432e}
   .mkt-card.mine{background:#fffdf6;border-color:#f0e4c8}
   .mkt-section{margin-top:14px}
   .mkt-section:first-child{margin-top:0}
@@ -2793,13 +2800,35 @@
   }
 
   /* ---------------- 集市 ---------------- */
+  // 集市挂单和行情比：便宜多少、贵多少（行情就是公道的批发进价）
+  function vsMarket(k, price) {
+    var st = stationOf(k);
+    if (!st || !st.P) return null;
+    var d = Math.round((price / st.P - 1) * 100);
+    return { P: st.P, d: d, cls: d <= -3 ? 'cheap' : d >= 3 ? 'dear' : 'fair', text: d <= -3 ? '比行情便宜 ' + (-d) + '%' : d >= 3 ? '比行情贵 ' + d + '%' : '和行情差不多' };
+  }
+  // 我的哪家铺子能卖这样东西、一批大约卖多少（按铺子定价、成品加价、扣营业税）
+  function bestOutlet(k) {
+    var B = townData.biz || {}, U = B.uses || {}, PR = B.prices || [], st = stationOf(k), tax = (((townData.g2 || {}).tax || {}).shop || 0.06), best = null;
+    if (!st) return null;
+    (townData.plots || []).forEach(function (p) {
+      if (p.owner !== townMe() || p.anchor === false || p.kind !== 'shop' || p.residential) return;
+      var u = U[p.shop];
+      if (!u || !(u.sells || []).some(function (x) { return x === k; })) return;
+      var lv = (PR.find(function (l) { return l.k === p.priceLv; }) || { m: 1.5 }).m;
+      var net = Math.round(st.P * lv * (u.mult || 1) * (1 - tax));
+      if (!best || net > best.net) best = { name: p.title || u.name, net: net };
+    });
+    return best;
+  }
   function marketCardHTML(m) {
-    var c = (townData.cfg.crops || {})[m.crop] || {};
+    var vs = !m.mine && vsMarket(m.crop, m.price);
     return '<div class="mkt-card' + (m.mine ? ' mine' : '') + '">'
       + tagHTML(m.crop)
       + '<div class="mkt-main"><b>' + esc(m.name) + ' ' + m.qty + ' ' + buOf(m.crop) + '</b>'
-      + '<span>' + esc(m.seller) + ' · ' + timeHM(m.at) + '</span></div>'
-      + '<div class="mkt-price"><b>' + m.price + '</b><em>单价</em></div>'
+      + '<span>' + esc(m.seller) + ' · ' + timeHM(m.at) + '</span>'
+      + (vs ? '<i class="mkt-vs ' + vs.cls + '">' + vs.text + '</i>' : '') + '</div>'
+      + '<div class="mkt-price"><b>' + m.price + '</b><em>' + (vs ? '行情 ' + vs.P : '一' + buOf(m.crop)) + '</em></div>'
       + '<div class="mkt-act">'
       + (m.mine
         ? '<button class="mkt-buy ghost" data-cancel="' + m.id + '">撤单</button>'
@@ -2815,7 +2844,7 @@
     var other = all.filter(function (m) { return !m.mine; });
 
     var html = '<div class="pane-head"><h3>集市</h3><span class="ph-hint">'
-      + all.length + ' 单 · 抽成 5%</span></div>';
+      + all.length + ' 单 · 农产品交 3%、其他 5% · 绿标是比行情便宜</span></div>';
 
     if (!all.length) {
       html += '<div class="pane-empty"><b>还没人挂单</b>粮仓里的东西可以挂出来卖</div>';
@@ -2951,7 +2980,7 @@
       ['lot', '买地', '点地图上的空地，第一块免费，不限块数。古街门面最贵，西岸村里便宜，商铺扎堆的地方地价会涨。'],
       ['plant', '种菜', '萝卜 5 分钟就熟，西瓜要 8 小时。一格收一个，地越大收得越多。'],
       ['home', '盖房', '选建筑、选用途、起招牌。铺子靠卖货架上的货赚钱，地段越好客人越多；住宅住伙计。第一座住宅是你家。'],
-      ['market', '集市', '吃不完的菜挂到集市卖给街坊，抽成 5%。'],
+      ['market', '集市', '吃不完的菜挂到集市卖给街坊；农产品成交交 3%，其他 5%。每单都标了和行情比便宜还是贵。'],
       ['bowl', '吃饭', '每天自动吃 1 份粮，断粮 3 天会饿死，家产散尽。'],
       ['coin', '金币', '打卡 +' + (g.checkin || 30) + '，广场发帖、被赞、评论也有。被联名禁言罚 ' + (g.muteFine || 200) + '。']
     ];
@@ -3515,20 +3544,28 @@
   function openBuyOrder(id) {
     var m = (townData.market || []).filter(function (x) { return x.id === id; })[0];
     if (!m) return;
-    var html = '<h3>买 ' + m.name + '</h3>'
-      + '<p class="sub">' + esc(m.seller) + ' 的货，单价 ' + m.price + ' 金币</p>'
-      + '<label class="fl">买几个（最多 ' + m.qty + '）</label>'
-      + '<input class="fi" id="bq" type="number" min="1" max="' + m.qty + '" value="1">'
-      + '<p class="sub" id="costLine">合计 1 × ' + m.price + ' = ' + m.price + ' 金币</p>'
+    var u = buOf(m.crop), vs = vsMarket(m.crop, m.price), st = stationOf(m.crop) || {}, out = bestOutlet(m.crop);
+    var html = '<h3>' + tagHTML(m.crop, 'sm') + ' 买' + esc(m.name) + '</h3>'
+      + '<p class="sub">' + esc(m.seller) + ' 的货，一' + u + ' ' + m.price + ' 金币，还有 ' + m.qty + ' ' + u + '</p>'
+      + (vs ? '<div class="buy-vs ' + vs.cls + '"><b>' + vs.text + '</b><span>行情 ' + vs.P + ' · 进口 ' + (st.imp || '—') + ' · 收购站 ' + (st.station || '—') + '</span></div>' : '')
+      + (out ? '<div class="kv"><span>上「' + esc(out.name) + '」一' + u + '约卖</span><b>' + fmtGold(out.net) + '（扣税）</b></div>' : '<p class="sub">你还没有能卖这样东西的铺子，可以留着自己吃、加工，或者转手挂集市</p>')
+      + '<label class="fl">买几' + u + '（最多 ' + m.qty + '）</label>'
+      + '<div class="t2-two"><input class="fi" id="bq" type="number" min="1" max="' + m.qty + '" value="1" inputmode="numeric"><button class="ghost" id="bqAll">全买</button></div>'
+      + '<div class="kv"><span>合计</span><b id="costLine"></b></div>'
+      + (out ? '<div class="kv"><span>上架卖完大约赚</span><b id="gainLine"></b></div>' : '')
       + '<button class="pri" id="doBuyOrder">买下</button><button class="ghost" data-close>取消</button>';
     openModal(html);
 
     var q = $('bq');
     function upd() {
       var n = Math.max(1, Math.min(m.qty, Math.floor(Number(q.value) || 1)));
-      $('costLine').textContent = '合计 ' + n + ' × ' + m.price + ' = ' + (n * m.price) + ' 金币';
+      $('costLine').textContent = n + ' ' + u + ' × ' + m.price + ' = ' + fmtGold(n * m.price) + ' 金币' + ((townData.gold || 0) < n * m.price ? '（钱不够）' : '');
+      var g = $('gainLine');
+      if (g && out) { var v = n * (out.net - m.price); g.textContent = (v >= 0 ? '+' : '') + fmtGold(v); g.className = v >= 0 ? 'in' : 'out'; }
     }
     q.addEventListener('input', upd);
+    $('bqAll').addEventListener('click', function () { q.value = m.qty; upd(); });
+    upd();
     $('doBuyOrder').addEventListener('click', function () {
       var n = Math.max(1, Math.min(m.qty, Math.floor(Number(q.value) || 1)));
       closeModal();
