@@ -197,7 +197,7 @@
     var BU = function (k) { return window.TownEcon ? TownEcon.bu(k) : '个'; };
     var html = '<h3>作坊</h3><p class="sub">' + (p.n || 1) + ' 个位子，一个位子一次做一批，一次下单自动分到空位子 · 做好的可以上架、签合同，卖给收购站交 6% 税</p>';
     if (work.length) html += '<div class="t2-list">' + work.map(function (j) {
-      return '<div class="t2-row">' + ic(j.recipe) + '<span><b>' + esc(G[j.recipe].name) + ' ' + (j.out || j.qty) + ' ' + BU(j.recipe) + '</b><em>' + j.qty + ' 批</em></span><b>' + (j.readyAt <= Date.now() ? '好了' : left(j.readyAt)) + '</b></div>';
+      return '<div class="t2-row tight">' + ic(j.recipe) + '<span><b>' + esc(G[j.recipe].name) + ' ' + (j.out || j.qty) + ' ' + BU(j.recipe) + '</b><em>' + j.qty + ' 批</em></span><b>' + (j.readyAt <= Date.now() ? '好了' : left(j.readyAt)) + '</b></div>';
     }).join('') + '</div>';
     if (ready.length) html += '<button class="pri" id="wsGet">收货</button>';
     html += '<div class="t2-menu">' + Object.keys(R).map(function (k) {

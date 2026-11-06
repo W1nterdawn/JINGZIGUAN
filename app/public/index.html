@@ -1347,6 +1347,7 @@
   /* 一行放不下文字和按钮时，按钮换到下一行，别把文字挤成一竖条 */
   .t2-row{flex-wrap:wrap}
   .t2-row>span{flex:1 1 150px}
+  .t2-row.tight{flex-wrap:nowrap}.t2-row.tight>span{flex:1 1 0}
   /* 顶部分页：字不换行；窄屏收起图标 */
   .t2-tabs button{min-width:0;white-space:nowrap}
   .t2-tabs button span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
