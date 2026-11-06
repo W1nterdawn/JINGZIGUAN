@@ -17,37 +17,37 @@
 
 const DAY = 86400000, HOUR = 3600000;
 
-// 物品：P0 基准价（一件），serv 一件拆几份零卖（一份零售大约 5–25 金币，客人买得勤，铺子里看得到一笔一笔进账），unit 份的量词，food 吃一件回多少饱食，fresh 会坏，retail 能不能在铺子里卖
+// 物品：P0 基准价（一批），bu 一批的量词（一格地收一茬就是一批：一车西瓜、一筐萝卜），serv 一批拆几份零卖，unit 份的量词（一份零售大约 5–25 金币，客人买得勤，铺子里看得到一笔一笔进账），unit 份的量词，food 吃一件回多少饱食，fresh 会坏，retail 能不能在铺子里卖
 const ITEMS = {
-  radish: { name: '白萝卜', P0: 12, serv: 6, unit: '斤', food: 30, fresh: true },
-  tomato: { name: '番茄', P0: 60, serv: 12, unit: '斤', food: 45, fresh: true },
-  corn: { name: '玉米', P0: 30, serv: 8, unit: '穗', food: 25, fresh: false },
-  chrys: { name: '菊花', P0: 110, serv: 20, unit: '枝', food: 0, fresh: true },
-  berry: { name: '草莓', P0: 200, serv: 30, unit: '盒', food: 60, fresh: true },
-  melon: { name: '西瓜', P0: 600, serv: 40, unit: '块', food: 85, fresh: true },
-  egg: { name: '鸡蛋', P0: 36, serv: 12, unit: '个', food: 40, fresh: true },
-  pork: { name: '猪肉', P0: 160, serv: 20, unit: '斤', food: 70, fresh: true },
-  fish: { name: '鲜鱼', P0: 90, serv: 12, unit: '条', food: 55, fresh: true },
-  pickle: { name: '腌萝卜', P0: 60, serv: 6, unit: '罐', food: 50 },
-  ketchup: { name: '番茄酱', P0: 280, serv: 28, unit: '瓶', food: 60 },
-  jam: { name: '草莓酱', P0: 600, serv: 40, unit: '罐', food: 70 },
-  juice: { name: '西瓜汁', P0: 880, serv: 60, unit: '杯', food: 90 },
-  lafish: { name: '腊鱼', P0: 300, serv: 24, unit: '条', food: 80 },
-  lapork: { name: '腊肉', P0: 480, serv: 30, unit: '块', food: 90 },
-  fert: { name: '化肥', P0: 20, serv: 1, unit: '袋', food: 0, noRetail: true },
-  tobacco: { name: '烟叶', P0: 120, serv: 1, unit: '斤', food: 0, noRetail: true, monopoly: true },
-  smokes: { name: '私烟', P0: 600, serv: 10, unit: '包', food: 0, noRetail: true, contraband: true }
+  radish: { name: '白萝卜', P0: 12, serv: 6, bu: '筐', unit: '斤', food: 30, fresh: true },
+  tomato: { name: '番茄', P0: 60, serv: 12, bu: '筐', unit: '斤', food: 45, fresh: true },
+  corn: { name: '玉米', P0: 30, serv: 8, bu: '筐', unit: '穗', food: 25, fresh: false },
+  chrys: { name: '菊花', P0: 110, serv: 20, bu: '捆', unit: '枝', food: 0, fresh: true },
+  berry: { name: '草莓', P0: 200, serv: 30, bu: '筐', unit: '盒', food: 60, fresh: true },
+  melon: { name: '西瓜', P0: 600, serv: 40, bu: '车', unit: '块', food: 85, fresh: true },
+  egg: { name: '鸡蛋', P0: 36, serv: 12, bu: '筐', unit: '个', food: 40, fresh: true },
+  pork: { name: '猪肉', P0: 160, serv: 20, bu: '扇', unit: '斤', food: 70, fresh: true },
+  fish: { name: '鲜鱼', P0: 90, serv: 12, bu: '筐', unit: '条', food: 55, fresh: true },
+  pickle: { name: '腌萝卜', P0: 72, serv: 6, bu: '坛', unit: '罐', food: 50 },
+  ketchup: { name: '番茄酱', P0: 280, serv: 28, bu: '箱', unit: '瓶', food: 60 },
+  jam: { name: '草莓酱', P0: 600, serv: 40, bu: '箱', unit: '罐', food: 70 },
+  juice: { name: '西瓜汁', P0: 700, serv: 60, bu: '桶', unit: '杯', food: 90 },
+  lafish: { name: '腊鱼', P0: 330, serv: 24, bu: '挂', unit: '条', food: 80 },
+  lapork: { name: '腊肉', P0: 560, serv: 30, bu: '挂', unit: '块', food: 90 },
+  fert: { name: '化肥', P0: 20, serv: 1, bu: '袋', unit: '袋', food: 0, noRetail: true },
+  tobacco: { name: '烟叶', P0: 120, serv: 1, bu: '捆', unit: '斤', food: 0, noRetail: true, monopoly: true },
+  smokes: { name: '私烟', P0: 600, serv: 10, bu: '条', unit: '包', food: 0, noRetail: true, contraband: true }
 };
 // 消费池：居民、游客每人每天花多少；item 权重；哪种店接这个池；mult 店里做成成品的加价（饭馆把菜做成菜）
 const POOLS = {
   grocery: { name: '买菜', use: 'grocery', res: 11, tour: 3, mult: 1,
     w: { radish: 14, tomato: 12, corn: 7, egg: 14, pork: 12, fish: 8, berry: 6, melon: 8, chrys: 3, pickle: 6, ketchup: 4, jam: 2, juice: 2, lafish: 2, lapork: 2 } },
   diner: { name: '吃饭', use: 'diner', res: 3, tour: 13, mult: 1.35,
-    w: { radish: 10, tomato: 14, corn: 6, egg: 14, pork: 22, fish: 18, pickle: 8, ketchup: 8 } },
+    w: { radish: 10, tomato: 14, corn: 6, egg: 14, pork: 22, fish: 18, pickle: 8, ketchup: 8, lafish: 6, lapork: 6 } },
   cafe: { name: '喝茶咖啡', use: 'cafe', res: 1.1, tour: 11, mult: 1.4, w: { juice: 40, jam: 25, berry: 20, melon: 15 } },
   flower: { name: '买花', use: 'flower', res: 0.7, tour: 4, mult: 1.2, w: { chrys: 70, berry: 30 } },
   lodging: { name: '住宿', use: 'inn', res: 0, tour: 16, mult: 1, rooms: true },
-  trade: { name: '外地客商', use: 'depot', base: 1000, perRes: 1.3, mult: 1,
+  trade: { name: '外地客商', use: 'depot', base: 1000, perRes: 1.6, mult: 1,
     w: { pickle: 10, ketchup: 10, jam: 10, juice: 8, lafish: 14, lapork: 14, melon: 8, pork: 8, egg: 6, fish: 6, corn: 6, radish: 4, tomato: 6, berry: 6, chrys: 6 } }
 };
 // 一天里客人什么时候多：早市、午饭、晚饭最热闹，半夜几乎没人（北京时间）
@@ -65,6 +65,7 @@ const ECON = {
   // 「去外面买 / 不买了」的客人，折成几家标准一格店：店越大、地段越好，抢回来的越多
   outside: { grocery: 3, diner: 2, cafe: 2, flower: 1.5, inn: 2, depot: 2 },
   maxEvents: 40,
+  bagRot: 0.01,                                  // 仓库里的生鲜每天坏 1%
   eventChance: 0.45, eventWait: 10 * 60000       // 每天四成多的机会出一件事；AI 十分钟没挑就随机挑
 };
 /* 市场随机事件：规则出候选，AI（有的话）挑一个、写一句话，没有就随机挑。效果都有上限，只管今天 */
@@ -81,7 +82,9 @@ const EVENTS = {
   cafeTrend: { name: '网红打卡', fx: () => ({ pool: { cafe: 1.5 } }), keep: { taste: 'cafe' }, text: () => '有人把镇上的咖啡馆拍到网上，来喝咖啡的人越来越多' },
   flowerShow: { name: '花会', fx: () => ({ pool: { flower: 1.5 } }), keep: { taste: 'flower' }, text: () => '镇上办花会，买花的人多了，往后也常有人来' },
   streetHot: { name: '街上热闹', fx: () => ({}), keep: { heat: 1.15 }, text: (n, d) => d + '一带开了几家新铺子，越来越热闹' },
-  roadWork: { name: '修路', fx: () => ({}), keep: { heat: 0.88 }, text: (n, d) => d + '在修路，这几天去的人少了' }
+  roadWork: { name: '修路', fx: () => ({}), keep: { heat: 0.88 }, text: (n, d) => d + '在修路，这几天去的人少了' },
+  // 年货：腊月、正月家家置办，腊鱼腊肉腌菜好卖几倍（冬天常出，别的时候偶尔）
+  newyear: { name: '置办年货', fx: () => ({ want: { lafish: 4, lapork: 4, pickle: 3, ketchup: 2, jam: 2 } }), text: () => '家家户户置办年货，腊鱼腊肉腌菜卖得飞快' }
 };
 
 module.exports = function (D) {
@@ -99,6 +102,12 @@ module.exports = function (D) {
     if (!e.T) e.T = ECON.T0;
     e.P = e.P || {};
     Object.keys(ITEMS).forEach((k) => { if (!e.P[k]) e.P[k] = ITEMS[k].P0; });
+    // 基准价改过的加工品：行情按新旧基准价等比换过去（只做一次）
+    if ((e.p0v || 1) < 2) {
+      const OLD = { juice: 880, pickle: 60, lafish: 300, lapork: 480 };
+      Object.keys(OLD).forEach((k) => { if (e.P[k]) e.P[k] = e.P[k] * ITEMS[k].P0 / OLD[k]; if (e.prev && e.prev[k]) e.prev[k] = e.prev[k] * ITEMS[k].P0 / OLD[k]; });
+      e.p0v = 2;
+    }
     e.prev = e.prev || {};                    // 昨天这个时候的价，算涨跌
     e.stat = e.stat || {};                    // 今天每样东西：要了多少、卖了多少、收购站收了多少
     e.station = e.station || {};              // 收购站今天每样还剩多少预算
@@ -385,8 +394,22 @@ module.exports = function (D) {
     const total = ECON.stationBase + e.N * ECON.stationPerRes;
     e.station = { _total: total, _cap: Math.round(total * 0.35), tobacco: ECON.tobaccoBudget };
     Object.keys(ITEMS).forEach((k) => { if (!ITEMS[k].noRetail) e.station[k] = e.station._cap; });
-    if (old.d) driftHeat(e);
+    if (old.d) { driftHeat(e); rotBags(); }
     rollEvent(e, dk, t, old);
+  }
+
+  /* ---------------- 仓库里的生鲜每天坏 1%（货架上 3%）；加工品、玉米、烟叶不坏 ---------------- */
+  function rotBags() {
+    (db().users || []).forEach((u) => {
+      if (!u.bag) return;
+      u.bagRot = u.bagRot || {};
+      Object.keys(u.bag).forEach((k) => {
+        if (!ITEMS[k] || !ITEMS[k].fresh || !(u.bag[k] > 0)) return;
+        const loss = u.bag[k] * ECON.bagRot + (u.bagRot[k] || 0), n = Math.floor(loss);
+        u.bag[k] -= n; u.bagRot[k] = Math.round((loss - n) * 1000) / 1000;
+        if (u.bag[k] <= 0) { delete u.bag[k]; delete u.bagRot[k]; }
+      });
+    });
   }
 
   /* ---------------- 随机事件 ---------------- */
@@ -408,6 +431,10 @@ module.exports = function (D) {
       { type: 'rain' }, { type: 'flower' }, { type: 'fair' }
     ];
     if (ds.length) pool.push({ type: 'streetHot', place: dist() }, { type: 'roadWork', place: dist() });
+    // 冬天（12、1、2 月）年货几乎天天在候选里，别的时候偶尔
+    const mon = new Date(t + 8 * HOUR).getUTCMonth() + 1;
+    if (mon === 12 || mon <= 2 || Math.random() < 0.1) pool.push({ type: 'newyear' });
+    if (mon === 12 || mon <= 2) pool.push({ type: 'newyear' });
     // 小镇越发展，越常出咖啡、花的新风尚
     if (Math.random() < 0.3 + 0.5 * dev) pool.push({ type: Math.random() < 0.5 ? 'cafeTrend' : 'flowerShow' });
     const cands = [];

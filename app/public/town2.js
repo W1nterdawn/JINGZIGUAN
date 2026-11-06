@@ -194,15 +194,16 @@
   function openWorkshop(p) {
     var C = cfg(), R = C.recipes || {}, G = C.goods || {}, bag = UI.data().bag || {}, x = p.ax != null ? p.ax : p.x, y = p.ay != null ? p.ay : p.y;
     var work = p.work || [], ready = work.filter(function (j) { return j.readyAt <= Date.now(); });
-    var html = '<h3>作坊</h3><p class="sub">' + (p.n || 1) + ' 个位子，一次下单自动分到空位子 · 做好的可以上架、签合同，卖给收购站交 6% 税</p>';
+    var BU = function (k) { return window.TownEcon ? TownEcon.bu(k) : '个'; };
+    var html = '<h3>作坊</h3><p class="sub">' + (p.n || 1) + ' 个位子，一个位子一次做一批，一次下单自动分到空位子 · 做好的可以上架、签合同，卖给收购站交 6% 税</p>';
     if (work.length) html += '<div class="t2-list">' + work.map(function (j) {
-      return '<div class="t2-row"><b>' + esc(G[j.recipe].name) + ' ×' + j.qty + '</b><span>' + (j.readyAt <= Date.now() ? '好了' : left(j.readyAt)) + '</span></div>';
+      return '<div class="t2-row">' + ic(j.recipe) + '<span><b>' + esc(G[j.recipe].name) + ' ' + (j.out || j.qty) + ' ' + BU(j.recipe) + '</b><em>' + j.qty + ' 批</em></span><b>' + (j.readyAt <= Date.now() ? '好了' : left(j.readyAt)) + '</b></div>';
     }).join('') + '</div>';
     if (ready.length) html += '<button class="pri" id="wsGet">收货</button>';
     html += '<div class="t2-menu">' + Object.keys(R).map(function (k) {
-      var need = Object.keys(R[k].in).map(function (i) { return R[k].in[i] + ' ' + itemName(i) + '（有 ' + (bag[i] || 0) + '）'; }).join('、');
-      var lp = window.TownEcon ? TownEcon.price(k) : G[k].sell;
-      return '<button data-r="' + k + '"' + (R[k].illegal ? ' class="danger"' : '') + '><b>' + esc(G[k].name) + (R[k].illegal ? ' · 违法，只能夜里去码头卖' : ' · 行情 ' + lp) + '</b><span>' + need + ' · ' + UI.span(R[k].time) + '</span></button>';
+      var need = Object.keys(R[k].in).map(function (i) { return R[k].in[i] + ' ' + BU(i) + itemName(i) + '（有 ' + (bag[i] || 0) + '）'; }).join('、');
+      var lp = window.TownEcon ? TownEcon.price(k) : G[k].sell, out = R[k].out || 1;
+      return '<button data-r="' + k + '"' + (R[k].illegal ? ' class="danger"' : '') + '>' + ic(k) + '<b>' + esc(G[k].name) + (R[k].illegal ? ' · 违法，只能夜里去码头卖' : ' · 行情 ' + lp + '/' + BU(k)) + '<i>一批：' + need + ' → ' + out + ' ' + BU(k) + esc(G[k].name) + '</i></b><span>' + UI.span(R[k].time) + '</span></button>';
     }).join('') + '</div><button class="ghost" data-close>关闭</button>';
     UI.open(html);
     var g = $('wsGet');
@@ -213,7 +214,7 @@
         if (R[k].illegal && !confirm('卷私烟是违法的：被举报当场查到，没收、罚款、拘留 4 小时，作坊查封一天。还做吗？')) return;
         Object.keys(inp).forEach(function (i) { max = Math.min(max, Math.floor((bag[i] || 0) / inp[i])); });
         if (max < 1) return UI.toast('原料不够');
-        var n = Number(prompt('做几份？（最多 ' + max + '，自动分到 ' + (p.n || 1) + ' 个位子上）', String(max))) || 0;
+        var n = Number(prompt('做几批？（原料够做 ' + max + ' 批，一批出 ' + (R[k].out || 1) + ' ' + BU(k) + '，自动分到 ' + (p.n || 1) + ' 个位子上）', String(max))) || 0;
         if (n < 1) return;
         UI.close(); act('/api/g2/workshop/start', { x: x, y: y, recipe: k, qty: Math.min(n, max) });
       });
@@ -317,12 +318,14 @@
       ['coin', '税和收益', '种地养殖卖出去交 3%，铺子收账交 6%，集市和合同 5%，卖地 5%；自己吃不收。税低的毛利薄，开铺子本钱大、加价空间也大，大家分开干最赚。'],
       ['sell', '收购站', '按行情六成兜底收，每天额度有限，收满就不收了。想卖好价：上自己铺子、挂集市、签供货合同。'],
       ['build', '盖房', '先选建筑（民房、院落、铺面、商楼、作坊、货栈、鸡舍、猪圈、鱼塘），再选用途，自己起招牌、挑外观。'],
-      ['coop', '养殖', '鸡舍、猪圈、鱼塘喂玉米出蛋、肉、鱼；鸡猪攒粪肥当化肥。玉米 1 小时熟，也能吃。'],
+      ['coop', '养殖', '鸡舍 4 小时一茬、猪圈一天一茬、鱼塘半天一茬，喂玉米出蛋、肉、鱼；鸡猪攒粪肥当化肥。不怕偷，离线也长。'],
       ['boat', '码头', '白天租船下江打鱼，30 一趟，一小时回来；晚上有夜市。'],
       ['home', '住宅', '住宅不产金币，是伙计住的地方（每格 1 个），不能被强制收购。'],
       ['user', '伙计', '农工收菜、照计划补种、喂牲口；店伙计补货收账。人不在线也干，按天发工钱。'],
       ['plan', '种植计划', '仓库里一次选很多块地，定好收完种什么：跟行情、原样、指定作物、空着。'],
-      ['eat', '吃饭', '每天要吃够 80 饱食点，自动从仓库先吃最划算的；也能进别人的饭馆吃一顿。'],
+      ['barn', '单位', '一格地收一茬就是一批：一车西瓜、一筐萝卜；作坊一个位子一次做一批，一车西瓜榨一桶西瓜汁（60 杯）。铺子里零卖时再拆成一块、一杯。仓库里的生鲜每天坏 1%，加工品、玉米、烟叶不坏。'],
+      ['eat', '吃饭', '一家人加伙计每天要吃够 80 饱食点，自动从仓库先吃最划算的；也能进别人的饭馆吃一顿。'],
+      ['workshop', '加工', '榨汁 1 小时、熬酱 1–2 小时、腌萝卜 6 小时（一缸 10 坛）、腊鱼 12 小时、腊肉 24 小时（一架 8 挂）。腊货晚上下单，伙计第二天收。腊月正月家家置办年货，腊货腌菜好卖几倍。'],
       ['steal', '偷菜', '熟透一小时没收的菜，街坊能摘一成（4 格以下的小地不让摘）；立个稻草人就摘不了。'],
       ['scroll', '供货合同', '开店的挂求购，种地的签下来，每天自动从仓库交货。钱先押着，交不上的退回。'],
       ['transfer', '合伙', '店主可以请街坊入伙，收账按股分钱，铺子卖掉按股分卖价。'],

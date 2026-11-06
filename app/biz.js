@@ -42,16 +42,16 @@ const USES = {
   yard: { name: '四合院', fit: 100, res: true, lodge: 1.5, kind: 'house', tone: '#e0d3ba' },
   inn: { name: '民宿', fit: 300, demand: 110, mult: 1, upkeep: 10, kind: 'shop', tone: '#e8d6b4', tourist: true, sells: FOOD, shelf: 15 },
   grocery: { name: '杂货铺', fit: 200, demand: 400, mult: 1, upkeep: 10, kind: 'shop', tone: '#e6d2ab', sells: FOOD.concat(['chrys'], GOODS_ALL, ['lafish', 'lapork']), shelf: 60 },
-  diner: { name: '饭馆', fit: 350, demand: 260, mult: 1.35, upkeep: 20, kind: 'shop', tone: '#e9cfae', sells: ['radish', 'tomato', 'corn', 'egg', 'pork', 'fish', 'pickle', 'ketchup'], shelf: 50 },
+  diner: { name: '饭馆', fit: 350, demand: 260, mult: 1.35, upkeep: 20, kind: 'shop', tone: '#e9cfae', sells: ['radish', 'tomato', 'corn', 'egg', 'pork', 'fish', 'pickle', 'ketchup', 'lafish', 'lapork'], shelf: 50 },
   cafe: { name: '咖啡馆', fit: 400, demand: 220, mult: 1.5, upkeep: 18, kind: 'shop', tone: '#cdb79b', sells: ['juice', 'jam', 'berry', 'melon'], shelf: 40 },
   flower: { name: '花店', fit: 250, demand: 200, mult: 1.3, upkeep: 10, kind: 'shop', tone: '#ecd0cb', sells: ['chrys', 'berry'], shelf: 50 },
   farmshop: { name: '农资店', fit: 250, upkeep: 8, kind: 'shop', tone: '#dcd3b0', sells: ['fert'], shelf: 200, players: true },
   workshop: { name: '作坊', fit: 0, upkeep: 6, kind: 'shop', tone: '#d9c4a0' },
   depot: { name: '货栈', fit: 0, demand: 500, mult: 1, upkeep: 10, kind: 'shop', tone: '#d6c7a6', sells: FOOD.concat(['chrys'], GOODS_ALL, ['lafish', 'lapork']), shelf: 150, wholesale: true },
   // 养殖：每格每一茬吃多少玉米、出什么、几小时；粪肥当化肥用
-  coop: { name: '鸡舍', fit: 0, upkeep: 3, kind: 'shop', tone: '#e8dcc0', ranch: { feed: 1, out: 'egg', n: 3, hours: 6, manure: 0.5 } },
-  pigpen: { name: '猪圈', fit: 0, upkeep: 4, kind: 'shop', tone: '#d9c4a0', ranch: { feed: 2, out: 'pork', n: 1, hours: 24, manure: 1 } },
-  pond: { name: '鱼塘', fit: 0, upkeep: 3, kind: 'shop', tone: '#8fb8b0', ranch: { feed: 1, fry: 5, out: 'fish', n: 2, hours: 12 } }
+  coop: { name: '鸡舍', fit: 0, upkeep: 3, kind: 'shop', tone: '#e8dcc0', ranch: { feed: 1, out: 'egg', n: 3, hours: 4, manure: 0.5 } },
+  pigpen: { name: '猪圈', fit: 0, upkeep: 4, kind: 'shop', tone: '#d9c4a0', ranch: { feed: 2, out: 'pork', n: 3, hours: 24, manure: 1 } },
+  pond: { name: '鱼塘', fit: 0, upkeep: 3, kind: 'shop', tone: '#8fb8b0', ranch: { feed: 1, fry: 5, out: 'fish', n: 3, hours: 12 } }
 };
 // 旧数据里的房子：按用途配上建筑
 const LEGACY_BLD = { home: 'house', yard: 'yard', grocery: 'store', flower: 'store', cafe: 'store', workshop: 'workshop' };
@@ -321,14 +321,14 @@ module.exports = function (D) {
             const ready = (q.work || []).filter((j) => j.readyAt <= now);
             if (ready.length) {
               u.bag = u.bag || {};
-              ready.forEach((j) => { u.bag[j.recipe] = (u.bag[j.recipe] || 0) + j.qty; });
+              ready.forEach((j) => { u.bag[j.recipe] = (u.bag[j.recipe] || 0) + (j.out || j.qty); });
               q.work = q.work.filter((j) => j.readyAt > now);
               // 按最后一单续做
               const last = ready[ready.length - 1], r = G().RECIPES[last.recipe];
               while (r && (q.work || []).length < (q.size || 1) && Object.keys(r.in).every((k) => (u.bag[k] || 0) >= r.in[k] * last.qty)) {
                 Object.keys(r.in).forEach((k) => { u.bag[k] -= r.in[k] * last.qty; if (!u.bag[k]) delete u.bag[k]; });
                 q.work = q.work || [];
-                q.work.push({ recipe: last.recipe, qty: last.qty, readyAt: now + r.time * last.qty });
+                q.work.push({ recipe: last.recipe, qty: last.qty, out: last.qty * (r.out || 1), readyAt: now + r.time * last.qty });
               }
             }
           }
@@ -653,7 +653,7 @@ module.exports = function (D) {
       if (b.op === 'collect') {
         if (!s.readyAt || s.readyAt > now) return bad(s.readyAt ? '还没出栏' : '还没喂');
         const r = ranchCollect(me, s);
-        save(); return ok('收了 ' + r.got + ' 个' + G().itemName(r.out) + (r.manure ? '，攒了 ' + r.manure + ' 袋粪肥（当化肥用）' : ''));
+        save(); return ok('收了 ' + r.got + ' ' + G().unitOf(r.out) + G().itemName(r.out) + (r.manure ? '，攒了 ' + r.manure + ' 袋粪肥（当化肥用）' : ''));
       }
       const r = ranchFeed(me, s, now);
       if (r !== true) return bad(r);
@@ -723,12 +723,12 @@ module.exports = function (D) {
         if (!n) return bad('货架上没有');
         s.shelf[k] -= n; if (s.shelf[k] < 0.01) delete s.shelf[k];
         me.bag = me.bag || {}; me.bag[k] = (me.bag[k] || 0) + n;
-        save(); return ok('下架 ' + n + ' 个' + G().itemName(k));
+        save(); return ok('下架 ' + n + ' ' + G().unitOf(k) + G().itemName(k));
       }
       if (!canSell(s, k)) return bad((useOf(s) || {}).name + '不卖' + G().itemName(k));
       const n = stockFrom(me, s, k, qty);
       if (!n) return bad((me.bag || {})[k] ? '货架满了' : '仓库里没有');
-      save(); ok('上架 ' + n + ' 个' + G().itemName(k));
+      save(); ok('上架 ' + n + ' ' + G().unitOf(k) + G().itemName(k));
     });
 
     /* 进口：花钱从外面进货，直接上架（按市价，几乎不赚钱；化肥是批发价） */
@@ -752,7 +752,7 @@ module.exports = function (D) {
       me.gold -= cost;
       s.impDay.n += qty;
       (s.imports = s.imports || []).push({ k: k, n: qty, at: now + E.ECON.importDelay });
-      save(); ok('订了 ' + qty + ' 个' + G().itemName(k) + '，花 ' + cost + '，3 小时后到货');
+      save(); ok('订了 ' + qty + ' ' + G().unitOf(k) + G().itemName(k) + '，花 ' + cost + '，3 小时后到货');
     });
 
     /* 收账 */

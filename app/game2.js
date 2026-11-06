@@ -49,22 +49,24 @@ const LEDGER_MAX = 300, NOTICE_MAX = 60;
 
 // 加工品卖系统大约是原料的 1.9 倍（再交 10% 税）
 const GOODS = {
-  pickle: { name: '腌萝卜', sell: 60, food: 50 },
+  pickle: { name: '腌萝卜', sell: 72, food: 50 },
   ketchup: { name: '番茄酱', sell: 280, food: 60 },
   jam: { name: '草莓酱', sell: 600, food: 70 },
-  juice: { name: '西瓜汁', sell: 880, food: 90 },
-  lafish: { name: '腊鱼', sell: 300, food: 80 },
-  lapork: { name: '腊肉', sell: 480, food: 90 },
+  juice: { name: '西瓜汁', sell: 700, food: 90 },
+  lafish: { name: '腊鱼', sell: 330, food: 80 },
+  lapork: { name: '腊肉', sell: 560, food: 90 },
   smokes: { name: '私烟', sell: 600, food: 0, contraband: true }
 };
+// 加工：一个位子做一批。in 一批要的原料，out 一批出几件（腌缸、晾架一次能放好多），time 一批多久
+// 时长按现实排：榨汁最快，熬酱居中，腌菜、腊货最慢；加价跟工序走，每个位子每小时加价都在 60–100 左右
 const RECIPES = {
-  pickle: { in: { radish: 3 }, time: 30 * 60000 },
-  ketchup: { in: { tomato: 3 }, time: 60 * 60000 },
-  jam: { in: { berry: 2 }, time: 120 * 60000 },
-  juice: { in: { melon: 1 }, time: 120 * 60000 },
-  lafish: { in: { fish: 2 }, time: 240 * 60000 },
-  lapork: { in: { pork: 2 }, time: 360 * 60000 },
-  smokes: { in: { tobacco: 2 }, time: 120 * 60000, illegal: true }
+  juice: { in: { melon: 1 }, out: 1, time: 60 * 60000 },
+  ketchup: { in: { tomato: 3 }, out: 1, time: 60 * 60000 },
+  jam: { in: { berry: 2 }, out: 1, time: 120 * 60000 },
+  pickle: { in: { radish: 30 }, out: 10, time: 6 * 60 * 60000 },
+  lafish: { in: { fish: 16 }, out: 8, time: 12 * 60 * 60000 },
+  lapork: { in: { pork: 16 }, out: 8, time: 24 * 60 * 60000 },
+  smokes: { in: { tobacco: 2 }, out: 1, time: 120 * 60000, illegal: true }
 };
 const OTHER = { fert: { name: '化肥' }, egg: { name: '鸡蛋' }, pork: { name: '猪肉' }, fish: { name: '鲜鱼' } };
 
@@ -184,7 +186,7 @@ module.exports = function (D) {
     (spot.work || []).forEach((j) => {
       const r = RECIPES[j.recipe]; if (!r || !owner) return;
       owner.bag = owner.bag || {};
-      if (j.readyAt <= Date.now()) owner.bag[j.recipe] = (owner.bag[j.recipe] || 0) + j.qty;
+      if (j.readyAt <= Date.now()) owner.bag[j.recipe] = (owner.bag[j.recipe] || 0) + (j.out || j.qty);
       else for (const k in r.in) owner.bag[k] = (owner.bag[k] || 0) + r.in[k] * j.qty;
     });
     delete spot.work;
@@ -427,6 +429,8 @@ module.exports = function (D) {
 
   /* ---------------- 物品 ---------------- */
   function itemName(k) { return (D.CROPS[k] || GOODS[k] || OTHER[k] || {}).name || k; }
+  // 一批的量词：一车西瓜、一筐萝卜、一桶西瓜汁
+  function unitOf(k) { const it = D.Econ && D.Econ().ITEMS[k]; return (it && it.bu) || '份'; }
   function sellable(k) { const it = D.Econ().ITEMS[k]; return !!(it && !it.contraband); }
   // 玩家之间能交易的：烟叶专卖、私烟违法，都不能挂
   function tradable(k) { const it = D.Econ().ITEMS[k]; return !!(it && !it.contraband && !it.monopoly); }
@@ -792,8 +796,8 @@ module.exports = function (D) {
       spot.stealers.push(me.id);
       dd.steal = (dd.steal || 0) + 1;
       me.bag = me.bag || {}; me.bag[spot.crop] = (me.bag[spot.crop] || 0) + n;
-      D.townNote(me.name + ' 顺手摘了 ' + (owner ? owner.name : '') + ' ' + n + ' 个' + itemName(spot.crop));
-      D.save(); ok('摘了 ' + n + ' 个' + itemName(spot.crop));
+      D.townNote(me.name + ' 顺手摘了 ' + (owner ? owner.name : '') + ' ' + n + ' ' + unitOf(spot.crop) + itemName(spot.crop));
+      D.save(); ok('摘了 ' + n + ' ' + unitOf(spot.crop) + itemName(spot.crop));
     });
     if (p === '/api/g2/scarecrow' && method === 'POST') return body((b) => {
       const spot = anchorOf(b.x, b.y);
@@ -869,15 +873,15 @@ module.exports = function (D) {
       const free = (spot.size || 1) - spot.work.length;
       if (free <= 0) return bad('作坊满了（' + (spot.size || 1) + ' 个位子）');
       me.bag = me.bag || {};
-      for (const k in r.in) if ((me.bag[k] || 0) < r.in[k] * qty) return bad('原料不够：要 ' + r.in[k] * qty + ' 个' + itemName(k));
+      for (const k in r.in) if ((me.bag[k] || 0) < r.in[k] * qty) return bad('原料不够：要 ' + r.in[k] * qty + ' ' + unitOf(k) + itemName(k));
       for (const k in r.in) { me.bag[k] -= r.in[k] * qty; if (!me.bag[k]) delete me.bag[k]; }
       // 一单自动分到空闲的位子上一起做，玩家不用拆单
       const slots = Math.min(free, qty), per = Math.floor(qty / slots);
       for (let i = 0; i < slots; i++) {
         const q = per + (i < qty % slots ? 1 : 0);
-        spot.work.push({ recipe: String(b.recipe), qty: q, readyAt: now + r.time * q });
+        spot.work.push({ recipe: String(b.recipe), qty: q, out: q * (r.out || 1), readyAt: now + r.time * q });
       }
-      D.save(); ok('开工了，分到 ' + slots + ' 个位子一起做' + (r.illegal ? '（私烟违法，小心被查）' : ''));
+      D.save(); ok('开工了：' + qty + ' 批，分到 ' + slots + ' 个位子一起做，出 ' + qty * (r.out || 1) + ' ' + unitOf(String(b.recipe)) + itemName(String(b.recipe)) + (r.illegal ? '（私烟违法，小心被查）' : ''));
     });
     if (p === '/api/g2/workshop/collect' && method === 'POST') return body((b) => {
       const spot = anchorOf(b.x, b.y);
@@ -886,9 +890,9 @@ module.exports = function (D) {
       const done = (spot.work || []).filter((j) => j.readyAt <= now);
       if (!done.length) return bad('还没做好');
       me.bag = me.bag || {};
-      done.forEach((j) => { me.bag[j.recipe] = (me.bag[j.recipe] || 0) + j.qty; });
+      done.forEach((j) => { me.bag[j.recipe] = (me.bag[j.recipe] || 0) + (j.out || j.qty); });
       spot.work = spot.work.filter((j) => j.readyAt > now);
-      D.save(); ok('收到 ' + done.map((j) => j.qty + ' 个' + GOODS[j.recipe].name).join('、'));
+      D.save(); ok('收到 ' + done.map((j) => (j.out || j.qty) + ' ' + unitOf(j.recipe) + GOODS[j.recipe].name).join('、'));
     });
 
     /* ---- 玩家招工 ---- */
@@ -1060,7 +1064,7 @@ module.exports = function (D) {
 
   return {
     TAX, GOODS, RECIPES, OTHER, POPPY, tradeRate, FARM_ITEMS,
-    migrate, tick, gate, payload, plotExtra, route, onReset, dropDeals, bankInterest, ledger, tax, settlePendingTo,
+    unitOf, migrate, tick, gate, payload, plotExtra, route, onReset, dropDeals, bankInterest, ledger, tax, settlePendingTo,
     itemName, sellable, tradable, detained, notice, remap, openTakeover, returnWork, harvestOne, plantOn, valueOf,
     fertPrice: () => FERT_PRICE, STEAL, FISHING, CONTRA, TAKEOVER
   };

@@ -26,6 +26,9 @@
     var c = cfg(); var x = (c.crops || {})[k] || (c.goods || {})[k];
     return x ? x.sell : 0;
   }
+  function itemOf(k) { return ((cfg().items || {})[k]) || ((E().items || {})[k]) || {}; }
+  function bu(k) { return itemOf(k).bu || '个'; }
+  function su(k) { return itemOf(k).unit || '份'; }
   function hm(ts) { var d = new Date(ts); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
   function ago(ts) { var s = Math.max(0, Math.round((Date.now() - ts) / 1000)); return s < 60 ? '刚刚' : s < 3600 ? Math.floor(s / 60) + ' 分钟前' : hm(ts); }
   function left(ts) { var ms = ts - Date.now(); return ms <= 0 ? '好了' : UI.span(ms); }
@@ -58,7 +61,7 @@
       if (!ks.length) return;
       html += '<div class="ec-grp"><h4>' + g[0] + '</h4><div class="ec-rows">' + ks.map(function (k) {
         var it = I[k], pct = Math.max(4, Math.min(100, Math.round(it.P / (it.P0 * 2.2) * 100))), mid = Math.round(1 / 2.2 * 100);
-        return '<div class="ec-row">' + K.ic(k) + '<span class="ec-n"><b>' + esc(it.name) + '</b><em>原价 ' + it.P0 + (compact ? '' : ' · 收购站 ' + it.station + (it.imp ? ' · 进口 ' + it.imp : '')) + '</em></span>'
+        return '<div class="ec-row">' + K.ic(k) + '<span class="ec-n"><b>' + esc(it.name) + '<i class="ec-bu">/' + bu(k) + '</i></b><em>原价 ' + it.P0 + (compact ? '' : ' · 收购站 ' + it.station + (it.imp ? ' · 进口 ' + it.imp : '')) + '</em></span>'
           + '<span class="ec-bar"><i style="width:' + pct + '%"></i><b style="left:' + mid + '%"></b></span>'
           + '<span class="ec-p"><b>' + it.P + '</b>' + chg(it.chg) + '</span></div>';
       }).join('') + '</div></div>';
@@ -102,7 +105,7 @@
       + (mine && tdy.n ? '<span>今天 ' + tdy.n + ' 份 · ' + gold(tdy.rev || 0) + '</span>' : '') + '</div>';
     if (!S.length) return head;
     return head + '<div class="ec-feed">' + S.map(function (s) {
-      return '<div>' + K.ic(s.k === 'room' ? 'inn' : s.k) + '<span>' + (s.k === 'room' ? '一间客房' : esc(itemName(s.k)) + ' ×' + s.n) + '</span><em>' + ago(s.t) + '</em>' + (mine && s.g != null ? '<b>+' + gold(s.g) + '</b>' : '') + '</div>';
+      return '<div>' + K.ic(s.k === 'room' ? 'inn' : s.k) + '<span>' + (s.k === 'room' ? '一间客房' : esc(itemName(s.k)) + ' ' + s.n + ' ' + su(s.k)) + '</span><em>' + ago(s.t) + '</em>' + (mine && s.g != null ? '<b>+' + gold(s.g) + '</b>' : '') + '</div>';
     }).join('') + '</div>';
   }
   // 每次刷新：自己铺子有新成交，地图上飘个金币
@@ -130,13 +133,13 @@
     var html = '<div class="bz-head">' + K.ic(RANCH_IC[p.shop] || 'coop', 'xl') + '<div><b>' + esc(p.title || U.name || p.name) + '</b><span>' + (p.n || 1) + ' 格 · ' + esc(UI.place(p)) + ' · 开支 ' + gold(p.upkeep || 0) + '/天</span></div>'
       + '<button class="bz-pen" id="rnRen" aria-label="改名">' + K.ic('rename') + '</button></div>';
     html += '<div class="ec-ranch ' + state + '"><div class="ec-r-ico">' + K.ic(r.out, 'xl') + '</div><div><b>'
-      + (state === 'idle' ? '空着，喂上一茬' : state === 'ready' ? '出栏了：' + r.n + ' 个' + esc(itemName(r.out)) : '在长：' + left(r.readyAt) + '后出 ' + r.n + ' 个' + esc(itemName(r.out))) + '</b>'
-      + '<span>一茬 ' + r.hours + ' 小时 · 吃 ' + r.feed + ' 个玉米' + (r.fry ? ' + 鱼苗 ' + gold(r.fry) : '') + ' · 行情 ' + price(r.out) + '/个</span>'
+      + (state === 'idle' ? '空着，喂上一茬' : state === 'ready' ? '出栏了：' + r.n + ' ' + bu(r.out) + esc(itemName(r.out)) : '在长：' + left(r.readyAt) + '后出 ' + r.n + ' ' + bu(r.out) + esc(itemName(r.out))) + '</b>'
+      + '<span>一茬 ' + r.hours + ' 小时 · 吃 ' + r.feed + ' ' + bu('corn') + '玉米' + (r.fry ? ' + 鱼苗 ' + gold(r.fry) : '') + ' · 行情 ' + price(r.out) + '/' + bu(r.out) + '</span>'
       + (state === 'grow' ? '<div class="tc-bar"><i style="width:' + Math.max(4, Math.round((1 - (r.readyAt - now) / (r.hours * 3600000)) * 100)) + '%"></i></div>' : '') + '</div></div>';
     if (state === 'ready') html += '<button class="pri" id="rnGet">' + K.ic('harvest') + ' 收' + esc(itemName(r.out)) + '</button>';
     if (state === 'idle') {
       var lack = (bag.corn || 0) < r.feed;
-      html += '<button class="pri" id="rnFeed"' + (lack ? ' disabled' : '') + '>' + K.ic('corn') + ' 喂 ' + r.feed + ' 个玉米' + (r.fry ? '、放鱼苗' : '') + '<small>仓库有 ' + (bag.corn || 0) + ' 个</small></button>';
+      html += '<button class="pri" id="rnFeed"' + (lack ? ' disabled' : '') + '>' + K.ic('corn') + ' 喂 ' + r.feed + ' ' + bu('corn') + '玉米' + (r.fry ? '、放鱼苗' : '') + '<small>仓库有 ' + (bag.corn || 0) + ' ' + bu('corn') + '</small></button>';
       if (lack) html += '<p class="sub warn">玉米不够：种玉米（1 小时熟），或者去集市买、签供货合同</p>';
     }
     html += '<p class="sub">雇了农工会自动喂、自动收' + (p.shop !== 'pond' ? '；鸡、猪的粪攒成化肥放进仓库' : '') + '</p>'
@@ -293,7 +296,7 @@
   }
 
   window.TownEcon = {
-    board: openBoard, boardHTML: boardHTML, eventHTML: eventHTML, salesHTML: salesHTML, popSales: popSales, ranch: openRanch, eatHTML: eatHTML, bindEat: bindEat,
+    bu: bu, su: su, board: openBoard, boardHTML: boardHTML, eventHTML: eventHTML, salesHTML: salesHTML, popSales: popSales, ranch: openRanch, eatHTML: eatHTML, bindEat: bindEat,
     stealInfo: stealInfo, steal: steal, scarecrow: scarecrow, dock: openDock, autoDefend: openAutoDefend, plan: openPlan, planName: planName,
     report: report, mineTools: mineTools, bindMine: bindMine, price: price, itemName: itemName
   };

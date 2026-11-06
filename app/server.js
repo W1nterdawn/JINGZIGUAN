@@ -1797,7 +1797,7 @@ function api(req, res, url) {
       if (!spot || spot.owner !== me.id) return json(res, 400, { error: '这块地不是你的' });
       if (spot.sealedUntil > Date.now()) return json(res, 400, { error: '这块地被查封了，' + Math.ceil((spot.sealedUntil - Date.now()) / 3600000) + ' 小时后解封' });
       if (!spot.crop || !CROPS[spot.crop]) return json(res, 400, { error: '这块地没有庄稼' });
-      const c = CROPS[spot.crop];
+      const c = CROPS[spot.crop], ck = spot.crop;
       if (Date.now() < spot.readyAt) {
         return json(res, 400, { error: '还没熟，再等 ' + waitText(spot.readyAt - Date.now()) });
       }
@@ -1807,7 +1807,7 @@ function api(req, res, url) {
       // 被街坊顺手摘走的扣掉
       got = Math.max(1, got - (spot.stolen || 0));
       me.bag[spot.crop] = (me.bag[spot.crop] || 0) + got;
-      const seedMsg = spot.stolen ? '（被街坊摘走 ' + spot.stolen + ' 个）' : '';
+      const seedMsg = spot.stolen ? '（被街坊摘走 ' + spot.stolen + ' ' + G2.unitOf(ck) + '）' : '';
       delete spot.stolen; delete spot.stealers;
       spot.crop = null;
       spot.plantedAt = 0;
@@ -1815,7 +1815,7 @@ function api(req, res, url) {
       delete spot.fert;
       save();
       return json(res, 200, {
-        ok: true, msg: '收到 ' + got + ' 个' + c.name + seedMsg, town: worldPayload(me), state: statePayload(me)
+        ok: true, msg: '收到 ' + got + ' ' + G2.unitOf(ck) + c.name + seedMsg, town: worldPayload(me), state: statePayload(me)
       });
     });
   }
@@ -1958,10 +1958,10 @@ function api(req, res, url) {
       // 卖出去要交税：农产品 3%，加工品 5%（收购站代扣）
       const tx = G2.tax('market', r.gold * G2.tradeRate(crop), me.name + ' 卖给收购站的税');
       const net = r.gold - tx;
-      addGold(me, net, me.name + ' 把 ' + r.n + ' 个' + G2.itemName(crop) + '卖给收购站 +' + net);
+      addGold(me, net, me.name + ' 把 ' + r.n + ' ' + G2.unitOf(crop) + G2.itemName(crop) + '卖给收购站 +' + net);
       save();
       return json(res, 200, {
-        ok: true, msg: '收购站收了 ' + r.n + ' 个，' + r.unit + ' 一个，到手 ' + net + '（税 ' + tx + '）' + (r.n < qty ? '，今天额度只剩这么多' : ''), gain: net,
+        ok: true, msg: '收购站收了 ' + r.n + ' ' + G2.unitOf(crop) + '，' + r.unit + ' 一' + G2.unitOf(crop) + '，到手 ' + net + '（税 ' + tx + '）' + (r.n < qty ? '，今天额度只剩这么多' : ''), gain: net,
         town: worldPayload(me), state: statePayload(me)
       });
     });
@@ -1989,7 +1989,7 @@ function api(req, res, url) {
       db.market.push({
         id: uid('m_'), sellerId: me.id, crop: crop, qty: qty, price: price, at: Date.now()
       });
-      townNote(me.name + ' 在集市挂了 ' + qty + ' 个' + c.name + '，单价 ' + price);
+      townNote(me.name + ' 在集市挂了 ' + qty + ' ' + G2.unitOf(crop) + c.name + '，单价 ' + price);
       save();
       return json(res, 200, { ok: true, msg: '已挂单', town: worldPayload(me), state: statePayload(me) });
     });
@@ -2017,7 +2017,7 @@ function api(req, res, url) {
       me.bag[order.crop] = (me.bag[order.crop] || 0) + qty;
       order.qty -= qty;
       if (order.qty <= 0) db.market.splice(idx, 1);
-      townNote(me.name + ' 从 ' + seller.name + ' 那里买了 ' + qty + ' 个' + G2.itemName(order.crop));
+      townNote(me.name + ' 从 ' + seller.name + ' 那里买了 ' + qty + ' ' + G2.unitOf(order.crop) + G2.itemName(order.crop));
       save();
       return json(res, 200, {
         ok: true, msg: '买到了 ' + qty + ' 个，花了 ' + cost,

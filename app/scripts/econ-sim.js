@@ -15,8 +15,8 @@ const CROPS = {
 const STEP = 10 * 60000, DAY = 86400000;
 const MK = 1.5;   // 平价加价
 const SHOP_TAX = 0.06, FARM_TAX = 0.03;   // 铺子收账 6%；农产品（菜、蛋肉鱼）卖出去 3%，自己吃不收
-// 养殖、渔业（每格）：鸡舍 6 小时吃 1 玉米出 3 个蛋；猪圈 24 小时吃 2 玉米出 1 份猪肉；鱼塘 12 小时吃 1 玉米 + 鱼苗 5 出 2 条鱼
-const RANCH = { egg: { feed: 1, out: 3, hours: 6, fry: 0 }, pork: { feed: 2, out: 1, hours: 24, fry: 0 }, fish: { feed: 1, out: 2, hours: 12, fry: 5 } };
+// 养殖、渔业（每格）：鸡舍 4 小时吃 1 玉米出 3 筐蛋；猪圈 24 小时吃 2 玉米出 3 扇猪肉；鱼塘 12 小时吃 1 玉米 + 鱼苗 5 出 3 筐鱼
+const RANCH = { egg: { feed: 1, out: 3, hours: 4, fry: 0 }, pork: { feed: 2, out: 3, hours: 24, fry: 0 }, fish: { feed: 1, out: 3, hours: 12, fry: 5 } };
 const scenario = process.argv[2] || 'base';
 const DAYS = Number(process.argv[3]) || 30;
 const SCEN = {

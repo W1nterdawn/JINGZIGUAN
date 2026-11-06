@@ -11,6 +11,8 @@
   function BZ() { return D().biz || {}; }
   function cfg() { return D().cfg || {}; }
   function me() { return UI.me(); }
+  function bu(k) { return window.TownEcon ? TownEcon.bu(k) : '个'; }
+  function su(k) { return window.TownEcon ? TownEcon.su(k) : '份'; }
   function itemName(k) { var c = cfg(); return ((c.crops || {})[k] || (c.goods || {})[k] || (c.items || {})[k] || {}).name || k; }
   // 行情价（批发价）：铺子零售在上面加价
   function refPrice(k) {
@@ -149,17 +151,19 @@
       var shelfHTML = '<div class="bz-cap"><i style="width:' + pct + '%"></i></div>'
         + (sk.length ? '<div class="t2-list">' + sk.map(function (k) {
           var lvM = ((BZ().prices || []).find(function (l) { return l.k === p.priceLv; }) || {}).m || 1.5;
-          return '<div class="t2-row">' + K.ic(k) + '<span>' + esc(itemName(k)) + '<em>行情 ' + refPrice(k) + ' · 卖 ' + Math.round(refPrice(k) * lvM * (U.mult || 1)) + '</em></span><b>×' + shelf[k] + '</b><button class="t2-btn ghost" data-off="' + k + '">下架</button></div>';
+          var it = ((cfg().items || {})[k]) || {}, sv = it.serv || 1, opn = (p.open || {})[k];
+          var cup = Math.max(1, Math.round(refPrice(k) * lvM * (U.mult || 1) / sv));
+          return '<div class="t2-row">' + K.ic(k) + '<span>' + esc(itemName(k)) + '<em>一' + bu(k) + '拆 ' + sv + ' ' + su(k) + ' · 一' + su(k) + '卖 ' + cup + (opn ? ' · 开封的还剩 ' + opn + ' ' + su(k) : '') + '</em></span><b>' + shelf[k] + ' ' + bu(k) + '</b><button class="t2-btn ghost" data-off="' + k + '">下架</button></div>';
         }).join('') + '</div>' : K.empty('货架是空的', U.tourist ? '民宿不用货，放点菜做早餐能多收两成' : '空货架不赚钱：从仓库上架，或签供货合同'));
       var IM = p.imports || [];
-      if (IM.length) shelfHTML += '<div class="t2-list">' + IM.map(function (im) { return '<div class="t2-row">' + K.ic('boat') + '<span>' + esc(itemName(im.k)) + ' ×' + im.n + '<em>进口在路上</em></span><b>' + (im.at > Date.now() ? UI.span(im.at - Date.now()) : '马上到') + '</b></div>'; }).join('') + '</div>';
+      if (IM.length) shelfHTML += '<div class="t2-list">' + IM.map(function (im) { return '<div class="t2-row">' + K.ic('boat') + '<span>' + esc(itemName(im.k)) + ' ' + im.n + ' ' + bu(im.k) + '<em>进口在路上</em></span><b>' + (im.at > Date.now() ? UI.span(im.at - Date.now()) : '马上到') + '</b></div>'; }).join('') + '</div>';
       html += K.fold('bz-shelf', 'barn', '货架', (p.shelfN || 0) + '/' + (p.shelfCap || 0), shelfHTML, true);
       // 上架 / 进口
       var sells = U.sells || [];
       var stockHTML = '<div class="t2-list">' + sells.map(function (k) {
         var h = bag[k] || 0, imp = impPrice(k);
-        return '<div class="t2-row">' + K.ic(k) + '<span>' + esc(itemName(k)) + '<em>仓库 ' + h + ' · 进口 ' + imp + '/个</em></span>'
-          + (h ? '<button class="t2-btn" data-on="' + k + '">上架 ' + h + '</button>' : '') + '<button class="t2-btn ghost" data-imp="' + k + '">进口</button></div>';
+        return '<div class="t2-row">' + K.ic(k) + '<span>' + esc(itemName(k)) + '<em>仓库 ' + h + ' ' + bu(k) + ' · 进口 ' + imp + '/' + bu(k) + '</em></span>'
+          + (h ? '<button class="t2-btn" data-on="' + k + '">上架 ' + h + ' ' + bu(k) + '</button>' : '') + '<button class="t2-btn ghost" data-imp="' + k + '">进口</button></div>';
       }).join('') + '</div><p class="sub">进口按行情 1.6 倍、3 小时到货，今天还能进 ' + (p.impLeft != null ? p.impLeft : '—') + ' 个，只当应急；自己种、在集市买、签供货合同更划算</p>';
       html += K.fold('bz-stock', 'harvest', '上货', '', stockHTML, !sk.length);
       // 合伙
@@ -220,7 +224,7 @@
   function openImport(p, k, back) {
     var at = xy(p), unit = impPrice(k), onWay = (p.imports || []).reduce(function (a, im) { return a + im.n; }, 0);
     var room = Math.max(0, Math.min((p.shelfCap || 0) - (p.shelfN || 0) - onWay, p.impLeft != null ? p.impLeft : 999));
-    UI.open('<h3>' + K.ic(k) + ' 进口' + esc(itemName(k)) + '</h3><p class="sub">' + unit + ' 一个（行情 ' + refPrice(k) + ' 的 1.6 倍），3 小时后到货直接上架。今天还能进 ' + room + ' 个</p>'
+    UI.open('<h3>' + K.ic(k) + ' 进口' + esc(itemName(k)) + '</h3><p class="sub">' + unit + ' 一' + bu(k) + '（行情 ' + refPrice(k) + ' 的 1.6 倍），3 小时后到货直接上架。今天还能进 ' + room + ' ' + bu(k) + '</p>'
       + '<label class="fl">数量</label><div class="t2-two"><input class="fi" id="imN" type="number" min="1" max="' + room + '" value="' + Math.min(room, 10) + '" inputmode="numeric"><button class="ghost" id="imMax">放满</button></div>'
       + '<div class="kv"><span>要花</span><b id="imC"></b></div><button class="pri" id="imGo"' + (room ? '' : ' disabled') + '>进口</button><button class="ghost" id="imBack">返回</button>');
     function upd() { $('imC').textContent = gold(unit * Math.max(0, Math.floor(Number($('imN').value) || 0))); }
@@ -327,7 +331,7 @@
       var btn = c.state === 'open' && !c.mineBuyer ? '<button class="t2-btn" data-ks="' + c.id + '">签</button>'
         : c.state === 'open' && c.mineBuyer ? '<button class="t2-btn ghost" data-kc="' + c.id + '">撤</button>'
           : c.state === 'active' && c.mineSeller ? '<button class="t2-btn ghost" data-kq="' + c.id + '">不做了</button>' : '';
-      return '<div class="t2-row">' + K.ic(c.item) + '<span>' + esc(c.name) + ' 每天 ' + c.qty + ' 个 · ' + c.days + ' 天<em>' + esc(c.buyer) + (c.seller ? ' ← ' + esc(c.seller) : '') + ' · ' + st + '</em></span><b>' + c.price + '/个</b>' + btn + '</div>';
+      return '<div class="t2-row">' + K.ic(c.item) + '<span>' + esc(c.name) + ' 每天 ' + c.qty + ' ' + bu(c.item) + ' · ' + c.days + ' 天<em>' + esc(c.buyer) + (c.seller ? ' ← ' + esc(c.seller) : '') + ' · ' + st + '</em></span><b>' + c.price + '/' + bu(c.item) + '</b>' + btn + '</div>';
     }
     var html = K.hero('scroll', '供货合同', '买家定好每天要多少、单价、几天，钱先押上；卖家签了每天自动交货。连续 ' + (R.missLimit || 2) + ' 天交不上就作废');
     html += K.fold('k-open', 'buy', '求购', open.length ? open.length + ' 份' : '', open.length ? '<div class="t2-list">' + open.map(row).join('') + '</div>' : K.empty('没人求购'), true);
@@ -337,7 +341,7 @@
     var items = Object.keys(cfg().crops || {}).filter(function (k) { return !cfg().crops[k].hidden; }).concat(Object.keys(cfg().goods || {}), ['fert']);
     var shops = (D().plots || []).filter(function (p) { return p.owner === me() && p.anchor !== false && p.kind === 'shop' && !p.residential && p.shop !== 'workshop'; });
     var form = '<div class="t2-two"><select class="fi" id="kI">' + items.map(function (k) { return '<option value="' + k + '">' + esc(itemName(k)) + '（市价 ' + refPrice(k) + '）</option>'; }).join('') + '</select></div>'
-      + '<div class="t2-three bz-in"><label><em>每天几个</em><input class="fi" id="kQ" type="number" min="1" value="10" inputmode="numeric"></label><label><em>单价</em><input class="fi" id="kP" type="number" min="1" inputmode="numeric"></label><label><em>几天</em><input class="fi" id="kD" type="number" min="1" max="' + (R.maxDays || 14) + '" value="3" inputmode="numeric"></label></div>'
+      + '<div class="t2-three bz-in"><label><em>每天几批</em><input class="fi" id="kQ" type="number" min="1" value="10" inputmode="numeric"></label><label><em>一批的价</em><input class="fi" id="kP" type="number" min="1" inputmode="numeric"></label><label><em>几天</em><input class="fi" id="kD" type="number" min="1" max="' + (R.maxDays || 14) + '" value="3" inputmode="numeric"></label></div>'
       + (shops.length ? '<label class="fl">送到</label><select class="fi" id="kS"><option value="">我的仓库</option>' + shops.map(function (p) { return '<option value="' + p.x + ',' + p.y + '">' + esc(p.title || p.name) + '的货架</option>'; }).join('') + '</select>' : '')
       + '<div class="kv"><span>要押</span><b id="kE">0</b></div><button class="pri" id="kGo">' + K.ic('scroll') + ' 挂出求购</button>';
     html += K.fold('k-new', 'rename', '我要求购', '', form, !open.length && !mine.length);

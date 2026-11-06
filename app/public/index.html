@@ -1220,7 +1220,10 @@
   .t2-three .ghost{background:#f1e7d6;color:#6b5a3e;font-weight:700}
   .t2-grid button .ti.sm{width:26px;height:26px;margin-bottom:2px}
   .t2-menu button .ti.sm{width:30px;height:30px}
-  .t2-menu button b{flex:1}
+  .t2-menu button b{flex:1;min-width:0}
+  .t2-menu button.danger b i{color:#c98a7a}
+  .t2-menu button span{flex:0 0 auto;white-space:nowrap}
+  .ec-bu{font-style:normal;font-weight:500;font-size:10.5px;color:#a8977c;margin-left:2px}
   .t2-menu button:disabled{opacity:.45}
   .sheet h3 .ti.sm{width:24px;height:24px;vertical-align:-5px}
   .t2-pane .pane-head{margin-top:4px}
@@ -2692,6 +2695,9 @@
   function stationOf(k) { var it = ((townData && townData.econ) || {}).items || {}; return it[k] || null; }
   function isFarmItem(k) { return !!(((townData.cfg || {}).crops || {})[k]) || k === 'egg' || k === 'pork' || k === 'fish'; }
   function stationTax(k) { var T = ((townData.g2 || {}).tax) || {}; return isFarmItem(k) ? (T.farm != null ? T.farm : 0.03) : (T.goods != null ? T.goods : 0.06); }
+  // 一批的量词（一车西瓜、一筐萝卜、一桶西瓜汁）和零卖一份的量词（一块、一杯）
+  function buOf(k) { var it = (((townData || {}).cfg || {}).items || {})[k]; return (it && it.bu) || '个'; }
+  function servOf(k) { var it = (((townData || {}).cfg || {}).items || {})[k]; return it ? { n: it.serv || 1, u: it.unit || '份' } : { n: 1, u: '份' }; }
   function livePrice(k) { var it = stationOf(k); return it ? it.P : (itemOf(k).sell || 0); }
   function bagHTML(d) {
     var keys = Object.keys(d.bag || {}).filter(function (k) { return (d.bag[k] || 0) > 0; });
@@ -2706,7 +2712,7 @@
       var full = (d.stats.hunger || 0) >= 100;
       var canEat = !!c.food, canSell = !!(st && st.station && k !== 'smokes'), canList = !!((crop && !crop.hidden) || good || k === 'fert');
       return '<div class="bag-item">'
-        + '<div class="bi-top">' + tagHTML(k) + '<b>' + esc(c.name) + '</b><em>×' + n + '</em></div>'
+        + '<div class="bi-top">' + tagHTML(k) + '<b>' + esc(c.name) + '</b><em>' + n + ' ' + buOf(k) + '</em></div>'
         + '<div class="bag-ops">'
         + (canEat ? '<button data-eat="' + k + '"' + (full ? ' disabled' : '') + '>' + tagHTML('eat', 'sm') + '吃</button>' : '')
         + (canSell ? '<button data-sell="' + k + '" title="卖给收购站">' + tagHTML('sell', 'sm') + base + '</button>' : '')
@@ -2756,7 +2762,7 @@
     }
 
     html += '<div class="pane-head" style="margin-top:16px"><h3>粮仓</h3>'
-      + '<span class="ph-hint">每天吃够 80 点 · 断粮 3 天饿死</span></div>' + bagHTML(d);
+      + '<span class="ph-hint">一家人加伙计每天吃够 80 点 · 断粮 3 天饿死</span></div>' + bagHTML(d);
     html += '<div class="pane-tools"><button class="ghost" id="paneTf">' + tagHTML('transfer', 'sm') + '转金币</button><button class="ghost" data-close>关闭</button></div>';
 
     if (window.Town2) html = html.replace('<div class="pane-tools">', Town2.mineExtra(d) + '<div class="pane-tools">');
@@ -2791,7 +2797,7 @@
     var c = (townData.cfg.crops || {})[m.crop] || {};
     return '<div class="mkt-card' + (m.mine ? ' mine' : '') + '">'
       + tagHTML(m.crop)
-      + '<div class="mkt-main"><b>' + esc(m.name) + ' ×' + m.qty + '</b>'
+      + '<div class="mkt-main"><b>' + esc(m.name) + ' ' + m.qty + ' ' + buOf(m.crop) + '</b>'
       + '<span>' + esc(m.seller) + ' · ' + timeHM(m.at) + '</span></div>'
       + '<div class="mkt-price"><b>' + m.price + '</b><em>单价</em></div>'
       + '<div class="mkt-act">'
@@ -3198,7 +3204,7 @@
       } else if (p.crop) {
         var c = (townData.cfg.crops || {})[p.crop] || {};
         title = (p.title ? p.title + ' · ' : '') + (c.name || p.name) + (p.ready ? ' · 熟了' : '');
-        sub = p.ready ? '行情 ' + livePrice(p.crop) + ' 一个' + (p.stolenBy ? ' · 被摘过 ' + p.stolenBy + ' 回' : '') : '还差 ' + fmtSpan(p.left);
+        sub = p.ready ? '行情 ' + livePrice(p.crop) + ' 一' + buOf(p.crop) + (p.stolenBy ? ' · 被摘过 ' + p.stolenBy + ' 回' : '') : '还差 ' + fmtSpan(p.left);
         if (!p.ready && p.grow) {
           bar = '<div class="tc-bar"><i style="width:' + Math.max(4, Math.round((1 - p.left / p.grow) * 100)) + '%"></i></div>';
         }
@@ -3322,7 +3328,7 @@
       html += '<button class="seed" data-crop="' + k + '"' + (short > 0 ? ' disabled' : '') + '>'
         + '<span class="seed-ico">' + tagHTML(k, 'xl') + '</span>'
         + '<span class="seed-main"><b>' + c.name + '</b>'
-        + '<span class="seed-meta"><i class="m-t">' + fmtSpan(c.grow) + '熟</i><i class="m-s">行情 ' + fmtGold(earn) + '</i><i class="m-p">赚 ' + fmtGold(earn - cost) + '</i>' + (k === 'tobacco' ? '<i class="m-t">专卖收购</i>' : k === 'corn' ? '<i class="m-t">也是饲料</i>' : '') + '</span></span>'
+        + '<span class="seed-meta"><i class="m-t">' + fmtSpan(c.grow) + '熟</i><i class="m-s">行情 ' + fmtGold(earn) + '</i><i class="m-p">赚 ' + fmtGold(earn - cost) + '</i>' + '<i class="m-t">一格收一' + buOf(k) + '</i>' + (k === 'tobacco' ? '<i class="m-t">专卖收购</i>' : k === 'corn' ? '<i class="m-t">也是饲料</i>' : '') + '</span></span>'
         + '<span class="seed-buy">' + (short > 0 ? '<em>差 ' + fmtGold(short) + '</em>' : '') + '<strong>' + fmtGold(cost) + '</strong></span></button>';
     });
     html += '</div><button class="ghost" id="toBuild">改成盖房</button>'
@@ -3348,7 +3354,7 @@
       + '<p class="sub">' + esc(placeText(p)) + ' · '
       + (ready ? '熟了，可以收了' : '还差 ' + fmtSpan(p.left)) + '</p>'
       + '<div class="grow-bar"><i style="width:' + pc + '%"></i></div>'
-      + '<div class="kv"><span>现在行情</span><b>' + livePrice(p.crop) + ' 金币 / 个</b></div>'
+      + '<div class="kv"><span>现在行情</span><b>' + livePrice(p.crop) + ' 金币 / ' + buOf(p.crop) + '</b></div>'
       + '<div class="kv"><span>吃掉能回</span><b>' + (c.food || 30) + ' 饱食度</b></div>';
 
     if (ready) html += '<button class="pri" id="doHarvest">收菜</button>';
@@ -3459,8 +3465,8 @@
     var have = (townData.bag || {})[k] || 0, unit = st.station || 0, leftG = st.stationLeft || 0;
     var cap = unit ? Math.min(have, Math.floor(leftG / unit)) : 0;
     var html = '<h3>' + tagHTML(k, 'sm') + ' 卖' + esc(c.name) + '给收购站</h3>'
-      + '<p class="sub">收购站按行情价六成收：现在 ' + unit + ' 一个（行情 ' + (st.P || 0) + '），交 ' + Math.round(rate * 100) + '% 税。今天' + (k === 'tobacco' ? '专卖' : '这样东西') + '还能收 ' + cap + ' 个，收满就不收了</p>'
-      + '<label class="fl">数量（有 ' + have + '）</label>'
+      + '<p class="sub">收购站按行情价六成收：现在 ' + unit + ' 一' + buOf(k) + '（行情 ' + (st.P || 0) + '），交 ' + Math.round(rate * 100) + '% 税。今天' + (k === 'tobacco' ? '专卖' : '这样东西') + '还能收 ' + cap + ' ' + buOf(k) + '，收满就不收了</p>'
+      + '<label class="fl">数量（有 ' + have + ' ' + buOf(k) + '）</label>'
       + '<div class="t2-two"><input class="fi" id="sq" type="number" min="1" max="' + have + '" value="' + Math.max(1, cap) + '"><button class="ghost" id="sqAll">能卖的全卖</button></div>'
       + '<div class="kv"><span>到手</span><b id="sqGet"></b></div>'
       + '<p class="sub" id="sqTip" style="margin-top:4px"></p>'
@@ -3472,7 +3478,7 @@
       var q = Math.max(0, Math.min(have, Math.floor(Number($('sq').value) || 0))), n = Math.min(q, cap);
       var got = unit * n, tx = Math.round(got * rate);
       $('sqGet').textContent = fmtGold(got - tx) + ' 金币' + (tx ? '（税 ' + tx + '）' : '');
-      $('sqTip').textContent = q > cap ? '今天只能收 ' + cap + ' 个，多的留在仓库' : '';
+      $('sqTip').textContent = q > cap ? '今天只能收 ' + cap + ' ' + buOf(k) + '，多的留在仓库' : '';
     }
     $('sq').addEventListener('input', upd);
     $('sqAll').addEventListener('click', function () { $('sq').value = cap; upd(); });
@@ -3492,9 +3498,9 @@
     var suggest = Math.max(1, Math.round(k === 'fert' ? ((townData.g2 || {}).fertPrice || 15) : (livePrice(k) || 10)));
     var html = '<h3>' + tagHTML(k, 'sm') + ' 挂' + esc(c.name) + '到集市</h3>'
       + '<p class="sub">成交交 ' + (isFarmItem(k) ? '3' : '5') + '% 税，卖不出去可以随时撤</p>'
-      + '<label class="fl">数量（最多 ' + have + '）</label>'
+      + '<label class="fl">数量（最多 ' + have + ' ' + buOf(k) + '）</label>'
       + '<input class="fi" id="mq" type="number" min="1" max="' + have + '" value="1">'
-      + '<label class="fl">单价（' + (stationOf(k) ? '收购站 ' + stationOf(k).station + '，行情 ' : '建议 ') + suggest + '）</label>'
+      + '<label class="fl">一' + buOf(k) + '的价（' + (stationOf(k) ? '收购站 ' + stationOf(k).station + '，行情 ' : '建议 ') + suggest + '）</label>'
       + '<input class="fi" id="mp" type="number" min="1" max="99999" value="' + suggest + '">'
       + '<button class="pri" id="doList">挂上去</button><button class="ghost" data-close>取消</button>';
     openModal(html);
