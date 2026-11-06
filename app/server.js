@@ -74,7 +74,7 @@ const BIG_FIELD = 9;         // 9 格以上的田收成 +25%
 const TOWN_LOG_MAX = 120;
 
 // 市场引擎：全镇居民、游客、外地客商按预算买东西，价格由供需决定（见 econ.js）
-const Econ = require('./econ.js')({ getDb: () => db, world: world, Biz: () => Biz, dateKey: (ts) => dateKey(ts), townNote: (t) => townNote(t) });
+const Econ = require('./econ.js')({ getDb: () => db, world: world, Biz: () => Biz, dateKey: (ts) => dateKey(ts), townNote: (t) => townNote(t), book: (u, d, c, n) => G2.book(u, d, c, n) });
 // 2.0 商业（建筑、铺子经营、伙计、供货合同、合伙）见 biz.js
 const Biz = require('./biz.js')({
   getDb: () => db, world: world, CROPS: CROPS, G2: () => G2, Econ: () => Econ, uid: (x) => uid(x), townNote: (t) => townNote(t),
@@ -1743,7 +1743,7 @@ function api(req, res, url) {
       if ((me.gold || 0) < price) {
         return json(res, 400, { error: '金币不够，还差 ' + (price - (me.gold || 0)) });
       }
-      me.gold -= price;
+      me.gold -= price; G2.book(me, 'out', 'land', price);
       if (freeFirst) me.freeUsed = true;
       world.setParcelOwner(db.world, ai, me.id);
       spot.size = n;
@@ -1778,7 +1778,7 @@ function api(req, res, url) {
       if ((me.gold || 0) < seed) {
         return json(res, 400, { error: '买不起种子，还差 ' + (seed - (me.gold || 0)) });
       }
-      me.gold -= seed;
+      me.gold -= seed; G2.book(me, 'out', 'seed', seed);
       spot.crop = String(body.crop);
       spot.plantedAt = Date.now();
       spot.readyAt = spot.plantedAt + c.grow;
@@ -1841,7 +1841,7 @@ function api(req, res, url) {
         return json(res, 400, { error: '金币不够，还差 ' + (cost - (me.gold || 0)) });
       }
       if (G2.openTakeover(spot)) return json(res, 400, { error: '正被收购，公示期间不能盖房' });
-      me.gold -= cost;
+      me.gold -= cost; G2.book(me, 'out', 'build', cost);
       spot.kind = 'shop';
       spot.shopType = String(body.shop);
       spot.bld = s.bld;
@@ -1941,7 +1941,7 @@ function api(req, res, url) {
     });
   }
 
-  /* 卖给收购站（地板）：行情价六成，全镇每天有总预算，收满就不收了 */
+  /* 卖给收购站（外销）：照收，行情价六成起，最近外销得越多收价越低 */
   m = p.match(/^\/api\/town\/bag\/sell$/);
   if (m && method === 'POST') {
     return withBody(req, res, (body) => {
@@ -1955,13 +1955,16 @@ function api(req, res, url) {
       if (!r.n) return json(res, 400, { error: r.why || '收购站不收' });
       me.bag[crop] -= r.n;
       if (!me.bag[crop]) delete me.bag[crop];
-      // 卖出去要交税：农产品 3%，加工品 5%（收购站代扣）
-      const tx = G2.tax('market', r.gold * G2.tradeRate(crop), me.name + ' 卖给收购站的税');
+      // 卖出去要交税：农产品 3%，加工品 6%（收购站代扣）
+      const rate = G2.FARM_ITEMS[crop] ? G2.TAX.farm : G2.GOODS[crop] ? G2.TAX.goods : G2.TAX.market;
+      const tx = G2.tax('market', r.gold * rate, me.name + ' 卖给收购站的税');
       const net = r.gold - tx;
-      addGold(me, net, me.name + ' 把 ' + r.n + ' ' + G2.unitOf(crop) + G2.itemName(crop) + '卖给收购站 +' + net);
+      const u = G2.unitOf(crop);
+      addGold(me, net, me.name + ' 把 ' + r.n + ' ' + u + G2.itemName(crop) + '外销了 +' + net);
+      if (G2.book) G2.book(me, 'in', 'station', net);
       save();
       return json(res, 200, {
-        ok: true, msg: '收购站收了 ' + r.n + ' ' + G2.unitOf(crop) + '，' + r.unit + ' 一' + G2.unitOf(crop) + '，到手 ' + net + '（税 ' + tx + '）' + (r.n < qty ? '，今天额度只剩这么多' : ''), gain: net,
+        ok: true, msg: '收购站收了 ' + r.n + ' ' + u + '，均价 ' + r.unit + ' 一' + u + (r.n > 1 && r.first !== r.last ? '（头一' + u + ' ' + r.first + '，最后一' + u + ' ' + r.last + '）' : '') + '，到手 ' + net + '（税 ' + tx + '）', gain: net,
         town: worldPayload(me), state: statePayload(me)
       });
     });
@@ -2009,10 +2012,10 @@ function api(req, res, url) {
       if (qty > order.qty) qty = order.qty;
       const cost = qty * order.price;
       if ((me.gold || 0) < cost) return json(res, 400, { error: '金币不够，需要 ' + cost });
-      me.gold -= cost;
+      me.gold -= cost; G2.book(me, 'out', 'market', cost);
       const fee = G2.tax('market', cost * G2.tradeRate(order.crop), '集市成交税');
       const income = cost - fee;
-      seller.gold = (seller.gold || 0) + income;
+      seller.gold = (seller.gold || 0) + income; G2.book(seller, 'in', 'market', income);
       me.bag = me.bag || {};
       me.bag[order.crop] = (me.bag[order.crop] || 0) + qty;
       order.qty -= qty;
@@ -2057,8 +2060,8 @@ function api(req, res, url) {
         return json(res, 400, { error: '每天最多转出 5000 金币（已转 ' + d.sent + '）' });
       }
       d.sent += amount;
-      me.gold -= amount;
-      to.gold = (to.gold || 0) + amount;
+      me.gold -= amount; G2.book(me, 'out', 'transfer', amount);
+      to.gold = (to.gold || 0) + amount; G2.book(to, 'in', 'transfer', amount);
       townNote(me.name + ' 转了 ' + amount + ' 金币给 ' + to.name);
       save();
       return json(res, 200, {

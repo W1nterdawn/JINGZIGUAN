@@ -207,11 +207,11 @@ module.exports = function (D) {
       const u = userOf(s.uid);
       if (!u) return;
       const share = Math.floor((got - t) * s.pct);
-      u.gold = (u.gold || 0) + share;
+      u.gold = (u.gold || 0) + share; G().book(u, 'in', 'shop', share);
       net -= share;
       s.paid = (s.paid || 0) + share;
     });
-    owner.gold = (owner.gold || 0) + net;
+    owner.gold = (owner.gold || 0) + net; G().book(owner, 'in', 'shop', net);
     return net;
   }
 
@@ -254,7 +254,7 @@ module.exports = function (D) {
     const keep = [];
     u.staff.forEach((s) => {
       const w = STAFF[s.role].wage;
-      if ((u.gold || 0) >= w) { u.gold -= w; keep.push(s); }
+      if ((u.gold || 0) >= w) { u.gold -= w; G().book(u, 'out', 'wage', w); keep.push(s); }
     });
     const gone = u.staff.length - keep.length;
     // 住处不够了（拆了房子）：多出来的伙计走人
@@ -277,6 +277,8 @@ module.exports = function (D) {
       const shops = u.staff.filter((s) => s.role === 'shop').length * STAFF.shop.cap;
       const mine = W.plotsOf(db().world, u.id);
       const log = { at: now, harvest: 0, plant: 0, fert: 0, stock: 0, coins: 0 };
+      // 补种时身上至少留这么多：两天工钱，或者主人自己定的数（取大的）
+      const reserve = Math.max(Number(pr.reserve) || 0, 2 * u.staff.reduce((a, s) => a + STAFF[s.role].wage, 0));
       if (farms) {
         // 先管熟了的，再管在长的
         // 田和圈舍、鱼塘都归农工管；先管熟了的
@@ -295,10 +297,14 @@ module.exports = function (D) {
           // 按这块地的计划种：指定作物 / 跟行情种最赚钱的 / 原样补种（默认）/ 空着
           if (!q.crop) {
             const plan = q.plan || (pr.replant === false ? 'none' : 'same');
-            const crop = plan === 'auto' ? bestCrop(q) : plan === 'same' ? last : plan === 'none' ? null : (D.CROPS[plan] ? plan : null);
+            let crop = plan === 'auto' ? bestCrop(q) : plan === 'same' ? last : plan === 'none' ? null : (D.CROPS[plan] ? plan : null);
+            // 原样补种的东西全镇已经过剩（卖不掉）：改种行情上最划算、不过剩的；指定作物的照主人的意思种
+            if (crop && plan === 'same' && D.Econ().glut(crop)) { crop = bestCrop(q); log.skipGlut = (log.skipGlut || 0) + 1; }
             if (crop) {
               const seed = D.CROPS[crop].seed * (q.size || 1);
-              if ((u.gold || 0) >= seed) { u.gold -= seed; G().plantOn(q, crop, now); log.plant++; }
+              // 留够钱：身上至少留两天工钱（或主人定的数），不把钱全花在种子上
+              if ((u.gold || 0) - seed >= reserve) { u.gold -= seed; G().book(u, 'out', 'seed', seed); G().plantOn(q, crop, now); log.plant++; }
+              else log.skipCash = (log.skipCash || 0) + 1;
             }
           }
           if (pr.fert && q.crop && q.readyAt > now && !q.fert && ((u.bag || {}).fert || 0) >= (q.size || 1)) {
@@ -352,7 +358,7 @@ module.exports = function (D) {
     if ((u.bag.corn || 0) < corn) return '要 ' + corn + ' 个玉米当饲料';
     if ((u.gold || 0) < fry) return '鱼苗要 ' + fry;
     u.bag.corn -= corn; if (!u.bag.corn) delete u.bag.corn;
-    u.gold -= fry;
+    u.gold -= fry; G().book(u, 'out', 'feed', fry);
     p.readyAt = now + r.hours * HOUR;
     p.fedAt = now;
     return true;
@@ -372,7 +378,7 @@ module.exports = function (D) {
     let best = null, bv = 0;
     Object.keys(D.CROPS).forEach((k) => {
       const c = D.CROPS[k];
-      if (c.hidden || !E.ITEMS[k]) return;
+      if (c.hidden || !E.ITEMS[k] || E.ITEMS[k].monopoly || E.glut(k)) return;
       const v = (E.price(k) * 0.9 - c.seed) / (c.grow / HOUR);
       if (v > bv) { bv = v; best = k; }
     });
@@ -397,7 +403,7 @@ module.exports = function (D) {
       seller.bag[c.item] -= n; if (!seller.bag[c.item]) delete seller.bag[c.item];
       const pay = n * c.price;
       const tx = sameHall(c.buyer, c.seller) ? 0 : G().tax('market', pay * G().tradeRate(c.item), '供货合同成交税');
-      seller.gold = (seller.gold || 0) + pay - tx;
+      seller.gold = (seller.gold || 0) + pay - tx; G().book(seller, 'in', 'contract', pay - tx);
       // 送到指定的铺子，放不下的进买家仓库
       let left = n;
       if (c.shop != null) {
@@ -590,7 +596,7 @@ module.exports = function (D) {
       if (B.field && W.terrainAt(s.x, s.y) !== 'field') return bad(B.name + '要挖在田里');
       const cost = buildCost(bk, uk, n);
       if ((me.gold || 0) < cost) return bad('要 ' + cost + '，还差 ' + (cost - (me.gold || 0)));
-      me.gold -= cost;
+      me.gold -= cost; G().book(me, 'out', 'build', cost);
       s.kind = 'shop'; s.bld = bk; s.shopType = uk; s.look = Math.max(0, Math.min(2, Math.floor(Number(b.look) || 0)));
       s.builtAt = now; s.lastSettle = now; s.pending = 0; s.shelf = {}; s.price2 = 2;
       const nm = D.clean(b.name, 8);
@@ -616,7 +622,7 @@ module.exports = function (D) {
       fee = Math.round(fee);
       if ((me.gold || 0) < fee) return bad('改造要 ' + fee + '，钱不够');
       collect(me, s, ' 改造前结清的营业税');
-      me.gold -= fee;
+      me.gold -= fee; G().book(me, 'out', 'build', fee);
       // 新用途卖不了的货退回仓库
       const keep = {};
       Object.keys(s.shelf || {}).forEach((k) => { if (U.sells && U.sells.indexOf(k) > -1) keep[k] = s.shelf[k]; });
@@ -677,7 +683,7 @@ module.exports = function (D) {
       const cost = Math.max(1, Math.round(unit * n));
       if ((me.gold || 0) < cost) return bad('这顿要 ' + cost);
       E.takeServ(s, k, n);
-      me.gold -= cost;
+      me.gold -= cost; G().book(me, 'out', 'food', cost);
       if (s.owner !== me.id) s.pending = (s.pending || 0) + cost;
       const gain = Math.round(per * n * 1.5);
       me.hunger = Math.min(100, (me.hunger || 0) + gain);
@@ -749,7 +755,7 @@ module.exports = function (D) {
       if (quota <= 0) return bad('今天进口额度用完了，明天再来');
       const unit = E.importPrice(k), cost = unit * qty;
       if ((me.gold || 0) < cost) return bad('进口要 ' + cost);
-      me.gold -= cost;
+      me.gold -= cost; G().book(me, 'out', 'import', cost);
       s.impDay.n += qty;
       (s.imports = s.imports || []).push({ k: k, n: qty, at: now + E.ECON.importDelay });
       save(); ok('订了 ' + qty + ' ' + G().unitOf(k) + G().itemName(k) + '，花 ' + cost + '，3 小时后到货');
@@ -777,7 +783,7 @@ module.exports = function (D) {
       const unit = s.fertPrice || G().fertPrice(), cost = unit * qty;
       if ((me.gold || 0) < cost) return bad('要 ' + cost);
       settle(s, now);
-      me.gold -= cost;
+      me.gold -= cost; G().book(me, 'out', 'fert', cost);
       s.shelf.fert -= qty; if (s.shelf.fert < 0.01) delete s.shelf.fert;
       me.bag = me.bag || {}; me.bag.fert = (me.bag.fert || 0) + qty;
       if (s.owner === me.id) me.gold += cost; else s.pending = (s.pending || 0) + cost;
@@ -793,7 +799,7 @@ module.exports = function (D) {
         if (me.staff.length >= lodging(me)) return bad(lodging(me) ? '住处满了，多盖几间房' : '伙计要有地方住，先盖一座住宅');
         const w = STAFF[role].wage;
         if ((me.gold || 0) < w) return bad('先付今天的工钱 ' + w);
-        me.gold -= w;
+        me.gold -= w; G().book(me, 'out', 'wage', w);
         me.staffPaid = D.dateKey(now);
         me.staff.push({ id: D.uid('s_'), role: role, since: now });
         D.townNote(me.name + ' 雇了一个' + STAFF[role].name);
@@ -815,6 +821,7 @@ module.exports = function (D) {
         const pr = me.staffPrefs || {};
         ['replant', 'fert', 'restock', 'collect', 'feed'].forEach((k) => { if (b[k] !== undefined) pr[k] = !!b[k]; });
         if (b.keep !== undefined) pr.keep = Math.max(0, Math.min(99, Math.floor(Number(b.keep) || 0)));
+        if (b.reserve !== undefined) pr.reserve = Math.max(0, Math.min(1000000, Math.floor(Number(b.reserve) || 0)));
         me.staffPrefs = pr;
         save(); return ok('记下了');
       }
@@ -834,7 +841,7 @@ module.exports = function (D) {
       if ((me.gold || 0) < escrow) return bad('要先押 ' + escrow);
       let shop = null;
       if (b.x != null) { const s = mine(b); if (s && s.kind === 'shop') shop = aIdx(s); }
-      me.gold -= escrow;
+      me.gold -= escrow; G().book(me, 'out', 'contract', escrow);
       db().contracts.push({ id: D.uid('k_'), buyer: me.id, seller: null, item: k, qty: qty, price: price, days: days, left: days, escrow: escrow, shop: shop, state: 'open', at: now });
       D.townNote(me.name + ' 求购' + G().itemName(k) + '：每天 ' + qty + ' 个，单价 ' + price + '，' + days + ' 天');
       save(); ok('合同挂出去了，押了 ' + escrow);

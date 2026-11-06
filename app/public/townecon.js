@@ -61,7 +61,7 @@
       if (!ks.length) return;
       html += '<div class="ec-grp"><h4>' + g[0] + '</h4><div class="ec-rows">' + ks.map(function (k) {
         var it = I[k], pct = Math.max(4, Math.min(100, Math.round(it.P / (it.P0 * 2.2) * 100))), mid = Math.round(1 / 2.2 * 100);
-        return '<div class="ec-row">' + K.ic(k) + '<span class="ec-n"><b>' + esc(it.name) + '<i class="ec-bu">/' + bu(k) + '</i></b><em>原价 ' + it.P0 + (compact ? '' : ' · 收购站 ' + it.station + (it.imp ? ' · 进口 ' + it.imp : '')) + '</em></span>'
+        return '<div class="ec-row">' + K.ic(k) + '<span class="ec-n"><b>' + esc(it.name) + '<i class="ec-bu">/' + bu(k) + '</i>' + (it.glut ? '<i class="bag-glut">过剩 ' + it.days + ' 天</i>' : '') + '</b><em>原价 ' + it.P0 + (compact ? '' : ' · 收购站 ' + it.station + (it.imp ? ' · 进口 ' + it.imp : '')) + '</em></span>'
           + '<span class="ec-bar"><i style="width:' + pct + '%"></i><b style="left:' + mid + '%"></b></span>'
           + '<span class="ec-p"><b>' + it.P + '</b>' + chg(it.chg) + '</span></div>';
       }).join('') + '</div></div>';
@@ -274,6 +274,39 @@
     UI.close(); call('/api/g2/report', xy(p));
   }
 
+  /* ================= 今日账本：钱从哪来、到哪去 ================= */
+  var BOOK = {
+    in: { shop: ['collect', '铺子收账'], station: ['sell', '外销（收购站）'], market: ['market', '集市卖货'], contract: ['scroll', '合同交货'], grant: ['hall', '镇政府拨款'], land: ['buy', '卖地'], transfer: ['transfer', '街坊转来'] },
+    out: { seed: ['plant', '种子（含伙计补种）'], wage: ['user', '伙计工钱'], upkeep: ['grocery', '铺子开支（进账不够从身上扣）'], build: ['build', '盖房、改造'], land: ['buy', '买地'], market: ['market', '集市进货'], contract: ['scroll', '合同押金'], import: ['boat', '进口'], fert: ['fert', '化肥'], feed: ['fish', '鱼苗'], food: ['eat', '下馆子'], transfer: ['transfer', '转给街坊'], other: ['coin', '打鱼、稻草人等'] }
+  };
+  function bookHTML(which) {
+    var M = G().me || {}, b = which === 'prev' ? M.bookPrev : M.book;
+    if (!b) return K.empty(which === 'prev' ? '昨天没有记账' : '今天还没有进出账', '收账、外销、种子、工钱、开支都会记在这里');
+    var sum = function (o) { return Object.keys(o || {}).reduce(function (a, k) { return a + o[k]; }, 0); };
+    var tin = sum(b.in), tout = sum(b.out);
+    function rows(dir) {
+      var o = b[dir] || {}, ks = Object.keys(o).sort(function (x, y) { return o[y] - o[x]; });
+      if (!ks.length) return '<p class="sub">没有</p>';
+      var mx = Math.max.apply(null, ks.map(function (k) { return o[k]; })) || 1;
+      return ks.map(function (k) {
+        var m = (BOOK[dir][k] || ['coin', k]);
+        return '<div class="bk-row">' + K.ic(m[0]) + '<span>' + m[1] + '</span><i class="bk-bar ' + dir + '"><i style="width:' + Math.max(4, Math.round(o[k] / mx * 100)) + '%"></i></i><b class="' + dir + '">' + (dir === 'in' ? '+' : '−') + gold(o[k]) + '</b></div>';
+      }).join('');
+    }
+    return '<div class="bk-sum"><div><em>收入</em><b class="in">+' + gold(tin) + '</b></div><div><em>支出</em><b class="out">−' + gold(tout) + '</b></div><div><em>净</em><b class="' + (tin - tout >= 0 ? 'in' : 'out') + '">' + (tin - tout >= 0 ? '+' : '−') + gold(Math.abs(tin - tout)) + '</b></div></div>'
+      + '<h5 class="bk-h">收入</h5>' + rows('in') + '<h5 class="bk-h">支出</h5>' + rows('out');
+  }
+  var bookTab = 'today';
+  function bookFold() {
+    var M = G().me || {}, b = M.book || {}, sum = function (o) { return Object.keys(o || {}).reduce(function (a, k) { return a + o[k]; }, 0); };
+    var net = sum(b.in) - sum(b.out);
+    var inner = '<div class="bz-seg bk-seg"><button data-bk="today" class="' + (bookTab === 'today' ? 'on' : '') + '"><b>今天</b></button><button data-bk="prev" class="' + (bookTab === 'prev' ? 'on' : '') + '"><b>昨天</b></button></div><div id="bkBody">' + bookHTML(bookTab === 'prev' ? 'prev' : 'today') + '</div>';
+    return K.fold('m-book', 'scroll', '今日账本', M.book ? '净 ' + (net >= 0 ? '+' : '−') + gold(Math.abs(net)) : '钱从哪来、到哪去', inner, false);
+  }
+  function bindBook(root) {
+    root.querySelectorAll('[data-bk]').forEach(function (x) { x.addEventListener('click', function (ev) { ev.stopPropagation(); bookTab = x.getAttribute('data-bk'); root.querySelectorAll('[data-bk]').forEach(function (y) { y.classList.toggle('on', y === x); }); var bd = root.querySelector('#bkBody'); if (bd) bd.innerHTML = bookHTML(bookTab === 'prev' ? 'prev' : 'today'); }); });
+  }
+
   /* ================= 仓库页加的入口 ================= */
   function mineTools() {
     var A = (G().me || {}).autoDefend || {};
@@ -296,7 +329,7 @@
   }
 
   window.TownEcon = {
-    bu: bu, su: su, board: openBoard, boardHTML: boardHTML, eventHTML: eventHTML, salesHTML: salesHTML, popSales: popSales, ranch: openRanch, eatHTML: eatHTML, bindEat: bindEat,
+    bookFold: bookFold, bindBook: bindBook, bu: bu, su: su, board: openBoard, boardHTML: boardHTML, eventHTML: eventHTML, salesHTML: salesHTML, popSales: popSales, ranch: openRanch, eatHTML: eatHTML, bindEat: bindEat,
     stealInfo: stealInfo, steal: steal, scarecrow: scarecrow, dock: openDock, autoDefend: openAutoDefend, plan: openPlan, planName: planName,
     report: report, mineTools: mineTools, bindMine: bindMine, price: price, itemName: itemName
   };

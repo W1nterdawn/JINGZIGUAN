@@ -86,7 +86,7 @@
         }
         if (p.residential) out.sub = (p.bldName || '') + ' · 住宅 · 伙计住这里';
         else if (p.shop === 'workshop') out.sub = '作坊 · ' + ((p.work || []).length ? (p.work || []).length + ' 份在做' : '空着');
-        else out.sub = ((TR[p.trade] || [])[0] || '') + ' · 货架 ' + (p.shelfN || 0) + '/' + (p.shelfCap || 0) + (p.pending > 0 ? ' · 待收 ' + gold(p.pending) : '');
+        else out.sub = (!(p.shelfN > 0) && p.shop !== 'farmshop' && p.upkeep ? '货架空着 · 每天白付开支 ' + gold(p.upkeep) : ((TR[p.trade] || [])[0] || '') + ' · 货架 ' + (p.shelfN || 0) + '/' + (p.shelfCap || 0)) + (p.pending > 0 ? ' · 待收 ' + gold(p.pending) : '');
         if (p.pending > 0) acts.push(['收账', 'collect', false, false, 'go']);
         acts.push(['经营', 'manage', false, !(p.pending > 0) ? false : true, p.pending > 0 ? '' : 'go']);
       }
@@ -316,7 +316,8 @@
       ['grocery', '铺子', '客人一份一份地买，货架有货才卖得出去，空货架不赚钱；店里能看到最近的成交。每天有开支，生鲜每天损耗 3%。'],
       ['market', '客流', '地段越好客人越多；附近铺子扎堆人气更旺；同一种店互相抢客。定价越高客人越少。'],
       ['coin', '税和收益', '种地养殖卖出去交 3%，铺子收账交 6%，集市和合同 5%，卖地 5%；自己吃不收。税低的毛利薄，开铺子本钱大、加价空间也大，大家分开干最赚。'],
-      ['sell', '收购站', '按行情六成兜底收，每天额度有限，收满就不收了。想卖好价：上自己铺子、挂集市、签供货合同。'],
+      ['sell', '收购站（外销）', '外地市场照收不限量，从行情六成起收；外销得越多收价越低，几天不卖价会慢慢回来。想卖好价：上自己铺子、挂集市、签供货合同。'],
+      ['scroll', '今日账本', '仓库里看今天、昨天的钱从哪来、到哪去：收账、外销、集市、种子、工钱、开支一项一项列着。'],
       ['build', '盖房', '先选建筑（民房、院落、铺面、商楼、作坊、货栈、鸡舍、猪圈、鱼塘），再选用途，自己起招牌、挑外观。'],
       ['coop', '养殖', '鸡舍 4 小时一茬、猪圈一天一茬、鱼塘半天一茬，喂玉米出蛋、肉、鱼；鸡猪攒粪肥当化肥。不怕偷，离线也长。'],
       ['boat', '码头', '白天租船下江打鱼，30 一趟，一小时回来；晚上有夜市。'],
@@ -659,6 +660,9 @@
       html += fold('m-staff', 'user', '伙计', ((B().me || {}).staff || []).length ? ((B().me || {}).staff || []).length + ' 个 · ' + gold((B().me || {}).wages || 0) + '/天' : '地多了雇人干', window.TownBiz ? TownBiz.staffHTML() : '', !!((B().me || {}).staff || []).length);
       if (window.TownBiz) html += TownBiz.offersHTML();
       if (window.TownEcon) html += TownEcon.mineTools();
+      if (window.TownEcon) html += TownEcon.bookFold();
+      var idleShops = shops.filter(function (p) { return !p.residential && !p.ranch && p.shop !== 'workshop' && p.shop !== 'farmshop' && !(p.shelfN > 0) && (p.upkeep || 0) > 0; });
+      if (idleShops.length) html += '<div class="bk-warn">' + ic('grocery') + '<span><b>' + idleShops.length + ' 家铺子货架空着</b>每天白付开支 ' + gold(idleShops.reduce(function (a, p) { return a + (p.upkeep || 0); }, 0)) + '：上点货，或者签供货合同</span></div>';
       var cardList = function (l) { return '<div class="plot-list">' + l.map(UI.plotCard).join('') + '</div>'; };
       var res = biz.filter(function (p) { return p.shop === 'workshop' || p.shop === 'depot'; });
       var pens = biz.filter(function (p) { return !!p.ranch; });
@@ -684,7 +688,7 @@
     bindFolds(pane);
     UI.bindMine(pane);
     if (window.TownBiz) { TownBiz.bindStaff(pane); TownBiz.bindOffers(pane); }
-    if (window.TownEcon) TownEcon.bindMine(pane);
+    if (window.TownEcon) { TownEcon.bindMine(pane); TownEcon.bindBook(pane); }
     pane.querySelectorAll('[data-h]').forEach(function (b) {
       b.addEventListener('click', function () {
         var h = b.getAttribute('data-h');

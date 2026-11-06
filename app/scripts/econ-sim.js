@@ -183,9 +183,16 @@ function ranchStep(u) {
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
 // 农户把多出来的卖给收购站（留一天的货给铺子）
 function stationStep(f) {
+  // 像真玩家：留够铺子来进货的量（全镇一天半的需求按人头分），多的才外销；收价跌到起收价七成以下就不卖了
+  const farmers = bots.filter((b) => b.kind === 'farm' || b.kind === 'ranch').length || 1;
+  const dw = Econ.state().stat.dayWant || {};
   Object.keys(f.bag).forEach((k) => {
-    const keep = 30;
-    const sell = (f.bag[k] || 0) - keep;
+    const keep = Math.max(10, Math.round(((dw[k] || 0) / Math.max(1, Econ.price(k))) * 1.5 / farmers));
+    let sell = (f.bag[k] || 0) - keep;
+    if (sell <= 0) return;
+    const D = Econ.expDepth(k), v = Econ.expVol(k, NOW);
+    // 第 i 批收价 = base / (1 + (v+i)/D) ≥ 0.7 base  →  v + i ≤ 0.43 D
+    sell = Math.min(sell, Math.floor(0.43 * D - v));
     if (sell <= 0) return;
     const r = Econ.stationSell(k, sell, NOW);
     if (r.n) { const net = Math.round(r.gold * (1 - FARM_TAX)); f.bag[k] -= r.n; f.gold += net; f.earned += net; f.station = (f.station || 0) + net; db.gov.treasury += r.gold - net; }

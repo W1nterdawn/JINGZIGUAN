@@ -83,6 +83,12 @@ module.exports = function (D) {
   function migrate(d) {
     if (!d.gov || typeof d.gov !== 'object') d.gov = { treasury: 0, ledger: [] };
     if (!Array.isArray(d.gov.ledger)) d.gov.ledger = [];
+    // 镇政府启动资金 100000（只加一次，记进收支公开）
+    if (!d.gov.seedFund) {
+      d.gov.treasury = Math.round((d.gov.treasury || 0) + 100000);
+      d.gov.ledger.unshift({ at: Date.now(), kind: 'fund', amount: 100000, text: '镇政府启动资金' });
+      d.gov.seedFund = true;
+    }
     ['notices', 'reports', 'estate', 'takeovers', 'jobs', 'chambers'].forEach((k) => { if (!Array.isArray(d[k])) d[k] = []; });
     (d.users || []).forEach((u) => {
       // 免费第一块地：已经有过地的人视为用过了
@@ -429,6 +435,14 @@ module.exports = function (D) {
 
   /* ---------------- 物品 ---------------- */
   function itemName(k) { return (D.CROPS[k] || GOODS[k] || OTHER[k] || {}).name || k; }
+  // 每人今天的进出账（按类记，给仓库页的「今日账本」看）；只留今天和昨天
+  function book(u, dir, cat, n) {
+    n = Math.round(Number(n) || 0);
+    if (!u || n <= 0) return;
+    const dk = D.dateKey(Date.now());
+    if (!u.book || u.book.d !== dk) { if (u.book && u.book.d) u.bookPrev = u.book; u.book = { d: dk, in: {}, out: {} }; }
+    u.book[dir][cat] = (u.book[dir][cat] || 0) + n;
+  }
   // 一批的量词：一车西瓜、一筐萝卜、一桶西瓜汁
   function unitOf(k) { const it = D.Econ && D.Econ().ITEMS[k]; return (it && it.bu) || '份'; }
   function sellable(k) { const it = D.Econ().ITEMS[k]; return !!(it && !it.contraband); }
@@ -474,6 +488,7 @@ module.exports = function (D) {
       out.me = {
         bank: me.bank || 0, freeUsed: !!me.freeUsed, chamber: me.chamber || null,
         autoDefend: me.autoDefend || null, trip: me.trip ? { back: me.trip.back } : null, tripLast: me.tripLast || null,
+        book: me.book && me.book.d === D.dateKey(Date.now()) ? me.book : null, bookPrev: me.book && me.book.d !== D.dateKey(Date.now()) ? me.book : (me.bookPrev || null),
         today: (function () { const dd = me.daily && me.daily.d === D.dateKey(Date.now()) ? me.daily : {}; return { steal: dd.steal || 0, trips: dd.trips || 0 }; })(),
         detainedUntil: detained(me) ? me.detainedUntil : 0, detainReason: detained(me) ? me.detainReason : '',
         shops: shopsOf(me).length,
@@ -570,7 +585,7 @@ module.exports = function (D) {
       if (total > (db().gov.treasury || 0)) return bad('一共要 ' + total + '，金库只有 ' + (db().gov.treasury || 0) + '，不够');
       list.forEach((to) => {
         ledger('grant', -amt, '拨给 ' + to.name + '：' + why);
-        to.gold = (to.gold || 0) + amt;
+        to.gold = (to.gold || 0) + amt; book(to, 'in', 'grant', amt);
       });
       const names = list.map((u) => u.name);
       notice('财政拨款', (list.length > 1 ? '给 ' + list.length + ' 人每人拨 ' + amt + ' 金币，共 ' + total + '（' + names.slice(0, 12).join('、') + (names.length > 12 ? ' 等' : '') + '）' : '拨给 ' + names[0] + ' ' + amt + ' 金币') + '：' + why, me.id, false);
@@ -696,9 +711,9 @@ module.exports = function (D) {
       const spot = db().world.plots[e.a], seller = userOf(e.seller);
       if (!spot || !seller || spot.owner !== e.seller) { db().estate = db().estate.filter((x) => x !== e); D.save(); return bad('这块地已经不归他了', 404); }
       if ((me.gold || 0) < e.price) return bad('金币不够，还差 ' + (e.price - (me.gold || 0)));
-      me.gold -= e.price;
+      me.gold -= e.price; book(me, 'out', 'land', e.price);
       const t = tax('estate', e.price * TAX.estate, '地产成交税');
-      seller.gold = (seller.gold || 0) + e.price - t;
+      seller.gold = (seller.gold || 0) + e.price - t; book(seller, 'in', 'land', e.price - t);
       transfer(spot, me.id, e.price);
       D.townNote(me.name + ' 买下了 ' + seller.name + ' 的地，' + e.price + ' 金币');
       D.save(); return ok('买下了');
@@ -804,7 +819,7 @@ module.exports = function (D) {
       if (!spot || spot.owner !== me.id) return bad('这块地不是你的');
       if (spot.kind === 'shop') return bad('稻草人立在田里');
       if ((me.gold || 0) < STEAL.scarecrow) return bad('稻草人要 ' + STEAL.scarecrow);
-      me.gold -= STEAL.scarecrow;
+      me.gold -= STEAL.scarecrow; book(me, 'out', 'other', STEAL.scarecrow);
       spot.scarecrowUntil = Math.max(spot.scarecrowUntil || 0, now) + STEAL.scareDays * DAY;
       D.save(); ok('立了个稻草人，护 ' + STEAL.scareDays + ' 天');
     });
@@ -817,7 +832,7 @@ module.exports = function (D) {
       const river = db().river && db().river.d === D.dateKey(now) ? db().river.n : 0;
       if (river >= FISHING.townCap) return bad('今天江里的鱼被打得差不多了');
       if ((me.gold || 0) < FISHING.cost) return bad('租船要 ' + FISHING.cost);
-      me.gold -= FISHING.cost;
+      me.gold -= FISHING.cost; book(me, 'out', 'other', FISHING.cost);
       dd.trips = (dd.trips || 0) + 1;
       const n = Math.floor(Math.random() * (FISHING.max + 1));
       me.trip = { back: now + FISHING.hours * HOUR, n: n, at: now };
@@ -829,7 +844,7 @@ module.exports = function (D) {
       const n = Math.max(1, Math.min(50, Math.floor(Number(b.qty) || 1)));
       const cost = n * FERT_PRICE;
       if ((me.gold || 0) < cost) return bad('要 ' + cost + ' 金币');
-      me.gold -= cost;   // 化肥是外面进的，钱流出小镇（回收金币）
+      me.gold -= cost; book(me, 'out', 'fert', cost);   // 化肥是外面进的，钱流出小镇（回收金币）
       me.bag = me.bag || {};
       me.bag.fert = (me.bag.fert || 0) + n;
       D.save(); ok('买了 ' + n + ' 袋化肥');
@@ -1064,7 +1079,7 @@ module.exports = function (D) {
 
   return {
     TAX, GOODS, RECIPES, OTHER, POPPY, tradeRate, FARM_ITEMS,
-    unitOf, migrate, tick, gate, payload, plotExtra, route, onReset, dropDeals, bankInterest, ledger, tax, settlePendingTo,
+    book, unitOf, migrate, tick, gate, payload, plotExtra, route, onReset, dropDeals, bankInterest, ledger, tax, settlePendingTo,
     itemName, sellable, tradable, detained, notice, remap, openTakeover, returnWork, harvestOne, plantOn, valueOf,
     fertPrice: () => FERT_PRICE, STEAL, FISHING, CONTRA, TAKEOVER
   };

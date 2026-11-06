@@ -472,6 +472,32 @@
   .tfx.bad{color:#d0503a}
   .tfx.food{color:#2f9e78}
   .tfx.coin{color:#c98a12;font-size:15px}
+  .seed-meta .m-x{font-style:normal;color:#b8432e;font-weight:700}
+  .sq-quick{margin:8px 0 2px}
+  .bk-warn{display:flex;align-items:center;gap:10px;padding:10px 12px;margin:0 0 12px;border-radius:14px;background:#fbeee9;border:1px solid #f0cfc3}
+  .bk-warn .ti.sm{width:28px;height:28px;flex:0 0 auto}
+  .bk-warn span{font-size:12px;color:#8a4a38;line-height:1.5}.bk-warn b{display:block;font-size:13px;color:#b8432e}
+  .bk-seg{grid-template-columns:1fr 1fr;margin:0 0 10px}
+  .bk-sum{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:0 0 8px}
+  .bk-sum>div{padding:8px;border-radius:12px;background:#fffaf0;border:1px solid #efe3cb;text-align:center;min-width:0}
+  .bk-sum em{display:block;font-style:normal;font-size:10.5px;color:#9a8a72}.bk-sum b{display:block;font-size:14.5px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .bk-sum b.in,.bk-row b.in{color:#3f8a68}.bk-sum b.out,.bk-row b.out{color:#b8432e}
+  .bk-h{margin:10px 2px 4px;font-size:12px;color:#8b7b66;font-weight:700}
+  .bk-row{display:flex;align-items:center;gap:8px;padding:6px 2px;font-size:12.5px;border-bottom:1px dashed #efe3cb}
+  .bk-row:last-child{border-bottom:0}
+  .bk-row .ti.sm{width:22px;height:22px;flex:0 0 auto}
+  .bk-row span{flex:1 1 auto;min-width:0;color:#3a2a1c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .bk-bar{flex:0 0 60px;height:6px;border-radius:4px;background:#efe5d2;overflow:hidden}
+  .bk-bar i{display:block;height:100%;border-radius:4px}
+  .bk-bar.in i{background:#7fbf8f}.bk-bar.out i{background:#e39a82}
+  .bk-row b{flex:0 0 auto;min-width:56px;text-align:right;font-variant-numeric:tabular-nums}
+  @media (max-width:380px){.bk-bar{flex-basis:36px}}
+  .bag-glut{font-style:normal;font-size:10px;font-weight:700;margin-left:4px;padding:1px 6px;border-radius:99px;background:#fbe6df;color:#b8432e;vertical-align:1px}
+  .sell-vs{display:flex;flex-direction:column;gap:2px;padding:9px 12px;margin:0 0 10px;border-radius:13px;background:#f6f1e6;font-size:12px}
+  .sell-vs b{font-size:12.5px;color:#5a4630}.sell-vs span{color:#8b7b66;line-height:1.5}
+  .sell-q{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:4px 0 8px}
+  .sell-q>div{padding:8px;border-radius:12px;background:#fffaf0;border:1px solid #efe3cb;text-align:center;min-width:0}
+  .sell-q em{display:block;font-style:normal;font-size:10.5px;color:#9a8a72}.sell-q b{display:block;font-size:15px;font-weight:800;color:#3a2a1c;font-variant-numeric:tabular-nums}
   @keyframes fxUp{0%{opacity:0;transform:translate(-50%,-30%) scale(.6)}15%{opacity:1;transform:translate(-50%,-60%) scale(1.15)}
     100%{opacity:0;transform:translate(-50%,-260%) scale(1)}}
   @media (prefers-reduced-motion:reduce){.tfx,.tm-pulse,.chip.food.crit{animation:none}}
@@ -2672,7 +2698,7 @@
       }
       else {
         var trn = { hot: '红火', ok: '一般', cold: '冷清' }[p.trade] || '';
-        sub = pos + ' · ' + trn + ' · 货架 ' + (p.shelfN || 0) + '/' + (p.shelfCap || 0) + (p.pending > 0 ? ' · 待收 ' + fmtGold(p.pending) : '');
+        sub = pos + ' · ' + (!(p.shelfN > 0) && p.shop !== 'farmshop' && p.upkeep ? '货架空着，每天白付 ' + p.upkeep : trn + ' · 货架 ' + (p.shelfN || 0) + '/' + (p.shelfCap || 0)) + (p.pending > 0 ? ' · 待收 ' + fmtGold(p.pending) : '');
         go = p.pending > 0 ? '收账' : '经营';
         if (p.shelfCap) bar = '<div class="pc-bar shelf"><i style="width:' + Math.max(3, Math.min(100, Math.round((p.shelfN || 0) / p.shelfCap * 100))) + '%"></i></div>';
       }
@@ -2716,17 +2742,17 @@
       var crop = (d.cfg.crops || {})[k], good = (d.cfg.goods || {})[k], other = (d.cfg.items || {})[k];
       var c = crop || good || other || { name: k, sell: 0 };
       var n = d.bag[k];
-      var st = stationOf(k), base = st ? st.station : 0;
+      var st = stationOf(k), base = st ? st.station : 0, glutT = st && st.glut ? '<i class="bag-glut">过剩</i>' : '';
       var full = (d.stats.hunger || 0) >= 100;
       var canEat = !!c.food, canSell = !!(st && st.station && k !== 'smokes'), canList = !!((crop && !crop.hidden) || good || k === 'fert');
       return '<div class="bag-item">'
-        + '<div class="bi-top">' + tagHTML(k) + '<b>' + esc(c.name) + '</b><em>' + n + ' ' + buOf(k) + '</em></div>'
+        + '<div class="bi-top">' + tagHTML(k) + '<b>' + esc(c.name) + glutT + '</b><em>' + n + ' ' + buOf(k) + '</em></div>'
         + '<div class="bag-ops">'
         + (canEat ? '<button data-eat="' + k + '"' + (full ? ' disabled' : '') + '>' + tagHTML('eat', 'sm') + '吃</button>' : '')
         + (canSell ? '<button data-sell="' + k + '" title="卖给收购站">' + tagHTML('sell', 'sm') + base + '</button>' : '')
         + (canList ? '<button class="pri" data-list="' + k + '">' + tagHTML('market', 'sm') + '挂单</button>' : '')
         + '</div></div>';
-    }).join('') + '</div><p class="sub" style="margin:8px 2px 0;font-size:12px">按钮上的数是收购站价（行情六成，每天额度有限）。卖给铺子、集市、合同能拿行情价；农产品卖出交 3% 税，自己吃不收。</p>';
+    }).join('') + '</div><p class="sub" style="margin:8px 2px 0;font-size:12px">按钮上的数是收购站（外销）现在一批的收价：照收不限量，但卖得越多越便宜。卖给铺子、集市、合同能拿行情价；农产品卖出交 3% 税，自己吃不收。</p>';
   }
 
   // 我的家底：现金、地、房、存粮各占多少，一根横条看比例
@@ -3358,7 +3384,7 @@
       html += '<button class="seed" data-crop="' + k + '"' + (short > 0 ? ' disabled' : '') + '>'
         + '<span class="seed-ico">' + tagHTML(k, 'xl') + '</span>'
         + '<span class="seed-main"><b>' + c.name + '</b>'
-        + '<span class="seed-meta"><i class="m-t">' + fmtSpan(c.grow) + '熟</i><i class="m-s">行情 ' + fmtGold(earn) + '</i><i class="m-p">赚 ' + fmtGold(earn - cost) + '</i>' + '<i class="m-t">一格收一' + buOf(k) + '</i>' + (k === 'tobacco' ? '<i class="m-t">专卖收购</i>' : k === 'corn' ? '<i class="m-t">也是饲料</i>' : '') + '</span></span>'
+        + '<span class="seed-meta"><i class="m-t">' + fmtSpan(c.grow) + '熟</i><i class="m-s">行情 ' + fmtGold(earn) + '</i><i class="m-p">赚 ' + fmtGold(earn - cost) + '</i>' + (stationOf(k) && stationOf(k).glut ? '<i class="m-x">过剩，存货够卖 ' + stationOf(k).days + ' 天</i>' : '') + '<i class="m-t">一格收一' + buOf(k) + '</i>' + (k === 'tobacco' ? '<i class="m-t">专卖收购</i>' : k === 'corn' ? '<i class="m-t">也是饲料</i>' : '') + '</span></span>'
         + '<span class="seed-buy">' + (short > 0 ? '<em>差 ' + fmtGold(short) + '</em>' : '') + '<strong>' + fmtGold(cost) + '</strong></span></button>';
     });
     html += '</div><button class="ghost" id="toBuild">改成盖房</button>'
@@ -3490,31 +3516,45 @@
     return (c.crops || {})[k] || (c.goods || {})[k] || (c.items || {})[k] || { name: k, sell: 0 };
   }
   // 卖给系统：按今天已经卖了多少分档打折（和后端 SYS_TIERS 一样算）
+  // 外销报价（和服务器同一个算法）：第 i 批的收价 = 起收价 ÷ (1 + (最近外销量 + i) ÷ 外销深度)，不低于保底价
+  function expQuote(k, qty) {
+    var st = stationOf(k) || {}, base = st.expBase || 0, D = st.expDepth || 1, v = st.expVol || 0, fl = st.expFloor || 1, g = 0, first = 0, last = 0;
+    for (var i = 0; i < qty; i++) { var u = Math.max(fl, base / (1 + (v + i) / D)); g += u; if (!i) first = u; last = u; }
+    return { gold: Math.floor(g), first: Math.round(first), last: Math.round(last) };
+  }
   function openSellForm(k) {
-    var c = itemOf(k), st = stationOf(k) || {}, rate = stationTax(k);
-    var have = (townData.bag || {})[k] || 0, unit = st.station || 0, leftG = st.stationLeft || 0;
-    var cap = unit ? Math.min(have, Math.floor(leftG / unit)) : 0;
-    var html = '<h3>' + tagHTML(k, 'sm') + ' 卖' + esc(c.name) + '给收购站</h3>'
-      + '<p class="sub">收购站按行情价六成收：现在 ' + unit + ' 一' + buOf(k) + '（行情 ' + (st.P || 0) + '），交 ' + Math.round(rate * 100) + '% 税。今天' + (k === 'tobacco' ? '专卖' : '这样东西') + '还能收 ' + cap + ' ' + buOf(k) + '，收满就不收了</p>'
-      + '<label class="fl">数量（有 ' + have + ' ' + buOf(k) + '）</label>'
-      + '<div class="t2-two"><input class="fi" id="sq" type="number" min="1" max="' + have + '" value="' + Math.max(1, cap) + '"><button class="ghost" id="sqAll">能卖的全卖</button></div>'
+    var c = itemOf(k), st = stationOf(k) || {}, rate = stationTax(k), u = buOf(k);
+    var have = (townData.bag || {})[k] || 0;
+    var html = '<h3>' + tagHTML(k, 'sm') + ' 卖' + esc(c.name) + '给收购站（外销）</h3>'
+      + '<p class="sub">外地市场照收，不限量；但外销得越多收价越低，几天不卖价会慢慢回来。现在一' + u + ' ' + (st.station || 0) + '（行情 ' + (st.P || 0) + '，最低 ' + (st.expFloor || 0) + '），交 ' + Math.round(rate * 100) + '% 税</p>'
+      + (st.glut ? '<p class="sub warn">' + esc(c.name) + '全镇存货够卖 ' + st.days + ' 天，已经过剩：外销价会一路往下走</p>' : '')
+      + (function () {
+        // 快和贵二选一：外销马上到手但越卖越便宜；上铺子一批卖得多，但要等客人一份一份买
+        var out = bestOutlet(k);
+        if (!out) return '<div class="sell-vs"><b>外销：快，但便宜</b><span>铺子零卖一' + u + '能卖到行情价加价，等客人慢慢买；你还没有能卖' + esc(c.name) + '的铺子</span></div>';
+        return '<div class="sell-vs"><b>外销：马上到手，但越卖越便宜</b><span>上「' + esc(out.name) + '」一' + u + '约卖 ' + fmtGold(out.net) + '（扣税）' + (st.days != null ? '，不过全镇存货够卖 ' + st.days + ' 天，要等客人一份一份买' : '') + '</span></div>';
+      })()
+      + '<label class="fl">数量（有 ' + have + ' ' + u + '）</label>'
+      + '<div class="t2-two"><input class="fi" id="sq" type="number" min="1" max="' + have + '" value="' + Math.min(have, Math.max(1, Math.round(st.expDepth || 1))) + '" inputmode="numeric"><button class="ghost" id="sqAll">全卖</button></div>'
+      + '<div class="sell-q"><div><em>头一' + u + '</em><b id="sqF"></b></div><div><em>最后一' + u + '</em><b id="sqL"></b></div><div><em>均价</em><b id="sqA"></b></div></div>'
       + '<div class="kv"><span>到手</span><b id="sqGet"></b></div>'
       + '<p class="sub" id="sqTip" style="margin-top:4px"></p>'
-      + '<button class="pri" id="doSell"' + (cap ? '' : ' disabled') + '>卖掉</button>'
+      + '<button class="pri" id="doSell">卖掉</button>'
       + (k !== 'tobacco' ? '<button class="ghost" id="toList">挂到集市（按行情卖给人）</button>' : '')
       + '<button class="ghost" data-close>取消</button>';
     openModal(html);
     function upd() {
-      var q = Math.max(0, Math.min(have, Math.floor(Number($('sq').value) || 0))), n = Math.min(q, cap);
-      var got = unit * n, tx = Math.round(got * rate);
-      $('sqGet').textContent = fmtGold(got - tx) + ' 金币' + (tx ? '（税 ' + tx + '）' : '');
-      $('sqTip').textContent = q > cap ? '今天只能收 ' + cap + ' ' + buOf(k) + '，多的留在仓库' : '';
+      var q = Math.max(0, Math.min(have, Math.floor(Number($('sq').value) || 0)));
+      var r = expQuote(k, q), tx = Math.round(r.gold * rate);
+      $('sqF').textContent = q ? r.first : '—'; $('sqL').textContent = q ? r.last : '—'; $('sqA').textContent = q ? Math.round(r.gold / q) : '—';
+      $('sqGet').textContent = fmtGold(r.gold - tx) + ' 金币' + (tx ? '（税 ' + tx + '）' : '');
+      $('sqTip').textContent = q && r.last < r.first * 0.6 ? '一次卖这么多，后面几' + u + '收价跌得厉害；分几天卖、挂集市、上自己铺子更划算' : '';
     }
     $('sq').addEventListener('input', upd);
-    $('sqAll').addEventListener('click', function () { $('sq').value = cap; upd(); });
+    $('sqAll').addEventListener('click', function () { $('sq').value = have; upd(); });
     upd();
     $('doSell').addEventListener('click', function () {
-      var q = Math.max(1, Math.min(cap, Math.floor(Number($('sq').value) || 0)));
+      var q = Math.max(1, Math.min(have, Math.floor(Number($('sq').value) || 0)));
       closeModal();
       townAct('/api/town/bag/sell', { crop: k, qty: q });
     });

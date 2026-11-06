@@ -57,8 +57,10 @@ const ECON = {
   N0: 600, Nmin: 300, Nmax: 5000, growth: 0.01,  // 人口每天最多 ±1%
   T0: 40,                                        // 起步游客/天
   priceMin: 0.6, priceMax: 2.2, dayMove: 0.12,   // 行情价（批发价）范围、每天最多涨跌
-  station: 0.6, stationBase: 1500, stationPerRes: 1, // 收购站：行情价六成，每天总预算（兜底，不是主要销路）
-  tobaccoBudget: 2000,                           // 烟叶专卖收购每天预算
+  // 收购站 = 外销：按行情价六成起收，不设上限；最近外销得越多价越低（外地市场也会饱和），量每天减半，几天不卖价就回来
+  glutDays: 5,                                   // 全镇存货够卖 5 天以上算过剩：伙计不再补种，种菜面板标红
+  station: 0.6, expDepth: 1500, expPerRes: 1.5, expHalf: DAY, expFloor: 0.08,
+  tobaccoDepth: 3000,                             // 烟叶专卖外销深度（按金币算）
   importRate: 1.6, importDelay: 3 * HOUR, importDay: 0.5, // 进口：行情价 1.6 倍（只当应急），3 小时到货；每天最多进货架容量的一半
   priceExp: 3, refMarkup: 1.5,                  // 平价的加价，算客人偏好用                                   // 店价贵一点客人就少很多
   agglo: 0.12, radius: 6, chamber: 0.05, hall: 0.1,
@@ -332,7 +334,7 @@ module.exports = function (D) {
     p.pending = (p.pending || 0) - B().upkeepOf(p) * days;
     if (p.pending < 0) {
       const o = db().users.find((x) => x.id === p.owner);
-      if (o) o.gold = Math.max(0, Math.floor((o.gold || 0) + p.pending));
+      if (o) { const before = o.gold || 0; o.gold = Math.max(0, Math.floor(before + p.pending)); if (D.book) D.book(o, 'out', 'upkeep', before - o.gold); }
       p.pending = 0;
     }
     p.lastSettle = t1;
@@ -349,6 +351,8 @@ module.exports = function (D) {
       let stock = 0;
       all.forEach((p) => { stock += servLeft(p, k) / it.serv; });
       (db().market || []).forEach((m) => { if (m.crop === k) stock += m.qty; });
+      // 大家仓库里囤的也算一半：囤得越多，迟早要往外抛，行情先跌
+      (db().users || []).forEach((u) => { stock += 0.5 * (((u.bag || {})[k]) || 0); });
       const dailyWant = Math.max(1, e.stat.dayWant ? (e.stat.dayWant[k] || 0) : 0) / price(k);
       const stockDays = stock / Math.max(0.5, dailyWant);
       const short = s.want > 1 ? Math.min(1, (s.short || 0) / s.want) : 0;
@@ -363,6 +367,8 @@ module.exports = function (D) {
   function rollDay(e, t) {
     const dk = dayKey(t);
     if (e.stat.d === dk) return;
+    // 日子只往前走：补算较早的时段、或者别处先按现在换过天了，都不能把日子倒回去（不然仓库损耗、事件会重复算）
+    if (e.stat.d && dk < e.stat.d) return;
     const old = e.stat;
     if (old.d) {
       // 满足度：基本（菜、蛋、肉、鱼）和全部
@@ -390,10 +396,6 @@ module.exports = function (D) {
     const dayWant = {};
     Object.keys(old.items || {}).forEach((k) => { dayWant[k] = old.items[k].want; });
     e.stat = { d: dk, items: {}, dayWant: Object.keys(dayWant).length ? dayWant : baseWant(e) };
-    // 收购站今天的预算：全镇一个总盘子，先卖先得；每样东西最多用掉 35%，免得一样东西把钱占光
-    const total = ECON.stationBase + e.N * ECON.stationPerRes;
-    e.station = { _total: total, _cap: Math.round(total * 0.35), tobacco: ECON.tobaccoBudget };
-    Object.keys(ITEMS).forEach((k) => { if (!ITEMS[k].noRetail) e.station[k] = e.station._cap; });
     if (old.d) { driftHeat(e); rotBags(); }
     rollEvent(e, dk, t, old);
   }
@@ -499,27 +501,67 @@ module.exports = function (D) {
     return out;
   }
 
-  /* ---------------- 收购站（地板）和进口（天花板） ---------------- */
-  // 卖给收购站：行情价六成（烟叶按专卖价），今天预算用完就不收。返回 { n, gold }
+  /* ---------------- 存货够卖几天（给伙计、种菜面板判断「过剩」） ---------------- */
+  // 货架 + 集市挂单 + 一半的仓库存货，除以全镇一天要多少批
+  function stockDays(k) {
+    const it = ITEMS[k], e = state();
+    if (!it || it.noRetail) return 0;
+    let stock = 0;
+    shops().forEach((p) => { stock += servLeft(p, k) / it.serv; });
+    (db().market || []).forEach((m) => { if (m.crop === k) stock += m.qty; });
+    (db().users || []).forEach((u) => { stock += 0.5 * (((u.bag || {})[k]) || 0); });
+    const daily = Math.max(0.5, ((e.stat.dayWant || {})[k] || 0) / price(k));
+    return stock / daily;
+  }
+  function glut(k) { return stockDays(k) > ECON.glutDays; }
+
+  /* ---------------- 收购站（外销）和进口（天花板） ---------------- */
+  // 外销深度：外地市场吃下多少批这样东西，收价就跌一半（按金币折算，人口越多越深）
+  function expDepth(k) {
+    const it = ITEMS[k], e = state();
+    const gold = it.monopoly ? ECON.tobaccoDepth : ECON.expDepth + e.N * ECON.expPerRes;
+    return Math.max(2, gold / it.P0);
+  }
+  // 最近外销了多少（每 expHalf 减半）
+  function expVol(k, now) {
+    const e = state(), x = (e.exp = e.exp || {})[k];
+    if (!x) return 0;
+    return x.v * Math.pow(0.5, Math.max(0, (now || now0()) - x.at) / ECON.expHalf);
+  }
+  function expBase(k) {
+    const it = ITEMS[k];
+    return (it.monopoly ? it.P0 : Math.min(price(k), it.P0)) * ECON.station;
+  }
+  // 第 v 批的收价
+  function expUnit(k, v) {
+    const it = ITEMS[k];
+    return Math.max(it.P0 * ECON.expFloor, expBase(k) / (1 + v / expDepth(k)));
+  }
+  // 报价：卖 qty 批一共拿多少（不成交）
+  function stationQuote(k, qty, now) {
+    const it = ITEMS[k];
+    if (!it || it.contraband || it.noRetail && !it.monopoly) return { n: 0, gold: 0 };
+    let v = expVol(k, now), g = 0;
+    for (let i = 0; i < qty; i++) g += expUnit(k, v + i);
+    return { n: qty, gold: Math.floor(g), first: Math.round(expUnit(k, v)), last: Math.round(expUnit(k, v + qty - 1)) };
+  }
+  // 卖给收购站（外销）：照收，量越大越便宜。返回 { n, gold, unit(均价) }
   function stationSell(k, qty, now) {
+    now = now || now0();
     const e = state();
-    rollDay(e, now || now0());
+    rollDay(e, now);
     const it = ITEMS[k];
-    if (!it || it.contraband || k === 'fert') return { n: 0, gold: 0, why: '收购站不收这个' };
-    // 地板价：行情价和基准价取低的那个，六成（零售缺货不会把收购价抬上去）
-    const unit = stationPrice(k);
-    const left = it.monopoly ? (e.station.tobacco || 0) : Math.min(e.station[k] || 0, e.station._total || 0);
-    const n = Math.min(qty, Math.floor(left / unit));
-    if (n <= 0) return { n: 0, gold: 0, unit: unit, why: '收购站今天' + (it.monopoly ? '烟叶' : '') + '收满了，明天再来，或者卖给铺子' };
-    if (it.monopoly) e.station.tobacco -= n * unit;
-    else { e.station[k] -= n * unit; e.station._total -= n * unit; }
-    if (!it.monopoly) { const s = e.stat.items[k] = e.stat.items[k] || { want: 0, sold: 0, station: 0, short: 0 }; s.station += n * unit; }
-    return { n: n, gold: n * unit, unit: unit };
+    if (!it || it.contraband || (it.noRetail && !it.monopoly)) return { n: 0, gold: 0, why: '收购站不收这个' };
+    qty = Math.max(0, Math.floor(qty));
+    if (!qty) return { n: 0, gold: 0, why: '数量不对' };
+    const q = stationQuote(k, qty, now);
+    const v = expVol(k, now);
+    e.exp[k] = { v: v + qty, at: now };
+    if (!it.monopoly) { const s = e.stat.items[k] = e.stat.items[k] || { want: 0, sold: 0, station: 0, short: 0 }; s.station += q.gold; }
+    return { n: qty, gold: q.gold, unit: Math.round(q.gold / qty), first: q.first, last: q.last };
   }
-  function stationPrice(k) {
-    const it = ITEMS[k];
-    return Math.max(1, Math.round((it.monopoly ? it.P0 : Math.min(price(k), it.P0)) * ECON.station));
-  }
+  // 现在卖一批的收价
+  function stationPrice(k) { const it = ITEMS[k]; if (!it) return 0; return Math.max(1, Math.round(expUnit(k, expVol(k)))); }
   function importPrice(k) { return Math.round((ITEMS[k].noRetail && k === 'fert' ? 9 : price(k) * ECON.importRate)); }
 
   /* ---------------- 估算（盖房前、经营面板） ---------------- */
@@ -555,12 +597,13 @@ module.exports = function (D) {
       const it = ITEMS[k];
       const P = price(k), prev = e.prev[k] || P;
       items[k] = { name: it.name, P: Math.round(P), P0: it.P0, chg: Math.round((P / prev - 1) * 1000) / 10, serv: it.serv, unit: it.unit,
-        station: stationPrice(k), stationLeft: it.monopoly ? (e.station.tobacco || 0) : Math.min(e.station[k] || 0, e.station._total || 0),
+        glut: !it.noRetail && glut(k), days: it.noRetail ? null : Math.round(stockDays(k) * 10) / 10,
+        station: stationPrice(k), expBase: Math.round(expBase(k)), expDepth: Math.round(expDepth(k) * 10) / 10, expVol: Math.round(expVol(k) * 10) / 10, expFloor: Math.round(it.P0 * ECON.expFloor),
         imp: it.noRetail ? (k === 'fert' ? 9 : null) : importPrice(k), retail: !it.noRetail, fresh: !!it.fresh, food: it.food };
     });
     const ev = e.event && !e.event.none && e.event.pick >= 0 && e.event.d === dayKey(now0()) ? { text: e.event.text, type: e.event.cands[e.event.pick].type, k: e.event.cands[e.event.pick].k || null, name: EVENTS[e.event.cands[e.event.pick].type].name } : null;
     return { taste: e.taste || {}, heat: e.heat || {}, event: ev, N: e.N, T: e.T, sat: { basic: Math.round((e.sat.basic || 0) * 100), all: Math.round((e.sat.all || 0) * 100) }, items: items, hist: e.hist.slice(0, 7) };
   }
 
-  return { locInfo, districtOf, EVENTS, eventAsk, chooseEvent, eventTick, ITEMS, POOLS, ECON, HOURLY, state, price, run, stationSell, stationPrice, importPrice, estimate, board, servLeft, takeServ, shops, attract };
+  return { stockDays, glut, stationQuote, expVol, expDepth, locInfo, districtOf, EVENTS, eventAsk, chooseEvent, eventTick, ITEMS, POOLS, ECON, HOURLY, state, price, run, stationSell, stationPrice, importPrice, estimate, board, servLeft, takeServ, shops, attract };
 };
