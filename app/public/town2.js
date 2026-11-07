@@ -116,7 +116,8 @@
     var w = ((G.me || {}).workable || []).find(function (x) { return x.x === p.x && x.y === p.y; });
     if (w) acts.unshift(['帮工 +' + w.wage, 'work', false, false, 'go']);
     if (!p.residential && !p.takeover && !(p.protectUntil > Date.now())) acts.push(['收购', 'takeover', false, true]);
-    if (p.takeover) out.sub = '正被 ' + p.takeover.by + ' 收购';
+    if (p.takeover && !p.takeover.mineBy) acts.push(['加价', 'takeover', false, true]);
+    if (p.takeover) out.sub = (p.takeover.mineBy ? '你出价最高 · ' : '正被 ' + p.takeover.by + ' 收购 · ') + gold(p.takeover.offer) + ' · 剩 ' + left(p.takeover.endsAt);
     else if (p.protectUntil > Date.now()) out.sub = (info.sub ? info.sub + ' · ' : '') + '保护期';
     return out;
   }
@@ -246,14 +247,24 @@
   function openTakeover(p) {
     var x = p.ax != null ? p.ax : p.x, y = p.ay != null ? p.ay : p.y, R = g2().takeoverRule || {};
     var min = Math.ceil((p.value || 0) * (R.mult || 1.5)), fr = R.fee || 0.05, df = p.tkRate || R.defend || 0.2, hrs = Math.round((R.notice || 21600000) / 3600000);
-    UI.open('<h3>' + ic('flag') + ' 强制收购</h3><p class="sub">出价至少估值的 ' + (R.mult || 1.5) + ' 倍，全额冻结 ' + hrs + ' 小时；另交 ' + pct(fr) + ' 服务费（不退）。地主冻结出价的 ' + pct(df) + ' 就能守住' + (df > (R.defend || 0.2) ? '（这块地 7 天内被收过，守地要冻结更多）' : '') + '：守住了你的出价原数退回，服务费里 ' + pct(R.feeToOwner || 0.03) + ' 补给地主。没守住，到期过户。</p>'
+    var tk = p.takeover;
+    if (tk) {
+      // 竞价：至少比现价高 10%
+      if (tk.mineBy) return UI.toast('现在就是你出价最高');
+      min = Math.ceil(tk.offer * (1 + (R.raise || 0.1)));
+      UI.open('<h3>' + ic('flag') + ' 竞价加价</h3><p class="sub">' + esc(tk.by) + ' 出价 ' + gold(tk.offer) + '，剩 ' + left(tk.endsAt) + '。加价至少高 ' + pct(R.raise || 0.1) + '，出价全额冻结，另交 ' + pct(fr) + ' 服务费；被别人再压过，出价和服务费都原数退回。离结束不到 ' + Math.round((R.extend || 3600000) / 3600000) + ' 小时会顺延。价变了地主要按新价重新守。</p>'
+        + '<div class="kv"><span>' + esc(p.ownerName) + ' 的' + esc(p.title || p.name || '地') + '</span><b>估值 ' + gold(p.value || 0) + '</b></div>'
+        + '<label class="fl">出价（至少 ' + gold(min) + '）</label><input class="fi" id="tkO" type="number" min="' + min + '" value="' + min + '" inputmode="numeric">'
+        + '<div class="kv"><span>冻结</span><b id="tkF"></b></div><div class="kv"><span>服务费</span><b id="tkS"></b></div><div class="kv"><span>合计要有</span><b id="tkT"></b></div>'
+        + '<button class="pri" id="tkGo">' + ic('flag') + ' 加价</button><button class="ghost" data-close>取消</button>');
+    } else UI.open('<h3>' + ic('flag') + ' 强制收购</h3><p class="sub">出价至少估值的 ' + (R.mult || 1.5) + ' 倍，全额冻结 ' + hrs + ' 小时；另交 ' + pct(fr) + ' 服务费（不退）。地主冻结出价的 ' + pct(df) + ' 就能守住' + (df > (R.defend || 0.2) ? '（这块地 7 天内被收过，守地要冻结更多）' : '') + '：守住了你的出价原数退回，服务费里 ' + pct(R.feeToOwner || 0.03) + ' 补给地主。没守住，到期过户。</p>'
       + '<div class="kv"><span>' + esc(p.ownerName) + ' 的' + esc(p.title || p.name || '地') + '</span><b>估值 ' + gold(p.value || 0) + '</b></div>'
       + '<label class="fl">出价（至少 ' + gold(min) + '）</label><input class="fi" id="tkO" type="number" min="' + min + '" value="' + min + '" inputmode="numeric">'
       + '<div class="kv"><span>冻结</span><b id="tkF"></b></div><div class="kv"><span>服务费（不退）</span><b id="tkS"></b></div><div class="kv"><span>合计要有</span><b id="tkT"></b></div>'
       + '<button class="pri" id="tkGo">' + ic('flag') + ' 发起收购</button><button class="ghost" data-close>取消</button>');
     function upd() { var n = Math.max(min, num('tkO')), f = Math.round(n * fr); $('tkF').textContent = gold(n); $('tkS').textContent = gold(f); $('tkT').textContent = gold(n + f); }
     $('tkO').addEventListener('input', upd); upd();
-    $('tkGo').addEventListener('click', function () { var n = Math.max(min, num('tkO')); if (!confirm('冻结 ' + gold(n) + '、交服务费 ' + gold(Math.round(n * fr)) + ' 发起收购？')) return; UI.close(); act('/api/g2/takeover', { x: x, y: y, offer: n }); });
+    $('tkGo').addEventListener('click', function () { var n = Math.max(min, num('tkO')); if (!confirm('冻结 ' + gold(n) + '、交服务费 ' + gold(Math.round(n * fr)) + (tk ? ' 加价？' : ' 发起收购？'))) return; UI.close(); act('/api/g2/takeover', { x: x, y: y, offer: n }); });
   }
   function openRespond(p) {
     var x = p.ax != null ? p.ax : p.x, y = p.ay != null ? p.ay : p.y;
@@ -602,8 +613,8 @@
     }).join('') + '</div>' : empty('没人卖地', '自己的地点「更多」可以挂牌')), true);
     html += fold('e-tk', 'flag', '正在收购', T.length ? T.length + ' 起' : '', (T.length ? '<div class="t2-list">' + T.map(function (t) {
       var p = UI.plotAt(t.x, t.y) || {};
-      return '<div class="t2-row">' + plotIc(p) + '<span>' + plotName(p) + '<em>' + esc(t.by) + ' 收购 · 地主 ' + esc(t.owner) + ' · 剩 ' + left(t.endsAt) + (t.defended ? ' · ' + esc(t.defendBy) + '在守' : '') + '</em></span><b>' + gold(t.offer) + '</b>'
-        + '<div class="es-acts">' + locBtn(t.x, t.y) + (t.mineBy ? '<button class="t2-btn ghost" data-tc="' + t.id + '">撤</button>' : '') + (t.mineOwner ? '<button class="t2-btn" data-tx="' + t.x + '" data-ty="' + t.y + '">应对</button>' : '') + '</div></div>';
+      return '<div class="t2-row">' + plotIc(p) + '<span>' + plotName(p) + '<em>' + esc(t.by) + (t.bids > 1 ? ' 领先（' + t.bids + ' 次出价）' : ' 收购') + ' · 地主 ' + esc(t.owner) + ' · 剩 ' + left(t.endsAt) + (t.defended ? ' · ' + esc(t.defendBy) + '在守' : '') + '</em></span><b>' + gold(t.offer) + '</b>'
+        + '<div class="es-acts">' + locBtn(t.x, t.y) + (t.mineBy ? '<button class="t2-btn ghost" data-tc="' + t.id + '">撤</button>' : '') + (!t.mineBy && !t.mineOwner ? '<button class="t2-btn" data-tr="1" data-x="' + t.x + '" data-y="' + t.y + '">加价</button>' : '') + (t.mineOwner ? '<button class="t2-btn" data-tx="' + t.x + '" data-ty="' + t.y + '">应对</button>' : '') + '</div></div>';
     }).join('') + '</div>' : empty('没有收购')), true);
     body.innerHTML = html;
     body.querySelectorAll('[data-eg]').forEach(function (b) { b.addEventListener('click', function () { var p = UI.plotAt(Number(b.getAttribute('data-x')), Number(b.getAttribute('data-y'))); UI.close(); if (p) UI.focus(p); }); });
@@ -615,6 +626,7 @@
       });
     });
     body.querySelectorAll('[data-tc]').forEach(function (b) { b.addEventListener('click', function () { if (confirm('撤销收购？扣 5% 手续费。')) act('/api/g2/takeover/' + b.getAttribute('data-tc') + '/cancel', {}, 'POST'); }); });
+    body.querySelectorAll('[data-tr]').forEach(function (b) { b.addEventListener('click', function () { var p = UI.plotAt(Number(b.getAttribute('data-x')), Number(b.getAttribute('data-y'))); UI.close(); if (p) openTakeover(p); }); });
     body.querySelectorAll('[data-tx]').forEach(function (b) { b.addEventListener('click', function () { var p = UI.plotAt(Number(b.getAttribute('data-tx')), Number(b.getAttribute('data-ty'))); UI.close(); if (p) openRespond(p); }); });
   }
   function mktJobs(body, G) {

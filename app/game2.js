@@ -32,7 +32,7 @@ const FERT_PRICE = 20;                 // 系统进口零售价，一袋管一�
 // 地主冻结出价的 20% 就能守住（不花钱，到期原数退回）；守住后保护 3 天
 // 收购：出价冻结、公示 6 小时；服务费 5%（守住了 3% 补偿地主，2% 进金库）；
 // 守地冻结按 7 天内被收的次数递增 20% / 35% / 50%；守住后保护 24 小时；可以预设自动守地，存款也能用
-const TAKEOVER = { mult: 1.5, notice: 6 * HOUR, fee: 0.05, feeToOwner: 0.03, ladder: [0.2, 0.35, 0.5], window: 7 * DAY, protect: DAY, defend: 0.2 };
+const TAKEOVER = { mult: 1.5, notice: 6 * HOUR, fee: 0.05, feeToOwner: 0.03, ladder: [0.2, 0.35, 0.5], window: 7 * DAY, protect: DAY, defend: 0.2, raise: 0.1, extend: HOUR };
 const BANK_RATE = 0.001;               // 日息 0.1%
 const CHAMBER = { minShops: 3, fee: 5000, boost: 0.05 };
 const REPORT_DEPOSIT = 50;
@@ -500,7 +500,7 @@ module.exports = function (D) {
       takeovers: d.takeovers.filter((t) => t.state === 'open').map((t) => ({
         id: t.id, x: t.x, y: t.y, offer: t.offer, endsAt: t.endsAt, by: nameOf(t.by), owner: nameOf(t.owner),
         defended: !!t.defend, defendBy: t.defend ? (t.defend.cid ? '商会' : '地主') : '', freeze: Math.round(t.offer * (t.rate || TAKEOVER.defend)),
-        mineBy: !!(me && t.by === me.id), mineOwner: !!(me && t.owner === me.id)
+        mineBy: !!(me && t.by === me.id), mineOwner: !!(me && t.owner === me.id), bids: t.bids || 1
       })),
       jobs: d.jobs.map((j) => ({ id: j.id, kind: j.kind, wage: j.wage, employer: nameOf(j.employer), worker: j.worker ? nameOf(j.worker) : null,
         mineEmployer: !!(me && j.employer === me.id), mineWorker: !!(me && j.worker === me.id), done: j.done || 0 })),
@@ -562,7 +562,7 @@ module.exports = function (D) {
     const e = db().estate.find((x) => x.a === k);
     if (e) v.forSale = e.price;
     const t = db().takeovers.find((x) => x.a === k && x.state === 'open');
-    if (t) { v.takeover = { offer: t.offer, endsAt: t.endsAt, by: nameOf(t.by) }; }
+    if (t) { v.takeover = { offer: t.offer, endsAt: t.endsAt, by: nameOf(t.by), mineBy: t.by === meId, bids: t.bids || 1 }; }
     if (spot.protectUntil && spot.protectUntil > now) v.protectUntil = spot.protectUntil;
     if (spot.fert) v.fert = true;
     if (spot.stockUntil && spot.stockUntil > now) v.stockUntil = spot.stockUntil;
@@ -797,7 +797,31 @@ module.exports = function (D) {
       if (D.Biz().isRes(spot)) return bad('住宅不能强制收购');
       if (spot.protectUntil && spot.protectUntil > now) return bad('保护期内，' + Math.ceil((spot.protectUntil - now) / HOUR) + ' 小时后再来');
       const k = aIdx(spot);
-      if (db().takeovers.some((t) => t.a === k && t.state === 'open')) return bad('已经有人在收这块地');
+      // 已经有人在收：竞价加价。至少比现价高 10%；被压过的人出价、服务费都原数退回；
+      // 地主之前守地冻结的钱也退回（价变了要重新守，开了自动守地会按新价再试一次）；离结束不到 1 小时就顺延到 1 小时
+      const cur = db().takeovers.find((t) => t.a === k && t.state === 'open');
+      if (cur) {
+        if (cur.endsAt <= now) return bad('这场收购已经到点，正在结算');
+        if (cur.by === me.id) return bad('现在就是你出价最高');
+        const rmin = Math.ceil(cur.offer * (1 + TAKEOVER.raise));
+        const offer = Math.max(rmin, Math.floor(Number(b.offer) || 0));
+        const fee = Math.round(offer * TAKEOVER.fee);
+        if ((me.gold || 0) < offer + fee) return bad('加价到 ' + offer + ' 冻结，另交服务费 ' + fee + '，钱不够');
+        const prev = userOf(cur.by), owner = userOf(cur.owner);
+        if (prev) {
+          prev.gold = (prev.gold || 0) + cur.offer;
+          if (cur.fee) { prev.gold += cur.fee; ledger('fee', -cur.fee, prev.name + ' 收购被加价，服务费退回'); }
+        }
+        const wasDef = !!cur.defend;
+        unfreeze(cur);
+        me.gold -= offer + fee;
+        ledger('fee', fee, me.name + ' 收购加价的服务费');
+        cur.by = me.id; cur.offer = offer; cur.fee = fee; cur.bids = (cur.bids || 1) + 1;
+        cur.endsAt = Math.max(cur.endsAt, now + TAKEOVER.extend);
+        const auto = owner ? autoDefend(cur, owner) : false;
+        D.townNote(me.name + ' 把 ' + nameOf(cur.owner) + ' 那块地的收购价抬到 ' + offer + (prev ? '，压过了 ' + prev.name : '') + (wasDef && !auto ? '；地主得按新价重新守' : '') + (auto ? '；' + nameOf(cur.owner) + ' 已按新价自动守地' : ''));
+        D.save(); return ok('加价成功：出价 ' + offer + ' 冻结，服务费 ' + fee + ' 已交；被别人再压过，出价和服务费都原数退回');
+      }
       // 同时收几块不设限：出价全额冻结，钱够就能收
       const min = Math.ceil(valueOf(spot) * TAKEOVER.mult);
       const offer = Math.max(min, Math.floor(Number(b.offer) || 0));
