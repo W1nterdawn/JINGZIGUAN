@@ -2008,6 +2008,10 @@ function api(req, res, url) {
         const s = SHOPS[spot.shopType] || { cost: 0, name: '房子' };
         if ((spot.work || []).length) return json(res, 400, { error: '作坊里还有活没干完' });
         if ((spot.partners || []).length) return json(res, 400, { error: '有合伙人，先把股份回购了再拆' });
+        // 养殖还在长：不让拆；熟了先收进仓库。出栏时间清掉，重建的从头开始
+        const rc = Biz.ranchClear(me, spot, Date.now());
+        if (rc !== true) return json(res, 400, { error: rc });
+        Biz.importsHome(me, spot);
         const settled = G2.settlePendingTo(spot, me, '拆房');
         Biz.unshelf(spot, me);
         const back = Math.round((Biz.bldOf(spot).cost + ((Biz.useOf(spot) || {}).fit || 0)) * (spot.size || 1) * 0.3);   // 建筑加装修退三成

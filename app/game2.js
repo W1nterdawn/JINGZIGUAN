@@ -90,6 +90,16 @@ module.exports = function (D) {
       d.gov.seedFund = true;
     }
     // 第二笔：改建住宅启动资金 1000000（只加一次，记进收支公开）
+    // 一次性修正：拆了重建的养殖接上了旧建筑的出栏时间（喂的时间早于盖好的时间），清成「空着」；不是养殖的房子留着的出栏时间也清掉
+    if (!d.gov.fixRanch1107 && d.world && Array.isArray(d.world.plots)) {
+      const RANCH = { coop: 1, pigpen: 1, pond: 1 };
+      d.world.plots.forEach((q) => {
+        if (!q || q.kind !== 'shop') return;
+        if (RANCH[q.shopType]) { if (q.readyAt && q.fedAt && q.builtAt && q.fedAt < q.builtAt) { q.readyAt = 0; delete q.fedAt; } }
+        else if (q.readyAt) { q.readyAt = 0; delete q.fedAt; }
+      });
+      d.gov.fixRanch1107 = Date.now();
+    }
     if (!d.gov.seedFund2) {
       d.gov.treasury = Math.round((d.gov.treasury || 0) + 1000000);
       d.gov.ledger.unshift({ at: Date.now(), kind: 'fund', amount: 1000000, text: '镇政府启动资金（改建住宅）' });

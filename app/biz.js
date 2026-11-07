@@ -526,6 +526,22 @@ module.exports = function (D) {
     p.fedAt = now;
     return true;
   }
+  // 拆养殖、改造养殖前：熟了先收；还在长就不让动（和作坊有活没干完一样），免得新建筑接上旧的出栏时间
+  function ranchClear(u, p, now) {
+    if (isRanch(p) && p.readyAt) {
+      if (p.readyAt > now) return '这一茬还没出栏（还差 ' + Math.ceil((p.readyAt - now) / 60000) + ' 分钟），出栏收了再动';
+      ranchCollect(u, p);
+    }
+    p.readyAt = 0; delete p.fedAt;
+    return true;
+  }
+  // 进口在路上的货：拆房或改成卖不了它的用途时直接进仓库（钱已经付了）
+  function importsHome(u, p, keepFn) {
+    if (!p.imports || !p.imports.length) return;
+    const stay = [];
+    p.imports.forEach((im) => { if (keepFn && keepFn(im.k)) stay.push(im); else { u.bag = u.bag || {}; u.bag[im.k] = (u.bag[im.k] || 0) + im.n; } });
+    if (stay.length) p.imports = stay; else delete p.imports;
+  }
   function ranchCollect(u, p) {
     const r = (USES[p.shopType] || {}).ranch;
     const n = p.size || 1, got = r.n * n, manure = Math.floor((r.manure || 0) * n);
@@ -778,6 +794,7 @@ module.exports = function (D) {
       me.gold -= cost; G().book(me, 'out', 'build', cost, '盖' + B.name + ' · ' + U.name);
       s.kind = 'shop'; s.bld = bk; s.shopType = uk; s.look = Math.max(0, Math.min(2, Math.floor(Number(b.look) || 0)));
       s.builtAt = now; s.lastSettle = now; s.pending = 0; s.shelf = {}; s.price2 = 2;
+      s.readyAt = 0; delete s.fedAt; if (s.imports) importsHome(me, s);   // 新房子从头开始，不接上旧建筑的出栏时间
       const nm = D.clean(b.name, 8);
       if (nm) s.title = nm;
       D.townNote(me.name + ' 的' + (nm ? '「' + nm + '」' : U.name) + '落成了（' + B.name + '）');
@@ -793,6 +810,7 @@ module.exports = function (D) {
       const bk = String(b.bld || s.bld), uk = String(b.use || ''), B = BUILDINGS[bk], U = USES[uk];
       if (!B || !U || B.uses.indexOf(uk) < 0) return bad('这种房子不能这么用');
       if (bk === s.bld && uk === s.shopType) return bad('已经是这样了');
+      if (isRanch(s) && s.readyAt > now) return bad('这一茬还没出栏（还差 ' + Math.ceil((s.readyAt - now) / 60000) + ' 分钟），出栏收了再改');
       const n = s.size || 1;
       if (n < B.min) return bad(B.name + '要 ' + B.min + ' 格以上的地');
       const oldB = bldOf(s);
@@ -807,8 +825,10 @@ module.exports = function (D) {
       Object.keys(s.shelf || {}).forEach((k) => { if (U.sells && U.sells.indexOf(k) > -1) keep[k] = s.shelf[k]; });
       const back = {}; Object.keys(s.shelf || {}).forEach((k) => { if (!(k in keep)) back[k] = s.shelf[k]; });
       s.shelf = back; unshelf(s, me); s.shelf = keep;
+      ranchClear(me, s, now);   // 熟了的先收，出栏时间清掉
       s.bld = bk; s.shopType = uk; s.lastSettle = now; s.pending = 0;
       if (U.res) { unshelf(s, me); delete s.partners; }
+      importsHome(me, s, U.res ? null : (k) => (U.sells || []).indexOf(k) > -1);
       D.townNote(me.name + ' 把房子改成了' + U.name);
       save(); ok('改成' + U.name + '了，花了 ' + fee);
     });
@@ -1272,6 +1292,6 @@ module.exports = function (D) {
   return {
     BUILDINGS, USES, PRICES, STAFF, BIZ, CONTRACT, LEGACY_BLD,
     migrate, settle, collect, demandOf, estDaily, upkeepOf, buildCost, buildValue, bldOf, useOf, isRes, isComm,
-    batchCap: (u, role) => ((u && u.staff) || []).filter((x) => x.role === role).length * ((STAFF[role] || {}).cap || 0), priceLevel: markupOf, PRICES_LIST: PRICES, isRanch, ranchFeed, ranchCollect, bestCrop, shelfCap, shelfCount, unshelf, stockFrom, canSell, lodging, runStaff, tickContracts, payPartnersOnSale, view, payload, route, invalidate, ref
+    batchCap: (u, role) => ((u && u.staff) || []).filter((x) => x.role === role).length * ((STAFF[role] || {}).cap || 0), priceLevel: markupOf, PRICES_LIST: PRICES, isRanch, ranchFeed, ranchCollect, ranchClear, importsHome, bestCrop, shelfCap, shelfCount, unshelf, stockFrom, canSell, lodging, runStaff, tickContracts, payPartnersOnSale, view, payload, route, invalidate, ref
   };
 };
