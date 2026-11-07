@@ -921,6 +921,29 @@ module.exports = function (D) {
       save(); ok('喂上了，' + USES[s.shopType].ranch.hours + ' 小时后出栏');
     });
 
+    // 养殖一键喂 / 一键收：要农工，一次最多 农工 × 8 座；单座点进去喂、收不用伙计
+    if (p === '/api/biz/ranchAll' && method === 'POST') return body((b) => {
+      let room = ((me.staff || []).filter((x) => x.role === 'farm').length) * ((STAFF.farm || {}).cap || 8);
+      if (!room) return bad('一键喂、一键收要雇农工（每个管 8 座）；也可以一座座点进去');
+      const op = b.op === 'feed' ? 'feed' : 'collect', part = db().world.part || [], got = {};
+      let n = 0, why = '';
+      db().world.plots.forEach((s, i) => {
+        if (room <= 0 || !s || s.owner !== me.id || !isRanch(s) || (part[i] >= 0 && part[i] !== i) || s.sealedUntil > now) return;
+        if (op === 'collect') {
+          if (!s.readyAt || s.readyAt > now) return;
+          const r = ranchCollect(me, s); got[r.out] = (got[r.out] || 0) + r.got; n++; room--;
+        } else {
+          if (s.readyAt) return;
+          const r = ranchFeed(me, s, now);
+          if (r === true) { n++; room--; } else why = r;
+        }
+      });
+      if (!n) return bad(op === 'collect' ? '没有能收的' : (why || '都喂过了'));
+      save();
+      if (op === 'collect') return ok('收了 ' + n + ' 座：' + Object.keys(got).map((k) => got[k] + ' ' + G().unitOf(k) + G().itemName(k)).join('、'));
+      ok('喂了 ' + n + ' 座' + (why ? '（有的没喂上：' + why + '）' : ''));
+    });
+
     /* 下馆子：在饭馆吃一顿，比自己啃生菜顶饿（饱食多五成），钱给店主 */
     if (p === '/api/biz/eat' && method === 'POST') return body((b) => {
       const s = W.anchorAt(db().world, Math.floor(Number(b.x)), Math.floor(Number(b.y)));

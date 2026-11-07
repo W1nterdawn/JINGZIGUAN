@@ -670,7 +670,7 @@
       var todo = [];
       if (ready.length) todo.push(farmCap ? '<button class="t2-todo go" data-todo="harvest">' + ic('harvest') + '收菜 · ' + Math.min(ready.length, farmCap) + ' 块</button>' : '<button class="t2-todo go" data-ft="ready">' + ic('harvest') + ready.length + ' 块熟了</button>');
       if (pend > 0) todo.push(shopCap ? '<button class="t2-todo go" data-todo="collect">' + ic('collect') + '收账 · ' + gold(pend) + '</button>' : '<button class="t2-todo go" data-go="shops">' + ic('collect') + '待收 ' + gold(pend) + '</button>');
-      if (penReady) todo.push('<button class="t2-todo" data-go="pens">' + ic('coop') + '养殖能收 · ' + penReady + '</button>');
+      if (penReady) todo.push(farmCap ? '<button class="t2-todo go" data-todo="rcollect">' + ic('coop') + '收养殖 · ' + Math.min(penReady, farmCap) + ' 座</button>' : '<button class="t2-todo" data-go="pens">' + ic('coop') + '养殖能收 · ' + penReady + '</button>');
       if (idleShops.length) todo.push('<button class="t2-todo warn" data-go="shops">' + ic('grocery') + idleShops.length + ' 家货架空</button>');
       if (idle.length && !ready.length) todo.push('<button class="t2-todo" data-ft="idle">' + ic('soil') + idle.length + ' 块地空着</button>');
       if (offers.length) todo.push('<button class="t2-todo" data-go="staff">' + ic('transfer') + offers.length + ' 人请你入伙</button>');
@@ -746,8 +746,17 @@
         + (pend > 0 ? (shopCap ? '<button class="pri t2-wide" data-todo="collect">' + ic('collect') + ' 一键收账 · ' + gold(pend) + '</button>' : '<p class="t2-note">点铺子一家家收账；雇店伙计能一键收（每个管 3 家）</p>') : '')
         + (idleShops.length ? '<p class="t2-note warn">' + idleShops.length + ' 家货架空着，每天白付 ' + gold(idleShops.reduce(function (a, p) { return a + (p.upkeep || 0); }, 0)) + '</p>' : '')
         + cardList(biz);
-    } else if (page === 'pens' || page === 'work' || page === 'homes') {
-      html += navHead(MPAGE[page][1], '') + cardList(page === 'pens' ? pens : page === 'work' ? res : homes);
+    } else if (page === 'pens') {
+      var unfed = pens.filter(function (p) { return !(p.ranch || {}).readyAt; });
+      html += navHead('养殖', '', '喂玉米才会长，出栏后收蛋、肉、鱼。<br>一键喂、一键收要雇农工，一次最多 农工 × 8 座；一座座点进去喂、收不用伙计。<br>农工在你不在线时也会自动喂、自动收。')
+        + (farmCap ? '<div class="t2-acts">'
+          + '<button class="pri" data-todo="rcollect"' + (penReady ? '' : ' disabled') + '>' + ic('harvest') + '一键收' + (penReady ? ' · ' + Math.min(penReady, farmCap) + ' 座' : '') + '</button>'
+          + '<button data-todo="rfeed"' + (unfed.length ? '' : ' disabled') + '>' + ic('corn') + '一键喂' + (unfed.length ? ' · ' + Math.min(unfed.length, farmCap) + ' 座' : '') + '</button></div>'
+          : '')
+        + '<p class="t2-note">仓库玉米 ' + ((d.bag || {}).corn || 0) + ' 筐' + (farmCap ? '' : ' · 雇农工能一键喂、一键收') + '</p>'
+        + cardList(pens);
+    } else if (page === 'work' || page === 'homes') {
+      html += navHead(MPAGE[page][1], '') + cardList(page === 'work' ? res : homes);
     } else if (page === 'bag') {
       var groups = [['all', '全部', bagKeys]].concat(BAG_GROUPS.concat([['other', '其他']]).map(function (g) { return [g[0], g[1], bagKeys.filter(function (k) { return bagGroup(k) === g[0]; })]; })).filter(function (g) { return g[0] === 'all' || g[2].length; });
       if (!groups.some(function (g) { return g[0] === MP.bag; })) MP.bag = 'all';
@@ -817,6 +826,7 @@
       b.addEventListener('click', function () {
         b.disabled = true;
         var t = b.getAttribute('data-todo');
+        if (t === 'rcollect' || t === 'rfeed') return UI.act('/api/biz/ranchAll', { op: t === 'rfeed' ? 'feed' : 'collect' });
         UI.act(t === 'harvest' ? '/api/world/harvestAll' : '/api/biz/collectAll', {});
       });
     });

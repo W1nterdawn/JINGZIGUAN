@@ -647,7 +647,17 @@ module.exports = function (D) {
     return Math.max(P0(k) * ECON.expFloor, expBase(k) / (1 + v / expDepth(k)));
   }
   // 农作物保底不倒贴：按人算，每人每天每样前 guardN 批不低于种子钱 ×1.2，之后不低于种子钱
-  function seedCost(k) { const c = D.CROPS && D.CROPS[k]; return c && !ITEMS[k].monopoly ? c.seed * cpi() : 0; }
+  // 成本价（保底按它算）：作物是种子钱；蛋肉鱼是一份的饲料（玉米按原价算）+ 鱼苗钱
+  function seedCost(k) {
+    const c = D.CROPS && D.CROPS[k];
+    if (c) return ITEMS[k] && !ITEMS[k].monopoly ? c.seed * cpi() : 0;
+    const U = (B() && B().USES) || {};
+    for (const use of Object.keys(U)) {
+      const r = U[use].ranch;
+      if (r && r.out === k) return (r.feed * P0('corn') + (r.fry || 0) * cpi()) / r.n;
+    }
+    return 0;
+  }
   function guardUsed(uid, k, now) {
     const e = state(), dk = dayKey(now || now0());
     if (!e.guard || e.guard.d !== dk) e.guard = { d: dk, u: {} };
