@@ -229,11 +229,12 @@ module.exports = function (D) {
 
   /* ---------------- 一轮结算 ---------------- */
   let running = false;
+  const MIN_RUN = Number(process.env.ECON_MIN_MS) || 30000;   // 两次结算最少隔多久（测试可调小）
   function run(now, force) {
     now = now || now0();
     const e = state();
     const dt = now - e.last;
-    if (running || (!force && dt < 30000)) return false;
+    if (running || (!force && dt < MIN_RUN)) return false;
     if (dt <= 0) return false;
     running = true;
     try { step(e, Math.min(dt, 3 * DAY), now); eventTick(now); } finally { running = false; }
@@ -376,9 +377,17 @@ module.exports = function (D) {
     const ws = w.reduce((a, b) => a + b, 0) + outside(pool);
     sellers.forEach((p, i) => {
       let g = spend * w[i] / ws * markup(p);
+      p.carry = p.carry || {};
       const fk = Object.keys(p.shelf || {}).find((k) => ITEMS[k] && ITEMS[k].food && p.shelf[k] > 0);
-      if (fk) takeServ(p, fk, Math.max(1, Math.round(g * 0.15 / (price(fk) / ITEMS[fk].serv)))); else g *= 0.8;
-      if (g >= 1) credit(p, 'room', 1, g, t0, t1);
+      if (fk) {
+        // 早餐按这段房钱该用的量累计，够 1 份再从货架上拿（原来每段至少拿 1 份，30 秒一段一天能吃掉上千份）
+        const need = (p.carry.bf || 0) + g * 0.15 / (price(fk) / ITEMS[fk].serv), take = Math.floor(need);
+        if (take > 0) takeServ(p, fk, take);
+        p.carry.bf = need - take;
+      } else g *= 0.8;
+      // 房钱零头累计，满 1 金币再入账（原来一段不到 1 金币就整笔丢掉）
+      const room = (p.carry.room || 0) + g;
+      if (room >= 1) { credit(p, 'room', 1, room, t0, t1); p.carry.room = 0; } else p.carry.room = room;
     });
     e.stat.lodgeSold = (e.stat.lodgeSold || 0) + spend;
   }
@@ -405,11 +414,13 @@ module.exports = function (D) {
     if (p.pending <= -1) {
       const due = Math.floor(-p.pending), o = db().users.find((x) => x.id === p.owner);
       if (o) {
-        const before = o.gold || 0;
-        o.gold = Math.max(Math.min(0, before), before - due);   // 身上没钱就扣到 0 为止（和原来一样，不倒欠）
-        if (D.book && before - o.gold > 0) D.book(o, 'out', 'upkeep', before - o.gold);
-      }
-      p.pending += due;
+        // 先扣身上，不够扣钱庄存款（和罚款一样，存钱躲不了开支）；都没有就记在这座建筑的欠账上，不免掉
+        const fromGold = Math.max(0, Math.min(due, o.gold || 0));
+        const fromBank = Math.max(0, Math.min(due - fromGold, o.bank || 0));
+        o.gold = (o.gold || 0) - fromGold; o.bank = (o.bank || 0) - fromBank;
+        if (D.book && fromGold + fromBank > 0) D.book(o, 'out', 'upkeep', fromGold + fromBank);
+        p.pending += fromGold + fromBank;   // 没付上的留着，下次有营业收入或有钱了接着扣
+      } else p.pending += due;
     }
     p.lastSettle = t1;
   }
