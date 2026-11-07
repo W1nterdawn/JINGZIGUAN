@@ -869,12 +869,12 @@
         + '<div class="t2-big">' + ic(it.k, 'lg') + '<b>仓库 ' + it.n + ' ' + it.unit + '</b>' + (st.glut ? '<em class="w">全镇存货够卖 ' + (st.days >= 10 ? Math.round(st.days) : st.days) + ' 天，过剩</em>' : st.days != null ? '<em>全镇存货够卖 ' + (st.days >= 10 ? Math.round(st.days) : st.days) + ' 天</em>' : '') + '</div>'
         + '<div class="bk-sum"><div><em>行情 / ' + it.unit + '</em><b>' + (st.P ? gold(st.P) : '—') + '</b></div><div><em>出口 / ' + it.unit + '</em><b>' + (it.canSell ? gold(UI.expPrice ? UI.expPrice(it.k) : st.station) : '—') + '</b></div><div><em>自家铺子</em><b>' + (it.outlet ? '约 ' + gold(it.outlet.net) : '—') + '</b></div></div>'
         + '<div class="t2-acts">'
-        + (it.outlet ? '<button class="pri" data-ia="shop"' + (it.n ? '' : ' disabled') + '>' + ic('grocery') + '上自家铺子</button>' : '')
+        + (it.outlet ? '<button class="pri" data-ia="shop"' + (it.n && !it.outlet.full ? '' : ' disabled') + '>' + ic('grocery') + (it.outlet.full ? '自家货架满了' : '上自家铺子') + '</button>' : '')
         + (it.canList ? '<button data-ia="list"' + (it.n ? '' : ' disabled') + '>' + ic('market') + '挂集市</button>' : '')
         + (it.canSell ? '<button data-ia="sell"' + (it.n ? '' : ' disabled') + '>' + ic('sell') + '出口</button>' : '')
         + (it.canEat ? '<button data-ia="eat"' + (it.full ? ' disabled' : '') + '>' + ic('eat') + (it.full ? '吃饱了' : '吃一份') + '</button>' : '')
         + '</div>'
-        + (it.outlet ? '<p class="t2-note">卖得最好的是「' + esc(it.outlet.name) + '」</p>' : '')
+        + (it.outlet ? '<p class="t2-note">' + (it.outlet.full ? '能卖这样东西的铺子货架都满了，等卖掉一些或者下架别的货再上' : '上到「' + esc(it.outlet.name) + '」：有空位里卖得最好的，还能放 ' + it.outlet.room + ' ' + it.unit + (it.outlet.open > 1 ? '；另有 ' + (it.outlet.open - 1) + ' 家也有空位' : '')) + '</p>' : '')
         + ((shelfAt[it.k] || []).length ? '<div class="t2-sec"><b>货架上 ' + shelfN(it.k) + ' ' + it.unit + '</b>' + ((shelfAt[it.k] || []).length > 1 && shopCap ? '<button class="t2-link" data-offall="' + it.k + '">全部下架</button>' : '') + '</div><div class="t2-rows">'
           + shelfAt[it.k].map(function (p) {
             return '<div class="t2-line t2-step-row">' + ic(p.shop || 'grocery') + '<span class="t2-row-m"><b>' + esc(p.title || p.name) + '</b><em>' + esc(UI.place(p)) + '</em></span><span class="t2-row-q">' + Math.floor(p.shelf[it.k]) + ' ' + it.unit + '</span><button class="t2-btn ghost" data-off1="' + p.x + ',' + p.y + '">下架</button></div>';

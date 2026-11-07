@@ -173,6 +173,7 @@
           + (h ? '<button class="t2-btn" data-on="' + k + '">上架</button>' : '') + '<button class="t2-btn ghost" data-imp="' + k + '">进口</button></div>';
       }).join('') + '</div><p class="sub">进口：行情 1.2 倍，3 小时到，今天还能进 ' + (p.impLeft != null ? p.impLeft : '—') + ' 个。</p>';
       var canOn = sells.filter(function (k) { return (bag[k] || 0) > 0; }).length;
+      var shelfRoom = Math.max(0, Math.floor((p.shelfCap || 0) - (p.shelfN || 0) - IM.reduce(function (a, im) { return a + im.n; }, 0)));
       // 补货：默认「自动摆满」（店伙计把仓库里能卖的都摆上），想细调就「按货单」
       var bp = p.bplan, hasHand = ((BZ().me || {}).staff || []).some(function (x) { return x.role === 'shop'; });
       if (SPB.key !== key || SP.page !== 'plan') SPB = { key: key, mode: bp ? 'list' : 'auto', items: Object.assign({}, (bp || {}).items || {}), market: bp && bp.market != null ? bp.market : 100, imp: !!(bp && bp.import), price: (bp && bp.price) || 'fixed', also: {} };
@@ -210,7 +211,7 @@
         SP.page = '';
         html += '<h5 class="t2-h5">货架 ' + shelfT + '</h5>' + shelfHTML
           + '<div class="t2-rows bz-rows">'
-          + row('stock', 'harvest', '上货', canOn ? '仓库里有 ' + canOn + ' 样能上' : '仓库里没有能卖的')
+          + row('stock', 'harvest', '上货', !shelfRoom ? '货架满了' : canOn ? '仓库里有 ' + canOn + ' 样能上' : '仓库里没有能卖的')
           + (priceHTML ? row('price', 'coin', priceT, priceHint) : '')
           + (flowHTML ? row('flow', 'chart', '流水', '今天 ' + gold((p.today || {}).rev || 0)) : '')
           + row('plan', 'scroll', '补货', !hasHand ? '没有店伙计' : bp ? '按货单 · ' + Object.keys(bp.items).length + ' 样' : '自动摆满')

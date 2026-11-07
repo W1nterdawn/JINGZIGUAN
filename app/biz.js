@@ -234,10 +234,15 @@ module.exports = function (D) {
   /* ---------------- 货架 ---------------- */
   function canSell(p, k) { const u = useOf(p); return !!(u && u.sells && u.sells.indexOf(k) > -1); }
   // 从 who 的仓库往货架上放（最多放满）
+  // 货架还能放多少：上限 − 货架上的 − 进口在路上的（进口下单时已经占了位子，到货时直接上架）
+  function freeRoom(p) {
+    const onWay = (p.imports || []).reduce((a, im) => a + (im.n || 0), 0);
+    return Math.max(0, Math.floor(shelfCap(p) - shelfCount(p) - onWay));
+  }
   function stockFrom(who, p, k, qty) {
     if (!canSell(p, k)) return 0;
     who.bag = who.bag || {};
-    const room = Math.floor(shelfCap(p) - shelfCount(p));
+    const room = freeRoom(p);
     const n = Math.max(0, Math.min(qty, who.bag[k] || 0, room));
     if (!n) return 0;
     settle(p, Date.now());
@@ -571,7 +576,7 @@ module.exports = function (D) {
       if (c.shop != null) {
         const p = db().world.plots[c.shop];
         if (p && p.owner === c.buyer && p.kind === 'shop') {
-          const room = Math.max(0, Math.floor(shelfCap(p) - shelfCount(p)));
+          const room = freeRoom(p);
           const put = canSell(p, c.item) ? Math.min(left, room) : 0;
           if (put) { settle(p, now); p.shelf[c.item] = (p.shelf[c.item] || 0) + put; left -= put; }
         }
@@ -1025,7 +1030,7 @@ module.exports = function (D) {
           const ks = ((useOf(s) || {}).sells || []).filter((x) => ((me.bag || {})[x] || 0) > 0 && canSell(s, x));
           if (!ks.length) return;
           let put = 0;
-          const each = Math.max(1, Math.ceil(Math.floor(shelfCap(s) - shelfCount(s)) / ks.length));
+          const each = Math.max(1, Math.ceil(freeRoom(s) / ks.length));
           ks.forEach((x) => { put += stockFrom(me, s, x, each); });
           if (put) { moved += put; n++; room--; }
         }

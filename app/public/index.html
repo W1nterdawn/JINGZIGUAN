@@ -2999,15 +2999,24 @@
   function bestOutlet(k) {
     var B = townData.biz || {}, U = B.uses || {}, PR = B.prices || [], st = stationOf(k), tax = (((townData.g2 || {}).tax || {}).shop || 0.06), best = null;
     if (!st) return null;
+    // 只推荐货架还有空位、没被查封的铺子；同样赚就挑空位多的。都满了就返回最赚的那家并标 full，界面提示「都满了」
+    var fullBest = null, open = 0, now = Date.now();
     (townData.plots || []).forEach(function (p) {
-      if (p.owner !== townMe() || p.anchor === false || p.kind !== 'shop' || p.residential) return;
+      if (p.owner !== townMe() || p.anchor === false || p.kind !== 'shop' || p.residential || p.sealedUntil > now) return;
       var u = U[p.shop];
       if (!u || !(u.sells || []).some(function (x) { return x === k; })) return;
       var lv = (PR.find(function (l) { return l.k === p.priceLv; }) || { m: 1.5 }).m;
       var net = Math.round(st.P * lv * (u.mult || 1) * (1 - tax));
-      if (!best || net > best.net) best = { name: p.title || u.name, net: net, x: p.x, y: p.y };
+      var room = Math.max(0, Math.floor((p.shelfCap || 0) - (p.shelfN || 0) - (p.imports || []).reduce(function (a, im) { return a + im.n; }, 0)));
+      var c = { name: p.title || u.name, net: net, x: p.x, y: p.y, room: room };
+      if (room > 0) {
+        open++;
+        if (!best || net > best.net || (net === best.net && room > best.room)) best = c;
+      } else if (!fullBest || net > fullBest.net) fullBest = c;
     });
-    return best;
+    if (best) { best.open = open; return best; }
+    if (fullBest) { fullBest.full = true; return fullBest; }
+    return null;
   }
   function marketCardHTML(m) {
     var vs = !m.mine && vsMarket(m.crop, m.price);
@@ -3797,7 +3806,7 @@
     var html = '<h3>' + tagHTML(m.crop, 'sm') + ' 买' + esc(m.name) + '</h3>'
       + '<p class="sub">' + esc(m.seller) + ' 的货，一' + u + ' ' + m.price + ' 金币，还有 ' + m.qty + ' ' + u + '</p>'
       + (vs ? '<div class="buy-vs ' + vs.cls + '"><b>' + vs.text + '</b><span>行情 ' + vs.P + ' · 进口 ' + (st.imp || '—') + ' · 出口 ' + (st.station ? expShow(m.crop) : '—') + '</span></div>' : '')
-      + (out ? '<div class="kv"><span>上「' + esc(out.name) + '」一' + u + '约卖</span><b>' + fmtGold(out.net) + '（扣税）</b></div>' : '<p class="sub">你还没有能卖这样东西的铺子，可以留着自己吃、加工，或者转手挂集市</p>')
+      + (out ? '<div class="kv"><span>上「' + esc(out.name) + '」一' + u + '约卖</span><b>' + fmtGold(out.net) + '（扣税）</b></div>' + (out.full ? '<p class="sub warn">能卖这样东西的铺子货架都满了，买回来先放仓库</p>' : '') : '<p class="sub">你还没有能卖这样东西的铺子，可以留着自己吃、加工，或者转手挂集市</p>')
       + '<label class="fl">买几' + u + '（最多 ' + m.qty + '）</label>'
       + '<div class="t2-two"><input class="fi" id="bq" type="number" min="1" max="' + m.qty + '" value="1" inputmode="numeric"><button class="ghost" id="bqAll">全买</button></div>'
       + '<div class="kv"><span>合计</span><b id="costLine"></b></div>'
