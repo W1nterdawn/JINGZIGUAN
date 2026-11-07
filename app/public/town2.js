@@ -590,15 +590,20 @@
   }
   function mktEstate(body, G) {
     var E = G.estate || [], T = G.takeovers || [];
+    // 地块图标和名称：挂牌和收购共用
+    var plotIc = function (p) { return ic(p.kind === 'shop' ? ((window.TownBiz && TownBiz.USE_ICON[p.shop]) || 'home') : (p.crop || (p.terrain === 'lot' ? 'lot' : 'field'))); };
+    var plotName = function (p) { return esc(p.title || UI.place(p) || '一块地') + (p.n > 1 ? ' · ' + p.n + ' 格' : '') + (p.kind === 'shop' ? ' · ' + esc(p.name || '') : ''); };
+    var locBtn = function (x, y) { return '<button class="t2-btn ghost" data-eg="1" data-x="' + x + '" data-y="' + y + '">定位</button>'; };
     var html = fold('e-list', 'buy', '挂牌的地', (E.length ? E.length + ' 块 · ' : '') + '卖家交 5% 税', (E.length ? '<div class="t2-list">' + E.map(function (e) {
       var p = UI.plotAt(e.x, e.y) || {};
-      return '<div class="t2-row">' + ic(p.kind === 'shop' ? ((window.TownBiz && TownBiz.USE_ICON[p.shop]) || 'home') : (p.crop || (p.terrain === 'lot' ? 'lot' : 'field'))) + '<span>' + esc(p.title || UI.place(p) || '一块地') + (p.n > 1 ? ' · ' + p.n + ' 格' : '') + (p.kind === 'shop' ? ' · ' + esc(p.name || '') : '') + '<em>' + esc(e.seller) + (p.value ? ' · 估值 ' + gold(p.value) : '') + '</em></span>'
-        + '<b>' + gold(e.price) + '</b><div class="es-acts"><button class="t2-btn ghost" data-eg="1" data-x="' + e.x + '" data-y="' + e.y + '">定位</button>'
+      return '<div class="t2-row">' + plotIc(p) + '<span>' + plotName(p) + '<em>' + esc(e.seller) + (p.value ? ' · 估值 ' + gold(p.value) : '') + '</em></span>'
+        + '<b>' + gold(e.price) + '</b><div class="es-acts">' + locBtn(e.x, e.y)
         + (e.mine ? '<button class="t2-btn ghost" data-eo="' + e.id + '">撤牌</button>' : '<button class="t2-btn" data-e="' + e.id + '">买</button>') + '</div></div>';
     }).join('') + '</div>' : empty('没人卖地', '自己的地点「更多」可以挂牌')), true);
     html += fold('e-tk', 'flag', '正在收购', T.length ? T.length + ' 起' : '', (T.length ? '<div class="t2-list">' + T.map(function (t) {
-      return '<div class="t2-row"><span>' + esc(t.by) + ' 收 ' + esc(t.owner) + ' 的地<em>剩 ' + left(t.endsAt) + '</em></span><b>' + gold(t.offer) + '</b>'
-        + (t.mineBy ? '<button class="t2-btn ghost" data-tc="' + t.id + '">撤</button>' : '') + (t.mineOwner ? '<button class="t2-btn" data-tx="' + t.x + '" data-ty="' + t.y + '">应对</button>' : '') + '</div>';
+      var p = UI.plotAt(t.x, t.y) || {};
+      return '<div class="t2-row">' + plotIc(p) + '<span>' + plotName(p) + '<em>' + esc(t.by) + ' 收购 · 地主 ' + esc(t.owner) + ' · 剩 ' + left(t.endsAt) + (t.defended ? ' · ' + esc(t.defendBy) + '在守' : '') + '</em></span><b>' + gold(t.offer) + '</b>'
+        + '<div class="es-acts">' + locBtn(t.x, t.y) + (t.mineBy ? '<button class="t2-btn ghost" data-tc="' + t.id + '">撤</button>' : '') + (t.mineOwner ? '<button class="t2-btn" data-tx="' + t.x + '" data-ty="' + t.y + '">应对</button>' : '') + '</div></div>';
     }).join('') + '</div>' : empty('没有收购')), true);
     body.innerHTML = html;
     body.querySelectorAll('[data-eg]').forEach(function (b) { b.addEventListener('click', function () { var p = UI.plotAt(Number(b.getAttribute('data-x')), Number(b.getAttribute('data-y'))); UI.close(); if (p) UI.focus(p); }); });
