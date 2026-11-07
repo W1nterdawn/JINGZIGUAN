@@ -447,7 +447,7 @@ module.exports = function (D) {
   function fertPrice() { return Math.round(FERT_PRICE * cpi()); }
   function fishCost() { return Math.round(FISHING.cost * cpi()); }
   function scareCost() { return Math.round(STEAL.scarecrow * cpi()); }
-  const INNER_CATS = { market: 1, contract: 1, land: 1, transfer: 1, shopbuy: 1, food: 1 };
+  const INNER_CATS = { market: 1, land: 1, transfer: 1, shopbuy: 1, food: 1 };
   const SINK_CATS = { seed: 1, wage: 1, upkeep: 1, build: 1, import: 1, fert: 1, feed: 1, other: 1 };
   function book(u, dir, cat, n, note) {
     n = Math.round(Number(n) || 0);

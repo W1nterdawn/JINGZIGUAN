@@ -542,8 +542,8 @@
 
   /* ================= 今日账本：钱从哪来、到哪去 ================= */
   var BOOK = {
-    in: { shop: ['collect', '铺子收账'], station: ['sell', '外销'], market: ['market', '集市卖货'], contract: ['scroll', '合同交货'], grant: ['hall', '镇政府拨款'], land: ['buy', '卖地'], transfer: ['transfer', '街坊转来'] },
-    out: { seed: ['plant', '种子'], wage: ['user', '伙计工钱'], upkeep: ['grocery', '铺子开支'], build: ['build', '盖房改造'], land: ['buy', '买地'], market: ['market', '集市进货'], shopbuy: ['grocery', '进店买货'], contract: ['scroll', '合同押金'], import: ['boat', '进口'], fert: ['fert', '化肥'], feed: ['fish', '鱼苗'], food: ['eat', '下馆子'], transfer: ['transfer', '转给街坊'], other: ['coin', '其他'] }
+    in: { shop: ['collect', '铺子收账'], station: ['sell', '外销'], market: ['market', '集市卖货'], contract: ['scroll', '合同交货'], deposit: ['coin', '押金退回'], grant: ['hall', '镇政府拨款'], land: ['buy', '卖地'], transfer: ['transfer', '街坊转来'] },
+    out: { seed: ['plant', '种子'], wage: ['user', '伙计工钱'], upkeep: ['grocery', '铺子开支'], build: ['build', '盖房改造'], land: ['buy', '买地'], market: ['market', '集市进货'], shopbuy: ['grocery', '进店买货'], contract: ['scroll', '合同押金'], deposit: ['coin', '合同押金'], import: ['boat', '进口'], fert: ['fert', '化肥'], feed: ['fish', '鱼苗'], food: ['eat', '下馆子'], transfer: ['transfer', '转给街坊'], other: ['coin', '其他'] }
   };
   function bookHTML(which) {
     var M = G().me || {}, b = which === 'prev' ? M.bookPrev : M.book;

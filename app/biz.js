@@ -72,7 +72,7 @@ const STAFF = {
   farm: { name: '农工', wage: 30, cap: 8, desc: '熟了就收、施肥、喂牲口，交代的地帮你种' },
   shop: { name: '店伙计', wage: 50, cap: 3, desc: '补货上架、收账、作坊续做' }
 };
-const CONTRACT = { maxOpen: 5, maxDays: 14, missLimit: 2, tax: 0.05 };
+const CONTRACT = { maxOpen: 5, maxDays: 14, missLimit: 2, tax: 0.05, openDays: 3, halfMiss: 0.5 };
 
 module.exports = function (D) {
   // D: getDb, world(W), CROPS, G2() (延迟取：GOODS、tax、ledger、detained、fertPrice), uid, townNote, dateKey, save
@@ -551,6 +551,8 @@ module.exports = function (D) {
   function deliver(c, now) {
     const buyer = userOf(c.buyer), seller = userOf(c.seller);
     if (!buyer || !seller) { endContract(c, '有一方不在了'); return; }
+    // 卖家被拘留：这天停交货，不算违约，合同往后顺延一天
+    if (G().detained(seller, now)) { c.nextAt = (c.nextAt || now) + DAY; c.paused = (c.paused || 0) + 1; return; }
     seller.bag = seller.bag || {};
     const n = Math.min(c.qty, Math.floor(seller.bag[c.item] || 0));
     const money = c.qty * c.price;
@@ -559,7 +561,9 @@ module.exports = function (D) {
       seller.bag[c.item] -= n; if (!seller.bag[c.item]) delete seller.bag[c.item];
       const pay = n * c.price;
       const tx = sameHall(c.buyer, c.seller) ? 0 : G().tax('market', pay * G().tradeRate(c.item), '供货合同成交税');
-      seller.gold = (seller.gold || 0) + pay - tx; G().book(seller, 'in', 'contract', pay - tx);
+      seller.gold = (seller.gold || 0) + pay - tx; G().book(seller, 'in', 'contract', pay - tx, nameOf(c.buyer) + ' 的合同 ' + n + ' ' + G().unitOf(c.item) + G().itemName(c.item));
+      // 玩家之间的钱（内循环）：按实际成交算，押金不算
+      if (D.Econ && D.Econ().flowAdd) D.Econ().flowAdd('inner', pay);
       // 送到指定的铺子，放不下的进买家仓库
       let left = n;
       if (c.shop != null) {
@@ -572,22 +576,24 @@ module.exports = function (D) {
       }
       if (left) { buyer.bag = buyer.bag || {}; buyer.bag[c.item] = (buyer.bag[c.item] || 0) + left; }
       // 没交够的那部分钱退给买家
-      buyer.gold = (buyer.gold || 0) + (c.qty - n) * c.price;
+      const back = (c.qty - n) * c.price;
+      if (back > 0) { buyer.gold = (buyer.gold || 0) + back; G().book(buyer, 'in', 'deposit', back, G().itemName(c.item) + '合同没交够，退押金'); }
       c.delivered = (c.delivered || 0) + n;
-      if (n < c.qty) c.short = (c.short || 0) + 1; else c.miss = 0;
-      if (n === 0) c.miss = (c.miss || 0) + 1;
+      if (n < c.qty) c.short = (c.short || 0) + 1;
+      // 交不到一半也算这天没交上
+      if (n < c.qty * CONTRACT.halfMiss) c.miss = (c.miss || 0) + 1; else c.miss = 0;
     } else {
-      buyer.gold = (buyer.gold || 0) + money;
+      buyer.gold = (buyer.gold || 0) + money; G().book(buyer, 'in', 'deposit', money, G().itemName(c.item) + '合同没交货，退押金');
       c.miss = (c.miss || 0) + 1;
     }
     c.left -= 1;
     c.nextAt = (c.nextAt || now) + DAY;
     if (c.left <= 0) endContract(c, '到期');
-    else if ((c.miss || 0) >= CONTRACT.missLimit) endContract(c, '连续 ' + CONTRACT.missLimit + ' 天没交货');
+    else if ((c.miss || 0) >= CONTRACT.missLimit) endContract(c, '连续 ' + CONTRACT.missLimit + ' 天没交够一半');
   }
   function endContract(c, why) {
     const buyer = userOf(c.buyer);
-    if (buyer && c.escrow > 0) buyer.gold = (buyer.gold || 0) + c.escrow;
+    if (buyer && c.escrow > 0) { buyer.gold = (buyer.gold || 0) + c.escrow; G().book(buyer, 'in', 'deposit', c.escrow, G().itemName(c.item) + '合同结束（' + why + '），退押金'); }
     c.escrow = 0;
     c.state = 'done';
     c.endWhy = why;
@@ -596,6 +602,8 @@ module.exports = function (D) {
   function tickContracts(now) {
     let any = false;
     db().contracts.forEach((c) => {
+      // 挂出 3 天没人签：自动撤单，押金退回
+      if (c.state === 'open' && now - (c.at || now) > CONTRACT.openDays * DAY) { endContract(c, CONTRACT.openDays + ' 天没人签，自动撤了'); any = true; return; }
       // 没人上线的那几天也要逐天交货，不跳过
       let guard = 0;
       while (c.state === 'active' && c.nextAt <= now && guard++ < 30) { deliver(c, c.nextAt); any = true; }
@@ -1105,21 +1113,25 @@ module.exports = function (D) {
       if ((me.gold || 0) < escrow) return bad('要先押 ' + escrow);
       let shop = null;
       if (b.x != null) { const s = mine(b); if (s && s.kind === 'shop') shop = aIdx(s); }
-      me.gold -= escrow; G().book(me, 'out', 'contract', escrow);
+      me.gold -= escrow; G().book(me, 'out', 'deposit', escrow, '求购' + G().itemName(k) + '押金（没用完会退回）');
       db().contracts.push({ id: D.uid('k_'), buyer: me.id, seller: null, item: k, qty: qty, price: price, days: days, left: days, escrow: escrow, shop: shop, state: 'open', at: now });
-      D.townNote(me.name + ' 求购' + G().itemName(k) + '：每天 ' + qty + ' 个，单价 ' + price + '，' + days + ' 天');
+      D.townNote(me.name + ' 求购' + G().itemName(k) + '：每天 ' + qty + ' ' + G().unitOf(k) + '，一' + G().unitOf(k) + ' ' + price + '，' + days + ' 天');
       save(); ok('合同挂出去了，押了 ' + escrow);
     });
-    if ((m = p.match(/^\/api\/biz\/contract\/([^/]+)\/(sign|cancel|quit)$/)) && method === 'POST') {
+    if ((m = p.match(/^\/api\/biz\/contract\/([^/]+)\/(sign|cancel|quit)$/)) && method === 'POST') return body((b) => {
+      b = b || {};
       const c = db().contracts.find((x) => x.id === m[1] && x.state !== 'done');
       if (!c) return bad('合同已经结束', 404);
       if (m[2] === 'sign') {
         if (c.state !== 'open') return bad('已经有人签了');
         if (c.buyer === me.id) return bad('不能和自己签');
+        const have = Math.floor(((me.bag || {})[c.item]) || 0), u = G().unitOf(c.item);
+        if (!have) return bad('仓库里没有' + G().itemName(c.item) + '，先备货再签');
+        if (have < c.qty && !b.force) return bad('仓库只有 ' + have + ' ' + u + '，第一天要交 ' + c.qty + ' ' + u + '，交不到一半算没交上');
         c.seller = me.id; c.state = 'active'; c.signedAt = now; c.nextAt = now;
         deliver(c, now);
         D.townNote(me.name + ' 签下了 ' + nameOf(c.buyer) + ' 的' + G().itemName(c.item) + '供货合同');
-        save(); return ok('签了，第一批已经交了 ' + (c.delivered || 0) + ' 个');
+        save(); return ok('签了，第一天交了 ' + (c.delivered || 0) + ' ' + G().unitOf(c.item));
       }
       if (m[2] === 'cancel') {
         if (c.buyer !== me.id) return bad('只能撤自己的', 403);
@@ -1130,7 +1142,7 @@ module.exports = function (D) {
       if (c.seller !== me.id) return bad('你没签这份合同', 403);
       endContract(c, '卖家不做了');
       save(); return ok('不做了，剩下的押金退给买家');
-    }
+    });
 
     /* 合伙：店主出让股份，对方接受时付钱 */
     if (p === '/api/biz/partner' && method === 'POST') return body((b) => {

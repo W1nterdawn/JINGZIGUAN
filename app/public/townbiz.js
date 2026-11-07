@@ -457,7 +457,14 @@
       if (!confirm('押 ' + gold(b.qty * b.price * b.days) + ' 挂出求购？')) return;
       call('/api/biz/contract', b);
     });
-    body.querySelectorAll('[data-ks]').forEach(function (b) { b.addEventListener('click', function () { if (confirm('签这份合同？每天会从你仓库自动交货。')) call('/api/biz/contract/' + b.getAttribute('data-ks') + '/sign', {}); }); });
+    body.querySelectorAll('[data-ks]').forEach(function (b) { b.addEventListener('click', function () {
+      // 签之前看自己仓库：一点没有不让签；不够第一天的量先提醒（交不到一半算没交上，连续两天就作废）
+      var c = C.find(function (x) { return x.id === b.getAttribute('data-ks'); }) || {}, have = Math.floor((D().bag || {})[c.item] || 0), u = bu(c.item);
+      if (!have) return UI.toast('仓库里没有' + (c.name || '') + '，先备货再签');
+      var msg = '签这份合同？每天从你仓库自动交 ' + c.qty + ' ' + u + c.name + '，一' + u + ' ' + c.price + '，共 ' + c.days + ' 天。';
+      if (have < c.qty) msg = '仓库只有 ' + have + ' ' + u + '，第一天要交 ' + c.qty + ' ' + u + '。\n交不到一半算这天没交上，连续两天合同就作废。\n还要签吗？';
+      if (confirm(msg)) call('/api/biz/contract/' + b.getAttribute('data-ks') + '/sign', { force: have < c.qty });
+    }); });
     body.querySelectorAll('[data-kc]').forEach(function (b) { b.addEventListener('click', function () { call('/api/biz/contract/' + b.getAttribute('data-kc') + '/cancel', {}); }); });
     body.querySelectorAll('[data-kq]').forEach(function (b) { b.addEventListener('click', function () { if (confirm('不做了？剩下的押金退给买家。')) call('/api/biz/contract/' + b.getAttribute('data-kq') + '/quit', {}); }); });
   }
