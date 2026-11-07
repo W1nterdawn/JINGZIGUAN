@@ -2894,7 +2894,7 @@
         + '<div class="bi-top">' + tagHTML(k) + '<b>' + esc(c.name) + glutT + '</b><em>' + n + ' ' + buOf(k) + '</em></div>'
         + '<div class="bag-ops">'
         + (canEat ? '<button data-eat="' + k + '"' + (full ? ' disabled' : '') + '>' + tagHTML('eat', 'sm') + '吃</button>' : '')
-        + (canSell ? '<button data-sell="' + k + '" title="出口">' + tagHTML('sell', 'sm') + (st && st.station ? expQuote(k, 1).first : base) + '</button>' : '')
+        + (canSell ? '<button data-sell="' + k + '" title="出口">' + tagHTML('sell', 'sm') + (st && st.station ? expShow(k) : base) + '</button>' : '')
         + (canList ? '<button class="pri" data-list="' + k + '">' + tagHTML('market', 'sm') + '挂单</button>' : '')
         + '</div></div>';
     }).join('') + '</div><p class="sub" style="margin:8px 2px 0;font-size:12px">按钮上的数是出口现在一批的收价：照收不限量，但卖得越多越便宜。卖给铺子、集市、合同能拿行情价；农产品卖出交 3% 税，自己吃不收。</p>';
@@ -3222,7 +3222,8 @@
         full: ((d.stats || {}).hunger || 0) >= 100, outlet: bestOutlet(k) };
     },
     // 你现在出口一批能拿到的价（全镇行情、你今天卖了多少、保底都算进去）
-    expPrice: function (k) { var st = stationOf(k); return st && st.station ? expQuote(k, 1).first : 0; },
+    // 出口价（大家都一样）：全镇行情，最低成本 ×1.1；每人前几批的加成不单独显示，卖的时候自动算进去
+    expPrice: function (k) { return expShow(k); },
     eat: function (k) { return townAct('/api/food/eat', { crop: k }); }, sellForm: function (k) { openSellForm(k); }, listForm: function (k) { openMarketForm(k); },
     fx: function (t, x, y, k, dl) { townFx(t, x, y, k, dl); }, rename: function (p) { openRename(p); }
   };
@@ -3684,6 +3685,11 @@
     for (var i = 0; i < qty; i++) { var gf = seed ? seed * (used + i < (st.guardN || 24) ? (st.guardMul || 1.2) : (st.guardMul2 || 1.1)) : 0; var u = Math.max(fl, gf, base / (1 + (v + i) / D) / (1 + (used + i) / Dp)); g += u; if (!i) first = u; last = u; }
     return { gold: Math.floor(g), first: Math.round(first), last: Math.round(last) };
   }
+  function expShow(k) {
+    var st = stationOf(k);
+    if (!st || !st.station) return 0;
+    return Math.round(Math.max(st.station, st.seed ? st.seed * (st.guardMul2 || 1.1) : 0));
+  }
   function openSellForm(k) {
     var c = itemOf(k), st = stationOf(k) || {}, rate = stationTax(k), u = buOf(k);
     var have = (townData.bag || {})[k] || 0;
@@ -3691,7 +3697,7 @@
       + '<p class="sub">外地照收，不限量；但一次卖得越多越便宜，几天不卖价格慢慢回来。</p>'
       + (function () {
         var used = ((((townData || {}).g2 || {}).me || {}).expUsed || {})[k] || 0, n = st.guardN || 24, left = Math.max(0, n - used);
-        return '<p class="sub keep">现在出口一' + u + ' ' + expQuote(k, 1).first + ' · 行情 ' + (st.P || 0) + ' · 税 ' + Math.round(rate * 100) + '%</p>';
+        return '<p class="sub keep">现在出口一' + u + ' ' + expShow(k) + ' · 行情 ' + (st.P || 0) + ' · 税 ' + Math.round(rate * 100) + '%</p>';
       })()
       + (st.glut ? '<p class="sub warn">' + esc(c.name) + '全镇存货够卖 ' + st.days + ' 天，已经过剩：出口价会一路往下走</p>' : '')
       + (function () {
@@ -3736,7 +3742,7 @@
       + '<p class="sub">成交交 ' + (isFarmItem(k) ? '3' : '5') + '% 税，卖不出去可以随时撤</p>'
       + '<label class="fl">数量（最多 ' + have + ' ' + buOf(k) + '）</label>'
       + '<input class="fi" id="mq" type="number" min="1" max="' + have + '" value="1">'
-      + '<label class="fl">一' + buOf(k) + '的价（' + (stationOf(k) ? '出口 ' + expQuote(k, 1).first + '，行情 ' : '建议 ') + suggest + '）</label>'
+      + '<label class="fl">一' + buOf(k) + '的价（' + (stationOf(k) ? '出口 ' + expShow(k) + '，行情 ' : '建议 ') + suggest + '）</label>'
       + '<input class="fi" id="mp" type="number" min="1" max="99999" value="' + suggest + '">'
       + '<button class="pri" id="doList">挂上去</button><button class="ghost" data-close>取消</button>';
     openModal(html);
@@ -3754,7 +3760,7 @@
     var u = buOf(m.crop), vs = vsMarket(m.crop, m.price), st = stationOf(m.crop) || {}, out = bestOutlet(m.crop);
     var html = '<h3>' + tagHTML(m.crop, 'sm') + ' 买' + esc(m.name) + '</h3>'
       + '<p class="sub">' + esc(m.seller) + ' 的货，一' + u + ' ' + m.price + ' 金币，还有 ' + m.qty + ' ' + u + '</p>'
-      + (vs ? '<div class="buy-vs ' + vs.cls + '"><b>' + vs.text + '</b><span>行情 ' + vs.P + ' · 进口 ' + (st.imp || '—') + ' · 出口 ' + (st.station ? expQuote(m.crop, 1).first : '—') + '</span></div>' : '')
+      + (vs ? '<div class="buy-vs ' + vs.cls + '"><b>' + vs.text + '</b><span>行情 ' + vs.P + ' · 进口 ' + (st.imp || '—') + ' · 出口 ' + (st.station ? expShow(m.crop) : '—') + '</span></div>' : '')
       + (out ? '<div class="kv"><span>上「' + esc(out.name) + '」一' + u + '约卖</span><b>' + fmtGold(out.net) + '（扣税）</b></div>' : '<p class="sub">你还没有能卖这样东西的铺子，可以留着自己吃、加工，或者转手挂集市</p>')
       + '<label class="fl">买几' + u + '（最多 ' + m.qty + '）</label>'
       + '<div class="t2-two"><input class="fi" id="bq" type="number" min="1" max="' + m.qty + '" value="1" inputmode="numeric"><button class="ghost" id="bqAll">全买</button></div>'
