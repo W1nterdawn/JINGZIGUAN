@@ -1632,6 +1632,7 @@
   .t2-open{flex:0 0 auto;width:30px;height:30px;border-radius:9px;border:1px solid #e6d9bf;background:#fff;color:#a8916a;font-size:19px;line-height:1;padding:0;margin:0 2px 0 0;cursor:pointer}
   div.t2-line{cursor:pointer}.t2-line em i{font-style:normal;color:#2e9a6a;font-weight:600}.t2-line[data-wr].on{border-color:#3f9a6e;background:#f3faf5}.t2-line[disabled]{opacity:.5}
   .t2-note .warn{color:#b8432e}
+  [data-sqto]{color:#b8432e;font-weight:600;text-decoration:none}
   .lw-f{display:flex;flex-direction:column;gap:4px;min-width:0}.lw-f em{font-style:normal;font-size:12px;color:#9a8a72}.lw-f .fi{width:100%}
   .t2-bar{position:sticky;bottom:-1px;z-index:3;display:flex;gap:8px;margin:12px -4px 0;padding:10px 4px 12px;background:linear-gradient(180deg,rgba(255,250,240,0),#fffaf0 28%)}
   .t2-bar button{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;min-height:46px;margin:0;border-radius:14px;border:1px solid #ecdfc4;background:#fff;font:inherit;font-size:14px;font-weight:700;color:#5b4a35;cursor:pointer;box-shadow:0 2px 8px rgba(92,64,38,.12)}
@@ -2996,26 +2997,25 @@
     return { P: st.P, d: d, cls: d <= -3 ? 'cheap' : d >= 3 ? 'dear' : 'fair', text: d <= -3 ? '比行情便宜 ' + (-d) + '%' : d >= 3 ? '比行情贵 ' + d + '%' : '和行情差不多' };
   }
   // 我的哪家铺子能卖这样东西、一批大约卖多少（按铺子定价、成品加价、扣营业税）
-  function bestOutlet(k) {
-    var B = townData.biz || {}, U = B.uses || {}, PR = B.prices || [], st = stationOf(k), tax = (((townData.g2 || {}).tax || {}).shop || 0.06), best = null;
-    if (!st) return null;
-    // 只推荐货架还有空位、没被查封的铺子；同样赚就挑空位多的。都满了就返回最赚的那家并标 full，界面提示「都满了」
-    var fullBest = null, open = 0, now = Date.now();
+  // 自家能卖这样东西的铺子（没查封），按到手价从高到低，同价空位多的在前；room = 还能放多少（扣掉进口在路上的）
+  function outletsOf(k) {
+    var B = townData.biz || {}, U = B.uses || {}, PR = B.prices || [], st = stationOf(k), tax = (((townData.g2 || {}).tax || {}).shop || 0.06), list = [], now = Date.now();
+    if (!st) return list;
     (townData.plots || []).forEach(function (p) {
       if (p.owner !== townMe() || p.anchor === false || p.kind !== 'shop' || p.residential || p.sealedUntil > now) return;
       var u = U[p.shop];
       if (!u || !(u.sells || []).some(function (x) { return x === k; })) return;
       var lv = (PR.find(function (l) { return l.k === p.priceLv; }) || { m: 1.5 }).m;
-      var net = Math.round(st.P * lv * (u.mult || 1) * (1 - tax));
       var room = Math.max(0, Math.floor((p.shelfCap || 0) - (p.shelfN || 0) - (p.imports || []).reduce(function (a, im) { return a + im.n; }, 0)));
-      var c = { name: p.title || u.name, net: net, x: p.x, y: p.y, room: room };
-      if (room > 0) {
-        open++;
-        if (!best || net > best.net || (net === best.net && room > best.room)) best = c;
-      } else if (!fullBest || net > fullBest.net) fullBest = c;
+      list.push({ name: p.title || u.name, net: Math.round(st.P * lv * (u.mult || 1) * (1 - tax)), x: p.x, y: p.y, room: room });
     });
-    if (best) { best.open = open; return best; }
-    if (fullBest) { fullBest.full = true; return fullBest; }
+    return list.sort(function (a, b) { return (b.net - a.net) || (b.room - a.room); });
+  }
+  // 推荐：有空位里最赚的；都满了就返回最赚的那家并标 full，界面提示「都满了」
+  function bestOutlet(k) {
+    var L = outletsOf(k), open = L.filter(function (o) { return o.room > 0; });
+    if (open.length) { var b = open[0]; b.open = open.length; return b; }
+    if (L.length) { L[0].full = true; return L[0]; }
     return null;
   }
   function marketCardHTML(m) {
@@ -3233,6 +3233,7 @@
     tag: function (k, s) { return tagHTML(k, s); }, render: function (d) { renderTown(d); }, data: function () { return townData; },
     state: function () { return state; }, me: function () { return townMe(); }, plotAt: function (x, y) { return plotAt(x, y); },
     focus: function (p) { focusPlot(p); }, login: function (r, s) { askLogin(r, s); }, hide: function () { hideTile(); },
+    outlets: function (k) { return outletsOf(k); },
     span: function (ms) { return fmtSpan(ms); }, place: function (p) { return placeText(p); }, pane: function (t) { openPane(t); },
     rerender: function (t) { renderPane(t); }, users: function () { return (state && state.users) || []; },
     // 仓库用：资产条、粮仓、地块卡片，以及它们的点击

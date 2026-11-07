@@ -291,27 +291,50 @@
     bind('rnGo', function () { var v = $('rnN').value.trim(); UI.close(); call('/api/world/name', { x: at.x, y: at.y, name: v }); });
   }
   // 上架 / 下架：选数量（10、50、放满或全下，也能自己填）
-  function openShelfQty(p, k, op, back) {
+  // 别的有空位、能卖这样东西的自家铺子（按卖得好排序）
+  function otherOutlets(p, k) {
+    var at = xy(p);
+    return (UI.outlets ? UI.outlets(k) : []).filter(function (o) { return o.room > 0 && !(o.x === at.x && o.y === at.y); });
+  }
+  function openShelfQty(p, k, op, back, note) {
     var at = xy(p), on = op === 'on', have = on ? ((D().bag || {})[k] || 0) : ((p.shelf || {})[k] || 0);
     var room = Math.max(0, Math.floor((p.shelfCap || 0) - (p.shelfN || 0) - (p.imports || []).reduce(function (a, im) { return a + im.n; }, 0)));
     var max = on ? Math.min(have, room) : have, u = bu(k);
-    if (max <= 0) return UI.toast(on ? (room ? '仓库里没有' : '货架满了') : '货架上没有');
+    var others = on ? otherOutlets(p, k) : [];
+    // 这家满了：直接换到有空位的下一家
+    if (on && !room && have && others.length) {
+      var nx = UI.plotAt(others[0].x, others[0].y);
+      if (nx) return openShelfQty(nx, k, op, back, '「' + (p.title || p.name) + '」货架满了，换到「' + others[0].name + '」');
+    }
+    if (max <= 0) return UI.toast(on ? (room ? '仓库里没有' : '能卖的铺子货架都满了') : '货架上没有');
     var it = ((cfg().items || {})[k]) || {}, days = ((((D().econ || {}).items) || {})[k] || {}).days;
     var quick = [10, 50].filter(function (v) { return v < max; });
-    UI.open('<h3>' + K.ic(k) + ' ' + (on ? '上架' : '下架') + esc(itemName(k)) + '</h3>'
+    UI.open('<h3>' + K.ic(k) + ' ' + (on ? '上架' : '下架') + esc(itemName(k)) + (on ? ' · ' + esc(p.title || p.name) : '') + '</h3>'
+      + (note ? '<p class="t2-note">' + esc(note) + '</p>' : '')
       + '<p class="sub">' + (on ? '仓库有 ' + have + ' ' + u + '，货架还能放 ' + room + ' ' + u + '。生鲜在货架上每天坏 3%，在仓库每天坏 1%，卖得完的量再上架' : '货架上有 ' + have + ' ' + u + '，下架的回到仓库') + '</p>'
       + '<label class="fl">' + (on ? '上架' : '下架') + '几' + u + '</label>'
       + '<div class="t2-two"><input class="fi" id="sqN" type="number" min="1" max="' + max + '" value="' + Math.min(max, on ? 10 : max) + '" inputmode="numeric"><button class="ghost" id="sqMax">' + (on ? '放满 ' + max : '全下') + '</button></div>'
       + (quick.length ? '<div class="gr-amts sq-quick">' + quick.map(function (v) { return '<button data-q="' + v + '">' + v + ' ' + u + '</button>'; }).join('') + '</div>' : '')
       + (on && it.serv ? '<p class="sub">一' + u + '拆 ' + it.serv + ' ' + (it.unit || '份') + '零卖</p>' : '')
+      + (on && others.length ? '<p class="sub">别的铺子还有空位：' + others.slice(0, 3).map(function (o) { return '<a href="#" data-sqto="' + o.x + ',' + o.y + '">' + esc(o.name) + '（' + o.room + ' ' + u + '）</a>'; }).join('、') + '</p>' : '')
       + '<button class="pri" id="sqGo">' + (on ? '上架' : '下架') + '</button><button class="ghost" id="sqBack">返回</button>');
+    UI.sheet().querySelectorAll('[data-sqto]').forEach(function (a) { a.addEventListener('click', function (e) { e.preventDefault(); var c = a.getAttribute('data-sqto').split(','), q = UI.plotAt(+c[0], +c[1]); if (q) openShelfQty(q, k, op, back); }); });
     var n = $('sqN');
     bind('sqMax', function () { n.value = max; });
     UI.sheet().querySelectorAll('[data-q]').forEach(function (b) { b.addEventListener('click', function () { n.value = b.getAttribute('data-q'); }); });
     bind('sqBack', back);
     bind('sqGo', function () {
       var q = Math.max(1, Math.min(max, Math.floor(Number(n.value) || 0)));
-      call('/api/biz/shelf', { x: at.x, y: at.y, item: k, qty: q, op: on ? undefined : 'off' }).then(back);
+      call('/api/biz/shelf', { x: at.x, y: at.y, item: k, qty: q, op: on ? undefined : 'off' }).then(function (r) {
+        // 上完仓库还有、这家满了、别家有空位：自动接着上下一家
+        if (on && r && r.ok !== false) {
+          var left = (D().bag || {})[k] || 0, p2 = UI.plotAt(at.x, at.y) || p;
+          var room2 = Math.max(0, Math.floor((p2.shelfCap || 0) - (p2.shelfN || 0) - (p2.imports || []).reduce(function (a, im) { return a + im.n; }, 0)));
+          var nx = left > 0 && !room2 ? otherOutlets(p2, k)[0] : null, np = nx && UI.plotAt(nx.x, nx.y);
+          if (np) return openShelfQty(np, k, op, back, '「' + (p.title || p.name) + '」放满了，仓库还有 ' + left + ' ' + u + '，接着上到「' + nx.name + '」');
+        }
+        back();
+      });
     });
   }
   function openImport(p, k, back) {
@@ -543,7 +566,7 @@
   }
 
   window.TownBiz = {
-    build: openBuild, shop: function (p, pg) { return openShop(p, pg || ''); }, otherShop: openOtherShop, convert: openConvert, villager: openVillager, fertBuy: openFertBuy,
+    build: openBuild, shop: function (p, pg) { return openShop(p, pg || ''); }, shelfQty: function (p, k, back) { return openShelfQty(p, k, 'on', back); }, otherShop: openOtherShop, convert: openConvert, villager: openVillager, fertBuy: openFertBuy,
     staffHTML: staffHTML, bindStaff: bindStaff, offersHTML: offersHTML, bindOffers: bindOffers, contracts: contractsTab,
     USE_ICON: USE_ICON, TRADE: TRADE
   };

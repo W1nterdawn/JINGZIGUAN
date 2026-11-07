@@ -980,7 +980,8 @@
         if (a === 'eat') return UI.eat(it.k);
         if (a === 'sell') return UI.sellForm(it.k);
         if (a === 'list') return UI.listForm(it.k);
-        if (a === 'shop' && it.outlet && window.TownBiz) { var p = UI.plotAt(it.outlet.x, it.outlet.y); if (p) TownBiz.shop(p, 'stock'); }
+        // 直接打开推荐那家的上架窗口；满了会自动换下一家；返回回到这个物品页
+        if (a === 'shop' && it.outlet && window.TownBiz) { var p = UI.plotAt(it.outlet.x, it.outlet.y); if (p) TownBiz.shelfQty(p, it.k, function () { UI.pane('mine'); mineGo('item', it.k); }); }
       });
     });
     pane.querySelectorAll('[data-h]').forEach(function (b) {
