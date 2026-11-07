@@ -1963,6 +1963,9 @@
 
   /* ---------------- 请求 ---------------- */
   var maintReloaded = false;
+  // 线上版本（接口响应头带回来）。进小镇加载脚本前和页面自己的版本比，不一样就先整页刷新，降低新旧混用的风险
+  var liveVer = '';
+  function noteVer(r) { try { var v = r.headers.get('X-App-Version'); if (v) liveVer = v; } catch (e) {} }
   function api(path, body, method) {
     return fetch(path, {
       method: method || (body ? 'POST' : 'GET'),
@@ -1970,6 +1973,7 @@
       credentials: 'same-origin',
       body: body ? JSON.stringify(body) : undefined
     }).then(function (r) {
+      noteVer(r);
       // 503 = 维护中。开着旧页面的人会被直接送到翻修页，而不是卡在一堆报错里
       if (r.status === 503 && !maintReloaded) {
         maintReloaded = true;
@@ -3206,7 +3210,7 @@
     return p.terrain === 'hill' ? '西山坡' : '田间';
   }
 
-  var townScripts = null;
+  var townScripts = null, townScriptsOK = false;   // 七个脚本全部执行成功才算好；有一个失败就不建地图
   window.TownUI = {
     api: function (a, b, c) { return api(a, b, c); }, act: function (a, b, c) { return townAct(a, b, c); },
     open: function (h) { openModal(h); }, close: function () { closeModal(); }, sheet: function () { return sheet; },
@@ -3240,20 +3244,40 @@
     base = base.replace(/townicons\.js.*$/, '');
     var files = ['vendor/three.min.js', 'terrain.js', 'town3d.js', 'townmap.js', 'town2.js', 'townbiz.js', 'townecon.js'];
     var tip = $('townLoadTip');
-    (function next(i) {
-      if (i >= files.length) { var cbs = townScripts; townScripts = []; cbs.forEach(function (f) { f(); }); return; }
-      if (tip) tip.textContent = ['正在搭古街…', '正在铺山水…', '正在盖房子…', '马上就好…'][i];
+    var myVer = window.__APPV || '';
+    // 页面是旧版（开着的时候线上部署了新版）：先整页刷新拿新页面，别让旧页面配新脚本。每个版本最多刷一次，防止来回刷
+    if (myVer && liveVer && liveVer !== myVer) {
+      var tried = '';
+      try { tried = sessionStorage.getItem('jzg-ver-reload') || ''; sessionStorage.setItem('jzg-ver-reload', liveVer); } catch (e) {}
+      if (tried !== liveVer) { if (tip) tip.textContent = '小镇更新了，正在刷新…'; location.reload(); return; }
+    }
+    // 七个脚本同时下载、按顺序执行（async=false）；全部执行完才进小镇
+    var left = files.length, failed = false;
+    var fail = function () {
+      if (failed) return;
+      failed = true;
+      // 已经有脚本执行过了，再执行一遍会重复绑定：不重试，让人刷新页面重来
+      if (tip) { tip.innerHTML = '加载失败，<a href="#" id="townReload">点这里刷新重试</a>'; var a = $('townReload'); if (a) a.addEventListener('click', function (e) { e.preventDefault(); location.reload(); }); }
+    };
+    if (tip) tip.textContent = '正在搭古街…';
+    files.forEach(function (f, i) {
       var sc = document.createElement('script');
-      sc.src = base + files[i];
-      sc.onload = function () { next(i + 1); };
-      sc.onerror = function () { if (tip) tip.textContent = '加载失败，检查网络后重进小镇'; townScripts = null; };
+      sc.async = false;
+      sc.src = base + f + (myVer ? '?v=' + encodeURIComponent(myVer) : '');
+      sc.onload = function () {
+        if (failed) return;
+        left--;
+        if (tip) tip.textContent = ['正在搭古街…', '正在铺山水…', '正在盖房子…', '马上就好…'][Math.min(3, Math.floor((files.length - left) / 2))];
+        if (!left) { townScriptsOK = true; var cbs = townScripts; townScripts = []; cbs.forEach(function (fn) { fn(); }); }
+      };
+      sc.onerror = fail;
       document.head.appendChild(sc);
-    })(0);
+    });
   }
 
   function ensureMap(d) {
     // 3D 引擎、地形、地图脚本约 750KB：打卡、广场用不到，进小镇才加载
-    if (!window.TownMap && !window.Town3D) {
+    if (!townScriptsOK) {
       loadTownScripts(function () { if (townData) ensureMap(townData); });
       return false;
     }
@@ -5369,7 +5393,7 @@
     switchView('town');
   }, 10000);
   fetch('/api/setup', { credentials: 'same-origin' })
-    .then(function (r) { return r.json(); })
+    .then(function (r) { noteVer(r); return r.json(); })
     .then(function (info) {
       clearTimeout(bootGuard);
       setupInfo = info || { first: true, claimable: [] };

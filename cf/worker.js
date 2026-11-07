@@ -28,13 +28,36 @@ async function rpc(env, fn) {
     return fn(town(env));
   }
 }
+// 当前部署版本：每次部署自动变。页面和脚本地址都带上它，脚本就能长期缓存
+function appVer(env) { return (env.VERSION && env.VERSION.id) ? String(env.VERSION.id).slice(0, 12) : ''; }
+// 网页：首页加载的两个脚本带上版本号，并告诉页面自己是哪一版（进小镇前用来比对线上版本，降低新旧混用的风险）
+async function stampPage(res, env) {
+  const v = appVer(env), type = res.headers.get('Content-Type') || '';
+  if (!v || type.indexOf('text/html') !== 0) return res;
+  let html = await res.text();
+  html = html.replace(/(src="\/(?:townicons|townmusic)\.js)"/g, '$1?v=' + v + '"')
+    .replace('</head>', '<script>window.__APPV=' + JSON.stringify(v) + '</script>\n</head>');
+  const h = new Headers(res.headers); h.delete('Content-Length'); h.set('X-App-Version', v);
+  return new Response(html, { status: res.status, statusText: res.statusText, headers: h });
+}
+// 接口响应带上线上版本，页面据此判断自己是不是旧页面
+function stampVer(res, env) {
+  const v = appVer(env);
+  if (!v) return res;
+  const out = new Response(res.body, res);
+  out.headers.set('X-App-Version', v);
+  return out;
+}
 async function toTown(request, env) {
   const req = new Request(request, { headers: verHeaders(env, request.headers) });
-  try { return await town(env).fetch(req); } catch (e) {
+  let res;
+  try { res = await town(env).fetch(req); } catch (e) {
     // 旧实例刚退出：读请求重试一次；写请求的内容已经发出去了，让页面重试
-    if (request.method === 'GET' || request.method === 'HEAD') return town(env).fetch(new Request(request, { headers: verHeaders(env, request.headers) }));
-    return json(503, { error: '小镇刚更新，请再试一次' });
+    if (request.method === 'GET' || request.method === 'HEAD') res = await town(env).fetch(new Request(request, { headers: verHeaders(env, request.headers) }));
+    else return json(503, { error: '小镇刚更新，请再试一次' });
   }
+  if (res.status === 101 || res.webSocket) return res;
+  return (res.headers.get('Content-Type') || '').indexOf('text/html') === 0 ? stampPage(res, env) : stampVer(res, env);
 }
 function json(code, obj) {
   return new Response(JSON.stringify(obj), { status: code, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
@@ -202,7 +225,17 @@ export default {
     if (mm && (request.method === 'GET' || request.method === 'HEAD')) return serveMedia(request, env, ctx, mm[1], decodeURIComponent(mm[2]));
     if (!DYNAMIC.test(p) && (request.method === 'GET' || request.method === 'HEAD')) {
       const r = await env.ASSETS.fetch(request);
-      if (r.status !== 404) return r;
+      if (r.status !== 404) {
+        // 脚本带的是当前版本号：内容和这个版本号一一对应，浏览器缓存一年不用再问；
+        // 版本号不对（开着的旧页面在新部署后来要）的照常每次确认，免得新内容被当成旧版本缓存一年
+        const v = appVer(env);
+        if (v && r.status === 200 && /\.js$/.test(p) && url.searchParams.get('v') === v) {
+          const out = new Response(r.body, r);
+          out.headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+          return out;
+        }
+        return r;
+      }
     }
     return toTown(request, env);
   },
