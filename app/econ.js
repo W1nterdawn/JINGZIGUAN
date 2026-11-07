@@ -647,14 +647,20 @@ module.exports = function (D) {
     return Math.max(P0(k) * ECON.expFloor, expBase(k) / (1 + v / expDepth(k)));
   }
   // 农作物保底不倒贴：按人算，每人每天每样前 guardN 批不低于种子钱 ×1.2，之后不低于种子钱
-  // 成本价（保底按它算）：作物是种子钱；蛋肉鱼是一份的饲料（玉米按原价算）+ 鱼苗钱
-  function seedCost(k) {
+  // 成本价（保底按它算）：作物是种子钱；蛋肉鱼是一份的饲料（玉米按原价算）+ 鱼苗钱；加工品是原料的成本（一层层往下算）
+  function seedCost(k, depth) {
     const c = D.CROPS && D.CROPS[k];
     if (c) return ITEMS[k] && !ITEMS[k].monopoly ? c.seed * cpi() : 0;
     const U = (B() && B().USES) || {};
     for (const use of Object.keys(U)) {
       const r = U[use].ranch;
       if (r && r.out === k) return (r.feed * P0('corn') + (r.fry || 0) * cpi()) / r.n;
+    }
+    const R = (D.RECIPES && D.RECIPES()) || {}, rc = R[k];
+    if (rc && !rc.illegal && (depth || 0) < 3) {
+      let sum = 0;
+      Object.keys(rc.in).forEach((x) => { sum += rc.in[x] * seedCost(x, (depth || 0) + 1); });
+      return sum / (rc.out || 1);
     }
     return 0;
   }

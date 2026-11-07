@@ -74,7 +74,7 @@ const BIG_FIELD = 9;         // 9 格以上的田收成 +25%
 const TOWN_LOG_MAX = 120;
 
 // 市场引擎：全镇居民、游客、外地客商按预算买东西，价格由供需决定（见 econ.js）
-const Econ = require('./econ.js')({ CROPS: CROPS, getDb: () => db, world: world, Biz: () => Biz, dateKey: (ts) => dateKey(ts), townNote: (t) => townNote(t), book: (u, d, c, n) => G2.book(u, d, c, n) });
+const Econ = require('./econ.js')({ CROPS: CROPS, RECIPES: () => (typeof G2 !== 'undefined' ? G2.RECIPES : {}), getDb: () => db, world: world, Biz: () => Biz, dateKey: (ts) => dateKey(ts), townNote: (t) => townNote(t), book: (u, d, c, n) => G2.book(u, d, c, n) });
 // 2.0 商业（建筑、铺子经营、伙计、供货合同、合伙）见 biz.js
 // 非锚格不重复带的大字段（同一块地的锚格里都有）
 const HEAVY_CELL_KEYS = ['sales', 'salesAll', 'hist', 'buy', 'shelf', 'demand', 'imports', 'partners', 'bplan', 'wplan', 'open', 'today', 'work', 'takeover'];

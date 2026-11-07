@@ -174,7 +174,7 @@ module.exports = function (D) {
     return f;
   }
   // 拘留时不能做的事：生产和买卖。守地、接受收购、撤自己的挂牌和收购、存取钱、吃饭这些保住家产的事照样能做
-  const PRODUCTION = /^\/api\/(world\/(buy|plant|harvest|build|collect|demolish)|town\/(bag\/sell|market|transfer)|g2\/(estate(\/[^/]+\/buy)?$|takeover$|fert|uproot|workshop|jobs$|jobs\/[^/]+\/take|work)|biz\/(build|convert|price|shelf|import|collect|fert|contract|partner|buy|order|ranch))/;
+  const PRODUCTION = /^\/api\/(world\/(buy|plant|harvest|build|collect|demolish)|town\/(bag\/sell|market|transfer)|g2\/(estate(\/[^/]+\/buy)?$|takeover$|fert|uproot|workshop|jobs$|jobs\/[^/]+\/take|work)|biz\/(build|convert|price|shelf|import|collect|fert|contract|partner|buy|order|ranch|shopsBatch))/;
   function gate(me, p, method) {
     if (method === 'GET' || method === 'DELETE' || !detained(me)) return null;
     if (!PRODUCTION.test(p)) return null;

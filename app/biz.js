@@ -994,6 +994,42 @@ module.exports = function (D) {
       save(); ok('改成' + lv.name);
     });
 
+    // 铺子批量管理：统一定价 / 从仓库补满货架 / 把某样货从几家下架回仓库。要店伙计，一次最多 店伙计 × 3 家；单家点进去管不用伙计
+    if (p === '/api/biz/shopsBatch' && method === 'POST') return body((b) => {
+      let room = ((me.staff || []).filter((x) => x.role === 'shop').length) * ((STAFF.shop || {}).cap || 3);
+      if (!room) return bad('批量管理要雇店伙计（每个管 ' + ((STAFF.shop || {}).cap || 3) + ' 家）；也可以一家家点进去');
+      const op = String(b.op || ''), seen = new Set(), lv = PRICES.find((x) => x.k === Math.floor(Number(b.level))), k = String(b.item || '');
+      if (op === 'price' && !lv) return bad('没有这个价位');
+      let n = 0, moved = 0, over = 0;
+      (Array.isArray(b.plots) ? b.plots : []).slice(0, 100).forEach((xy) => {
+        const s = W.anchorAt(db().world, Math.floor(Number(xy.x)), Math.floor(Number(xy.y)));
+        if (!s || seen.has(s) || s.owner !== me.id || s.kind !== 'shop' || isRes(s) || isRanch(s) || s.shopType === 'workshop') return;
+        seen.add(s);
+        if (room <= 0) { over++; return; }
+        if (op === 'price') { if (!isComm(s)) return; settle(s, now); s.price2 = lv.k; n++; room--; return; }
+        if (op === 'off') {
+          const have = Math.floor((s.shelf || {})[k] || 0);
+          if (!have) return;
+          settle(s, now); delete s.shelf[k]; me.bag = me.bag || {}; me.bag[k] = (me.bag[k] || 0) + have; moved += have; n++; room--; return;
+        }
+        if (op === 'fill') {
+          // 能卖的、仓库里有的，按样数平分剩下的空位
+          const ks = ((useOf(s) || {}).sells || []).filter((x) => ((me.bag || {})[x] || 0) > 0 && canSell(s, x));
+          if (!ks.length) return;
+          let put = 0;
+          const each = Math.max(1, Math.ceil(Math.floor(shelfCap(s) - shelfCount(s)) / ks.length));
+          ks.forEach((x) => { put += stockFrom(me, s, x, each); });
+          if (put) { moved += put; n++; room--; }
+        }
+      });
+      if (!n) return bad(op === 'fill' ? '仓库里没有这几家能卖的货，或者货架都满了' : op === 'off' ? '选的铺子货架上没有这样东西' : '没选到能定价的铺子');
+      save();
+      const tail = over ? '（店伙计管不过来，' + over + ' 家没动）' : '';
+      if (op === 'price') return ok(n + ' 家改成' + lv.name + tail);
+      if (op === 'off') return ok('从 ' + n + ' 家下架 ' + moved + ' ' + G().unitOf(k) + G().itemName(k) + '，回到仓库' + tail);
+      ok('给 ' + n + ' 家上了 ' + moved + ' 份货' + tail);
+    });
+
     /* 上架、下架 */
     if (p === '/api/biz/shelf' && method === 'POST') return body((b) => {
       const s = mine(b);
