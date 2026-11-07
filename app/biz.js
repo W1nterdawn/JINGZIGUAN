@@ -473,7 +473,7 @@ module.exports = function (D) {
       q.work.push({ recipe: q.wplan.recipe, qty: per, out: per * (r.out || 1), readyAt: now + r.time * per });
     }
   }
-  // 仓库余货外销：每样留够全镇 N 天的量，多的在外销价不低于行情 X% 时卖，卖到这个价就停（每小时最多一次）
+  // 仓库余货出口：每样留够全镇 N 天的量，多的在出口价不低于行情 X% 时卖，卖到这个价就停（每小时最多一次）
   function runSellPlan(u, log, now) {
     const sp = u.sellPlan, E = D.Econ();
     if (u.sellAt > now - HOUR) return;
@@ -496,7 +496,7 @@ module.exports = function (D) {
       if (!r.n) return;
       u.bag[k] -= r.n; if (!u.bag[k]) delete u.bag[k];
       const rate = G().FARM_ITEMS[k] ? G().TAX.farm : G().GOODS[k] ? G().TAX.goods : G().TAX.market;
-      const tx = G().tax('market', r.gold * rate, u.name + ' 外销的税');
+      const tx = G().tax('market', r.gold * rate, u.name + ' 出口的税');
       u.gold = (u.gold || 0) + r.gold - tx; G().book(u, 'in', 'station', r.gold - tx);
       log.sold = (log.sold || 0) + r.n;
     });
@@ -858,10 +858,10 @@ module.exports = function (D) {
       sp.wplan = { recipe: String(b.plan.recipe), qty: Math.max(1, Math.min(20, Math.floor(Number(b.plan.qty) || 1))), stopGlut: b.plan.stopGlut !== false };
       save(); ok('作坊照计划做' + G().itemName(sp.wplan.recipe) + ((me.staff || []).some((x) => x.role === 'shop') ? '，店伙计会照着办' : '，雇个店伙计才会自动执行'));
     });
-    /* 仓库余货外销 */
+    /* 仓库余货出口 */
     if (p === '/api/biz/sellplan' && method === 'POST') return body((b) => {
       me.sellPlan = { on: !!b.on, keepDays: Math.max(0, Math.min(30, Number(b.keepDays) || 0)), minPct: Math.max(10, Math.min(100, Math.floor(Number(b.minPct) || 50))) };
-      save(); ok(me.sellPlan.on ? '农工会把多余的货在外销价不低于行情 ' + me.sellPlan.minPct + '% 时卖掉，每样留够 ' + me.sellPlan.keepDays + ' 天' : '不再自动外销');
+      save(); ok(me.sellPlan.on ? '农工会把多余的货在出口价不低于行情 ' + me.sellPlan.minPct + '% 时卖掉，每样留够 ' + me.sellPlan.keepDays + ' 天' : '不再自动出口');
     });
 
     // 交给农工种：选好的地，空着的马上种、在长的收完再种一次（一次性，不会一直补种）；农工每人最多管 8 块

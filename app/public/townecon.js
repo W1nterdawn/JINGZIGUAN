@@ -67,7 +67,7 @@
       if (!ks.length) return;
       html += '<div class="ec-grp"><h4>' + g[0] + '</h4><div class="ec-rows">' + ks.map(function (k) {
         var it = I[k], pct = Math.max(4, Math.min(100, Math.round(it.P / (it.P0 * 2.2) * 100))), mid = Math.round(1 / 2.2 * 100);
-        return '<div class="ec-row">' + K.ic(k) + '<span class="ec-n"><b>' + esc(it.name) + '<i class="ec-bu">/' + bu(k) + '</i>' + (it.glut ? '<i class="bag-glut">过剩 ' + it.days + ' 天</i>' : '') + '</b><em>原价 ' + it.P0 + (compact ? '' : ' · 收购站 ' + it.station + (it.imp ? ' · 进口 ' + it.imp : '')) + '</em></span>'
+        return '<div class="ec-row">' + K.ic(k) + '<span class="ec-n"><b>' + esc(it.name) + '<i class="ec-bu">/' + bu(k) + '</i>' + (it.glut ? '<i class="bag-glut">过剩 ' + it.days + ' 天</i>' : '') + '</b><em>原价 ' + it.P0 + (compact ? '' : ' · 出口 ' + (UI.expPrice ? UI.expPrice(k) : it.station) + (it.imp ? ' · 进口 ' + it.imp : '')) + '</em></span>'
           + '<span class="ec-bar"><i style="width:' + pct + '%"></i><b style="left:' + mid + '%"></b></span>'
           + '<span class="ec-p"><b>' + it.P + '</b>' + chg(it.chg) + '</span></div>';
       }).join('') + '</div></div>';
@@ -126,7 +126,7 @@
     var outerIn = (f.npc || 0) + (f.exp || 0), mx = Math.max(1, outerIn, f.sink || 0, f.inner || 0, f.tax || 0);
     var bar = function (name, v, cls, tip) { return '<div class="bd-flow"><span>' + name + '<em>' + tip + '</em></span><i class="' + cls + '"><i style="width:' + Math.max(2, Math.round(v / mx * 100)) + '%"></i></i><b>' + gold(Math.round(v)) + '</b></div>'; };
     html += '<div class="bd-card"><h4>今天钱怎么流 <span>外循环：镇外 ↔ 小镇 · 内循环：玩家之间</span></h4>'
-      + bar('NPC 消费', f.npc || 0, 'in', '外 → 铺子') + bar('外销', f.exp || 0, 'in', '外 → 卖货的人')
+      + bar('NPC 消费', f.npc || 0, 'in', '外 → 铺子') + bar('出口', f.exp || 0, 'in', '外 → 卖货的人')
       + bar('花到镇外', f.sink || 0, 'out', '种子·工钱·开支·进口')
       + bar('玩家之间', f.inner || 0, 'mid', '进店·集市·地产') + bar('税', f.tax || 0, 'gov', '进镇政府金库')
       + '<p class="bd-net">外循环净流入 <b class="' + (outerIn - (f.sink || 0) >= 0 ? 'in' : 'out') + '">' + (outerIn - (f.sink || 0) >= 0 ? '+' : '−') + gold(Math.abs(Math.round(outerIn - (f.sink || 0)))) + '</b>，小镇今天' + (outerIn >= (f.sink || 0) ? '变富' : '在出血') + '</p></div>';
@@ -145,7 +145,7 @@
         var it = I[k], series = H.map(function (h) { return (h.P || {})[k]; }).concat([it.P]);
         return '<details class="sm-item"><summary>' + K.ic(k) + '<span><b>' + esc(it.name) + '<i class="ec-bu">/' + bu(k) + '</i>' + (it.glut ? '<i class="bag-glut">过剩</i>' : '') + '</b><em>原价 ' + it.P0 + (it.days != null ? ' · 存货够 ' + (it.days >= 10 ? Math.round(it.days) : it.days) + ' 天' : '') + '</em></span>'
           + spark(series, 46, 20) + '<span class="sm-px"><b>' + it.P + '</b>' + chg(it.chg) + '</span><i class="sm-arr"></i></summary>'
-          + '<div class="bd-detail"><div><em>收购站（外销）</em><b>' + (it.station || '—') + '</b></div><div><em>进口</em><b>' + (it.imp || '—') + '</b></div><div><em>外销保底</em><b>' + (it.expFloor || '—') + '</b></div><div><em>零卖一' + (it.unit || '份') + '</em><b>' + Math.max(1, Math.round(it.P / (it.serv || 1) * 1.5)) + '</b></div></div></details>';
+          + '<div class="bd-detail"><div><em>出口</em><b>' + (it.station ? (UI.expPrice ? UI.expPrice(k) : it.station) : '—') + '</b></div><div><em>进口</em><b>' + (it.imp || '—') + '</b></div><div><em>零卖一' + (it.unit || '份') + '</em><b>' + Math.max(1, Math.round(it.P / (it.serv || 1) * 1.5)) + '</b></div></div></details>';
       }).join('') + '</div>';
     });
     return html;
@@ -459,14 +459,14 @@
     bind('wpOff', function () { call('/api/biz/wplan', { x: at.x, y: at.y, plan: null }).then(back); });
   }
 
-  /* ================= 仓库余货外销 ================= */
+  /* ================= 仓库余货出口 ================= */
   function openSellPlan() {
     var sp = (((D().biz || {}).me || {}).sellPlan) || { on: false, keepDays: 2, minPct: 50 };
-    var html = '<h3>' + K.ic('sell') + ' 余货外销</h3><p class="sub">农工每小时看一遍仓库：每样东西留够全镇 N 天的量（给自己铺子、集市、合同用），多出来的在外销价不低于行情 X% 时卖掉，跌到这个价就停，不会贱卖</p>'
+    var html = '<h3>' + K.ic('sell') + ' 余货出口</h3><p class="sub">农工每小时看一遍仓库：每样东西留够全镇 N 天的量（给自己铺子、集市、合同用），多出来的在出口价不低于行情 X% 时卖掉，跌到这个价就停，不会贱卖</p>'
       + '<label class="t2-sw"><span><b>开启</b><em>要雇了农工才会执行</em></span><input type="checkbox" id="spOn"' + (sp.on ? ' checked' : '') + '><i></i></label>'
       + '<label class="fl">每样留够全镇几天的量</label><div class="gr-amts" id="spDays">' + [1, 2, 3, 5, 7].map(function (v) { return '<button data-d="' + v + '" class="' + ((sp.keepDays == null ? 2 : sp.keepDays) === v ? 'on' : '') + '">' + v + ' 天</button>'; }).join('') + '</div>'
-      + '<label class="fl">外销价不低于行情的</label><div class="gr-amts" id="spPct">' + [30, 40, 50, 60, 70].map(function (v) { return '<button data-p="' + v + '" class="' + ((sp.minPct || 50) === v ? 'on' : '') + '">' + v + '%</button>'; }).join('') + '</div>'
-      + '<p class="sub">比例越高卖得越少、价越好；过剩的东西外销价低，可能一样也卖不出去</p>'
+      + '<label class="fl">出口价不低于行情的</label><div class="gr-amts" id="spPct">' + [30, 40, 50, 60, 70].map(function (v) { return '<button data-p="' + v + '" class="' + ((sp.minPct || 50) === v ? 'on' : '') + '">' + v + '%</button>'; }).join('') + '</div>'
+      + '<p class="sub">比例越高卖得越少、价越好；过剩的东西出口价低，可能一样也卖不出去</p>'
       + '<button class="pri" id="spGo">保存</button><button class="ghost" data-close>取消</button>';
     UI.open(html);
     var days = sp.keepDays == null ? 2 : sp.keepDays, pct = sp.minPct || 50;
@@ -542,7 +542,7 @@
 
   /* ================= 今日账本：钱从哪来、到哪去 ================= */
   var BOOK = {
-    in: { shop: ['collect', '铺子收账'], station: ['sell', '外销'], market: ['market', '集市卖货'], contract: ['scroll', '合同交货'], deposit: ['coin', '押金退回'], grant: ['hall', '镇政府拨款'], land: ['buy', '卖地'], transfer: ['transfer', '街坊转来'] },
+    in: { shop: ['collect', '铺子收账'], station: ['sell', '出口'], market: ['market', '集市卖货'], contract: ['scroll', '合同交货'], deposit: ['coin', '押金退回'], grant: ['hall', '镇政府拨款'], land: ['buy', '卖地'], transfer: ['transfer', '街坊转来'] },
     out: { seed: ['plant', '种子'], wage: ['user', '伙计工钱'], upkeep: ['grocery', '铺子开支'], build: ['build', '盖房改造'], land: ['buy', '买地'], market: ['market', '集市进货'], shopbuy: ['grocery', '进店买货'], contract: ['scroll', '合同押金'], deposit: ['coin', '合同押金'], import: ['boat', '进口'], fert: ['fert', '化肥'], feed: ['fish', '鱼苗'], food: ['eat', '下馆子'], transfer: ['transfer', '转给街坊'], other: ['coin', '其他'] }
   };
   function bookHTML(which) {
@@ -596,7 +596,7 @@
       + '<button data-ec="dock">' + K.ic('boat') + '<b>码头</b><span>' + ((G().me || {}).trip ? '船在江上' : '打鱼 · 夜市') + '</span></button>'
       + '<button data-ec="defend">' + K.ic('lock') + '<b>自动守地</b><span>' + (A.on ? '开着 · 最多 ' + gold(A.max || 0) : '关着') + '</span></button>'
       + '<button data-ec="bplan">' + K.ic('scroll') + '<b>经营计划</b><span>' + (function () { var n = (D().plots || []).filter(function (p) { return p.owner === me() && p.anchor !== false && p.bplan; }).length; return n ? n + ' 家照计划进货' : '铺子货单、进货、定价'; })() + '</span></button>'
-      + '<button data-ec="sellplan">' + K.ic('sell') + '<b>余货外销</b><span>' + ((((D().biz || {}).me || {}).sellPlan || {}).on ? '开着' : '关着') + '</span></button></div>';
+      + '<button data-ec="sellplan">' + K.ic('sell') + '<b>余货出口</b><span>' + ((((D().biz || {}).me || {}).sellPlan || {}).on ? '开着' : '关着') + '</span></button></div>';
   }
   function bindMine(root) {
     root.querySelectorAll('[data-ec]').forEach(function (b) {

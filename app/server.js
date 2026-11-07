@@ -2060,30 +2060,30 @@ function api(req, res, url) {
     });
   }
 
-  /* 卖给收购站（外销）：照收，行情价六成起，最近外销得越多收价越低 */
+  /* 卖给出口：照收，行情价六成起，最近出口得越多收价越低 */
   m = p.match(/^\/api\/town\/bag\/sell$/);
   if (m && method === 'POST') {
     return withBody(req, res, (body) => {
       const crop = String(body.crop || '');
-      if (!Econ.ITEMS[crop]) return json(res, 400, { error: '收购站不收这个' });
+      if (!Econ.ITEMS[crop]) return json(res, 400, { error: '这个不能出口' });
       const have = (me.bag || {})[crop] || 0;
       let qty = Math.max(1, Math.floor(Number(body.qty) || 1));
       if (qty > have) qty = have;
       if (!qty) return json(res, 400, { error: '背包里没有' });
       const r = Econ.stationSell(crop, qty, undefined, me.id);
-      if (!r.n) return json(res, 400, { error: r.why || '收购站不收' });
+      if (!r.n) return json(res, 400, { error: r.why || '不能出口' });
       me.bag[crop] -= r.n;
       if (!me.bag[crop]) delete me.bag[crop];
       // 卖出去要交税：农产品 3%，加工品 6%（收购站代扣）
       const rate = G2.FARM_ITEMS[crop] ? G2.TAX.farm : G2.GOODS[crop] ? G2.TAX.goods : G2.TAX.market;
-      const tx = G2.tax('market', r.gold * rate, me.name + ' 卖给收购站的税');
+      const tx = G2.tax('market', r.gold * rate, me.name + ' 的出口税');
       const net = r.gold - tx;
       const u = G2.unitOf(crop);
-      addGold(me, net, me.name + ' 把 ' + r.n + ' ' + u + G2.itemName(crop) + '外销了 +' + net);
-      if (G2.book) G2.book(me, 'in', 'station', net, '外销' + G2.itemName(crop) + ' ' + r.n + ' ' + u);
+      addGold(me, net, me.name + ' 把 ' + r.n + ' ' + u + G2.itemName(crop) + '出口了 +' + net);
+      if (G2.book) G2.book(me, 'in', 'station', net, '出口' + G2.itemName(crop) + ' ' + r.n + ' ' + u);
       save();
       return json(res, 200, {
-        ok: true, msg: '收购站收了 ' + r.n + ' ' + u + '，均价 ' + r.unit + ' 一' + u + (r.n > 1 && r.first !== r.last ? '（头一' + u + ' ' + r.first + '，最后一' + u + ' ' + r.last + '）' : '') + '，到手 ' + net + '（税 ' + tx + '）', gain: net,
+        ok: true, msg: '出口了 ' + r.n + ' ' + u + '，均价 ' + r.unit + ' 一' + u + (r.n > 1 && r.first !== r.last ? '（头一' + u + ' ' + r.first + '，最后一' + u + ' ' + r.last + '）' : '') + '，到手 ' + net + '（税 ' + tx + '）', gain: net,
         town: worldPayload(me), state: statePayload(me)
       });
     });

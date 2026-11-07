@@ -385,7 +385,7 @@
       + '<label class="t2-sw"><span><b>口粮留几份</b><em>补货时每种菜留下</em></span><input class="fi bz-keep" id="spK" type="number" min="0" max="99" value="' + (pr.keep != null ? pr.keep : 5) + '" inputmode="numeric"></label>'
       + '<label class="t2-sw"><span><b>身上至少留</b><em>补种不花到这以下</em></span><input class="fi bz-keep" id="spM" type="number" min="0" value="' + (pr.reserve || '') + '" placeholder="' + 2 * (M.wages || 0) + '" inputmode="numeric"></label></div>';
     var last = M.last ? '<p class="sub">上次 ' + hm(M.last.at) + '：收 ' + M.last.harvest + ' 块 · 种/喂 ' + M.last.plant + ' · 上架 ' + M.last.stock + ' · 收账 ' + gold(M.last.coins)
-      + (M.last.fert ? ' · 施肥 ' + M.last.fert + ' 块' : '') + (M.last.fertBuy ? ' · 买化肥 ' + M.last.fertBuy + ' 袋' : '') + (M.last.buy ? ' · 集市进货 ' + M.last.buy : '') + (M.last.imp ? ' · 进口 ' + M.last.imp : '') + (M.last.sold ? ' · 外销 ' + M.last.sold : '') + (M.last.made ? ' · 作坊出货 ' + M.last.made : '') + (M.last.price ? ' · 调价 ' + M.last.price + ' 次' : '')
+      + (M.last.fert ? ' · 施肥 ' + M.last.fert + ' 块' : '') + (M.last.fertBuy ? ' · 买化肥 ' + M.last.fertBuy + ' 袋' : '') + (M.last.buy ? ' · 集市进货 ' + M.last.buy : '') + (M.last.imp ? ' · 进口 ' + M.last.imp : '') + (M.last.sold ? ' · 出口 ' + M.last.sold : '') + (M.last.made ? ' · 作坊出货 ' + M.last.made : '') + (M.last.price ? ' · 调价 ' + M.last.price + ' 次' : '')
       + (M.last.skipGlut ? ' · ' + M.last.skipGlut + ' 块原来种的已经过剩，改种行情好的' : '') + (M.last.skipCash ? ' · <b class="out">' + M.last.skipCash + ' 块钱不够留底，先空着</b>' : '') + '</p>' : '';
     return head + rows + hire + K.fold('st-pref', 'rename', '干活的规矩', '', prefs, false) + last;
   }

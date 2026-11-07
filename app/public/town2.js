@@ -194,7 +194,7 @@
     var C = cfg(), R = C.recipes || {}, G = C.goods || {}, bag = UI.data().bag || {}, x = p.ax != null ? p.ax : p.x, y = p.ay != null ? p.ay : p.y;
     var work = p.work || [], ready = work.filter(function (j) { return j.readyAt <= Date.now(); });
     var BU = function (k) { return window.TownEcon ? TownEcon.bu(k) : '个'; };
-    var html = '<h3>作坊</h3><p class="sub">' + (p.n || 1) + ' 个位子，一个位子一次做一批，一次下单自动分到空位子 · 做好的可以上架、签合同，卖给收购站交 6% 税</p>';
+    var html = '<h3>作坊</h3><p class="sub">' + (p.n || 1) + ' 个位子，一个位子一次做一批，一次下单自动分到空位子 · 做好的可以上架、签合同，出口交 6% 税</p>';
     if (work.length) html += '<div class="t2-list">' + work.map(function (j) {
       return '<div class="t2-row tight">' + ic(j.recipe) + '<span><b>' + esc(G[j.recipe].name) + ' ' + (j.out || j.qty) + ' ' + BU(j.recipe) + '</b><em>' + j.qty + ' 批</em></span><b>' + (j.readyAt <= Date.now() ? '好了' : left(j.readyAt)) + '</b></div>';
     }).join('') + '</div>';
@@ -328,15 +328,15 @@
       ['grocery', '铺子', '客人一份一份地买，货架有货才卖得出去，空货架不赚钱；店里能看到最近的成交。每天有开支，生鲜每天损耗 3%。'],
       ['market', '客流', '地段越好客人越多；附近铺子扎堆人气更旺；同一种店互相抢客。定价越高客人越少。'],
       ['coin', '税和收益', '种地养殖卖出去交 3%，铺子收账交 6%，集市和合同 5%，卖地 5%；自己吃不收。税低的毛利薄，开铺子本钱大、加价空间也大，大家分开干最赚。'],
-      ['sell', '收购站（外销）', '外地市场照收不限量，从行情六成起收；外销得越多收价越低，几天不卖价会慢慢回来。想卖好价：上自己铺子、挂集市、签供货合同。'],
-      ['scroll', '今日账本', '仓库里看今天、昨天的钱从哪来、到哪去：收账、外销、集市、种子、工钱、开支一项一项列着。'],
+      ['sell', '出口', '外地市场照收不限量，从行情六成起收；出口得越多收价越低，几天不卖价会慢慢回来。想卖好价：上自己铺子、挂集市、签供货合同。'],
+      ['scroll', '今日账本', '仓库里看今天、昨天的钱从哪来、到哪去：收账、出口、集市、种子、工钱、开支一项一项列着。'],
       ['build', '盖房', '先选建筑（民房、院落、铺面、商楼、作坊、货栈、鸡舍、猪圈、鱼塘），再选用途，自己起招牌、挑外观。'],
       ['coop', '养殖', '鸡舍 4 小时一茬、猪圈一天一茬、鱼塘半天一茬，喂玉米出蛋、肉、鱼；鸡猪攒粪肥当化肥。不怕偷，离线也长。'],
       ['boat', '码头', '白天租船下江打鱼，30 一趟，一小时回来；晚上有夜市。'],
       ['home', '住宅', '住宅不产金币，是伙计住的地方（每格 1 个），不能被强制收购。'],
       ['user', '伙计', '农工收菜、照计划补种、喂牲口；店伙计补货收账。人不在线也干，按天发工钱。'],
       ['plan', '种植计划', '仓库里一次选很多块地（能按空着、在长、熟了、没施肥筛），定好收完种什么、要不要施肥（不施、有就施、没有就买来施）；也能一键给选中的地施肥、立稻草人。'],
-      ['scroll', '经营计划', '给铺子定货单：每样保持多少，不够先从仓库补，再去集市找不贵的、再看进口划不划算，可以跟着销量自动调价；作坊能定生产计划，仓库能开「余货外销」。都由伙计执行。'],
+      ['scroll', '经营计划', '给铺子定货单：每样保持多少，不够先从仓库补，再去集市找不贵的、再看进口划不划算，可以跟着销量自动调价；作坊能定生产计划，仓库能开「余货出口」。都由伙计执行。'],
       ['coin', '物价和地价', '全镇的钱越多，物价指数越高（每天最多涨 0.3%）：种子、房子、工钱、开支、商品基准价跟着涨。人口越多地价越高，盖住宅能让小镇住更多人。'],
       ['barn', '单位', '一格地收一茬就是一批：一车西瓜、一筐萝卜；作坊一个位子一次做一批，一车西瓜榨一桶西瓜汁（60 杯）。铺子里零卖时再拆成一块、一杯。仓库里的生鲜每天坏 1%，加工品、玉米、烟叶不坏。'],
       ['eat', '吃饭', '一家人加伙计每天要吃够 80 饱食点，自动从仓库先吃最划算的；也能进别人的饭馆吃一顿。'],
@@ -347,7 +347,7 @@
       ['flag', '收购', '出估值 1.5 倍以上能强制收购住宅以外的地：出价冻结 6 小时、交 5% 服务费。地主冻结两成就能守住（7 天内再被收要冻三成五、五成），守住还拿 3% 补偿；可以开自动守地。'],
       ['hall', '商会', '有 3 家铺子能建。会员铺子客流 +5%；会长把四合院或商楼设成会馆，变 +10%，会员之间的合同免税。'],
       ['collect', '钱庄', '存钱有日息，利息从金库出。罚款身上不够会扣存款。'],
-      ['lock', '执法', '烟叶合法种、按专卖价卖收购站；卷成私烟夜里去码头卖能翻几倍，但会被举报：没收、罚款、拘留 4 小时、作坊查封。拘留期间伙计照常干活。']
+      ['lock', '执法', '烟叶合法种、按专卖价出口；卷成私烟夜里去码头卖能翻几倍，但会被举报：没收、罚款、拘留 4 小时、作坊查封。拘留期间伙计照常干活。']
     ];
     return fold('g-new', 'scroll', '2.0 新玩法', rows.length + ' 条', '<div class="t2-list">' + rows.map(function (r) {
       return '<div class="t2-row">' + ic(r[0]) + '<span><b class="t2-rt">' + r[1] + '</b>' + r[2] + '</span></div>';
@@ -376,7 +376,7 @@
     var inSum = 0, outSum = 0;
     L.forEach(function (l) { if (l.amount >= 0) inSum += l.amount; else outSum -= l.amount; });
     var html = hero('hall', '镇政府金库', '只花库里有的钱，不印钱', '<b class="t2-num">' + gold(G.treasury || 0) + '</b>')
-      + fold('v-tax', 'coin', '税率', '自己吃、自己用不收', '<div class="t2-chips"><i>铺子收账 ' + pct(T.shop) + '</i><i>农产品卖出 ' + pct(T.farm != null ? T.farm : 0.03) + '</i><i>集市、合同 ' + pct(T.market) + '</i><i>卖地 ' + pct(T.estate) + '</i><i>加工品卖收购站 ' + pct(T.goods) + '</i></div>', true)
+      + fold('v-tax', 'coin', '税率', '自己吃、自己用不收', '<div class="t2-chips"><i>铺子收账 ' + pct(T.shop) + '</i><i>农产品卖出 ' + pct(T.farm != null ? T.farm : 0.03) + '</i><i>集市、合同 ' + pct(T.market) + '</i><i>卖地 ' + pct(T.estate) + '</i><i>加工品出口 ' + pct(T.goods) + '</i></div>', true)
       + fold('v-ledger', 'scroll', '收支', L.length ? '近 ' + L.length + ' 笔 · 收 ' + gold(inSum) + ' · 支 ' + gold(outSum) : '', L.length ? '<div class="gv-led">' + L.map(function (l, i) {
         return '<div class="gv-li' + (i >= 12 ? ' more' : '') + '"><span><b>' + esc(l.text) + '</b><em>' + hm(l.at) + '</em></span><i class="' + (l.amount >= 0 ? 'in' : 'out') + '">' + (l.amount >= 0 ? '+' : '') + gold(l.amount) + '</i></div>';
       }).join('') + '</div>' + (L.length > 12 ? '<button class="t2-link" id="gvMore">再看 ' + (L.length - 12) + ' 笔</button>' : '') : empty('还没有收支'), true);
@@ -617,7 +617,7 @@
     farm: '不会自动补种，种什么由你定。<br>自己种：马上下种，花自己的钱。<br>交给农工：农工去种一次，每个农工最多管 8 块。<br>9 格以上的大田多收 25%。',
     shops: '货架有货才有客人。地段好、同行少、定价低，客人就多。货架空着也要付开支。<br>补货在每家铺子里设：雇了店伙计，默认把仓库里能卖的都摆上。',
     bag: '每天自动从粮仓吃饭，先吃最便宜的。生鲜每天损耗 1%。',
-    item: '上自家铺子：按行情加价零卖，最赚，要等客人。<br>挂集市：卖给街坊，自己定价。<br>外销：马上到手，但一次卖得越多越便宜，几天后价格回来。',
+    item: '上自家铺子：按行情加价零卖，最赚，要等客人。<br>挂集市：卖给街坊，自己定价。<br>出口：马上到手，但一次卖得越多越便宜，几天后价格回来。',
     staff: '农工：收菜、补种、施肥。店伙计：补货、收账、作坊续做。工钱每天从身上扣。',
     book: '只记金币进出。删明细不影响合计。',
     money: '存款日息 0.1%，由镇政府金库支付。'
@@ -695,7 +695,7 @@
       html += '<h5 class="t2-h5">工具</h5><div class="t2-tools">'
         + tool('data-ec="board"', 'chart', '行情牌') + tool('data-go="farm"', 'plant', '种地')
         + tool('data-ec="dock"', 'boat', '码头', !!M.trip) + tool('data-ec="defend"', 'lock', '自动守地', !!(M.autoDefend || {}).on)
-        + tool('data-ec="sellplan"', 'sell', '余货外销', !!((BM.sellPlan || {}).on)) + tool('data-h="fertbuy"', 'fert', '买化肥') + tool('data-h="market"', 'market', '集市')
+        + tool('data-ec="sellplan"', 'sell', '余货出口', !!((BM.sellPlan || {}).on)) + tool('data-h="fertbuy"', 'fert', '买化肥') + tool('data-h="market"', 'market', '集市')
         + '</div>';
     } else if (page === 'farm') {
       var ft = MP.farm || (ready.length ? 'ready' : idle.length ? 'idle' : 'grow');
@@ -732,14 +732,14 @@
       var cmode = MP.cmode || 'me', chosen = (MP.cplots || []).map(function (k) { var a = k.split(','); return UI.plotAt(+a[0], +a[1]); }).filter(Boolean);
       var cc = cells(chosen), I0 = ((d.econ || {}).items) || {}, CR = ((d.cfg || {}).crops) || {};
       var handsN = staff.filter(function (x) { return x.role === 'farm'; }).length;
-      html += navHead('种什么', 'farm', '每格大约赚多少：卖价减种子钱。<br>过剩的按外销价算，不过剩的按行情价算。')
+      html += navHead('种什么', 'farm', '每格大约赚多少：卖价减种子钱。<br>过剩的按出口价算，不过剩的按行情价算。')
         + '<p class="t2-note">' + (cmode === 'me' ? '自己种 ' + chosen.length + ' 块 · ' + cc + ' 格，马上下种' : '交给农工 ' + chosen.length + ' 块（' + handsN + ' 个农工，最多管 ' + handsN * 8 + ' 块）') + '</p>'
         + '<div class="t2-rows">' + Object.keys(CR).filter(function (k) { return !CR[k].hidden; }).map(function (k) {
-          // 过剩的东西按外销价算（卖不到行情价）；不过剩的按行情价
+          // 过剩的东西按出口价算（卖不到行情价）；不过剩的按行情价
           var it = I0[k] || {}, seed = it.seed || CR[k].seed || 0, P = it.P || CR[k].sell || 0;
-          var sellAt = it.glut ? Math.max(it.station || 0, seed * (it.guardMul || 1.2)) : P, prof = Math.round(sellAt - seed);
+          var sellAt = it.glut ? (UI.expPrice ? UI.expPrice(k) : Math.max(it.station || 0, seed * (it.guardMul || 1.2))) : P, prof = Math.round(sellAt - seed);
           var tag = it.glut ? '<i class="t2-tag w">过剩</i>' : (it.days != null && it.days < 2) ? '<i class="t2-tag g">缺</i>' : '';
-          return '<button class="t2-line" data-crop="' + k + '">' + ic(k) + '<span class="t2-row-m"><b>' + esc(CR[k].name) + tag + '</b><em>' + UI.span(CR[k].grow) + ' · 种子 ' + gold(Math.round(seed)) + '/格' + (cmode === 'me' ? ' · 共 ' + gold(Math.round(seed * cc)) : '') + '</em></span><span class="t2-row-q ' + (prof > 0 ? 'in' : 'out') + '">' + (prof >= 0 ? '+' : '') + gold(prof) + '<small>/格' + (it.glut ? ' 外销价' : '') + '</small></span></button>';
+          return '<button class="t2-line" data-crop="' + k + '">' + ic(k) + '<span class="t2-row-m"><b>' + esc(CR[k].name) + tag + '</b><em>' + UI.span(CR[k].grow) + ' · 种子 ' + gold(Math.round(seed)) + '/格' + (cmode === 'me' ? ' · 共 ' + gold(Math.round(seed * cc)) : '') + '</em></span><span class="t2-row-q ' + (prof > 0 ? 'in' : 'out') + '">' + (prof >= 0 ? '+' : '') + gold(prof) + '<small>/格' + (it.glut ? ' 出口价' : '') + '</small></span></button>';
         }).join('') + '</div>';
     } else if (page === 'shops') {
       html += navHead('铺子', '', MHELP.shops)
@@ -773,11 +773,11 @@
       var it = UI.item(MP.item), st = it.st || {};
       html += navHead(esc(it.name), 'bag', MHELP.item)
         + '<div class="t2-big">' + ic(it.k, 'lg') + '<b>' + it.n + ' ' + it.unit + '</b>' + (st.glut ? '<em class="w">全镇存货够卖 ' + (st.days >= 10 ? Math.round(st.days) : st.days) + ' 天，过剩</em>' : st.days != null ? '<em>全镇存货够卖 ' + (st.days >= 10 ? Math.round(st.days) : st.days) + ' 天</em>' : '') + '</div>'
-        + '<div class="bk-sum"><div><em>行情 / ' + it.unit + '</em><b>' + (st.P ? gold(st.P) : '—') + '</b></div><div><em>外销 / ' + it.unit + '</em><b>' + (it.canSell ? gold(st.station) : '—') + '</b></div><div><em>自家铺子</em><b>' + (it.outlet ? '约 ' + gold(it.outlet.net) : '—') + '</b></div></div>'
+        + '<div class="bk-sum"><div><em>行情 / ' + it.unit + '</em><b>' + (st.P ? gold(st.P) : '—') + '</b></div><div><em>出口 / ' + it.unit + '</em><b>' + (it.canSell ? gold(UI.expPrice ? UI.expPrice(it.k) : st.station) : '—') + '</b></div><div><em>自家铺子</em><b>' + (it.outlet ? '约 ' + gold(it.outlet.net) : '—') + '</b></div></div>'
         + '<div class="t2-acts">'
         + (it.outlet ? '<button class="pri" data-ia="shop">' + ic('grocery') + '上自家铺子</button>' : '')
         + (it.canList ? '<button data-ia="list">' + ic('market') + '挂集市</button>' : '')
-        + (it.canSell ? '<button data-ia="sell">' + ic('sell') + '外销</button>' : '')
+        + (it.canSell ? '<button data-ia="sell">' + ic('sell') + '出口</button>' : '')
         + (it.canEat ? '<button data-ia="eat"' + (it.full ? ' disabled' : '') + '>' + ic('eat') + (it.full ? '吃饱了' : '吃一份') + '</button>' : '')
         + '</div>'
         + (it.outlet ? '<p class="t2-note">卖得最好的是「' + esc(it.outlet.name) + '」</p>' : '');

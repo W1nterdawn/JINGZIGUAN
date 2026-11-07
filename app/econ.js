@@ -60,11 +60,11 @@ const ECON = {
   cpiUp: 0.005, cpiDown: 0.003, m0Min: 150,      // 物价指数：每天最多 +0.5% / −0.3%；人均基准最低 150（允许适度通胀）                 // 人口上限：1000 + 每个住处单位 50 人（瓦房每格 1、四合院每格 1.5）
   T0: 40,                                        // 起步游客/天
   priceMin: 0.3, priceMax: 2.2, dayMove: 0.12,   // 行情价（批发价）范围、每天最多涨跌
-  // 收购站 = 外销：按行情价六成起收，不设上限；最近外销得越多价越低（外地市场也会饱和），量每天减半，几天不卖价就回来
-  glutDays: 10, guardN: 24, guardMul: 1.2, dumpK: 0.5, basePop: 600, perPlayer: 120, perStaff: 5, spendMul: 1.6,
+  // 收购站 = 出口：按行情价六成起收，不设上限；最近出口得越多价越低（外地市场也会饱和），量每天减半，几天不卖价就回来
+  glutDays: 10, guardN: 24, guardMul: 1.2, guardMul2: 1.1, dumpK: 0.5, basePop: 600, perPlayer: 120, perStaff: 5, spendMul: 1.6,
   shopPop: 30, shopK: 0.012, shopOver: 0.3, elast: 0.4, elastLo: 0.8, elastHi: 1.3, subst: 0.5, backlogDays: 1.5, backlogRate: 4, popCatch: 0.05, tourShop: 1.5, tourCell: 0.3, tourMove: 0.1,                                   // 全镇存货够卖 5 天以上算过剩：伙计不再补种，种菜面板标红
-  station: 0.65, expDepth: 4000, expPerRes: 1.5, expHalf: DAY, expFloor: 0.08,
-  tobaccoDepth: 3000,                             // 烟叶专卖外销深度（按金币算）
+  station: 0.8, expDepth: 4000, expPerRes: 1.5, expHalf: DAY, expFloor: 0.08,
+  tobaccoDepth: 3000,                             // 烟叶专卖出口深度（按金币算）
   importRate: 1.2, importDelay: 3 * HOUR, importDay: 0.5, // 进口：行情价 1.2 倍（比本地贵，只赚个薄利），3 小时到货；每天最多进货架容量的一半
   priceExp: 3, refMarkup: 1.5,                  // 平价的加价，算客人偏好用                                   // 店价贵一点客人就少很多
   agglo: 0.12, radius: 6, chamber: 0.05, hall: 0.1,
@@ -331,7 +331,7 @@ module.exports = function (D) {
   }
   // 便宜了多买、贵了少买（按花的钱算）
   function elastic(k) { return Math.max(ECON.elastLo, Math.min(ECON.elastHi, Math.pow(P0(k) / Math.max(0.01, price(k)), ECON.elast))); }
-  // 钱的两条线（今天）：外循环 npc（NPC 花进铺子）、exp（外销）流进，sink（种子工钱开支盖房进口化肥…）流出；
+  // 钱的两条线（今天）：外循环 npc（NPC 花进铺子）、exp（出口）流进，sink（种子工钱开支盖房进口化肥…）流出；
   // 内循环 inner（玩家之间：进店买货、集市、合同、地产、转账）；tax（税进金库）
   function flowAdd(kind, n) {
     n = Number(n) || 0; if (n <= 0) return;
@@ -624,14 +624,14 @@ module.exports = function (D) {
   }
   function glut(k) { return stockDays(k) > ECON.glutDays; }
 
-  /* ---------------- 收购站（外销）和进口（天花板） ---------------- */
-  // 外销深度：外地市场吃下多少批这样东西，收价就跌一半（按金币折算，人口越多越深）
+  /* ---------------- 出口和进口（天花板） ---------------- */
+  // 出口深度：外地市场吃下多少批这样东西，收价就跌一半（按金币折算，人口越多越深）
   function expDepth(k) {
     const it = ITEMS[k], e = state();
     const gold = (it.monopoly ? ECON.tobaccoDepth : ECON.expDepth + e.N * ECON.expPerRes) * cpi();
     return Math.max(2, gold / P0(k));   // 金币和价格一起随物价指数涨，比值不变
   }
-  // 最近外销了多少（每 expHalf 减半）
+  // 最近出口了多少（每 expHalf 减半）
   function expVol(k, now) {
     const e = state(), x = (e.exp = e.exp || {})[k];
     if (!x) return 0;
@@ -641,7 +641,7 @@ module.exports = function (D) {
     const it = ITEMS[k];
     return (it.monopoly ? P0(k) : Math.min(price(k), P0(k))) * ECON.station;
   }
-  // 第 v 批的收价（全镇一起算：谁卖都往同一个外销量上加）
+  // 第 v 批的收价（全镇一起算：谁卖都往同一个出口量上加）
   function expUnit(k, v) {
     const it = ITEMS[k];
     return Math.max(P0(k) * ECON.expFloor, expBase(k) / (1 + v / expDepth(k)));
@@ -664,7 +664,7 @@ module.exports = function (D) {
     return uid ? ((e.guard.u[uid] || {})[k] || 0) : ECON.guardN;
   }
   function guardMap(uid) { const e = state(), dk = dayKey(now0()); return e.guard && e.guard.d === dk ? (e.guard.u[uid] || {}) : {}; }
-  function guardFloor(k, used) { const c = seedCost(k); return c ? c * (used < ECON.guardN ? ECON.guardMul : 1) : 0; }
+  function guardFloor(k, used) { const c = seedCost(k); return c ? c * (used < ECON.guardN ? ECON.guardMul : ECON.guardMul2) : 0; }
   // 报价：卖 qty 批一共拿多少（不成交）；uid 用来算这个人今天的保底还剩几批
   function stationQuote(k, qty, now, uid) {
     const it = ITEMS[k];
@@ -676,13 +676,13 @@ module.exports = function (D) {
     for (let i = 0; i < qty; i++) { const mine = uid ? used + i : 0; const u = Math.max(expUnit(k, v + i) / (1 + mine / Dp), guardFloor(k, used + i)); g += u; if (!i) first = u; last = u; }
     return { n: qty, gold: Math.floor(g), first: Math.round(first), last: Math.round(last) };
   }
-  // 卖给收购站（外销）：照收，量越大越便宜。返回 { n, gold, unit(均价) }
+  // 卖给出口：照收，量越大越便宜。返回 { n, gold, unit(均价) }
   function stationSell(k, qty, now, uid) {
     now = now || now0();
     const e = state();
     rollDay(e, now);
     const it = ITEMS[k];
-    if (!it || it.contraband || (it.noRetail && !it.monopoly)) return { n: 0, gold: 0, why: '收购站不收这个' };
+    if (!it || it.contraband || (it.noRetail && !it.monopoly)) return { n: 0, gold: 0, why: '这个不能出口' };
     qty = Math.max(0, Math.floor(qty));
     if (!qty) return { n: 0, gold: 0, why: '数量不对' };
     const q = stationQuote(k, qty, now, uid);
@@ -731,7 +731,7 @@ module.exports = function (D) {
       const P = price(k), prev = e.prev[k] || P;
       items[k] = { name: it.name, P: Math.round(P), P0: Math.round(P0(k)), chg: Math.round((P / prev - 1) * 1000) / 10, serv: it.serv, unit: it.unit,
         glut: !it.noRetail && glut(k), days: it.noRetail ? null : Math.round(stockDays(k) * 10) / 10,
-        station: stationPrice(k), expBase: Math.round(expBase(k)), expDepth: Math.round(expDepth(k) * 10) / 10, expVol: Math.round(expVol(k) * 10) / 10, expFloor: Math.round(P0(k) * ECON.expFloor), seed: Math.round(seedCost(k) * 10) / 10, guardN: ECON.guardN, guardMul: ECON.guardMul, dumpK: ECON.dumpK,
+        station: stationPrice(k), expBase: Math.round(expBase(k)), expDepth: Math.round(expDepth(k) * 10) / 10, expVol: Math.round(expVol(k) * 10) / 10, expFloor: Math.round(P0(k) * ECON.expFloor), seed: Math.round(seedCost(k) * 10) / 10, guardN: ECON.guardN, guardMul: ECON.guardMul, guardMul2: ECON.guardMul2, dumpK: ECON.dumpK,
         imp: it.noRetail ? (k === 'fert' ? 9 : null) : importPrice(k), retail: !it.noRetail, fresh: !!it.fresh, food: it.food };
     });
     const ev = e.event && !e.event.none && e.event.pick >= 0 && e.event.d === dayKey(now0()) ? { text: e.event.text, type: e.event.cands[e.event.pick].type, k: e.event.cands[e.event.pick].k || null, name: EVENTS[e.event.cands[e.event.pick].type].name } : null;
