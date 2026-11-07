@@ -400,10 +400,16 @@ module.exports = function (D) {
     if (p.imports) { p.imports = p.imports.filter((im) => !im.done); if (!p.imports.length) delete p.imports; }
     if (p.sealedUntil > t1) { p.lastSettle = t1; return; }
     p.pending = (p.pending || 0) - B().upkeepOf(p) * days;
-    if (p.pending < 0) {
-      const o = db().users.find((x) => x.id === p.owner);
-      if (o) { const before = o.gold || 0; o.gold = Math.max(Math.min(0, before), Math.floor(before + p.pending)); if (D.book) D.book(o, 'out', 'upkeep', before - o.gold); }
-      p.pending = 0;
+    // 开支先从待收账里扣；待收不够、欠够 1 金币才从身上扣整数，小数零头留在待收里下次接着算
+    // （原来每次结算都向下取整、再把零头清零：没营业收入的作坊、养殖每 30 秒左右就被多扣 1 金币）
+    if (p.pending <= -1) {
+      const due = Math.floor(-p.pending), o = db().users.find((x) => x.id === p.owner);
+      if (o) {
+        const before = o.gold || 0;
+        o.gold = Math.max(Math.min(0, before), before - due);   // 身上没钱就扣到 0 为止（和原来一样，不倒欠）
+        if (D.book && before - o.gold > 0) D.book(o, 'out', 'upkeep', before - o.gold);
+      }
+      p.pending += due;
     }
     p.lastSettle = t1;
   }

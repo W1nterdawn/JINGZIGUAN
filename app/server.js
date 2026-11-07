@@ -931,7 +931,7 @@ function townAsset(u) {
   world.plotsOf(db.world, u.id).forEach(function (p) {
     v += Math.round((p.price || 0) * 0.6);
     if (p.kind === 'shop') {
-      v += Math.round(Biz.buildValue(p) * 0.5) + Math.floor(p.pending || 0);
+      v += Math.round(Biz.buildValue(p) * 0.5) + Math.max(0, Math.floor(p.pending || 0));
     } else if (p.crop && CROPS[p.crop]) {
       v += Math.round(CROPS[p.crop].sell * (p.size || 1) * 0.5);
     }
@@ -1057,7 +1057,7 @@ function worldPayload(me) {
   mine.forEach(function (p) {
     if (p.kind === 'shop') {
       daily += Biz.estDaily(p);
-      pending += Math.floor(p.pending || 0);
+      pending += Math.max(0, Math.floor(p.pending || 0));
     } else if (p.crop) crops++;
   });
 
