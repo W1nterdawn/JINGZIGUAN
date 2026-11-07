@@ -463,7 +463,40 @@ function migrate(d) {
     moved: function (map, ow) { G2.remap(d, map, ow); }
   });
   Biz_migrate(d);
+  refundUpkeep1107(d);
   return d;
+}
+
+// 一次性退款：铺子开支多扣（econ 每次结算向下取整、零头清零，2026-11-06 06:12 UTC 起到修复上线）
+// 退 = 账上实扣 − 按规则应扣。11/6 那天的账在零点换天时会被冲掉，用修复前从线上快照算好的数（已封存的一整天）；
+// 11/6 下午账本功能上线前那 5.7 小时没有记录，按同一天有记录那段的多扣速度估算。11/7 及之后按账本现算。
+function refundUpkeep1107(d) {
+  if (!d.gov || d.gov.refundUpkeep1107 || !Array.isArray(d.users) || !d.world || !Array.isArray(d.world.plots)) return;
+  const DAY = 864e5, now = Date.now(), cpi = (d.econ && d.econ.cpi) || 1;
+  const FIXED_1106 = { m1: [295, 416], m2: [181, 255], m3: [1414, 1996], m4: [1189, 1678], m5: [414, 584], m6: [302, 426], u_mw39brqhb1ebf6: [373, 526] };
+  const dayStart = (dk) => Date.parse(dk + 'T00:00:00+08:00');
+  const upkeepNow = (p) => { const U = Biz.useOf(p), B = Biz.bldOf(p); if (!U || U.res || !B) return 0; return Math.round((U.upkeep || 0) * Math.pow(p.size || 1, 0.85) * (B.up || 1) * cpi); };
+  const per = {}; let total = 0;
+  d.users.forEach((u) => {
+    const mine = d.world.plots.filter((p) => p && p.owner === u.id && p.kind === 'shop');
+    let over = 0;
+    [u.book, u.bookPrev].forEach((bk) => {
+      if (!bk || !bk.d || bk.d < '2026-11-07') return;   // 11/6 用固定数
+      const act = ((bk.out || {}).upkeep) || 0, t0 = dayStart(bk.d), t1 = Math.min(now, t0 + DAY);
+      let exp = 0;
+      mine.forEach((p) => { const from = Math.max(t0, p.builtAt || 0); if (t1 > from) exp += upkeepNow(p) * (t1 - from) / DAY; });
+      over += Math.max(0, Math.round(act - exp));
+    });
+    const f = FIXED_1106[u.id]; if (f) over += f[0] + f[1];
+    if (over > 0) {
+      u.gold = (u.gold || 0) + over;
+      try { G2.book(u, 'in', 'refund', over, '退还多扣的铺子开支'); } catch (e) {}
+      per[u.id] = over; total += over;
+    }
+  });
+  d.gov.refundUpkeep1107 = { at: now, total: total, per: per };
+  if (!Array.isArray(d.townLog)) d.townLog = [];
+  if (total) d.townLog.unshift({ at: now, text: '铺子开支多扣的问题修好了，镇上 ' + Object.keys(per).length + ' 户共退还 ' + total + ' 金币（明细见各自账本「退还多扣开支」）' });
 }
 
 let db;
