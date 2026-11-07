@@ -42,9 +42,9 @@
     if (k === 'farmshop') return '把化肥卖给街坊，自己定价';
     if (k === 'workshop') return '把农产品做成加工品';
     if (k === 'depot') return '批发给外地客商，按行情价收';
-    if (k === 'coop') return '喂玉米，6 小时下一茬蛋，攒粪肥';
-    if (k === 'pigpen') return '喂玉米，一天出一茬猪肉，攒粪肥';
-    if (k === 'pond') return '挖在田里，喂玉米放鱼苗，12 小时出鱼';
+    if (k === 'coop') return '喂玉米，3 小时下一茬蛋，攒粪肥';
+    if (k === 'pigpen') return '喂玉米，8 小时出一茬猪肉，攒粪肥';
+    if (k === 'pond') return '挖在田里，喂玉米放鱼苗，6 小时出鱼';
     if (k === 'inn') return '接游客，离古建筑越近客人越多';
     return '卖 ' + (U.sells || []).slice(0, 4).map(itemName).join('、') + ((U.sells || []).length > 4 ? ' 等' : '');
   }

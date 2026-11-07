@@ -49,9 +49,9 @@ const USES = {
   workshop: { name: '作坊', fit: 0, upkeep: 6, kind: 'shop', tone: '#d9c4a0' },
   depot: { name: '货栈', fit: 0, demand: 500, mult: 1, upkeep: 10, kind: 'shop', tone: '#d6c7a6', sells: FOOD.concat(['chrys'], GOODS_ALL, ['lafish', 'lapork']), shelf: 150, wholesale: true },
   // 养殖：每格每一茬吃多少玉米、出什么、几小时；粪肥当化肥用
-  coop: { name: '鸡舍', fit: 0, upkeep: 3, kind: 'shop', tone: '#e8dcc0', ranch: { feed: 1, out: 'egg', n: 3, hours: 4, manure: 0.5 } },
-  pigpen: { name: '猪圈', fit: 0, upkeep: 4, kind: 'shop', tone: '#d9c4a0', ranch: { feed: 2, out: 'pork', n: 2, hours: 24, manure: 1 } },
-  pond: { name: '鱼塘', fit: 0, upkeep: 3, kind: 'shop', tone: '#8fb8b0', ranch: { feed: 1, fry: 5, out: 'fish', n: 3, hours: 12 } }
+  coop: { name: '鸡舍', fit: 0, upkeep: 3, kind: 'shop', tone: '#e8dcc0', ranch: { feed: 1, out: 'egg', n: 3, hours: 3, manure: 0.5 } },
+  pigpen: { name: '猪圈', fit: 0, upkeep: 4, kind: 'shop', tone: '#d9c4a0', ranch: { feed: 2, out: 'pork', n: 2, hours: 8, manure: 1 } },
+  pond: { name: '鱼塘', fit: 0, upkeep: 3, kind: 'shop', tone: '#8fb8b0', ranch: { feed: 1, fry: 5, out: 'fish', n: 3, hours: 6 } }
 };
 // 旧数据里的房子：按用途配上建筑
 const LEGACY_BLD = { home: 'house', yard: 'yard', grocery: 'store', flower: 'store', cafe: 'store', workshop: 'workshop' };
@@ -511,10 +511,11 @@ module.exports = function (D) {
     if (p.readyAt) return '这一茬还没出栏';
     const n = p.size || 1, corn = r.feed * n, fry = Math.round((r.fry || 0) * n * cpi());
     u.bag = u.bag || {};
-    if ((u.bag.corn || 0) < corn) return '要 ' + corn + ' 个玉米当饲料';
-    if ((u.gold || 0) < fry) return '鱼苗要 ' + fry;
-    u.bag.corn -= corn; if (!u.bag.corn) delete u.bag.corn;
-    u.gold -= fry; G().book(u, 'out', 'feed', fry);
+    // 玉米不够：缺的按进口价现买（行情 ×1.2），养殖不会因为没种玉米卡住
+    const have = Math.min(u.bag.corn || 0, corn), lack = corn - have, buy = lack ? Math.ceil(lack * D.Econ().importPrice('corn')) : 0;
+    if ((u.gold || 0) < fry + buy) return lack ? '玉米差 ' + lack + ' 个，现买要 ' + buy + (fry ? '，鱼苗 ' + fry : '') + '，钱不够' : '鱼苗要 ' + fry;
+    if (have) { u.bag.corn -= have; if (!u.bag.corn) delete u.bag.corn; }
+    if (fry + buy) { u.gold -= fry + buy; G().book(u, 'out', 'feed', fry + buy); }
     p.readyAt = now + r.hours * HOUR;
     p.fedAt = now;
     return true;
@@ -923,12 +924,15 @@ module.exports = function (D) {
 
     // 养殖一键喂 / 一键收：要农工，一次最多 农工 × 8 座；单座点进去喂、收不用伙计
     if (p === '/api/biz/ranchAll' && method === 'POST') return body((b) => {
+      // plots：只处理选中的几座；只选一座不用伙计
+      const pick = Array.isArray(b.plots) ? new Set(b.plots.slice(0, 200).map((xy) => W.anchorAt(db().world, Math.floor(Number(xy.x)), Math.floor(Number(xy.y)))).filter(Boolean)) : null;
       let room = ((me.staff || []).filter((x) => x.role === 'farm').length) * ((STAFF.farm || {}).cap || 8);
+      if (!room && pick && pick.size === 1) room = 1;
       if (!room) return bad('一键喂、一键收要雇农工（每个管 8 座）；也可以一座座点进去');
       const op = b.op === 'feed' ? 'feed' : 'collect', part = db().world.part || [], got = {};
       let n = 0, why = '';
       db().world.plots.forEach((s, i) => {
-        if (room <= 0 || !s || s.owner !== me.id || !isRanch(s) || (part[i] >= 0 && part[i] !== i) || s.sealedUntil > now) return;
+        if (room <= 0 || !s || s.owner !== me.id || !isRanch(s) || (part[i] >= 0 && part[i] !== i) || s.sealedUntil > now || (pick && !pick.has(s))) return;
         if (op === 'collect') {
           if (!s.readyAt || s.readyAt > now) return;
           const r = ranchCollect(me, s); got[r.out] = (got[r.out] || 0) + r.got; n++; room--;
@@ -997,15 +1001,18 @@ module.exports = function (D) {
     // 铺子批量管理：统一定价 / 从仓库补满货架 / 把某样货从几家下架回仓库。要店伙计，一次最多 店伙计 × 3 家；单家点进去管不用伙计
     if (p === '/api/biz/shopsBatch' && method === 'POST') return body((b) => {
       let room = ((me.staff || []).filter((x) => x.role === 'shop').length) * ((STAFF.shop || {}).cap || 3);
+      if (!room && Array.isArray(b.plots) && b.plots.length === 1) room = 1;   // 只选一家不用伙计
       if (!room) return bad('批量管理要雇店伙计（每个管 ' + ((STAFF.shop || {}).cap || 3) + ' 家）；也可以一家家点进去');
       const op = String(b.op || ''), seen = new Set(), lv = PRICES.find((x) => x.k === Math.floor(Number(b.level))), k = String(b.item || '');
       if (op === 'price' && !lv) return bad('没有这个价位');
-      let n = 0, moved = 0, over = 0;
+      let n = 0, moved = 0, over = 0, sum = 0;
       (Array.isArray(b.plots) ? b.plots : []).slice(0, 100).forEach((xy) => {
         const s = W.anchorAt(db().world, Math.floor(Number(xy.x)), Math.floor(Number(xy.y)));
         if (!s || seen.has(s) || s.owner !== me.id || s.kind !== 'shop' || isRes(s) || isRanch(s) || s.shopType === 'workshop') return;
         seen.add(s);
         if (room <= 0) { over++; return; }
+        if (s.sealedUntil > now) return;
+        if (op === 'collect') { const net = collect(me, s); if (net) { sum += net; n++; room--; } return; }
         if (op === 'price') { if (!isComm(s)) return; settle(s, now); s.price2 = lv.k; n++; room--; return; }
         if (op === 'off') {
           const have = Math.floor((s.shelf || {})[k] || 0);
@@ -1022,9 +1029,10 @@ module.exports = function (D) {
           if (put) { moved += put; n++; room--; }
         }
       });
-      if (!n) return bad(op === 'fill' ? '仓库里没有这几家能卖的货，或者货架都满了' : op === 'off' ? '选的铺子货架上没有这样东西' : '没选到能定价的铺子');
+      if (!n) return bad(op === 'collect' ? '还没进账' : op === 'fill' ? '仓库里没有这几家能卖的货，或者货架都满了' : op === 'off' ? '选的铺子货架上没有这样东西' : '没选到能定价的铺子');
       save();
       const tail = over ? '（店伙计管不过来，' + over + ' 家没动）' : '';
+      if (op === 'collect') { D.townNote(me.name + ' 收了 ' + n + ' 家铺子的账 +' + sum); return ok(n + ' 家进账 ' + sum + '（已扣税）' + tail, { gain: sum }); }
       if (op === 'price') return ok(n + ' 家改成' + lv.name + tail);
       if (op === 'off') return ok('从 ' + n + ' 家下架 ' + moved + ' ' + G().unitOf(k) + G().itemName(k) + '，回到仓库' + tail);
       ok('给 ' + n + ' 家上了 ' + moved + ' 份货' + tail);

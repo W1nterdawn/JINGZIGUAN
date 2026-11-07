@@ -61,8 +61,8 @@ const ECON = {
   T0: 40,                                        // 起步游客/天
   priceMin: 0.3, priceMax: 2.2, dayMove: 0.12,   // 行情价（批发价）范围、每天最多涨跌
   // 收购站 = 出口：按行情价六成起收，不设上限；最近出口得越多价越低（外地市场也会饱和），量每天减半，几天不卖价就回来
-  glutDays: 10, guardN: 24, guardMul: 1.2, guardMul2: 1.1, dumpK: 0.5, basePop: 600, perPlayer: 120, perStaff: 5, spendMul: 1.6,
-  shopPop: 30, shopK: 0.012, shopOver: 0.3, elast: 0.4, elastLo: 0.8, elastHi: 1.3, subst: 0.5, backlogDays: 1.5, backlogRate: 4, popCatch: 0.05, tourShop: 1.5, tourCell: 0.3, tourMove: 0.1,                                   // 全镇存货够卖 5 天以上算过剩：伙计不再补种，种菜面板标红
+  glutDays: 10, guardN: 24, guardMul: 1.2, guardMul2: 1.1, guardP0: 0.2, dumpK: 0.5, basePop: 600, perPlayer: 120, perStaff: 5, spendMul: 1.6,
+  shopPop: 30, shopK: 0.012, shopOver: 0.3, elast: 0.4, elastLo: 0.8, elastHi: 1.3, subst: 0.5, backlogDays: 1.5, backlogRate: 4, popCatch: 0.25, tourShop: 1.5, tourCell: 0.3, tourMove: 0.1,                                   // 全镇存货够卖 5 天以上算过剩：伙计不再补种，种菜面板标红
   station: 0.8, expDepth: 4000, expPerRes: 1.5, expHalf: DAY, expFloor: 0.08,
   tobaccoDepth: 3000,                             // 烟叶专卖出口深度（按金币算）
   importRate: 1.2, importDelay: 3 * HOUR, importDay: 0.5, // 进口：行情价 1.2 倍（比本地贵，只赚个薄利），3 小时到货；每天最多进货架容量的一半
@@ -106,6 +106,8 @@ module.exports = function (D) {
     const e = d.econ;
     if (!e.N) e.N = ECON.N0;
     if (!e.T) e.T = ECON.T0;
+    // 需求加成一次到位：人口低于目标的直接补上（只做一次）
+    if (!e.popJump1107) { e.popJump1107 = Date.now(); try { const b0 = basePop(); if (e.N < b0) e.N = b0; } catch (er) { /* 还没数据 */ } }
     e.P = e.P || {};
     Object.keys(ITEMS).forEach((k) => { if (!e.P[k]) e.P[k] = ITEMS[k].P0; });
     // 基准价改过的加工品：行情按新旧基准价等比换过去（只做一次）
@@ -670,7 +672,8 @@ module.exports = function (D) {
     return uid ? ((e.guard.u[uid] || {})[k] || 0) : ECON.guardN;
   }
   function guardMap(uid) { const e = state(), dk = dayKey(now0()); return e.guard && e.guard.d === dk ? (e.guard.u[uid] || {}) : {}; }
-  function guardFloor(k, used) { const c = seedCost(k); return c ? c * (used < ECON.guardN ? ECON.guardMul : ECON.guardMul2) : 0; }
+  // 前 guardN 批：不低于成本 ×1.2，也不低于原价的 20%（规模小的也有赚头）；之后只保成本 ×1.1
+  function guardFloor(k, used) { const c = seedCost(k); if (!c) return 0; return used < ECON.guardN ? Math.max(c * ECON.guardMul, P0(k) * ECON.guardP0) : c * ECON.guardMul2; }
   // 报价：卖 qty 批一共拿多少（不成交）；uid 用来算这个人今天的保底还剩几批
   function stationQuote(k, qty, now, uid) {
     const it = ITEMS[k];
@@ -737,7 +740,7 @@ module.exports = function (D) {
       const P = price(k), prev = e.prev[k] || P;
       items[k] = { name: it.name, P: Math.round(P), P0: Math.round(P0(k)), chg: Math.round((P / prev - 1) * 1000) / 10, serv: it.serv, unit: it.unit,
         glut: !it.noRetail && glut(k), days: it.noRetail ? null : Math.round(stockDays(k) * 10) / 10,
-        station: stationPrice(k), expBase: Math.round(expBase(k)), expDepth: Math.round(expDepth(k) * 10) / 10, expVol: Math.round(expVol(k) * 10) / 10, expFloor: Math.round(P0(k) * ECON.expFloor), seed: Math.round(seedCost(k) * 10) / 10, guardN: ECON.guardN, guardMul: ECON.guardMul, guardMul2: ECON.guardMul2, dumpK: ECON.dumpK,
+        station: stationPrice(k), expBase: Math.round(expBase(k)), expDepth: Math.round(expDepth(k) * 10) / 10, expVol: Math.round(expVol(k) * 10) / 10, expFloor: Math.round(P0(k) * ECON.expFloor), seed: Math.round(seedCost(k) * 10) / 10, guardN: ECON.guardN, guardMul: ECON.guardMul, guardMul2: ECON.guardMul2, guardP0v: seedCost(k) ? Math.round(P0(k) * ECON.guardP0 * 10) / 10 : 0, dumpK: ECON.dumpK,
         imp: it.noRetail ? (k === 'fert' ? 9 : null) : importPrice(k), retail: !it.noRetail, fresh: !!it.fresh, food: it.food };
     });
     const ev = e.event && !e.event.none && e.event.pick >= 0 && e.event.d === dayKey(now0()) ? { text: e.event.text, type: e.event.cands[e.event.pick].type, k: e.event.cands[e.event.pick].k || null, name: EVENTS[e.event.cands[e.event.pick].type].name } : null;

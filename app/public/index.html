@@ -1629,6 +1629,9 @@
   .t2-pick.on{border-color:#3f9a6e;background:#f3faf5}.t2-pick.on .t2-ck{border-color:#2e9a6a;background:#2e9a6a}
   .t2-pick.on .t2-ck::after{content:'';position:absolute;left:6px;top:2px;width:5px;height:10px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
   .t2-pick em i{font-style:normal;color:#a06a10;font-weight:600}
+  .t2-open{flex:0 0 auto;width:30px;height:30px;border-radius:9px;border:1px solid #e6d9bf;background:#fff;color:#a8916a;font-size:19px;line-height:1;padding:0;margin:0 2px 0 0;cursor:pointer}
+  div.t2-line{cursor:pointer}.t2-line em i{font-style:normal;color:#2e9a6a;font-weight:600}.t2-line[data-wr].on{border-color:#3f9a6e;background:#f3faf5}.t2-line[disabled]{opacity:.5}
+  .t2-note .warn{color:#b8432e}
   .t2-bar{position:sticky;bottom:-1px;z-index:3;display:flex;gap:8px;margin:12px -4px 0;padding:10px 4px 12px;background:linear-gradient(180deg,rgba(255,250,240,0),#fffaf0 28%)}
   .t2-bar button{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;min-height:46px;margin:0;border-radius:14px;border:1px solid #ecdfc4;background:#fff;font:inherit;font-size:14px;font-weight:700;color:#5b4a35;cursor:pointer;box-shadow:0 2px 8px rgba(92,64,38,.12)}
   .t2-bar button.pri{background:#2e9a6a;border-color:#2e9a6a;color:#fff}.t2-bar button:disabled{opacity:.45;box-shadow:none}
@@ -3684,7 +3687,7 @@
     var used = ((((townData || {}).g2 || {}).me || {}).expUsed || {})[k] || 0, seed = st.seed || 0;
     // 反倾销：自己今天卖得越多，自己的收价跌得越快（保底不变）
     var Dp = Math.max(1, D * (st.dumpK || 0.5));
-    for (var i = 0; i < qty; i++) { var gf = seed ? seed * (used + i < (st.guardN || 24) ? (st.guardMul || 1.2) : (st.guardMul2 || 1.1)) : 0; var u = Math.max(fl, gf, base / (1 + (v + i) / D) / (1 + (used + i) / Dp)); g += u; if (!i) first = u; last = u; }
+    for (var i = 0; i < qty; i++) { var gf = seed ? (used + i < (st.guardN || 24) ? Math.max(seed * (st.guardMul || 1.2), st.guardP0v || 0) : seed * (st.guardMul2 || 1.1)) : 0; var u = Math.max(fl, gf, base / (1 + (v + i) / D) / (1 + (used + i) / Dp)); g += u; if (!i) first = u; last = u; }
     return { gold: Math.floor(g), first: Math.round(first), last: Math.round(last) };
   }
   function expShow(k) {

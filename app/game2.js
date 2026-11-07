@@ -60,12 +60,12 @@ const GOODS = {
 // 加工：一个位子做一批。in 一批要的原料，out 一批出几件（腌缸、晾架一次能放好多），time 一批多久
 // 时长按现实排：榨汁最快，熬酱居中，腌菜、腊货最慢；加价跟工序走，每个位子每小时加价都在 60–100 左右
 const RECIPES = {
-  juice: { in: { melon: 1 }, out: 1, time: 60 * 60000 },
-  ketchup: { in: { tomato: 3 }, out: 1, time: 60 * 60000 },
-  jam: { in: { berry: 2 }, out: 1, time: 120 * 60000 },
-  pickle: { in: { radish: 30 }, out: 10, time: 6 * 60 * 60000 },
-  lafish: { in: { fish: 16 }, out: 8, time: 12 * 60 * 60000 },
-  lapork: { in: { pork: 16 }, out: 8, time: 24 * 60 * 60000 },
+  juice: { in: { melon: 1 }, out: 1, time: 20 * 60000 },
+  ketchup: { in: { tomato: 3 }, out: 1, time: 20 * 60000 },
+  jam: { in: { berry: 2 }, out: 1, time: 40 * 60000 },
+  pickle: { in: { radish: 30 }, out: 10, time: 2 * 60 * 60000 },
+  lafish: { in: { fish: 16 }, out: 8, time: 4 * 60 * 60000 },
+  lapork: { in: { pork: 16 }, out: 8, time: 8 * 60 * 60000 },
   smokes: { in: { tobacco: 2 }, out: 1, time: 120 * 60000, illegal: true }
 };
 const OTHER = { fert: { name: '化肥' }, egg: { name: '鸡蛋' }, pork: { name: '猪肉' }, fish: { name: '鲜鱼' } };
@@ -959,6 +959,56 @@ module.exports = function (D) {
       done.forEach((j) => { me.bag[j.recipe] = (me.bag[j.recipe] || 0) + (j.out || j.qty); });
       spot.work = spot.work.filter((j) => j.readyAt > now);
       D.save(); ok('收到 ' + done.map((j) => (j.out || j.qty) + ' ' + unitOf(j.recipe) + GOODS[j.recipe].name).join('、'));
+    });
+
+    /* ---- 作坊批量：选几座一起开工 / 收货；只选一座不用伙计，多座要店伙计（每个管 3 座） ---- */
+    if ((p === '/api/g2/workshop/startMany' || p === '/api/g2/workshop/collectMany') && method === 'POST') return body((b) => {
+      const list = [], seen = new Set();
+      (Array.isArray(b.plots) ? b.plots : []).slice(0, 100).forEach((xy) => {
+        const s = anchorOf(xy.x, xy.y);
+        if (!s || seen.has(s) || s.owner !== me.id || s.shopType !== 'workshop' || s.sealedUntil > now) return;
+        seen.add(s); list.push(s);
+      });
+      if (!list.length) return bad('没选作坊');
+      let room = D.Biz().batchCap(me, 'shop');
+      if (list.length === 1) room = Math.max(room, 1);
+      if (!room) return bad('几座一起管要雇店伙计（每个管 3 座）；也可以一座座点进去');
+      const over = Math.max(0, list.length - room), use = list.slice(0, room), tail = over ? '（店伙计管不过来，' + over + ' 座没动）' : '';
+      me.bag = me.bag || {};
+      if (p === '/api/g2/workshop/collectMany') {
+        const got = {};
+        use.forEach((s) => {
+          const done = (s.work || []).filter((j) => j.readyAt <= now);
+          done.forEach((j) => { me.bag[j.recipe] = (me.bag[j.recipe] || 0) + (j.out || j.qty); got[j.recipe] = (got[j.recipe] || 0) + (j.out || j.qty); });
+          s.work = (s.work || []).filter((j) => j.readyAt > now);
+        });
+        if (!Object.keys(got).length) return bad('还没做好');
+        D.save(); return ok('收到 ' + Object.keys(got).map((k) => got[k] + ' ' + unitOf(k) + GOODS[k].name).join('、') + tail);
+      }
+      const key = String(b.recipe || ''), r = RECIPES[key];
+      if (!r || r.illegal) return bad('没有这种做法');
+      // 每个空位子做几批：per 给了就按它，不给就把原料平分到所有空位子
+      const slots = use.reduce((a, s) => a + Math.max(0, (s.size || 1) - (s.work || []).length), 0);
+      if (!slots) return bad('选的作坊都满了');
+      let can = Infinity;
+      for (const k in r.in) can = Math.min(can, Math.floor((me.bag[k] || 0) / r.in[k]));
+      if (!can) return bad('原料不够：一批要 ' + Object.keys(r.in).map((k) => r.in[k] + ' ' + unitOf(k) + itemName(k)).join('、'));
+      const per = Math.floor(Number(b.per) || 0);
+      let total = per > 0 ? Math.min(can, per * slots) : can;
+      total = Math.min(total, 200 * slots);
+      let left = total, used = 0;
+      use.forEach((s) => {
+        s.work = s.work || [];
+        let free = (s.size || 1) - s.work.length;
+        while (free > 0 && left > 0) {
+          const remainSlots = slots - used, q = Math.max(1, Math.ceil(left / Math.max(1, remainSlots)));
+          s.work.push({ recipe: key, qty: q, out: q * (r.out || 1), readyAt: now + r.time * q });
+          left -= q; free--; used++;
+        }
+      });
+      const made = total - left;
+      for (const k in r.in) { me.bag[k] -= r.in[k] * made; if (!me.bag[k]) delete me.bag[k]; }
+      D.save(); ok('开工了：' + made + ' 批' + itemName(key) + '，分到 ' + used + ' 个位子，出 ' + made * (r.out || 1) + ' ' + unitOf(key) + tail);
     });
 
     /* ---- 玩家招工 ---- */
