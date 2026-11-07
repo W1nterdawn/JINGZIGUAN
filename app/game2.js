@@ -623,7 +623,6 @@ module.exports = function (D) {
       if (!admin()) return bad('没有权限', 403);
       const u = userOf(String(b.to || '')), amt = Math.floor(Number(b.amount) || 0), why = D.clean(b.reason, 40);
       if (!u) return bad('找不到这个人');
-      if (u.id === me.id) return bad('不能罚自己');
       if (amt < 1) return bad('金额至少 1');
       if (!why) return bad('写一下罚款理由');
       const f = fine(u, amt, why, me.id);
@@ -633,7 +632,6 @@ module.exports = function (D) {
       if (!admin()) return bad('没有权限', 403);
       const u = userOf(String(b.to || '')), h = Math.floor(Number(b.hours) || 0), why = D.clean(b.reason, 40);
       if (!u) return bad('找不到这个人');
-      if (u.id === me.id) return bad('不能拘留自己');
       if (h < 1 || h > 72) return bad('拘留 1 到 72 小时');
       if (!why) return bad('写一下拘留理由');
       detain(u, h, why, me.id);
@@ -643,9 +641,9 @@ module.exports = function (D) {
     if (p === '/api/g2/punish' && method === 'POST') return body((b) => {
       if (!admin()) return bad('没有权限', 403);
       const list = [];
-      (Array.isArray(b.tos) ? b.tos.slice(0, 200) : []).forEach((id) => { const u = userOf(String(id)); if (u && u.id !== me.id && list.indexOf(u) < 0) list.push(u); });
+      (Array.isArray(b.tos) ? b.tos.slice(0, 200) : []).forEach((id) => { const u = userOf(String(id)); if (u && list.indexOf(u) < 0) list.push(u); });   // 管理员也能罚自己
       const amt = Math.floor(Number(b.amount) || 0), h = Math.floor(Number(b.hours) || 0), why = D.clean(b.reason, 40);
-      if (!list.length) return bad('没选到人（不能处罚自己）');
+      if (!list.length) return bad('没选到人');
       if (!amt && !h) return bad('填罚款金额或拘留小时数');
       if (amt < 0 || amt > 1000000) return bad('罚款 1 到 1000000');
       if (h && (h < 1 || h > 72)) return bad('拘留 1 到 72 小时');

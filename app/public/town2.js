@@ -467,7 +467,7 @@
     }).join('') + '</div>' : empty('没人被拘留'), true);
     // 处罚：像拨款一样多选，每人同样的罚款和/或拘留；一条公告合并公示
     var meId = me();
-    var cand = us.filter(function (u) { return u.id !== meId; });
+    var cand = us.slice();   // 管理员自己也能被罚、被拘留
     Object.keys(LW.sel).forEach(function (id) { if (!cand.some(function (u) { return u.id === id; })) delete LW.sel[id]; });
     var nSel = Object.keys(LW.sel).length;
     var pun = '<div class="gr-sec"><h4><i>1</i>选人<span>已选 ' + nSel + ' / ' + cand.length + '</span></h4>'
@@ -476,7 +476,7 @@
         var on = !!LW.sel[u.id], jail = DT.some(function (x) { return x.id === u.id; });
         return '<button class="gr-u' + (on ? ' on' : '') + '" data-lu="' + u.id + '" aria-pressed="' + on + '">'
           + '<span class="gr-av" style="background:' + esc(u.fg || '#b9ab95') + '">' + esc(String(u.name || '?').slice(0, 1)) + '</span>'
-          + '<span class="gr-m"><b>' + esc(u.name) + '</b><em>金币 ' + gold(u.gold || 0) + ' · 存款 ' + gold(u.bank || 0) + (jail ? ' · 拘留中' : '') + '</em></span><span class="gr-ck"></span></button>';
+          + '<span class="gr-m"><b>' + esc(u.name) + (u.id === meId ? '（自己）' : '') + '</b><em>金币 ' + gold(u.gold || 0) + ' · 存款 ' + gold(u.bank || 0) + (jail ? ' · 拘留中' : '') + '</em></span><span class="gr-ck"></span></button>';
       }).join('') + '</div>' : empty('没有可以处罚的人')) + '</div>'
       + '<div class="gr-sec"><h4><i>2</i>怎么罚<span>两样可以都填</span></h4><div class="t2-two"><label class="lw-f"><em>每人罚款（金币）</em><input class="fi" id="lwN" type="number" min="0" inputmode="numeric" placeholder="不罚就空着" value="' + (LW.amt || '') + '"></label><label class="lw-f"><em>拘留（小时，1–72）</em><input class="fi" id="lwH" type="number" min="0" max="72" inputmode="numeric" placeholder="不拘留就空着" value="' + (LW.hrs || '') + '"></label></div></div>'
       + '<div class="gr-sec"><h4><i>3</i>理由<span>会公示</span></h4><input class="fi" id="lwR" maxlength="40" placeholder="比如：恶意砸价" value="' + esc(LW.why) + '"></div>'
