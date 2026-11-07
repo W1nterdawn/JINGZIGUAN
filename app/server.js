@@ -464,7 +464,24 @@ function migrate(d) {
   });
   Biz_migrate(d);
   refundUpkeep1107(d);
+  refundInn1107(d);
   return d;
+}
+
+// 一次性补偿：民宿早餐每次结算强扣 1 份、一段房钱不到 1 金币就丢掉（11/7 盖好到修复上线）。
+// 估算：结算次数按王杨民宿 12.3 小时记了 695 笔房钱算（约 56 次/小时），每次多吃 1 份货架上第一样吃的，按行情折钱；房钱零头王杨按一成、单爷按全丢算；往上取整
+function refundInn1107(d) {
+  if (!d.gov || d.gov.refundInn1107 || !Array.isArray(d.users)) return;
+  const PAY = { m4: 2600, u_mw39brqhb1ebf6: 5200 }, per = {}; let total = 0;
+  d.users.forEach((u) => {
+    const n = PAY[u.id]; if (!n) return;
+    u.gold = (u.gold || 0) + n;
+    try { G2.book(u, 'in', 'refund', n, '补偿民宿早餐多扣和房钱零头'); } catch (e) {}
+    per[u.id] = n; total += n;
+  });
+  d.gov.refundInn1107 = { at: Date.now(), total: total, per: per };
+  if (!Array.isArray(d.townLog)) d.townLog = [];
+  if (total) d.townLog.unshift({ at: Date.now(), text: '民宿早餐多扣、房钱零头丢失的问题修好了，' + Object.keys(per).length + ' 户民宿共补偿 ' + total + ' 金币（估算，偏宽）' });
 }
 
 // 一次性退款：铺子开支多扣（econ 每次结算向下取整、零头清零，2026-11-06 06:12 UTC 起到修复上线）
