@@ -798,7 +798,7 @@ module.exports = function (D) {
       if (spot.protectUntil && spot.protectUntil > now) return bad('保护期内，' + Math.ceil((spot.protectUntil - now) / HOUR) + ' 小时后再来');
       const k = aIdx(spot);
       if (db().takeovers.some((t) => t.a === k && t.state === 'open')) return bad('已经有人在收这块地');
-      if (db().takeovers.some((t) => t.by === me.id && t.state === 'open')) return bad('你同时只能收一块');
+      // 同时收几块不设限：出价全额冻结，钱够就能收
       const min = Math.ceil(valueOf(spot) * TAKEOVER.mult);
       const offer = Math.max(min, Math.floor(Number(b.offer) || 0));
       const fee = Math.round(offer * TAKEOVER.fee);
