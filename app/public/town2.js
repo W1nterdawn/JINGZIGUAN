@@ -763,7 +763,7 @@
     } else if (page === 'item') {
       var it = UI.item(MP.item), st = it.st || {};
       html += navHead(esc(it.name), 'bag', MHELP.item)
-        + '<div class="t2-big">' + ic(it.k, 'lg') + '<b>' + it.n + ' ' + it.unit + '</b>' + (st.glut ? '<em class="w">全镇存货够卖 ' + (st.days > 99 ? '99+' : st.days) + ' 天，过剩</em>' : st.days != null ? '<em>全镇存货够卖 ' + st.days + ' 天</em>' : '') + '</div>'
+        + '<div class="t2-big">' + ic(it.k, 'lg') + '<b>' + it.n + ' ' + it.unit + '</b>' + (st.glut ? '<em class="w">全镇存货够卖 ' + (st.days >= 10 ? Math.round(st.days) : st.days) + ' 天，过剩</em>' : st.days != null ? '<em>全镇存货够卖 ' + (st.days >= 10 ? Math.round(st.days) : st.days) + ' 天</em>' : '') + '</div>'
         + '<div class="bk-sum"><div><em>行情 / ' + it.unit + '</em><b>' + (st.P ? gold(st.P) : '—') + '</b></div><div><em>外销 / ' + it.unit + '</em><b>' + (it.canSell ? gold(st.station) : '—') + '</b></div><div><em>自家铺子</em><b>' + (it.outlet ? '约 ' + gold(it.outlet.net) : '—') + '</b></div></div>'
         + '<div class="t2-acts">'
         + (it.outlet ? '<button class="pri" data-ia="shop">' + ic('grocery') + '上自家铺子</button>' : '')

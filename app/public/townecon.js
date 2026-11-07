@@ -143,7 +143,7 @@
       if (!ks.length) return;
       html += '<h4 class="bk-h">' + g[0] + '</h4><div class="sm-list">' + ks.map(function (k) {
         var it = I[k], series = H.map(function (h) { return (h.P || {})[k]; }).concat([it.P]);
-        return '<details class="sm-item"><summary>' + K.ic(k) + '<span><b>' + esc(it.name) + '<i class="ec-bu">/' + bu(k) + '</i>' + (it.glut ? '<i class="bag-glut">过剩</i>' : '') + '</b><em>原价 ' + it.P0 + (it.days != null ? ' · 存货够 ' + (it.days > 99 ? '99+' : it.days) + ' 天' : '') + '</em></span>'
+        return '<details class="sm-item"><summary>' + K.ic(k) + '<span><b>' + esc(it.name) + '<i class="ec-bu">/' + bu(k) + '</i>' + (it.glut ? '<i class="bag-glut">过剩</i>' : '') + '</b><em>原价 ' + it.P0 + (it.days != null ? ' · 存货够 ' + (it.days >= 10 ? Math.round(it.days) : it.days) + ' 天' : '') + '</em></span>'
           + spark(series, 46, 20) + '<span class="sm-px"><b>' + it.P + '</b>' + chg(it.chg) + '</span><i class="sm-arr"></i></summary>'
           + '<div class="bd-detail"><div><em>收购站（外销）</em><b>' + (it.station || '—') + '</b></div><div><em>进口</em><b>' + (it.imp || '—') + '</b></div><div><em>外销保底</em><b>' + (it.expFloor || '—') + '</b></div><div><em>零卖一' + (it.unit || '份') + '</em><b>' + Math.max(1, Math.round(it.P / (it.serv || 1) * 1.5)) + '</b></div></div></details>';
       }).join('') + '</div>';

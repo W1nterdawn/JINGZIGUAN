@@ -56,12 +56,13 @@ const HSUM = HOURLY.reduce((a, b) => a + b, 0);
 const ECON = {
   N0: 600, Nmin: 300, Nmax: 20000,
   growth: 0.03, shrink: 0.01,                    // 吃得饱、买得到每天最多 +3%，缺东西每天最多 −1%
-  capBase: 1000, capPerHome: 50,
+  capBase: 2000, capPerHome: 50,
   cpiUp: 0.005, cpiDown: 0.003, m0Min: 150,      // 物价指数：每天最多 +0.5% / −0.3%；人均基准最低 150（允许适度通胀）                 // 人口上限：1000 + 每个住处单位 50 人（瓦房每格 1、四合院每格 1.5）
   T0: 40,                                        // 起步游客/天
   priceMin: 0.3, priceMax: 2.2, dayMove: 0.12,   // 行情价（批发价）范围、每天最多涨跌
   // 收购站 = 外销：按行情价六成起收，不设上限；最近外销得越多价越低（外地市场也会饱和），量每天减半，几天不卖价就回来
-  glutDays: 10, guardN: 24, guardMul: 1.2, dumpK: 0.5, basePop: 300, perPlayer: 120, spendMul: 1.6, popCatch: 0.05, tourShop: 1.5, tourCell: 0.3, tourMove: 0.1,                                   // 全镇存货够卖 5 天以上算过剩：伙计不再补种，种菜面板标红
+  glutDays: 10, guardN: 24, guardMul: 1.2, dumpK: 0.5, basePop: 600, perPlayer: 120, perStaff: 5, spendMul: 1.6,
+  shopPop: 30, shopK: 0.012, shopOver: 0.3, elast: 0.4, elastLo: 0.8, elastHi: 1.3, subst: 0.5, backlogDays: 1.5, backlogRate: 4, popCatch: 0.05, tourShop: 1.5, tourCell: 0.3, tourMove: 0.1,                                   // 全镇存货够卖 5 天以上算过剩：伙计不再补种，种菜面板标红
   station: 0.65, expDepth: 4000, expPerRes: 1.5, expHalf: DAY, expFloor: 0.08,
   tobaccoDepth: 3000,                             // 烟叶专卖外销深度（按金币算）
   importRate: 1.2, importDelay: 3 * HOUR, importDay: 0.5, // 进口：行情价 1.2 倍（比本地贵，只赚个薄利），3 小时到货；每天最多进货架容量的一半
@@ -255,21 +256,37 @@ module.exports = function (D) {
     const att = new Map();
     all.forEach((p) => att.set(p, attract(p, all)));
     const st = e.stat.items;
+    const SM = shopMul(all, e, t1);
+    e.shopMul = Math.round(SM.mul * 1000) / 1000; e.shopOpen = SM.open; e.shopCap = SM.cap;
     Object.keys(POOLS).forEach((pk) => {
       const pool = POOLS[pk];
       const fx = eventFx(e, t1), Teff = e.T * (fx.tour || 1);
-      const spend = ECON.spendMul * (pool.base != null ? pool.base + e.N * pool.perRes : e.N * pool.res + Teff * pool.tour) * dtDay * hf * ((fx.pool || {})[pool.use] || 1) * taste(e, pool.use) * cpi();
+      const spend = ECON.spendMul * (pool.base != null ? pool.base + e.N * pool.perRes : e.N * pool.res + Teff * pool.tour) * dtDay * hf * ((fx.pool || {})[pool.use] || 1) * taste(e, pool.use) * cpi() * SM.mul;
       if (spend <= 0) return;
       const sellers = all.filter((p) => p.shopType === pool.use && !(p.sealedUntil > t1) && ownerOk(p, t1));
       // 外地客商只跟货栈打交道：镇上没有货栈，这笔需求就不存在（不算缺货）
       if (pool.use === 'depot' && !sellers.length) return;
       if (pool.rooms) return lodging(e, pool, sellers, att, spend, t0, t1);
       const wsum = Object.keys(pool.w).reduce((a, k) => a + pool.w[k], 0);
-      Object.keys(pool.w).forEach((k) => {
-        let want = spend * pool.w[k] / wsum * ((fx.want || {})[k] || 1);   // 这一段时间全镇想在这样东西上花的钱
+      const keys = Object.keys(pool.w), has = {}, base = {};
+      keys.forEach((k) => { has[k] = sellers.some((p) => servLeft(p, k) > 0); base[k] = spend * pool.w[k] / wsum * ((fx.want || {})[k] || 1) * elastic(k); });
+      // 缺货：一半转去买同类里有货的（缺猪肉多买鱼蛋菜），一半攒着，补上货以后几个小时里卖得飞快（最多攒 1.5 天）
+      const wHas = keys.filter((k) => has[k]).reduce((a, k) => a + pool.w[k], 0);
+      let moved = 0;
+      e.backlog = e.backlog || {};
+      keys.forEach((k) => {
+        if (has[k] || !base[k]) return;
+        moved += base[k] * ECON.subst;
+        e.backlog[k] = Math.min(base[k] / dtDay * ECON.backlogDays, (e.backlog[k] || 0) + base[k] * (1 - ECON.subst));
+      });
+      keys.forEach((k) => {
+        let want = base[k];   // 这一段时间全镇想在这样东西上花的钱
         const s = st[k] = st[k] || { want: 0, sold: 0, station: 0, short: 0 };
         s.want += want;
-        if (!sellers.some((p) => servLeft(p, k) > 0)) { s.short += want; return; }   // 全镇都没货：真缺口
+        if (!has[k]) { s.short += want; return; }   // 全镇都没货：真缺口
+        if (moved && wHas) want += moved * pool.w[k] / wHas;
+        const bl = e.backlog[k] || 0;
+        if (bl > 0) { const rel = Math.min(bl, bl * Math.min(1, dtDay * ECON.backlogRate)); want += rel; e.backlog[k] = bl - rel; if (e.backlog[k] < 0.5) delete e.backlog[k]; }
         // 有货的店按吸引力 × 价格分；另有一份「去外面买 / 不买了」：店越大、地段越好，留在镇上的客人越多
         let open = sellers.filter((p) => servLeft(p, k) > 0);
         const ws0 = open.reduce((a, p) => a + att.get(p) * Math.pow(ECON.refMarkup / markup(p), ECON.priceExp), 0);
@@ -305,6 +322,15 @@ module.exports = function (D) {
     movePrices(e, all, dtDay);
   }
   function ownerOk(p) { return !!db().users.find((u) => u.id === p.owner); }
+  // 在营业的铺子（有货、没查封；民宿不看货架）越多，逛街花钱的人越多；超过人口撑得起的店数（每 30 人一家）后加得少；种类越全加得越多
+  function shopMul(all, e, t) {
+    const open = all.filter((p) => { const u = B().useOf(p); if (!u || u.res || p.sealedUntil > t || !ownerOk(p)) return false; if (p.shopType === 'inn') return true; return Object.keys(p.shelf || {}).some((k) => p.shelf[k] > 0); });
+    const n = open.length, cap = Math.max(1, e.N / ECON.shopPop), types = new Set(open.map((p) => p.shopType)).size;
+    const eff = Math.min(n, cap) + ECON.shopOver * Math.max(0, n - cap);
+    return { mul: 1 + ECON.shopK * eff * (0.7 + 0.3 * Math.min(1, types / 6)), open: n, cap: Math.round(cap), types: types };
+  }
+  // 便宜了多买、贵了少买（按花的钱算）
+  function elastic(k) { return Math.max(ECON.elastLo, Math.min(ECON.elastHi, Math.pow(P0(k) / Math.max(0.01, price(k)), ECON.elast))); }
   // 钱的两条线（今天）：外循环 npc（NPC 花进铺子）、exp（外销）流进，sink（种子工钱开支盖房进口化肥…）流出；
   // 内循环 inner（玩家之间：进店买货、集市、合同、地产、转账）；tax（税进金库）
   function flowAdd(kind, n) {
@@ -404,7 +430,8 @@ module.exports = function (D) {
 
   /* ---------------- 过日子：人口、游客、收购站预算、昨日行情 ---------------- */
   // 地价指数：人口翻倍地价约涨 1.6 倍（(人口/600)^0.7），在 0.8–4 倍之间
-  function landIdx(e) { return Math.round(Math.max(0.8, Math.min(5, Math.pow(e.N / ECON.N0, 0.75))) * (e.cpi || 1) * 1000) / 1000; }
+  // 地价只跟「保底以上」的人口涨：活跃玩家多了、人口底数调大，地价不会一下跳；住宅多、日子好过、人口涨过保底，地价才涨
+  function landIdx(e) { const b = Math.max(ECON.N0, basePop()); return Math.round(Math.max(0.8, Math.min(5, Math.pow(Math.max(e.N, b) / b, 0.75))) * (e.cpi || 1) * 1000) / 1000; }
   // 全镇的钱：玩家金币 + 存款 + 镇政府金库（金库发补助不改变总量，物价不会因为发补助跳）
   function moneySupply() {
     const d = db();
@@ -423,7 +450,10 @@ module.exports = function (D) {
     const cut = dayKey(now0() - 3 * DAY);
     return (db().users || []).filter((u) => (u.activeDay && u.activeDay >= cut) || (u.staff || []).length).length;
   }
-  function basePop() { return ECON.basePop + ECON.perPlayer * activePlayers(); }
+  function basePop() {
+    const staff = (db().users || []).reduce((a, u) => a + ((u.staff || []).length), 0);
+    return ECON.basePop + ECON.perPlayer * activePlayers() + ECON.perStaff * staff;   // 伙计也是镇上的人，也吃饭买东西
+  }
   // 小镇住得下多少人：大家盖的民房、院落越多越多
   function popCap() {
     let homes = 0;
@@ -664,7 +694,7 @@ module.exports = function (D) {
     if (!u) return null;
     const pool = Object.keys(POOLS).map((k) => POOLS[k]).find((q) => q.use === p.shopType);
     if (!pool) return null;
-    const spend = ECON.spendMul * (pool.base != null ? pool.base + e.N * pool.perRes : e.N * pool.res + e.T * pool.tour) * taste(e, pool.use) * cpi();
+    const spend = ECON.spendMul * (pool.base != null ? pool.base + e.N * pool.perRes : e.N * pool.res + e.T * pool.tour) * taste(e, pool.use) * cpi() * (e.shopMul || 1);
     const all = shops();
     const mine = all.indexOf(p) < 0 ? all.concat([p]) : all;
     const rivals = mine.filter((q) => q !== p && q.shopType === p.shopType);
@@ -695,7 +725,7 @@ module.exports = function (D) {
         imp: it.noRetail ? (k === 'fert' ? 9 : null) : importPrice(k), retail: !it.noRetail, fresh: !!it.fresh, food: it.food };
     });
     const ev = e.event && !e.event.none && e.event.pick >= 0 && e.event.d === dayKey(now0()) ? { text: e.event.text, type: e.event.cands[e.event.pick].type, k: e.event.cands[e.event.pick].k || null, name: EVENTS[e.event.cands[e.event.pick].type].name } : null;
-    return { flow: e.flow && e.flow.d === dayKey(now0()) ? e.flow : null, cpi: e.cpi || 1, money: moneySupply(), land: e.land || landIdx(e), cap: popCap(), base: basePop(), active: activePlayers(), growth: e.growth || 0, taste: e.taste || {}, heat: e.heat || {}, event: ev, N: e.N, T: e.T, sat: { basic: Math.round((e.sat.basic || 0) * 100), all: Math.round((e.sat.all || 0) * 100) }, items: items, hist: e.hist.slice(0, 14) };
+    return { flow: e.flow && e.flow.d === dayKey(now0()) ? e.flow : null, cpi: e.cpi || 1, money: moneySupply(), land: e.land || landIdx(e), cap: popCap(), base: basePop(), active: activePlayers(), shopMul: e.shopMul || 1, shopOpen: e.shopOpen || 0, shopCap: e.shopCap || 0, growth: e.growth || 0, taste: e.taste || {}, heat: e.heat || {}, event: ev, N: e.N, T: e.T, sat: { basic: Math.round((e.sat.basic || 0) * 100), all: Math.round((e.sat.all || 0) * 100) }, items: items, hist: e.hist.slice(0, 14) };
   }
 
   return { seedCost, guardUsed, guardMap, invalidate, flowAdd, playerSale, shopDay, cpi, P0, popCap, stockDays, glut, stationQuote, expVol, expDepth, locInfo, districtOf, EVENTS, eventAsk, chooseEvent, eventTick, ITEMS, POOLS, ECON, HOURLY, state, price, run, stationSell, stationPrice, importPrice, estimate, board, servLeft, takeServ, shops, attract };
