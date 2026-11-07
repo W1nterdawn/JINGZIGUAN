@@ -333,7 +333,8 @@ module.exports = function (D) {
       }
       if (farms && u.sellPlan && u.sellPlan.on) runSellPlan(u, log, now);
       if (shops) {
-        mine.filter((q) => q.kind === 'shop' && !isRes(q) && !(q.sealedUntil > now)).slice(0, shops).forEach((q) => {
+        // 养殖归农工管（上面已经管过），不占店伙计名额：店伙计只管铺子、货栈、作坊
+        mine.filter((q) => q.kind === 'shop' && !isRes(q) && !isRanch(q) && !(q.sealedUntil > now)).slice(0, shops).forEach((q) => {
           const us = useOf(q);
           if (q.bplan && us.sells) runShopPlan(u, q, us, pr, reserve, log, now);
           else if (pr.restock !== false && us.sells) {
