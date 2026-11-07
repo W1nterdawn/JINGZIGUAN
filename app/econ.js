@@ -61,8 +61,8 @@ const ECON = {
   T0: 40,                                        // 起步游客/天
   priceMin: 0.3, priceMax: 2.2, dayMove: 0.12,   // 行情价（批发价）范围、每天最多涨跌
   // 收购站 = 外销：按行情价六成起收，不设上限；最近外销得越多价越低（外地市场也会饱和），量每天减半，几天不卖价就回来
-  glutDays: 10, guardN: 24, guardMul: 1.2, dumpK: 0.5, basePop: 300, perPlayer: 60, popCatch: 0.05, tourShop: 1.5, tourCell: 0.3, tourMove: 0.1,                                   // 全镇存货够卖 5 天以上算过剩：伙计不再补种，种菜面板标红
-  station: 0.6, expDepth: 2500, expPerRes: 1.5, expHalf: DAY, expFloor: 0.08,
+  glutDays: 10, guardN: 24, guardMul: 1.2, dumpK: 0.5, basePop: 300, perPlayer: 120, spendMul: 1.6, popCatch: 0.05, tourShop: 1.5, tourCell: 0.3, tourMove: 0.1,                                   // 全镇存货够卖 5 天以上算过剩：伙计不再补种，种菜面板标红
+  station: 0.65, expDepth: 4000, expPerRes: 1.5, expHalf: DAY, expFloor: 0.08,
   tobaccoDepth: 3000,                             // 烟叶专卖外销深度（按金币算）
   importRate: 1.2, importDelay: 3 * HOUR, importDay: 0.5, // 进口：行情价 1.2 倍（比本地贵，只赚个薄利），3 小时到货；每天最多进货架容量的一半
   priceExp: 3, refMarkup: 1.5,                  // 平价的加价，算客人偏好用                                   // 店价贵一点客人就少很多
@@ -258,7 +258,7 @@ module.exports = function (D) {
     Object.keys(POOLS).forEach((pk) => {
       const pool = POOLS[pk];
       const fx = eventFx(e, t1), Teff = e.T * (fx.tour || 1);
-      const spend = (pool.base != null ? pool.base + e.N * pool.perRes : e.N * pool.res + Teff * pool.tour) * dtDay * hf * ((fx.pool || {})[pool.use] || 1) * taste(e, pool.use) * cpi();
+      const spend = ECON.spendMul * (pool.base != null ? pool.base + e.N * pool.perRes : e.N * pool.res + Teff * pool.tour) * dtDay * hf * ((fx.pool || {})[pool.use] || 1) * taste(e, pool.use) * cpi();
       if (spend <= 0) return;
       const sellers = all.filter((p) => p.shopType === pool.use && !(p.sealedUntil > t1) && ownerOk(p, t1));
       // 外地客商只跟货栈打交道：镇上没有货栈，这笔需求就不存在（不算缺货）
@@ -574,7 +574,7 @@ module.exports = function (D) {
     Object.keys(POOLS).forEach((pk) => {
       const pool = POOLS[pk];
       if (!pool.w) return;
-      const spend = (pool.base != null ? pool.base + e.N * pool.perRes : e.N * pool.res + e.T * pool.tour) * (e.cpi || 1);
+      const spend = ECON.spendMul * (pool.base != null ? pool.base + e.N * pool.perRes : e.N * pool.res + e.T * pool.tour) * (e.cpi || 1);
       const ws = Object.keys(pool.w).reduce((a, k) => a + pool.w[k], 0);
       Object.keys(pool.w).forEach((k) => { out[k] = (out[k] || 0) + spend * pool.w[k] / ws; });
     });
@@ -664,7 +664,7 @@ module.exports = function (D) {
     if (!u) return null;
     const pool = Object.keys(POOLS).map((k) => POOLS[k]).find((q) => q.use === p.shopType);
     if (!pool) return null;
-    const spend = (pool.base != null ? pool.base + e.N * pool.perRes : e.N * pool.res + e.T * pool.tour) * taste(e, pool.use) * cpi();
+    const spend = ECON.spendMul * (pool.base != null ? pool.base + e.N * pool.perRes : e.N * pool.res + e.T * pool.tour) * taste(e, pool.use) * cpi();
     const all = shops();
     const mine = all.indexOf(p) < 0 ? all.concat([p]) : all;
     const rivals = mine.filter((q) => q !== p && q.shopType === p.shopType);
