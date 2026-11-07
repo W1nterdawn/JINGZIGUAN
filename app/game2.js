@@ -154,15 +154,15 @@ module.exports = function (D) {
   function release(u) {
     delete u.detainedUntil; delete u.detainedAt; delete u.detainReason;
   }
-  function detain(u, hours, reason, by) {
+  function detain(u, hours, reason, by, quiet) {
     const now = Date.now();
     if (detained(u, now)) u.detainedUntil += hours * HOUR;
     else { u.detainedAt = now; u.detainedUntil = now + hours * HOUR; }
     u.detainReason = reason;
-    notice('执法公示', u.name + ' 被拘留 ' + hours + ' 小时：' + reason, by, true);
+    if (!quiet) notice('执法公示', u.name + ' 被拘留 ' + hours + ' 小时：' + reason, by, true);
   }
   // 罚款先扣身上的，不够再扣钱庄存款（存钱躲不了罚款）；两边都没有就罚到 0 为止
-  function fine(u, amount, reason, by) {
+  function fine(u, amount, reason, by, quiet) {
     const want = Math.max(0, Math.round(amount));
     const cash = Math.min(u.gold || 0, want);
     const bank = Math.min(u.bank || 0, want - cash);
@@ -170,7 +170,7 @@ module.exports = function (D) {
     u.bank = (u.bank || 0) - bank;
     const f = cash + bank;
     if (f) ledger('fine', f, u.name + ' 罚款：' + reason);
-    notice('执法公示', u.name + ' 罚款 ' + f + (bank ? '（其中存款扣 ' + bank + '）' : '') + (f < want ? '，钱不够，应罚 ' + want : '') + '：' + reason, by, false);
+    if (!quiet) notice('执法公示', u.name + ' 罚款 ' + f + (bank ? '（其中存款扣 ' + bank + '）' : '') + (f < want ? '，钱不够，应罚 ' + want : '') + '：' + reason, by, false);
     return f;
   }
   // 拘留时不能做的事：生产和买卖。守地、接受收购、撤自己的挂牌和收购、存取钱、吃饭这些保住家产的事照样能做
@@ -638,6 +638,35 @@ module.exports = function (D) {
       if (!why) return bad('写一下拘留理由');
       detain(u, h, why, me.id);
       D.save(); ok('已拘留 ' + h + ' 小时');
+    });
+    // 批量处罚：选一批人，每人罚同样的钱、和/或拘留同样的小时数；一条公告合并公示
+    if (p === '/api/g2/punish' && method === 'POST') return body((b) => {
+      if (!admin()) return bad('没有权限', 403);
+      const list = [];
+      (Array.isArray(b.tos) ? b.tos.slice(0, 200) : []).forEach((id) => { const u = userOf(String(id)); if (u && u.id !== me.id && list.indexOf(u) < 0) list.push(u); });
+      const amt = Math.floor(Number(b.amount) || 0), h = Math.floor(Number(b.hours) || 0), why = D.clean(b.reason, 40);
+      if (!list.length) return bad('没选到人（不能处罚自己）');
+      if (!amt && !h) return bad('填罚款金额或拘留小时数');
+      if (amt < 0 || amt > 1000000) return bad('罚款 1 到 1000000');
+      if (h && (h < 1 || h > 72)) return bad('拘留 1 到 72 小时');
+      if (!why) return bad('写一下理由');
+      let got = 0, short = 0;
+      list.forEach((u) => {
+        if (amt) { const f = fine(u, amt, why, me.id, true); got += f; if (f < amt) short++; }
+        if (h) detain(u, h, why, me.id, true);
+      });
+      const names = list.map((u) => u.name), what = [amt ? '每人罚款 ' + amt + (short ? '（' + short + ' 人钱不够，实收共 ' + got + '）' : '') : '', h ? '拘留 ' + h + ' 小时' : ''].filter(Boolean).join('、');
+      notice('执法公示', (list.length > 1 ? list.length + ' 人' : names[0]) + what + '：' + why + (list.length > 1 ? '（' + names.slice(0, 12).join('、') + (names.length > 12 ? ' 等' : '') + '）' : ''), me.id, !!h);
+      D.save(); ok('处罚了 ' + list.length + ' 人' + (amt ? '，罚款实收 ' + got : '') + (h ? '，拘留 ' + h + ' 小时' : ''));
+    });
+    if (p === '/api/g2/releaseAll' && method === 'POST') return body((b) => {
+      if (!admin()) return bad('没有权限', 403);
+      const ids = Array.isArray(b.tos) ? b.tos.map(String) : null;
+      const list = users().filter((u) => detained(u) && (!ids || ids.indexOf(u.id) > -1));
+      if (!list.length) return bad('没人被拘留');
+      list.forEach((u) => release(u, now));
+      notice('执法公示', list.map((u) => u.name).slice(0, 12).join('、') + (list.length > 12 ? ' 等 ' + list.length + ' 人' : '') + ' 提前释放', me.id, false);
+      D.save(); ok('释放了 ' + list.length + ' 人');
     });
     if (p === '/api/g2/release' && method === 'POST') return body((b) => {
       if (!admin()) return bad('没有权限', 403);

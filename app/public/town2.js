@@ -456,28 +456,55 @@
   function bind(id, fn) { var el = $(id); if (el) el.addEventListener('click', fn); }
   function govLaw(body, G) {
     var A = G.admin || {}, us = A.users || [];
-    var opts = us.map(function (u) { return '<option value="' + u.id + '">' + esc(u.name) + '</option>'; }).join('');
     var RP = A.reports || [], DT = A.detained || [];
     var html = hero('lock', '执法', '处罚会公示 · 罚款身上不够扣存款', '');
     html += fold('l-rep', 'flag', '举报待核实', RP.length ? RP.length + ' 条' : '', RP.length ? '<div class="t2-list">' + RP.map(function (r) {
       return '<div class="t2-row"><span>' + esc(r.reporter) + ' 举报 ' + esc(r.target) + '<em>' + hm(r.at) + (r.note ? ' · ' + esc(r.note) : '') + '</em></span>'
         + '<button class="t2-btn" data-rok="' + r.id + '">核实</button><button class="t2-btn ghost" data-rno="' + r.id + '">驳回</button></div>';
     }).join('') + '</div>' : empty('没有待核实的举报'), true);
-    html += fold('l-det', 'lock', '拘留中', DT.length ? DT.length + ' 人' : '', DT.length ? '<div class="t2-list">' + DT.map(function (u) {
+    html += fold('l-det', 'lock', '拘留中', DT.length ? DT.length + ' 人' : '', DT.length ? (DT.length > 1 ? '<div class="gr-tools"><button class="t2-btn ghost" id="lwRelAll">全部释放</button></div>' : '') + '<div class="t2-list">' + DT.map(function (u) {
       return '<div class="t2-row"><span>' + esc(u.name) + '<em>' + esc(u.reason) + ' · 剩 ' + left(u.until) + '</em></span><button class="t2-btn" data-rel="' + u.id + '">释放</button></div>';
     }).join('') + '</div>' : empty('没人被拘留'), true);
-    html += fold('l-act', 'rename', '处罚', '', '<select class="fi" id="lwU">' + opts + '</select>'
-      + '<input class="fi" id="lwR" maxlength="40" placeholder="理由（必填，会公示）">'
-      + '<input class="fi" id="lwN" type="number" min="1" inputmode="numeric" placeholder="罚多少 / 拘留几小时（1–72）">'
-      + '<div class="t2-two"><button class="ghost" id="lwFine">罚款</button><button class="ghost" id="lwJail">拘留</button></div>', true);
+    // 处罚：像拨款一样多选，每人同样的罚款和/或拘留；一条公告合并公示
+    var meId = me();
+    var cand = us.filter(function (u) { return u.id !== meId; });
+    Object.keys(LW.sel).forEach(function (id) { if (!cand.some(function (u) { return u.id === id; })) delete LW.sel[id]; });
+    var nSel = Object.keys(LW.sel).length;
+    var pun = '<div class="gr-sec"><h4><i>1</i>选人<span>已选 ' + nSel + ' / ' + cand.length + '</span></h4>'
+      + '<div class="gr-tools"><button class="t2-btn ghost" id="lwAll">全选</button><button class="t2-btn ghost" id="lwClr"' + (nSel ? '' : ' disabled') + '>全部清除</button></div>'
+      + (cand.length ? '<div class="gr-list">' + cand.map(function (u) {
+        var on = !!LW.sel[u.id], jail = DT.some(function (x) { return x.id === u.id; });
+        return '<button class="gr-u' + (on ? ' on' : '') + '" data-lu="' + u.id + '" aria-pressed="' + on + '">'
+          + '<span class="gr-av" style="background:' + esc(u.fg || '#b9ab95') + '">' + esc(String(u.name || '?').slice(0, 1)) + '</span>'
+          + '<span class="gr-m"><b>' + esc(u.name) + '</b><em>金币 ' + gold(u.gold || 0) + ' · 存款 ' + gold(u.bank || 0) + (jail ? ' · 拘留中' : '') + '</em></span><span class="gr-ck"></span></button>';
+      }).join('') + '</div>' : empty('没有可以处罚的人')) + '</div>'
+      + '<div class="gr-sec"><h4><i>2</i>怎么罚<span>两样可以都填</span></h4><div class="t2-two"><label class="lw-f"><em>每人罚款（金币）</em><input class="fi" id="lwN" type="number" min="0" inputmode="numeric" placeholder="不罚就空着" value="' + (LW.amt || '') + '"></label><label class="lw-f"><em>拘留（小时，1–72）</em><input class="fi" id="lwH" type="number" min="0" max="72" inputmode="numeric" placeholder="不拘留就空着" value="' + (LW.hrs || '') + '"></label></div></div>'
+      + '<div class="gr-sec"><h4><i>3</i>理由<span>会公示</span></h4><input class="fi" id="lwR" maxlength="40" placeholder="比如：恶意砸价" value="' + esc(LW.why) + '"></div>'
+      + '<button class="pri" id="lwGo">' + ic('lock') + ' 处罚</button>';
+    html += fold('l-act', 'rename', '处罚', nSel ? '已选 ' + nSel + ' 人' : '', pun, true);
     body.innerHTML = html;
     body.querySelectorAll('[data-rok]').forEach(function (b) { b.addEventListener('click', function () { if (confirm('核实并处罚？罚款 + 拘留。')) act('/api/g2/report/' + b.getAttribute('data-rok'), { ok: true }, 'POST'); }); });
     body.querySelectorAll('[data-rno]').forEach(function (b) { b.addEventListener('click', function () { act('/api/g2/report/' + b.getAttribute('data-rno'), { ok: false }, 'POST'); }); });
     body.querySelectorAll('[data-rel]').forEach(function (b) { b.addEventListener('click', function () { act('/api/g2/release', { to: b.getAttribute('data-rel') }, 'POST'); }); });
-    var P = function (path, extra) { var r = val('lwR'); if (!r) return UI.toast('写理由'); var n = num('lwN'); if (!n) return UI.toast('填数字'); act(path, Object.assign({ to: val('lwU'), reason: r }, extra(n)), 'POST'); };
-    bind('lwFine', function () { P('/api/g2/fine', function (n) { return { amount: n }; }); });
-    bind('lwJail', function () { P('/api/g2/detain', function (n) { return { hours: n }; }); });
+    var redraw = function () { var st = UI.sheet() ? UI.sheet().scrollTop : 0; govLaw(body, G); if (UI.sheet()) UI.sheet().scrollTop = st; };
+    var keepIn = function () { LW.amt = num('lwN'); LW.hrs = num('lwH'); LW.why = val('lwR'); };
+    body.querySelectorAll('[data-lu]').forEach(function (b) { b.addEventListener('click', function () { keepIn(); var id = b.getAttribute('data-lu'); if (LW.sel[id]) delete LW.sel[id]; else LW.sel[id] = 1; redraw(); }); });
+    bind('lwAll', function () { keepIn(); cand.forEach(function (u) { LW.sel[u.id] = 1; }); redraw(); });
+    bind('lwClr', function () { keepIn(); LW.sel = {}; redraw(); });
+    bind('lwRelAll', function () { if (confirm('释放全部 ' + DT.length + ' 人？')) act('/api/g2/releaseAll', {}, 'POST'); });
+    bind('lwGo', function () {
+      keepIn();
+      var ids = Object.keys(LW.sel), names = cand.filter(function (u) { return LW.sel[u.id]; }).map(function (u) { return u.name; });
+      if (!ids.length) return UI.toast('先选人');
+      if (!LW.amt && !LW.hrs) return UI.toast('填罚款金额或拘留小时数');
+      if (LW.hrs > 72) return UI.toast('拘留最多 72 小时');
+      if (!LW.why) return UI.toast('写理由');
+      var what = [LW.amt ? '每人罚款 ' + LW.amt : '', LW.hrs ? '拘留 ' + LW.hrs + ' 小时' : ''].filter(Boolean).join('、');
+      if (!confirm('处罚 ' + ids.length + ' 人：' + what + '\n' + names.slice(0, 20).join('、') + (names.length > 20 ? ' 等' : '') + '\n理由：' + LW.why + '\n\n会公示，罚款进金库，不能撤回。')) return;
+      act('/api/g2/punish', { tos: ids, amount: LW.amt, hours: LW.hrs, reason: LW.why }, 'POST').then(function (r) { if (r && r.ok !== false) { LW.sel = {}; LW.amt = 0; LW.hrs = 0; LW.why = ''; } });
+    });
   }
+  var LW = { sel: {}, amt: 0, hrs: 0, why: '' };
 
   /* ================= 镇务 · 批量拨款（管理员） ================= */
   // 选人、定每人多少、写用途，一次拨给一批人；每笔单独入账、公告公示。选的人跨刷新保留
