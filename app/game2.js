@@ -318,6 +318,11 @@ module.exports = function (D) {
   function plantOn(q, crop, now) {
     q.crop = crop; q.plantedAt = now; q.readyAt = now + D.CROPS[crop].grow; delete q.fert;
   }
+  function finishFarmRound(q) {
+    if (!q.orderGrowing) return;
+    delete q.orderGrowing;
+    if (!(q.orderLeft > 0)) { delete q.order; delete q.orderLeft; }
+  }
   // 收一块地的菜（大田 +25%；偶尔捡到罂粟种子），进 who 的仓库
   function harvestOne(who, q) {
     let got = q.size || 1;
@@ -326,6 +331,7 @@ module.exports = function (D) {
     who.bag = who.bag || {};
     who.bag[q.crop] = (who.bag[q.crop] || 0) + got;
     q.crop = null; q.plantedAt = 0; q.readyAt = 0; delete q.fert;
+    finishFarmRound(q);
     return got;
   }
   // 收一家铺子的账（交 10% 税、分给合伙人），进 who 的金币
@@ -1253,7 +1259,7 @@ module.exports = function (D) {
   return {
     TAX, GOODS, RECIPES, OTHER, POPPY, tradeRate, FARM_ITEMS,
     book, unitOf, migrate, tick, gate, payload, plotExtra, route, onReset, dropDeals, bankInterest, ledger, tax, settlePendingTo,
-    itemName, sellable, tradable, detained, notice, remap, openTakeover, returnWork, harvestOne, plantOn, valueOf,
+    itemName, sellable, tradable, detained, notice, remap, openTakeover, returnWork, harvestOne, finishFarmRound, plantOn, valueOf,
     fertPrice: fertPrice, cpi: cpi, STEAL, FISHING, CONTRA, TAKEOVER
   };
 };

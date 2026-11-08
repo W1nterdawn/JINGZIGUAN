@@ -15,7 +15,7 @@
  *
  * 伙计：地多了靠雇人干，不是免费按钮。伙计要住处（每格住宅住 1 个，四合院 1.5 个），按天发工钱。
  *   农工：按你交代的种植计划种地、把多余的货出口；店伙计：按经营计划补货上架、照作坊计划开工。
- *   收菜、施肥、喂牲口、收账都要玩家亲手来，伙计不再自行决定。
+ *   计划内成熟自动收；计划外收菜、施肥、喂牲口、收账由玩家亲手来。
  * 供货合同：买家定好每天要多少、单价、几天，钱先押上；卖家签了以后每天自动从仓库交货。
  * 合伙：店主把铺子的一部分股份卖给街坊，收账时按股分钱；铺子卖掉时按股分卖价。
  */
@@ -72,7 +72,7 @@ const BIZ = {
   maxPartner: 0.49
 };
 const STAFF = {
-  farm: { name: '农工', wage: 30, cap: 8, desc: '按你交代的种植计划种地，多余的货出口' },
+  farm: { name: '农工', wage: 30, cap: 8, desc: '按指定轮次种地并收获，多余的货按出口计划处理' },
   shop: { name: '店伙计', wage: 50, cap: 1, desc: '每格店面要一个店伙计，按经营计划补货、照作坊计划开工' }
 };
 const CONTRACT = { maxOpen: 5, maxDays: 14, missLimit: 2, tax: 0.05, openDays: 3, halfMiss: 0.5 };
@@ -306,13 +306,21 @@ module.exports = function (D) {
       const log = { at: now, plant: 0, stock: 0 };
       // 补种时身上至少留这么多：两天工钱，或者主人自己定的数（取大的）
       const reserve = Math.max(Number(pr.reserve) || 0, 2 * u.staff.reduce((a, s) => a + wageOf(s.role), 0));
-      // 伙计不再自行决定干活：不收菜、不喂、不施肥、不买肥、不自动收账、不自动补货。只执行玩家交代的计划。
+      // 只执行玩家交代的计划：种植计划包含收获；不自行喂养、施肥、买肥、收账。
       if (farms) {
-        // 只种玩家交代的种植计划（一次性）：空着的地种上，种完就把交代划掉
-        mine.filter((q) => q.kind !== 'shop' && q.order && !q.crop && D.CROPS[q.order] && !(q.sealedUntil > now)).slice(0, farms).forEach((q) => {
+        // 名额由整个计划占用；在长、缺钱、查封都不让其他田轮流顶上。
+        mine.filter((q) => q.kind !== 'shop' && q.order && D.CROPS[q.order]).slice(0, farms).forEach((q) => {
+          if (q.sealedUntil > now) return;
+          if (q.crop) {
+            if (!(q.readyAt > 0 && q.readyAt <= now)) return;
+            G().harvestOne(u, q); log.harvest = (log.harvest || 0) + 1;
+            if (!q.order) return;
+          }
+          if (q.orderGrowing) G().finishFarmRound(q);
+          if (!q.order) return;
           const crop = q.order, seed = Math.round(D.CROPS[crop].seed * (q.size || 1) * cpi());
           // 留够钱：身上至少留两天工钱（或主人定的数）
-          if ((u.gold || 0) - seed >= reserve) { u.gold -= seed; G().book(u, 'out', 'seed', seed, '农工种' + D.CROPS[crop].name); G().plantOn(q, crop, now); delete q.order; log.plant++; }
+          if ((u.gold || 0) - seed >= reserve) { u.gold -= seed; G().book(u, 'out', 'seed', seed, '农工种' + D.CROPS[crop].name); G().plantOn(q, crop, now); q.orderLeft = Math.max(0, (q.orderLeft == null ? 1 : q.orderLeft) - 1); q.orderGrowing = true; log.plant++; }
           else log.skipCash = (log.skipCash || 0) + 1;
         });
       }
@@ -331,7 +339,7 @@ module.exports = function (D) {
           if (q.shopType === 'workshop' && q.wplan) runWorkshopPlan(u, q, log, now);
         });
       }
-      if (log.plant || log.stock || log.buy || log.imp || log.sold || log.made || log.price) { u.staffLast = log; any = true; }
+      if (log.harvest || log.plant || log.stock || log.buy || log.imp || log.sold || log.made || log.price) { u.staffLast = log; any = true; }
     });
     return any;
   }
@@ -351,35 +359,8 @@ module.exports = function (D) {
     return qty - left;
   }
 
-  // 自家库存不足且允许外购时，先买比系统价便宜的，再按系统价补；保留设定的底钱。
-  function buyFert(u, qty, reserve, now) {
-    let left = qty, got = 0;
-    const shopsF = allShops().filter((p) => p.owner !== u.id && p.shopType === 'farmshop' && ((p.shelf || {}).fert || 0) >= 1 && !(p.sealedUntil > now))
-      .sort((a, b) => (a.fertPrice || G().fertPrice()) - (b.fertPrice || G().fertPrice()));
-    for (const s of shopsF) {
-      if (left <= 0) break;
-      const unit = s.fertPrice || G().fertPrice();
-      if (unit >= G().fertPrice()) break;
-      const owner = userOf(s.owner);
-      if (owner && G().detained(owner, now)) continue;
-      const n = Math.min(left, Math.floor(s.shelf.fert), Math.floor(((u.gold || 0) - reserve) / unit));
-      if (n <= 0) break;
-      const cost = unit * n;
-      u.gold -= cost;
-      G().book(u, 'out', 'fert', cost, '农工买化肥 ' + n + ' 袋');
-      s.shelf.fert -= n; if (s.shelf.fert < 0.01) delete s.shelf.fert;
-      s.pending = (s.pending || 0) + cost;
-      u.bag.fert = (u.bag.fert || 0) + n; left -= n; got += n;
-    }
-    if (left > 0) {
-      const unit = G().fertPrice(), n = Math.min(left, Math.floor(((u.gold || 0) - reserve) / unit));
-      if (n > 0) { const cost = unit * n; u.gold -= cost; G().book(u, 'out', 'fert', cost, '农工买化肥 ' + n + ' 袋'); u.bag.fert = (u.bag.fert || 0) + n; got += n; }
-    }
-    return got;
-  }
-
   /* ---------------- 经营计划（店伙计、农工照着办） ---------------- */
-  // 铺子货单：每样货保持多少；不够先从仓库补，再去集市找不贵的，再看进口划不划算；可以自动调价
+  // 铺子货单：每样货保持多少；不够先从仓库补，再去集市找不贵的，不足就停止；可以自动调价
   function runShopPlan(u, q, us, pr, reserve, log, now) {
     const E = D.Econ(), bp = q.bplan, items = bp.items || {};
     u.bag = u.bag || {};
@@ -408,21 +389,7 @@ module.exports = function (D) {
           if (got) { log.buy = (log.buy || 0) + got; const put = stockFrom(u, q, k, got); log.stock += put; need -= put; }
         }
       }
-      // 3. 进口：卖出去还赚钱、今天还有额度才进
-      if (need > 0 && bp.import && E.ITEMS[k] && !E.ITEMS[k].noRetail) {
-        const unit = E.importPrice(k), sell = E.price(k) * markupOf(q).m * (us.mult || 1) * (1 - G().TAX.shop);
-        const dk = D.dateKey(now);
-        if (!q.impDay || q.impDay.d !== dk) q.impDay = { d: dk, n: 0 };
-        const quota = Math.floor(shelfCap(q) * E.ECON.importDay) - q.impDay.n;
-        const n = Math.min(need, quota, Math.floor(((u.gold || 0) - reserve) / unit));
-        if (unit < sell && n > 0) {
-          const cost = unit * n;
-          u.gold -= cost; G().book(u, 'out', 'import', cost, '伙计进口' + G().itemName(k) + ' ' + n + ' ' + G().unitOf(k));
-          q.impDay.n += n;
-          (q.imports = q.imports || []).push({ k: k, n: n, at: now + E.ECON.importDelay });
-          log.imp = (log.imp || 0) + n;
-        }
-      }
+      // 缺货到此停止；系统进口只能由玩家主动购买。
     });
     // 自动定价：每 6 小时看一次；计划里的货有一样快卖空就涨一档，全满着又 6 小时没卖出去就降一档
     if (bp.price === 'auto' && !(q.priceAt > now - 6 * HOUR)) {
@@ -496,7 +463,7 @@ module.exports = function (D) {
     return Object.entries(choices).map(([item, [qtyPer, cellsPer]]) => {
       const groups = Math.ceil(need / cellsPer), qty = groups * qtyPer;
       const have = Math.max(0, Math.floor(bag[item] || 0)), missing = Math.max(0, qty - have);
-      const buy = !missing ? 0 : item === r.feedItem ? Math.ceil(missing * D.Econ().importPrice(item)) : null;
+      const buy = missing ? null : 0; // 缺料只提示，不自动购买
       return { item, qty, have, missing, buy, fry, saved, remaining: reserve - saved + groups * cellsPer - need };
     });
   }
@@ -508,7 +475,7 @@ module.exports = function (D) {
     const q = ranchFeedOptions(u, p, r).find((o) => o.item === (item || r.feedItem));
     if (!q) return '这里不能喂这种饲料';
     const name = G().itemName(q.item), unit = G().unitOf(q.item);
-    if (q.buy === null) return name + '还差 ' + q.missing + ' ' + unit;
+    if (q.buy === null) return '仓库' + name + '不足，还差 ' + q.missing + ' ' + unit;
     const cost = q.buy + q.fry;
     if (cost > 0 && (u.gold || 0) < cost) return (q.buy ? '补购' + name + ' ' + q.buy + ' 金币' : '') + (q.fry ? (q.buy ? '，' : '') + '鱼苗 ' + q.fry + ' 金币' : '') + '，钱不够';
     const used = q.qty - q.missing;
@@ -650,7 +617,7 @@ module.exports = function (D) {
 
   /* ---------------- 给前端的数据 ---------------- */
   function view(v, p, meId) {
-    if (p && p.owner === meId && p.order) v.order = p.order;
+    if (p && p.owner === meId && p.order) { v.order = p.order; v.orderRounds = (p.orderLeft == null ? 1 : p.orderLeft) + (p.orderGrowing ? 1 : 0); }
     if (p && p.owner === meId && p.pfert) v.pfert = p.pfert;
     if (p && p.owner === meId && p.bplan) v.bplan = p.bplan;
     if (p && p.owner === meId && p.wplan) v.wplan = p.wplan;
@@ -871,7 +838,7 @@ module.exports = function (D) {
         const items = {};
         Object.keys(pl.items || {}).forEach((k) => { const t = Math.max(0, Math.min(9999, Math.floor(Number(pl.items[k]) || 0))); if (t > 0 && canSell(sp, k)) items[k] = t; });
         if (!Object.keys(items).length) { skipped++; return; }
-        sp.bplan = { items: items, market: Math.max(0, Math.min(150, Math.floor(Number(pl.market) || 0))), import: !!pl.import, price: pl.price === 'auto' ? 'auto' : 'fixed' };
+        sp.bplan = { items: items, market: Math.max(0, Math.min(150, Math.floor(Number(pl.market) || 0))), import: false, price: pl.price === 'auto' ? 'auto' : 'fixed' };
         n++;
       });
       if (!n) return bad(skipped ? '选的铺子都不卖这些货' : '没选到自己的铺子');
@@ -900,19 +867,21 @@ module.exports = function (D) {
       if (crop && !(D.CROPS[crop] && !D.CROPS[crop].hidden)) return bad('没有这种作物');
       const hands = (me.staff || []).filter((x) => x.role === 'farm').length;
       if (crop && !hands) return bad('先雇个农工');
-      const mineAll = db().world.plots.filter((q) => q.owner === me.id && q.order);
+      const rounds = b.rounds == null ? 1 : Number(b.rounds);
+      if (crop && (!Number.isInteger(rounds) || rounds < 1 || rounds > 10)) return bad('轮次请选择 1 到 10');
+      const mineAll = W.plotsOf(db().world, me.id).filter((q) => q.order);
       const seen = new Set();
       let room = hands * ((STAFF.farm || {}).cap || 8) - mineAll.length, n = 0, full = 0;
       (Array.isArray(b.plots) ? b.plots : []).slice(0, 300).forEach((xy) => {
         const s = W.anchorAt(db().world, Math.floor(Number(xy.x)), Math.floor(Number(xy.y)));
         if (!s || s.owner !== me.id || s.kind === 'shop' || seen.has(s)) return;
         seen.add(s);
-        if (!crop) { if (s.order) { delete s.order; n++; } return; }
+        if (!crop) { if (s.order) { delete s.order; delete s.orderLeft; delete s.orderGrowing; n++; } return; }
         if (!s.order) { if (room <= 0) { full++; return; } room--; }
-        s.order = crop; n++;
+        s.order = crop; s.orderLeft = rounds; delete s.orderGrowing; n++;
       });
       if (!n) return bad(full ? '工人不足：每个农工最多管 ' + ((STAFF.farm || {}).cap || 8) + ' 块' : '没选到自己的田');
-      save(); ok(crop ? n + ' 块交给农工种' + D.CROPS[crop].name + (full ? '（工人不足，' + full + ' 块没安排）' : '') : '取消了 ' + n + ' 块的交代');
+      save(); ok(crop ? n + ' 块交给农工种' + D.CROPS[crop].name + ' ' + rounds + ' 轮，成熟自动收，完成停止' + (full ? '（工人不足，' + full + ' 块没安排）' : '') : '取消了 ' + n + ' 块的交代');
     });
 
     if (p === '/api/biz/plan' && method === 'POST') return body((b) => {
@@ -933,7 +902,7 @@ module.exports = function (D) {
       });
       if (!n) return bad('没选到自己的田');
       const name = !plan ? '' : plan === 'auto' ? '跟行情种' : plan === 'same' ? '原样补种' : plan === 'none' ? '收完空着' : '种' + D.CROPS[plan].name;
-      const fname = !fert ? '' : { off: '不施肥', have: '想施', buy: '想施，缺就买', default: '不施肥' }[fert];
+      const fname = !fert ? '' : { off: '不施肥', have: '想施', buy: '想施（缺肥自购）', default: '不施肥' }[fert];
       save(); ok(n + ' 块地改成「' + [name, fname].filter(Boolean).join('、') + '」' + (fert ? '；施肥要你亲手来' : ''));
     });
 

@@ -1900,7 +1900,7 @@ function api(req, res, url) {
       spot.crop = String(body.crop);
       spot.plantedAt = Date.now();
       spot.readyAt = spot.plantedAt + c.grow;
-      delete spot.fert;
+      delete spot.fert; delete spot.order; delete spot.orderLeft; delete spot.orderGrowing;
       save();
       return json(res, 200, {
         ok: true, msg: '种下了' + c.name, town: worldPayload(me), state: statePayload(me)
@@ -1927,7 +1927,7 @@ function api(req, res, url) {
         const seed = Math.round(c.seed * (spot.size || 1) * Econ.cpi());
         if ((me.gold || 0) < seed) { poor++; return; }
         me.gold -= seed; cost += seed; cells += spot.size || 1; n++; room--;
-        spot.crop = String(body.crop); spot.plantedAt = now; spot.readyAt = now + c.grow; delete spot.fert; delete spot.order;
+        spot.crop = String(body.crop); spot.plantedAt = now; spot.readyAt = now + c.grow; delete spot.fert; delete spot.order; delete spot.orderLeft; delete spot.orderGrowing;
       });
       if (!n) return json(res, 400, { error: poor ? '买不起种子' : '没有能种的空地' });
       G2.book(me, 'out', 'seed', cost, '种' + c.name + ' ' + n + ' 块 ' + cells + ' 格');
@@ -1957,6 +1957,7 @@ function api(req, res, url) {
         got[spot.crop] = (got[spot.crop] || 0) + g;
         delete spot.stolen; delete spot.stealers;
         spot.crop = null; spot.plantedAt = 0; spot.readyAt = 0; delete spot.fert;
+        G2.finishFarmRound(spot);
         n++;
       });
       if (!n) return json(res, 400, { error: '没有熟了的地' });
@@ -1987,6 +1988,7 @@ function api(req, res, url) {
       spot.plantedAt = 0;
       spot.readyAt = 0;
       delete spot.fert;
+      G2.finishFarmRound(spot);
       save();
       return json(res, 200, {
         ok: true, msg: '收到 ' + got + ' ' + G2.unitOf(ck) + c.name + seedMsg, town: worldPayload(me), state: statePayload(me)

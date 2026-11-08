@@ -348,8 +348,8 @@
       ['coop', '养殖', '鸡舍喂玉米，猪圈可选蔬果，鱼塘用萝卜做青料并放鱼苗。猪圈默认喂番茄。西瓜和草莓按格分，没用完的饲料留给下一茬。'],
       ['boat', '码头', '白天租船下江打鱼，30 一趟，一小时回来；晚上有夜市。'],
       ['home', '住宅', '住宅不产金币，是伙计住的地方（每格 1 个），不能被强制收购。'],
-      ['user', '伙计', '农工按你的种植计划种地、把多余的货出口；店伙计按经营计划补货上架、照作坊计划开工。收菜、施肥、喂、收账都要你亲手来。按天发工钱。'],
-      ['plan', '种植计划', '仓库里一次选很多块地（能按空着、在长、熟了、没施肥筛），定好收完种什么、要不要施肥（不施、有就施、没有就买来施）；也能一键给选中的地施肥、立稻草人。'],
+      ['user', '伙计', '农工按你的种植计划种地、把多余的货出口；店伙计按经营计划补货上架、照作坊计划开工。种植计划成熟自动收，完成轮次就停；其他收菜、施肥、喂、收账要你亲手来。按天发工钱。'],
+      ['plan', '种植计划', '仓库里一次选很多块地（能按空着、在长、熟了、没施肥筛），选择作物和轮次，农工按计划种植并收获；也能一键给选中的地施肥、立稻草人。'],
       ['scroll', '经营计划', '给铺子定货单：每样保持多少，不够先从仓库补，再去集市找不贵的、再看进口划不划算，可以跟着销量自动调价；作坊能定生产计划，仓库能开「余货出口」。都由伙计执行。'],
       ['coin', '物价和地价', '全镇的钱越多，物价指数越高（每天最多涨 0.3%）：种子、房子、工钱、开支、商品基准价跟着涨。人口越多地价越高，盖住宅能让小镇住更多人。'],
       ['barn', '单位', '一格地收一茬就是一批：一车西瓜、一筐萝卜；作坊一个位子一次做一批，一车西瓜榨一桶西瓜汁（60 杯）。铺子里零卖时再拆成一块、一杯。仓库里的生鲜每天坏 1%，加工品、玉米、烟叶不坏。'],
@@ -663,7 +663,7 @@
     shops: '货架有货才有客人。地段好、同行少、定价低，客人就多。货架空着也要付开支。<br>补货在每家铺子里设经营计划，雇了店伙计就会照着补；也能单家点进去手动上架。',
     bag: '每天自动从粮仓吃饭，先吃最便宜的。生鲜每天损耗 1%。',
     item: '上自家铺子：按行情加价零卖，最赚，要等客人。<br>挂集市：卖给街坊，自己定价。<br>出口：马上到手，但一次卖得越多越便宜，几天后价格回来。',
-    staff: '农工：按你交代的种植计划种地、把多余的货出口。店伙计：按经营计划补货上架、照作坊计划开工。收菜、施肥、喂、收账都要你亲手来。工钱每天从身上扣。',
+    staff: '农工：按你交代的种植计划种地、把多余的货出口。店伙计：按经营计划补货上架、照作坊计划开工。种植计划成熟自动收，完成轮次就停；其他收菜、施肥、喂、收账要你亲手来。工钱每天从身上扣。',
     book: '只记金币进出。删明细不影响合计。',
     money: '存款日息 0.1%，由镇政府金库支付。'
   };
@@ -897,7 +897,7 @@
             var k = p.x + ',' + p.y, on = !!MP.sel[k], sub = [(p.n || 1) + ' 格'];
             if (p.crop) sub.unshift(p.ready ? '熟了' : '还差 ' + UI.span(p.left || 0)), sub.push(esc(UI.place(p)));
             if (p.fert) sub.push('已施肥');
-            if (p.order) sub.push('<i>交代了：' + esc(itemName(p.order)) + '</i>');
+            if (p.order) sub.push('<i>农工：' + esc(itemName(p.order)) + ' · 剩 ' + (p.orderRounds || 1) + ' 轮 · 自动收</i>');
             return '<button class="t2-line t2-pick' + (on ? ' on' : '') + '" data-pk="' + k + '">' + ic(p.crop || 'soil') + '<span class="t2-row-m"><b>' + esc(p.crop ? itemName(p.crop) : (p.title || UI.place(p) || '空地')) + '</b><em>' + sub.join(' · ') + '</em></span><i class="t2-ck"></i></button>';
           }).join('') + '</div>';
         var hands = staff.filter(function (x) { return x.role === 'farm'; }).length;
@@ -905,6 +905,7 @@
         html += '<div class="t2-bar">' + (ft === 'idle'
           ? '<button class="pri" data-pact="me"' + (selL.length ? '' : ' disabled') + '>' + ic('plant') + '自己种</button><button data-pact="staff"' + (selL.length ? '' : ' disabled') + '>' + ic('user') + '交给农工' + (hands ? '' : '<small>没雇</small>') + '</button>'
           : '<button class="pri" data-pact="fert"' + (fertNeed && farmCap ? '' : ' disabled') + '>' + ic('fert') + '施肥' + (fertNeed ? ' · ' + fertNeed + ' 袋' : '') + '</button><button data-pact="staff"' + (selL.length ? '' : ' disabled') + '>' + ic('user') + '收完再种</button>')
+          + (selL.some(function (p) { return p.order; }) ? '<button data-pact="cancelPlan">取消计划</button>' : '')
           + '</div>';
       }
     } else if (page === 'crop') {
@@ -913,12 +914,13 @@
       var handsN = staff.filter(function (x) { return x.role === 'farm'; }).length;
       html += navHead('种什么', 'farm', '每格大约赚多少：卖价减种子钱。<br>过剩的按出口价算，不过剩的按行情价算。')
         + '<p class="t2-note">' + (cmode === 'me' ? '自己种 ' + chosen.length + ' 块 · ' + cc + ' 格，马上下种' : '交给农工 ' + chosen.length + ' 块（' + handsN + ' 个农工，最多管 ' + handsN * 8 + ' 块）') + '</p>'
+        + (cmode !== 'me' ? '<div class="bz-seg t2-seg">' + [1, 3, 5, 10].map(function (n) { return '<button data-rounds="' + n + '" class="' + ((MP.rounds || 1) === n ? 'on' : '') + '"><b>' + n + ' 轮</b></button>'; }).join('') + '</div><p class="t2-note">一轮＝种下并收获。成熟自动收，完成停止；种子逐轮扣费，缺钱暂停。已有庄稼先收再开始。</p>' : '')
         + '<div class="t2-rows">' + Object.keys(CR).filter(function (k) { return !CR[k].hidden; }).map(function (k) {
           // 过剩的东西按出口价算（卖不到行情价）；不过剩的按行情价
           var it = I0[k] || {}, seed = it.seed || CR[k].seed || 0, P = it.P || CR[k].sell || 0;
           var sellAt = it.glut ? (UI.expPrice ? UI.expPrice(k) : Math.max(it.station || 0, seed * (it.guardMul || 1.2))) : P, prof = Math.round(sellAt - seed);
           var tag = it.glut ? '<i class="t2-tag w">过剩</i>' : (it.days != null && it.days < 2) ? '<i class="t2-tag g">缺</i>' : '';
-          return '<button class="t2-line" data-crop="' + k + '">' + ic(k) + '<span class="t2-row-m"><b>' + esc(CR[k].name) + tag + '</b><em>' + UI.span(CR[k].grow) + ' · 种子 ' + gold(Math.round(seed)) + '/格' + (cmode === 'me' ? ' · 共 ' + gold(Math.round(seed * cc)) : '') + '</em></span><span class="t2-row-q ' + (prof > 0 ? 'in' : 'out') + '">' + (prof >= 0 ? '+' : '') + gold(prof) + '<small>/格' + (it.glut ? ' 出口价' : '') + '</small></span></button>';
+          return '<button class="t2-line" data-crop="' + k + '">' + ic(k) + '<span class="t2-row-m"><b>' + esc(CR[k].name) + tag + '</b><em>' + UI.span(CR[k].grow) + ' · 种子 ' + gold(Math.round(seed)) + '/格' + (cmode === 'me' ? ' · 共 ' + gold(Math.round(seed * cc)) : ' · ' + (MP.rounds || 1) + ' 轮种子约 ' + gold(Math.round(seed * cc) * (MP.rounds || 1))) + '</em></span><span class="t2-row-q ' + (prof > 0 ? 'in' : 'out') + '">' + (prof >= 0 ? '+' : '') + gold(prof) + '<small>/格' + (it.glut ? ' 出口价' : '') + '</small></span></button>';
         }).join('') + '</div>';
     } else if (page === 'shops' || page === 'pens' || page === 'work') {
       html += industryPage(page);
@@ -1023,9 +1025,10 @@
     pane.querySelectorAll('[data-pact]').forEach(function (b) { b.addEventListener('click', function () {
       var a = b.getAttribute('data-pact'), ks = Object.keys(MP.sel), plots = ks.map(function (k) { var x = k.split(','); return { x: +x[0], y: +x[1] }; });
       if (!ks.length) return;
+      if (a === 'cancelPlan') return act('/api/biz/order', { plots: plots, crop: null }, 'POST').then(function () { MP.sel = {}; });
       if (a === 'fert') { b.disabled = true; act('/api/g2/fert/useMany', { plots: plots }, 'POST').then(function () { MP.sel = {}; }); return; }
       if (a === 'staff' && !staff.some(function (x) { return x.role === 'farm'; })) { UI.toast('先雇个农工'); mineGo('staff'); return; }
-      MP.cmode = a; MP.cplots = ks; mineGo('crop');
+      MP.cmode = a; MP.cplots = ks; MP.rounds = 1; mineGo('crop');
     }); });
     // 养殖 / 作坊 / 铺子：分栏、勾选、全选、进去、底部操作
     var keep = function (fn) { var st = UI.sheet() ? UI.sheet().scrollTop : 0; if (fn) fn(); UI.rerender('mine'); if (UI.sheet()) UI.sheet().scrollTop = st; };
@@ -1083,10 +1086,11 @@
     pane.querySelectorAll('[data-unlist]').forEach(function (b) { b.addEventListener('click', function () { b.disabled = true; act('/api/town/market/' + encodeURIComponent(b.getAttribute('data-unlist')), null, 'DELETE'); }); });
     pane.querySelectorAll('[data-unlistall]').forEach(function (b) { b.addEventListener('click', function () { var ids = (mktAt[b.getAttribute('data-unlistall')] || []).map(function (m) { return m.id; }), n = 0, last = null; b.disabled = true; ids.reduce(function (pr, id) { return pr.then(function () { return UI.api('/api/town/market/' + encodeURIComponent(id), null, 'DELETE').then(function (r) { n++; last = r; }).catch(function () {}); }); }, Promise.resolve()).then(function () { if (last && last.town) UI.render(last.town); UI.toast('撤回了 ' + n + ' 单'); }); }); });
     pane.querySelectorAll('[data-offall]').forEach(function (b) { b.addEventListener('click', function () { var k = b.getAttribute('data-offall'); b.disabled = true; act('/api/biz/shopsBatch', { op: 'off', item: k, plots: (shelfAt[k] || []).map(function (p) { return { x: p.x, y: p.y }; }) }, 'POST'); }); });
+    pane.querySelectorAll('[data-rounds]').forEach(function (b) { b.addEventListener('click', function () { MP.rounds = +b.getAttribute('data-rounds'); UI.rerender('mine'); }); });
     pane.querySelectorAll('[data-crop]').forEach(function (b) { b.addEventListener('click', function () {
       var k = b.getAttribute('data-crop'), plots = (MP.cplots || []).map(function (q) { var x = q.split(','); return { x: +x[0], y: +x[1] }; });
       b.disabled = true;
-      var pr = MP.cmode === 'me' ? act('/api/world/plantMany', { plots: plots, crop: k }, 'POST') : act('/api/biz/order', { plots: plots, crop: k }, 'POST');
+      var pr = MP.cmode === 'me' ? act('/api/world/plantMany', { plots: plots, crop: k }, 'POST') : act('/api/biz/order', { plots: plots, crop: k, rounds: MP.rounds || 1 }, 'POST');
       pr.then(function (r) { if (r && r.ok !== false) { MP.sel = {}; MP.farm = MP.cmode === 'me' ? 'grow' : MP.farm; mineGo('farm'); } });
     }); });
     pane.querySelectorAll('[data-harvest-all]').forEach(function (b) {
@@ -1173,3 +1177,4 @@
   // 脚本是进小镇后才加载的：加载完把当前数据再渲染一遍
   if (UI.data()) UI.render(UI.data());
 })();
+

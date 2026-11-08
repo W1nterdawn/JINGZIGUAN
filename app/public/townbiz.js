@@ -191,7 +191,7 @@
             + '<span class="t2-step"><button data-bst="' + k + '" data-d="-5" aria-label="减"' + (n ? '' : ' disabled') + '>−</button><b>' + (n || '不卖') + '</b><button data-bst="' + k + '" data-d="5" aria-label="加">+</button></span></div>';
         }).join('') + '</div>'
           + '<div class="t2-sec"><b>仓库不够时</b></div><div class="bz-seg">' + [[0, '只用仓库'], [90, '便宜才买'], [100, '不贵就买'], [110, '贵点也买']].map(function (o) { return '<button data-bpk="' + o[0] + '" class="' + (SPB.market === o[0] ? 'on' : '') + '"><b>' + o[1] + '</b></button>'; }).join('') + '</div>'
-          + '<label class="t2-sw"><span><b>还不够就进口</b><em>有赚头才进</em></span><input type="checkbox" id="bpImp2"' + (SPB.imp ? ' checked' : '') + '><i></i></label>'
+        + '<p class="t2-note">缺货不会自动从系统购买，请自行补货。</p>'
           + '<div class="t2-sec"><b>定价</b></div><div class="bz-seg t2-seg"><button data-bpr="fixed" class="' + (SPB.price === 'fixed' ? 'on' : '') + '"><b>固定不变</b></button><button data-bpr="auto" class="' + (SPB.price === 'auto' ? 'on' : '') + '"><b>跟着卖得快慢调</b></button></div>';
       }
       if (sameShops.length) bpHTML += '<div class="t2-sec"><b>同样用到</b></div><div class="t2-chips t2-chips-pick">' + sameShops.map(function (q) { var k2 = q.x + ',' + q.y; return '<button data-bpa="' + k2 + '" class="' + (SPB.also[k2] ? 'on' : '') + '">' + esc(q.title || q.name) + '</button>'; }).join('') + '</div>';
@@ -265,7 +265,7 @@
     bind('bpSave', function () {
       var plots = [at].concat(Object.keys(SPB.also).map(function (k) { var a = k.split(','); return { x: +a[0], y: +a[1] }; }));
       if (SPB.mode === 'list' && !Object.keys(SPB.items).length) return UI.toast('货单是空的：加几样，或者选「不设计划」');
-      var plan = SPB.mode === 'list' ? { items: SPB.items, market: SPB.market, import: SPB.imp, price: SPB.price } : null;
+      var plan = SPB.mode === 'list' ? { items: SPB.items, market: SPB.market, import: false, price: SPB.price } : null;
       if (!plan && !p.bplan && !Object.keys(SPB.also).length) { openShop(p0, ''); return UI.toast('已经是「不设计划」'); }
       call('/api/biz/bplan', { plots: plots, plan: plan }).then(function () { SPB.key = ''; openShop(p0, ''); });
     });
@@ -404,7 +404,7 @@
       return '<button data-hire="' + k + '"' + (list.length >= room ? ' disabled' : '') + '>' + K.ic(k === 'farm' ? 'harvest' : 'grocery') + '<b>雇' + r.name + '</b><span>' + r.wage + '/天 · 管 ' + r.cap + (k === 'farm' ? ' 块地' : ' 家店') + '</span></button>';
     }).join('') + '</div>';
     var last = M.last ? '<p class="sub">上次 ' + hm(M.last.at) + '：种 ' + M.last.plant + ' 块 · 上架 ' + M.last.stock
-      + (M.last.buy ? ' · 集市进货 ' + M.last.buy : '') + (M.last.imp ? ' · 进口 ' + M.last.imp : '') + (M.last.sold ? ' · 出口 ' + M.last.sold : '') + (M.last.made ? ' · 作坊出货 ' + M.last.made : '') + (M.last.price ? ' · 调价 ' + M.last.price + ' 次' : '')
+      + (M.last.harvest ? ' · 收获 ' + M.last.harvest + ' 块' : '') + (M.last.buy ? ' · 集市进货 ' + M.last.buy : '') + (M.last.imp ? ' · 进口 ' + M.last.imp : '') + (M.last.sold ? ' · 出口 ' + M.last.sold : '') + (M.last.made ? ' · 作坊出货 ' + M.last.made : '') + (M.last.price ? ' · 调价 ' + M.last.price + ' 次' : '')
       + (M.last.skipCash ? ' · <b class="out">' + M.last.skipCash + ' 块钱不够留底，先空着</b>' : '') + '</p>' : '';
     return head + rows + hire + last;
   }
@@ -556,3 +556,4 @@
   };
   if (UI.data()) UI.render(UI.data());
 })();
+

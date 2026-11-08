@@ -337,7 +337,7 @@
   /* ================= 批量种植计划 ================= */
   var PLAN_NAME = { auto: '跟行情种', same: '原样补种', none: '收完空着' };
   function planName(k) { return PLAN_NAME[k] || ('种' + itemName(k)); }
-  var FERT_NAME = { off: '不施肥', have: '想施', buy: '想施，缺就买' };
+  var FERT_NAME = { off: '不施肥', have: '想施', buy: '想施（缺肥自购）' };
   function openPlan(pre) {
     var farms = (D().plots || []).filter(function (p) { return p.owner === me() && p.anchor !== false && p.kind !== 'shop'; });
     if (!farms.length) return UI.toast('还没有田');
@@ -368,7 +368,7 @@
           var sub = k === 'keep' || k === 'auto' || k === 'same' || k === 'none' ? '' : (it.glut ? '过剩 · ' : '') + price(k) + ' · ' + UI.span(c.grow);
           return '<button data-po="' + k + '" class="' + (plan === k ? 'on' : '') + (it.glut ? ' warn' : '') + '">' + K.ic(k === 'keep' ? 'lock' : k === 'auto' ? 'chart' : k === 'same' ? 'plant' : k === 'none' ? 'soil' : k) + '<b>' + esc(k === 'keep' ? '不改' : k === 'auto' ? '挑赚钱的' : k === 'none' ? '不再种' : planName(k).replace(/^种/, '')) + '</b>' + (sub ? '<em>' + esc(sub) + '</em>' : '') + '</button>';
         }).join('') + '</div>'
-        + '<div class="t2-sec"><b>施肥偏好 · 只是记下</b></div><div class="bz-seg">' + [['keep', '不改'], ['off', '不施'], ['have', '想施'], ['buy', '想施，缺就买']].map(function (o) {
+        + '<div class="t2-sec"><b>施肥偏好 · 只是记下</b></div><div class="bz-seg">' + [['keep', '不改'], ['off', '不施'], ['have', '想施'], ['buy', '想施（缺肥自购）']].map(function (o) {
           return '<button data-pz="' + o[0] + '" class="' + (fert === o[0] ? 'on' : '') + '"><b>' + o[1] + '</b></button>';
         }).join('') + '</div>'
         + '<p class="sub">施肥要亲手来：点下面「现在施肥」按钮，或者一块块点进去施。</p>'
@@ -440,7 +440,7 @@
         + '<div class="t2-sec"><b>仓库不够时，去集市</b></div><div class="bz-seg">' + MKT_OPTS.map(function (o) {
           return '<button data-bm="' + o[0] + '" class="' + (st.market === o[0] ? 'on' : '') + '"><b>' + o[1] + '</b></button>';
         }).join('') + '</div>'
-        + '<label class="t2-sw"><span><b>还不够就进口</b><em>有赚头才进</em></span><input type="checkbox" id="bpImp"' + (st.imp ? ' checked' : '') + '><i></i></label>'
+        + '<p class="t2-note">缺货不会自动从系统购买，请自行补货。</p>'
         + '<div class="t2-sec"><b>定价</b></div><div class="bz-seg t2-seg"><button data-bpp="fixed" class="' + (st.price === 'fixed' ? 'on' : '') + '"><b>固定不变</b></button><button data-bpp="auto" class="' + (st.price === 'auto' ? 'on' : '') + '"><b>跟着卖得快慢调</b></button></div>'
         + '<button class="pri" id="bpGo"' + (n ? '' : ' disabled') + '>' + K.ic('scroll') + ' 给这 ' + n + ' 家用上</button>'
         + ((pre || []).some(function (p) { return p.bplan; }) || shops.some(function (p) { return sel[p.x + ',' + p.y] && p.bplan; }) ? '<button class="ghost danger" id="bpOff">取消这几家的计划</button>' : '')
@@ -466,7 +466,7 @@
       bind('bpGo', function () {
         var items = {}; Object.keys(st.items).forEach(function (k) { if (st.items[k] > 0) items[k] = st.items[k]; });
         if (!Object.keys(items).length) return UI.toast('货单是空的：至少给一样定个数');
-        UI.close(); call('/api/biz/bplan', { plots: plots(), plan: { items: items, market: st.market, import: st.imp, price: st.price } });
+        UI.close(); call('/api/biz/bplan', { plots: plots(), plan: { items: items, market: st.market, import: false, price: st.price } });
       });
       bind('bpOff', function () { if (!confirm('取消选中铺子的经营计划？伙计会改回「仓库有啥摆啥」。')) return; UI.close(); call('/api/biz/bplan', { plots: plots(), plan: null }); });
     }
@@ -641,4 +641,5 @@
   };
   if (UI.data()) UI.render(UI.data());
 })();
+
 

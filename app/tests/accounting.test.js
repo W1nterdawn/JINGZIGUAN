@@ -212,44 +212,29 @@ test('猪饲料按格扣整批，西瓜和草莓余料供下一茬，缺料不�
   assert.equal(f.owner.pigFeed, undefined);
 });
 
-test('批量喂猪跨猪圈共用余料，只补购剩下的番茄', () => {
-  const f = fixture(), a = { ...f.plot, shopType: 'pigpen', bld: 'pigpen', size: 2 };
-  const b = { ...a, x: 1, size: 3 };
-  f.db.world.plots = [a, b];
-  f.W.anchorAt = (_, x) => f.db.world.plots[x];
-  f.owner.staff = [{ role: 'farm' }];
-  f.owner.pigFeed = 3;
-  f.owner.bag = { tomato: 1, melon: 2 };
-  f.E.importPrice = (k) => { assert.equal(k, 'tomato'); return 72; };
-  const result = f.call(f.B, '/api/biz/ranchAll', f.owner, { op: 'feed', plots: [{ x: 0, y: 0 }, { x: 1, y: 0 }] });
-  assert.equal(result.status, 200);
-  assert.ok(a.readyAt && b.readyAt);
-  assert.equal(f.owner.pigFeed, undefined);
-  assert.deepEqual(f.owner.bag, { melon: 2 });
-  assert.equal(f.owner.gold, 9928);
-  assert.equal(f.owner.book.out.feed, 72);
+test('批量喂猪只用库存与余料，缺料不自动补购', () => {
+  const f = fixture(), now = Date.now();
+  const a = { ...f.plot, shopType: 'pigpen', bld: 'pigpen', size: 2 }, b = { ...f.plot, x: 1, shopType: 'pigpen', bld: 'pigpen', size: 3 };
+  f.db.world.plots = [a,b]; f.W.anchorAt=(_,x)=>f.db.world.plots[x]; f.owner.staff=[{role:'farm'}];
+  f.owner.pigFeed=3; f.owner.bag={tomato:1,melon:2};
+  f.E.importPrice=()=>{throw Error('不得询价补购');};
+  const result=f.call(f.B,'/api/biz/ranchAll',f.owner,{op:'feed',plots:[{x:0,y:0},{x:1,y:0}]});
+  assert.equal(result.status,200); assert.ok(a.readyAt); assert.ok(!b.readyAt);
+  assert.equal(f.owner.pigFeed,1); assert.deepEqual(f.owner.bag,{tomato:1,melon:2}); assert.equal(f.owner.gold,10000);
 });
 
-test('鸡舍用玉米，鱼塘用萝卜；鱼苗与补购金额按实际缺口扣一次', () => {
-  const f = fixture(), feed = (feedItem) => f.call(f.B, '/api/biz/ranch', f.owner, { op: 'feed', feedItem });
-  f.E.importPrice = (k) => ({ corn: 36, radish: 14 })[k];
-  f.owner.bag = { corn: 2, radish: 1 };
-  Object.assign(f.plot, { shopType: 'coop', bld: 'coop', size: 2 });
-  assert.equal(feed().status, 200);
-  assert.equal(f.owner.bag.corn, undefined);
-  Object.assign(f.plot, { shopType: 'pond', bld: 'pond', size: 2, readyAt: 0 });
-  f.owner.gold = 51;
-  assert.equal(feed().status, 400);
-  assert.equal(f.owner.bag.radish, 1);
-  assert.equal(f.owner.gold, 51);
-  assert.equal(feed('corn').status, 400);
-  f.owner.gold = 52;
-  const quote = f.B.view({}, f.plot, f.owner.id).ranch.feedOptions[0];
-  assert.deepEqual([quote.item, quote.qty, quote.missing, quote.buy, quote.fry], ['radish', 4, 3, 42, 10]);
-  assert.equal(feed().status, 200);
-  assert.equal(f.owner.gold, 0);
-  assert.equal(f.owner.bag.radish, undefined);
-  assert.equal(f.owner.book.out.feed, 52);
+test('鸡猪鱼缺饲料均不扣钱货；鱼塘只收明示鱼苗费', () => {
+ const f=fixture(); f.E.importPrice=()=>{throw Error('不得补购');};
+ for(const [shopType,bld,item,qty] of [['coop','coop','corn',2],['pigpen','pigpen','tomato',2],['pond','pond','radish',4]]) {
+  Object.assign(f.plot,{shopType,bld,size:2,readyAt:0}); f.owner.bag={[item]:qty-1};
+  const result=f.call(f.B,'/api/biz/ranch',f.owner,{op:'feed'});
+  assert.equal(result.status,400); assert.match(JSON.stringify(result),/不足/);
+  assert.deepEqual(f.owner.bag,{[item]:qty-1}); assert.equal(f.owner.gold,10000);
+ }
+ f.owner.bag={radish:4}; f.owner.gold=9;
+ assert.equal(f.call(f.B,'/api/biz/ranch',f.owner,{op:'feed'}).status,400);assert.equal(f.owner.bag.radish,4);
+ f.owner.gold=10;assert.equal(f.call(f.B,'/api/biz/ranch',f.owner,{op:'feed'}).status,200);
+ assert.equal(f.owner.gold,0);assert.equal(f.owner.bag.radish,undefined);assert.equal(f.owner.book.out.feed,10);
 });
 
 function realMarket(f, elapsed) {
@@ -352,7 +337,7 @@ test('order、bplan、wplan 计划仍由 runStaff 执行', () => {
   const ws = { owner: 'a', kind: 'shop', shopType: 'workshop', bld: 'workshop', size: 1, work: [], wplan: { recipe: 'juice', qty: 1, stopGlut: false } };
   f.db.world.plots.push(field, shop, ws);
   f.B.runStaff(now, 0);
-  assert.equal(field.crop, 'radish'); assert.equal(field.order, undefined);
+  assert.equal(field.crop, 'radish'); assert.equal(field.order, 'radish'); assert.equal(field.orderLeft, 0); assert.equal(field.orderGrowing, true);
   assert.equal(shop.shelf.radish, 5);
   assert.equal(ws.work.length, 1); assert.equal(f.owner.bag.melon, 2);
 });
@@ -469,4 +454,49 @@ test('主动接受收购和到期收购都由原主结清维护欠费', () => {
     assert.equal(f.plot.pending, 0);
     assert.equal(f.plot.owner, f.buyer.id);
   }
+});
+
+
+test('农工三轮种收完整闭环，重复结算不重复收，手种田不自动收', () => {
+ const f=fixture(), now=Date.now(); f.CROPS.radish={seed:2,grow:1000,name:'白萝卜'};
+ Object.assign(f.plot,{kind:'farm',shopType:undefined,crop:null});
+ f.owner.staff=[{role:'farm'}];f.owner.staffPaid=dateKey(now);
+ const other={owner:'a',kind:'farm',crop:'radish',readyAt:now-1,size:1};f.db.world.plots.push(other);
+ assert.equal(f.call(f.B,'/api/biz/order',f.owner,{plots:[{x:0,y:0}],crop:'radish',rounds:3}).status,200);
+ f.B.runStaff(now,0); assert.equal(f.plot.orderLeft,2);
+ for(let i=1;i<=3;i++){f.B.runStaff(now+i*1001,0); f.B.runStaff(now+i*1001,0);assert.equal(f.owner.bag.radish,i);}
+ assert.equal(f.plot.order,undefined); assert.equal(f.plot.crop,null);assert.equal(f.owner.gold,9994);assert.equal(other.crop,'radish');
+ f.B.runStaff(now+10000,0);assert.equal(f.owner.bag.radish,3);
+});
+
+test('手动提前收计划作物不加轮，取消后不自动收，缺钱保留计划', () => {
+ const f=fixture(),now=Date.now();f.CROPS.radish={seed:2,grow:1000,name:'白萝卜'};
+ Object.assign(f.plot,{kind:'farm',shopType:undefined,crop:null});f.owner.staff=[{role:'farm'}];f.owner.staffPaid=dateKey(now);
+ const order=rounds=>f.call(f.B,'/api/biz/order',f.owner,{plots:[{x:0,y:0}],crop:'radish',rounds});
+ assert.equal(order(1).status,200);f.B.runStaff(now,0);f.G.harvestOne(f.owner,f.plot);f.B.runStaff(now+2000,0);assert.equal(f.plot.order,undefined);assert.equal(f.owner.bag.radish,1);
+ f.owner.gold=0;order(3);f.B.runStaff(now+3000,0);assert.equal(f.plot.orderLeft,3);assert.equal(f.plot.crop,null);
+ f.owner.gold=10000;f.B.runStaff(now+4000,0);
+ f.call(f.B,'/api/biz/order',f.owner,{plots:[{x:0,y:0}],crop:null});f.B.runStaff(now+6000,0);assert.equal(f.plot.crop,'radish');assert.equal(f.owner.bag.radish,1);
+ assert.equal(order(0).status,400);assert.equal(order(1.5).status,400);assert.equal(order(11).status,400);
+});
+
+test('养殖出口成本按默认饲料读取，旧经营计划也不能系统补货', () => {
+ const f=fixture();realMarket(f,0);
+ assert.equal(f.E.seedCost('egg'),10);assert.equal(f.E.seedCost('pork'),30);assert.equal(f.E.seedCost('fish'),29/3);
+ Object.assign(f.plot,{kind:'shop',shopType:'grocery',bld:'store',shelf:{},bplan:{items:{radish:5},market:0,import:true,price:'fixed'}});
+ f.owner.staff=[{role:'shop'}];f.owner.staffPaid=dateKey(Date.now()); f.E.importPrice=()=>{throw Error('不许后台系统补购');};
+ f.B.runStaff(Date.now(),0);assert.equal(f.owner.gold,10000);assert.equal(f.plot.imports,undefined);assert.deepEqual(f.plot.shelf,{});
+});
+
+test('在长计划占名额；收完已有作物后才开始所选轮次', () => {
+ const f=fixture(),now=Date.now();f.CROPS.radish={seed:2,grow:1000,name:'白萝卜'};
+ f.owner.staff=[{role:'farm'}];f.owner.staffPaid=dateKey(now);
+ const plots=Array.from({length:9},(_,x)=>({x,y:0,owner:'a',kind:'farm',size:1,crop:x<8?'radish':null,readyAt:now+10000}));
+ f.db.world.plots=plots;f.W.anchorAt=(_,x)=>plots[x];
+ f.call(f.B,'/api/biz/order',f.owner,{plots:plots.map(p=>({x:p.x,y:0})),crop:'radish',rounds:1});
+ assert.equal(plots[8].order,undefined);
+ f.B.runStaff(now,0);assert.equal(plots[8].crop,null);assert.equal(f.owner.gold,10000);
+ f.B.runStaff(now+10001,0);assert.equal(f.owner.bag.radish,8);assert.equal(f.owner.gold,9984);
+ f.B.runStaff(now+11002,0);assert.equal(f.owner.bag.radish,16);assert.equal(plots[0].order,undefined);
+ f.B.runStaff(now+12003,0);assert.equal(plots[8].crop,null);assert.equal(f.owner.bag.radish,16);
 });
