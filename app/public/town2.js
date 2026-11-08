@@ -382,12 +382,16 @@
   }
   function govMoney(body, G) {
     var T = G.tax || {};
-    var L = G.ledger || [];
+    var L = G.ledger || [], TD = G.ledgerToday;
     var inSum = 0, outSum = 0;
-    L.forEach(function (l) { if (l.amount >= 0) inSum += l.amount; else outSum -= l.amount; });
+    // 今日统计用接口给的汇总（全量），列表只发了最近 40 笔
+    if (TD) { inSum = TD.in || 0; outSum = TD.out || 0; }
+    else L.forEach(function (l) { if (l.amount >= 0) inSum += l.amount; else outSum -= l.amount; });
+    var n = TD ? (TD.n || 0) : L.length;
+    var ledLabel = n ? '今日 ' + n + ' 笔 · 收 ' + gold(inSum) + ' · 支 ' + gold(outSum) + (n > L.length ? '（列最近 ' + L.length + ' 笔）' : '') : '';
     var html = hero('hall', '镇政府金库', '只花库里有的钱，不印钱', '<b class="t2-num">' + gold(G.treasury || 0) + '</b>')
       + fold('v-tax', 'coin', '税率', '自己吃、自己用不收', '<div class="t2-chips"><i>铺子收账 ' + pct(T.shop) + '</i><i>农产品卖出 ' + pct(T.farm != null ? T.farm : 0.03) + '</i><i>集市、合同 ' + pct(T.market) + '</i><i>卖地 ' + pct(T.estate) + '</i><i>加工品出口 ' + pct(T.goods) + '</i></div>', true)
-      + fold('v-ledger', 'scroll', '收支', L.length ? '今日 ' + L.length + ' 笔 · 收 ' + gold(inSum) + ' · 支 ' + gold(outSum) : '', L.length ? '<div class="gv-led">' + L.map(function (l, i) {
+      + fold('v-ledger', 'scroll', '收支', ledLabel, L.length ? '<div class="gv-led">' + L.map(function (l, i) {
         return '<div class="gv-li' + (i >= 12 ? ' more' : '') + '"><span><b>' + esc(l.text) + '</b><em>' + hm(l.at) + '</em></span><i class="' + (l.amount >= 0 ? 'in' : 'out') + '">' + (l.amount >= 0 ? '+' : '') + gold(l.amount) + '</i></div>';
       }).join('') + '</div>' + (L.length > 12 ? '<button class="t2-link" id="gvMore">再看 ' + (L.length - 12) + ' 笔</button>' : '') : empty('还没有收支'), true);
     body.innerHTML = html;

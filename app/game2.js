@@ -515,10 +515,16 @@ module.exports = function (D) {
   /* ---------------- 给前端的数据 ---------------- */
   function payload(me) {
     const d = db(), now = Date.now(), admin = !!(me && me.isAdmin);
+    const dk = D.dateKey(now);
+    // 今日流水：统计口径用全量，列表只发最近 40 笔防止 payload 过大
+    const todayLed = d.gov.ledger.filter((x) => D.dateKey(x.at) === dk);
+    let ledIn = 0, ledOut = 0;
+    todayLed.forEach((x) => { if (x.amount >= 0) ledIn += x.amount; else ledOut -= x.amount; });
     const out = {
       treasury: d.gov.treasury || 0,
       notices: d.notices.slice(0, 30),
-      ledger: d.gov.ledger.filter((x) => D.dateKey(x.at) === D.dateKey(now)).slice(0, 40),
+      ledger: todayLed.slice(0, 40),
+      ledgerToday: { n: todayLed.length, in: ledIn, out: ledOut },
       tax: TAX, fertPrice: fertPrice(), cpi: cpi(),
       river: d.river && d.river.d === D.dateKey(Date.now()) ? d.river.n : 0,
       blackLeft: CONTRA.nightCap - (d.black && d.black.k === nightKey(Date.now()) ? d.black.n : 0),

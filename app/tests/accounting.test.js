@@ -329,6 +329,18 @@ test('财政收支只给今日', () => {
   assert.equal(p.ledger[0].amount, 10);
 });
 
+test('今日笔数与收支按全量统计，列表仍只发最近 40 笔', () => {
+  const f = fixture(); const now = Date.now();
+  f.db.gov.ledger = [];
+  for (let i = 1; i <= 45; i++) f.db.gov.ledger.push({ at: now, kind: 'tax', amount: i, text: 't' + i });
+  f.db.gov.ledger.push({ at: now, kind: 'fee', amount: -5, text: '一笔支出' });
+  f.db.gov.ledger.push({ at: now - 86400000, kind: 'tax', amount: 99, text: '昨天的税' });
+  const p = f.G.payload(f.owner);
+  assert.deepEqual(p.ledgerToday, { n: 46, in: 1035, out: 5 });
+  assert.equal(p.ledger.length, 40);
+  assert.ok(p.ledger.every((x) => dateKey(x.at) === dateKey(now)));
+});
+
 test('挂牌过户从原主的卖价、存款和负余额扣完旧欠费，合伙分款仍对应', () => {
   const f = fixture();
   f.owner.gold = 0; f.owner.bank = 20;
