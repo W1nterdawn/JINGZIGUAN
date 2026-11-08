@@ -697,6 +697,7 @@
     var biz = all.filter(function (p) { return res.indexOf(p) < 0 && pens.indexOf(p) < 0; });
     var pend = shops.reduce(function (a, p) { return a + (p.pending > 0 ? p.pending : 0); }, 0);
     var penReady = pens.filter(function (p) { return p.ranch.readyAt && p.ranch.readyAt <= Date.now(); }).length;
+    var penIdle = pens.filter(function (p) { return !p.ranch.readyAt; }).length;
     var idleShops = biz.filter(function (p) { return !p.ranch && p.shop !== 'farmshop' && !(p.shelfN > 0) && (p.upkeep || 0) > 0; });
     var cells = function (l) { return l.reduce(function (a, p) { return a + (p.n || 1); }, 0); };
     // 货架上的货也算进粮仓里显示（没卖完可以下架拿去别的途径卖）
@@ -776,6 +777,7 @@
       if (ready.length) todo.push(farmCap ? '<button class="t2-todo go" data-todo="harvest">' + ic('harvest') + '收菜 · ' + Math.min(ready.length, farmCap) + ' 块</button>' : '<button class="t2-todo go" data-ft="ready">' + ic('harvest') + ready.length + ' 块熟了</button>');
       if (pend > 0) todo.push(shopCap ? '<button class="t2-todo go" data-todo="collect">' + ic('collect') + '收账 · ' + gold(pend) + '</button>' : '<button class="t2-todo go" data-go="shops">' + ic('collect') + '待收 ' + gold(pend) + '</button>');
       if (penReady) todo.push(farmCap ? '<button class="t2-todo go" data-todo="rcollect">' + ic('coop') + '收养殖 · ' + Math.min(penReady, farmCap) + ' 座</button>' : '<button class="t2-todo" data-go="pens">' + ic('coop') + '养殖能收 · ' + penReady + '</button>');
+      if (penIdle) todo.push(farmCap ? '<button class="t2-todo go" data-todo="rfeed">' + ic('coop') + '喂养殖 · ' + Math.min(penIdle, farmCap) + ' 座</button>' : '<button class="t2-todo" data-go="pens">' + ic('coop') + '养殖空着 · ' + penIdle + ' 座</button>');
       if (wReady) todo.push(shopCap ? '<button class="t2-todo go" data-todo="wcollect">' + ic('workshop') + '作坊收货 · ' + Math.min(wReady, shopCap) + ' 座</button>' : '<button class="t2-todo" data-go="work">' + ic('workshop') + '作坊能收 · ' + wReady + ' 座</button>');
       if (idleShops.length) todo.push('<button class="t2-todo warn" data-go="shops">' + ic('grocery') + idleShops.length + ' 家货架空</button>');
       if (idle.length && !ready.length) todo.push('<button class="t2-todo" data-ft="idle">' + ic('soil') + idle.length + ' 块地空着</button>');
@@ -787,7 +789,7 @@
       if (!mine.length) html += empty('还没有地', '点地图上的空地，第一块免费');
       if (farm.length) ents.push(ent('farm', farm.length + ' 块' + (ready.length ? ' · <i>' + ready.length + ' 块能收</i>' : grow.length ? ' · 最快 ' + UI.span(grow[0].left || 0) : '')));
       if (biz.length) ents.push(ent('shops', biz.length + ' 家' + (pend > 0 ? ' · <i>待收 ' + gold(pend) + '</i>' : idleShops.length ? ' · <i class="w">' + idleShops.length + ' 家空</i>' : '')));
-      if (pens.length) ents.push(ent('pens', pens.length + ' 座' + (penReady ? ' · <i>' + penReady + ' 座能收</i>' : '')));
+      if (pens.length) ents.push(ent('pens', pens.length + ' 座' + (penReady ? ' · <i>' + penReady + ' 座能收</i>' : penIdle ? ' · ' + penIdle + ' 座空着' : '')));
       if (res.length) ents.push(ent('work', res.length + ' 座' + (wDoneN ? ' · <i>' + wDoneN + ' 份能收</i>' : '')));
       if (homes.length) ents.push(ent('homes', homes.length + ' 座'));
       ents.push(ent('bag', bagKeys.length ? bagKeys.length + ' 种' : '空的'));

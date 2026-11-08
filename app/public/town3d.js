@@ -2270,7 +2270,7 @@
         var pc = 1 - left / p.grow;
         st = left <= 0 ? 3 : (pc > .6 ? 2 : (pc > .25 ? 1 : 0));
       }
-      s.push(p.x + ',' + p.y + ',' + p.owner + ',' + (p.kind || '') + ',' + (p.shop || p.crop || '') + ',' + (p.home ? 1 : 0) + ',' + st + ',' + (p.title || '') + ',' + (p.pending ? 1 : 0) + ',' + (p.forSale ? 1 : 0) + ',' + (p.bld || '') + ',' + (p.look || 0) + ',' + (p.shelfN ? 1 : 0) + ',' + ((p.work || []).some(function (j) { return j.readyAt <= (d.now || Date.now()); }) ? 1 : 0) + ',' + ((p.ranch && p.ranch.readyAt && p.ranch.readyAt <= (d.now || Date.now())) ? 1 : 0));
+      s.push(p.x + ',' + p.y + ',' + p.owner + ',' + (p.kind || '') + ',' + (p.shop || p.crop || '') + ',' + (p.home ? 1 : 0) + ',' + st + ',' + (p.title || '') + ',' + (p.pending ? 1 : 0) + ',' + (p.forSale ? 1 : 0) + ',' + (p.bld || '') + ',' + (p.look || 0) + ',' + (p.shelfN ? 1 : 0) + ',' + ((p.work || []).some(function (j) { return j.readyAt <= (d.now || Date.now()); }) ? 1 : 0) + ',' + (p.ranch && p.ranch.readyAt ? (p.ranch.readyAt <= (d.now || Date.now()) ? 2 : 1) : 0));
     });
     return s.join('|');
   }
