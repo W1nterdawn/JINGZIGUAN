@@ -101,11 +101,12 @@
   }
 
   /* ================= 经营一家铺子 ================= */
-  var SP = { key: '', page: '' }, SPB = { key: '' };
+  var SP = { key: '', page: '', scroll: 0 }, SPB = { key: '' };
   function openShop(p0, page) {
     var p = cur(p0), at = xy(p), U = (BZ().uses || {})[p.shop] || {}, B = (BZ().buildings || {})[p.bld] || {};
     var key = at.x + ',' + at.y;
-    if (page !== undefined) SP.page = page; else if (SP.key !== key) SP.page = '';
+    if (SP.key !== key) { SP.page = ''; SP.scroll = 0; }
+    if (page !== undefined) SP.page = page;
     SP.key = key;
     if (p.shop === 'workshop') return window.Town2.workshop(p);
     if (p.ranch && window.TownEcon) return TownEcon.ranch(p);
@@ -237,10 +238,11 @@
     K.bindFolds(sh);
     sh.scrollTop = 0;
     var back = function () { setTimeout(function () { openShop(p0); }, 0); };
-    sh.querySelectorAll('[data-sp]').forEach(function (b) { b.addEventListener('click', function () { openShop(p0, b.getAttribute('data-sp')); }); });
-    bind('spBack', function () { openShop(p0, ''); });
+    var sub = function (open) { UI.sub(open, '铺子', function () { openShop(p0); }); };
+    sh.querySelectorAll('[data-sp]').forEach(function (b) { b.addEventListener('click', function () { SP.scroll = sh.scrollTop; openShop(p0, b.getAttribute('data-sp')); }); });
+    bind('spBack', function () { openShop(p0, ''); sh.scrollTop = SP.scroll; });
     sh.querySelectorAll('[data-help]').forEach(function (b) { b.addEventListener('click', function () { var h = sh.querySelector('.t2-help'); if (h) h.hidden = !h.hidden; }); });
-    bind('bzRen', function () { rename(p); });
+    bind('bzRen', function () { sub(function () { rename(p); }); });
     bind('bzStaff', function () { UI.close(); UI.pane('mine'); });
     bind('bzCol', function () { go('/api/biz/collect', at).then(back); });
     bind('bzFpGo', function () { var v = Math.floor(Number($('bzFp').value) || 0); call('/api/biz/price', { x: at.x, y: at.y, fert: v }).then(back); });
@@ -249,9 +251,9 @@
     sh.querySelectorAll('[data-off]').forEach(function (b) { b.addEventListener('click', function () { openShelfQty(p, b.getAttribute('data-off'), 'off', back); }); });
     sh.querySelectorAll('[data-imp]').forEach(function (b) { b.addEventListener('click', function () { openImport(p, b.getAttribute('data-imp'), back); }); });
     sh.querySelectorAll('[data-bb]').forEach(function (b) { b.addEventListener('click', function () { if (confirm('按入伙价回购 ' + b.getAttribute('data-bb') + ' 的股份？')) call('/api/biz/partner', { op: 'buyback', x: at.x, y: at.y, name: b.getAttribute('data-bb') }).then(back); }); });
-    bind('bzPt', function () { openPartner(p); });
+    bind('bzPt', function () { sub(function () { openPartner(p); }); });
     // 补货页
-    var reopen = function () { openShop(p0, 'plan'); };
+    var reopen = function () { var top = sh.scrollTop; openShop(p0, 'plan'); sh.scrollTop = top; };
     sh.querySelectorAll('[data-bpm]').forEach(function (b) { b.addEventListener('click', function () { SPB.mode = b.getAttribute('data-bpm'); if (SPB.mode === 'list' && !Object.keys(SPB.items).length) (U.sells || []).forEach(function (k) { var it = ((D().econ || {}).items || {})[k] || {}; if ((bag[k] || 0) > 0 && !it.glut) SPB.items[k] = 10; }); reopen(); }); });
     sh.querySelectorAll('[data-bst]').forEach(function (b) { b.addEventListener('click', function () { var k = b.getAttribute('data-bst'); SPB.items[k] = Math.max(0, (SPB.items[k] || 0) + Number(b.getAttribute('data-d'))); if (!SPB.items[k]) delete SPB.items[k]; reopen(); }); });
     sh.querySelectorAll('[data-bpk]').forEach(function (b) { b.addEventListener('click', function () { SPB.market = +b.getAttribute('data-bpk'); reopen(); }); });
@@ -270,9 +272,9 @@
     sh.querySelectorAll('[data-a]').forEach(function (b) {
       b.addEventListener('click', function () {
         var a = b.getAttribute('data-a');
-        if (a === 'convert') return openConvert(p);
-        if (a === 'look') return openLook(p);
-        if (a === 'estate') return window.Town2.estate(p);
+        if (a === 'convert') return sub(function () { openConvert(p); });
+        if (a === 'look') return sub(function () { openLook(p); });
+        if (a === 'estate') return sub(function () { window.Town2.estate(p); });
         if (a === 'hall') { UI.close(); call('/api/g2/chamber', { op: 'hall', x: at.x, y: at.y }); return; }
         if (a === 'demolish') {
           var bk = (BZ().buildings || {})[p.bld] || {}, back3 = Math.round(((bk.cost || 0) + (U.fit || 0)) * (p.n || 1) * 0.3);

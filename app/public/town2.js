@@ -654,9 +654,9 @@
   }
 
   /* ================= 我的：三层（入口 → 列表 → 一样东西），同一个面板里换页 ================= */
-  var MP = { page: '', item: '', farm: '', bag: 'all' };
+  var MP = { page: '', item: '', farm: '', bag: 'all', scroll: {}, overviewTarget: '' };
   var MPAGE = { farm: ['field', '田地'], shops: ['grocery', '铺子'], sprice: ['coin', '定价'], wrec: ['workshop', '开工'], pens: ['coop', '养殖'], work: ['workshop', '作坊'], homes: ['home', '住宅'],
-    overview: ['user', '个人总览'], bag: ['barn', '粮仓'], staff: ['user', '伙计'], book: ['scroll', '账本'], money: ['collect', '钱庄 · 转账'] };
+    overview: ['user', '家底详情'], land: ['field', '我的地'], buildings: ['home', '我的房'], bag: ['barn', '粮仓'], staff: ['user', '伙计'], book: ['scroll', '账本'], money: ['collect', '钱庄 · 转账'] };
   var MHELP = {
     farm: '不会自动补种，种什么由你定。<br>自己种：马上下种，花自己的钱。<br>交给农工：农工去种一次，每个农工最多管 8 块。<br>9 格以上的大田多收 25%。',
     shops: '货架有货才有客人。地段好、同行少、定价低，客人就多。货架空着也要付开支。<br>补货在每家铺子里设经营计划，雇了店伙计就会照着补；也能单家点进去手动上架。',
@@ -695,20 +695,23 @@
     });
     return s;
   }
-  function mineGo(page, item) {
+  function mineGo(page, item, back) {
+    var sh = UI.sheet();
+    if (sh && page !== MP.page) MP.scroll[MP.page] = sh.scrollTop;
     MP.page = page || ''; if (item != null) MP.item = item;
     UI.rerender('mine');
-    var sh = UI.sheet(); if (sh) sh.scrollTop = 0;
+    if (sh) sh.scrollTop = back ? MP.scroll[MP.page] || 0 : 0;
   }
   function navHead(title, back, help) {
+    if (!back && MP.overviewTarget === MP.page) back = 'overview';
     var bt = back ? MPAGE[back][1] : '仓库';
-    return '<div class="t2-nav"><button class="t2-back" data-go="' + (back || '') + '">‹ ' + bt + '</button><b>' + title + '</b>'
+    return '<div class="t2-nav"><button class="t2-back" data-go="' + (back || '') + '" data-mine-back>‹ ' + bt + '</button><b>' + title + '</b>'
       + (help ? '<button class="t2-q" data-help aria-label="说明">?</button></div><div class="t2-help" hidden>' + help + '</div>' : '<i></i></div>');
   }
   function minePane(d) {
     var pane = $('pane-mine');
     if (!pane) return;
-    if (!pane.getAttribute('data-nav')) { MP.page = ''; pane.setAttribute('data-nav', '1'); }   // 每次打开都从第一层开始
+    if (!pane.getAttribute('data-nav')) { MP.page = ''; MP.overviewTarget = ''; MP.scroll = {}; pane.setAttribute('data-nav', '1'); }
     pane.className = 'town-pane t2-pane';
     var G = d.g2 || {}, M = G.me || {}, BZ = d.biz || {}, BM = BZ.me || {};
     var mine = minePlots(d), nowT = Date.now(), status = industryStatus(mine, nowT);
@@ -791,6 +794,7 @@
     if (page === 'item' && !(d.bag || {})[MP.item] && !(shelfAt[MP.item] || []).length && !(mktAt[MP.item] || []).length && !(wayAt[MP.item] || []).length) page = MP.page = 'bag';
 
     if (!page) {
+      html += UI.asset(d, true);
       var ent = function (pg, sub, readyText, idleText) {
         return '<button class="t2-ent" data-go="' + pg + '" data-entry><span class="t2-ent-icon">' + ic(MPAGE[pg][0])
           + (readyText || idleText ? '<i class="t2-dot" aria-hidden="true"></i>' : '') + '</span><span><b>' + MPAGE[pg][1] + '</b><em>' + sub + '</em>'
@@ -804,25 +808,28 @@
       if (pens.length) ents.push(ent('pens', pens.length + ' 座', status.penReady.length && '待收 ' + status.penReady.length + ' 座', status.penIdle.length && '待喂 ' + status.penIdle.length + ' 座'));
       if (res.length) ents.push(ent('work', res.length + ' 座', status.workDone && '待收 ' + status.workDone + ' 单', status.workFree && '空位 ' + status.workFree + ' 个'));
       if (homes.length) ents.push(ent('homes', homes.length + ' 座'));
-      html += '<h5 class="t2-h5">我的产业</h5>' + (ents.length ? '<div class="t2-ents">' + ents.join('') + '</div>' : empty('还没有地', '点地图上的空地，第一块免费'));
-      var personal = [ent('overview', '家底和产业'), ent('bag', bagKeys.length ? bagKeys.length + ' 种' : '空的')];
-      if (mine.length || offers.length) personal.push(ent('staff', staff.length ? staff.length + ' 个 · ' + gold(BM.wages || 0) + '/天' : '没雇', offers.length && offers.length + ' 人请你入伙'));
-      personal.push(ent('book', bk.d ? '今天 <i class="' + (net >= 0 ? '' : 'w') + '">' + (net >= 0 ? '+' : '−') + gold(Math.abs(net)) + '</i>' : '今天没进出'));
-      personal.push(ent('money', '存款 ' + gold(M.bank || 0)));
-      html += '<h5 class="t2-h5">个人与库存</h5><div class="t2-ents">' + personal.join('') + '</div>';
+      if (!mine.length) html += empty('还没有地', '点地图上的空地，第一块免费');
+      ents.push(ent('bag', bagKeys.length ? bagKeys.length + ' 种' : '空的'));
+      if (mine.length || offers.length) ents.push(ent('staff', staff.length ? staff.length + ' 个 · ' + gold(BM.wages || 0) + '/天' : '没雇', offers.length && offers.length + ' 人请你入伙'));
+      ents.push(ent('book', bk.d ? '今天 <i class="' + (net >= 0 ? '' : 'w') + '">' + (net >= 0 ? '+' : '−') + gold(Math.abs(net)) + '</i>' : '今天没进出'));
+      ents.push(ent('money', '存款 ' + gold(M.bank || 0)));
+      html += '<h5 class="t2-h5">我的产业</h5><div class="t2-ents">' + ents.join('') + '</div>';
       // 工具：图标格，开着的打个绿点
       var tool = function (attr, icon, name, on) { return '<button class="t2-tool" ' + attr + '>' + (on ? '<i class="t2-dot"></i>' : '') + ic(icon) + '<span>' + name + '</span></button>'; };
       html += '<h5 class="t2-h5">工具</h5><div class="t2-tools">'
-        + tool('data-ec="board"', 'chart', '行情牌') + tool('data-go="farm"', 'plant', '种地')
+        + tool('data-ec="board"', 'chart', '行情牌') + tool('data-go="farm" data-entry', 'plant', '种地')
         + tool('data-ec="dock"', 'boat', '码头', !!M.trip) + tool('data-ec="defend"', 'lock', '自动守地', !!(M.autoDefend || {}).on)
         + tool('data-ec="sellplan"', 'sell', '余货出口', !!((BM.sellPlan || {}).on)) + tool('data-h="fertbuy"', 'fert', '买化肥') + tool('data-h="market"', 'market', '集市')
         + '</div>';
     } else if (page === 'overview') {
-      html += navHead('个人总览', '') + UI.asset(d) + '<div class="t2-rows">'
-        + [['field', '田地', farm.length + ' 块'], ['grocery', '铺子', biz.length + ' 家'], ['coop', '养殖', pens.length + ' 座'],
-          ['workshop', '作坊', res.length + ' 座'], ['home', '住宅', homes.length + ' 座'], ['user', '伙计', staff.length + ' 个']].map(function (r) {
-          return '<div class="t2-line">' + ic(r[0]) + '<span class="t2-row-m"><b>' + r[1] + '</b></span><span class="t2-row-q">' + r[2] + '</span></div>';
+      html += navHead('家底详情', '') + UI.asset(d) + '<div class="t2-rows">'
+        + UI.assetParts(d).map(function (p) {
+          var dest = p[3] === 'bank' ? 'data-h="bank"' : 'data-go="' + p[3] + '" data-overview';
+          return '<button class="t2-line" ' + dest + '>' + ic(p[4]) + '<span class="t2-row-m"><b>' + p[0] + '</b></span>'
+            + '<span class="t2-row-q">' + gold(p[1]) + '</span><i class="t2-chev-r"></i></button>';
         }).join('') + '</div>';
+    } else if (page === 'land' || page === 'buildings') {
+      html += navHead(MPAGE[page][1], 'overview') + cardList(page === 'land' ? mine : shops, page === 'land' ? '还没有地' : '还没有房');
     } else if (page === 'farm') {
       var ft = MP.farm || (ready.length ? 'ready' : idle.length ? 'idle' : 'grow');
       if (MP.selTab !== ft) { MP.sel = {}; MP.selTab = ft; }
@@ -937,17 +944,19 @@
     html += '<button class="ghost" data-close>关闭</button>';
     pane.innerHTML = html;
     bindFolds(pane);
-    UI.bindMine(pane);
+    UI.bindMine(pane, UI.manage);
     if (window.TownBiz && page === 'staff') { TownBiz.bindStaff(pane); TownBiz.bindOffers(pane); }
     if (window.TownEcon) { TownEcon.bindMine(pane); if (page === 'book') TownEcon.bindBook(pane); }
     pane.querySelectorAll('[data-go]').forEach(function (b) { b.addEventListener('click', function () {
       var pg = b.getAttribute('data-go');
       if (b.hasAttribute('data-entry')) {
+        MP.overviewTarget = '';
         if (pg === 'farm') MP.farm = '';
         if (IND[pg]) delete MP['t_' + pg];
         MP.selTab = '';
       }
-      mineGo(pg);
+      if (b.hasAttribute('data-overview')) { MP.overviewTarget = pg; if (pg === 'bag') MP.bag = 'all'; }
+      mineGo(pg, null, b.hasAttribute('data-mine-back'));
     }); });
     pane.querySelectorAll('[data-help]').forEach(function (b) { b.addEventListener('click', function () { var h = pane.querySelector('.t2-help'); if (h) h.hidden = !h.hidden; }); });
     pane.querySelectorAll('[data-ft]').forEach(function (b) { b.addEventListener('click', function () { MP.farm = b.getAttribute('data-ft'); mineGo('farm'); }); });
@@ -982,7 +991,7 @@
       var key = b.getAttribute('data-iall'), C = IND[key], t = C.tabs.find(function (x) { return x[0] === MP['t_' + key]; }), had = Object.keys(MP.sel).length;
       keep(function () { MP.sel = {}; if (!had && t) t[2].slice(0, C.cap).forEach(function (p) { MP.sel[p.x + ',' + p.y] = 1; }); });
     }); });
-    pane.querySelectorAll('[data-open]').forEach(function (b) { b.addEventListener('click', function (ev) { ev.stopPropagation(); var a = b.getAttribute('data-open').split(','), p = UI.plotAt(+a[0], +a[1]); if (p) { UI.close(); UI.focus(p); } }); });
+    pane.querySelectorAll('[data-open]').forEach(function (b) { b.addEventListener('click', function (ev) { ev.stopPropagation(); var a = b.getAttribute('data-open').split(','), p = UI.plotAt(+a[0], +a[1]); if (p) UI.manage(p); }); });
     pane.querySelectorAll('[data-iact]').forEach(function (b) { b.addEventListener('click', function () {
       var a = b.getAttribute('data-iact'), plots = selPlots(), done = function (r) { if (r && r.ok !== false) { MP.sel = {}; UI.rerender('mine'); } };
       if (!plots.length) return;
@@ -1029,9 +1038,9 @@
       b.addEventListener('click', function () {
         var h = b.getAttribute('data-h');
         if (h === 'fertbuy') return openFertBuy(1);
-        if (h === 'bank') { cur.gov = 'bank'; UI.pane('gov'); return; }
+        if (h === 'bank') { cur.gov = 'bank'; UI.pane('gov', true); return; }
         if (h === 'transfer') return UI.transfer();
-        if (h === 'market') { cur.market = 'goods'; UI.pane('market'); }
+        if (h === 'market') { cur.market = 'goods'; UI.pane('market', true); }
       });
     });
   }
