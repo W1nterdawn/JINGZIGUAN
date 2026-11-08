@@ -143,7 +143,8 @@
       }
       if (!(p.shelfN > 0) && p.shop !== 'farmshop' && !U.tourist && p.upkeep) html += '<div class="bk-warn">' + K.ic('barn') + '<span><b>货架空着</b>每天还要付开支 ' + gold(p.upkeep) + '，空货架一分钱不进</span></div>';
       if (p.sealedUntil > Date.now()) html += '<p class="sub warn">查封整顿中，' + UI.span(p.sealedUntil - Date.now()) + '后恢复营业</p>';
-      if (p.pending > 0) html += '<button class="pri" id="bzCol">' + K.ic('collect') + ' 收账 ' + gold(p.pending) + '<small>扣 ' + Math.round((((D().g2 || {}).tax || {}).shop || 0.06) * 100) + '% 税' + ((p.partners || []).length ? '、分给合伙人' : '') + '</small></button>';
+      var pending = Math.floor(p.pending || 0);
+      if (pending > 0) html += '<button class="pri" id="bzCol">' + K.ic('collect') + ' 收账 ' + gold(pending) + '<small>扣 ' + Math.round((((D().g2 || {}).tax || {}).shop || 0.06) * 100) + '% 税' + ((p.partners || []).length ? '、分给合伙人' : '') + '</small></button>';
       // 定价
       if (p.shop === 'farmshop') {
         var priceT = '化肥定价', priceHint = '系统卖 ' + (G.fertPrice || 20), priceHTML = ('<div class="t2-two"><input class="fi" id="bzFp" type="number" min="1" max="' + (G.fertPrice || 20) + '" value="' + (p.fertPrice || G.fertPrice || 20) + '" inputmode="numeric"><button class="ghost" id="bzFpGo">定价</button></div><p class="sub">进口批发 ' + ((BZ().biz || {}).fertImport || 9) + '/袋。比系统便宜，街坊才会来买</p>');

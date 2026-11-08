@@ -463,6 +463,13 @@
   .tc-acts .ti.sm{width:20px;height:20px}
   .tc-acts button .ti svg *{vector-effect:non-scaling-stroke}
   .tc-x{position:absolute;right:4px;top:2px;border:none;background:transparent;color:#bfb29a;font-size:18px;width:28px;height:28px;cursor:pointer}
+  @media(max-width:460px){
+    .tile-card{flex-wrap:wrap;gap:8px}
+    .tile-card .tc-main{padding-right:36px}
+    .tile-card .tc-main b{padding-right:0}
+    .tile-card .tc-main span{white-space:normal;overflow-wrap:anywhere}
+    .tile-card .tc-acts{flex:1 0 100%;flex-wrap:wrap;justify-content:flex-end;padding-top:0}
+  }
 
   /* 飘字：+金币、收成 */
   .fx-layer{position:absolute;inset:0;pointer-events:none;z-index:6;overflow:hidden}
@@ -1602,15 +1609,18 @@
   .t2-ent em{font-style:normal;font-size:12px;color:#9a8a72;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .t2-ent .t2-ent-icon{position:relative;flex:0 0 auto}
   .t2-ent-icon .t2-dot{top:-2px;right:-2px;background:#b8432e;box-shadow:0 0 0 2px #fffaf0}
-  .t2-ent .t2-ent-status{display:flex;flex-wrap:wrap;gap:1px 6px;white-space:normal}
+  .t2-industries{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:1fr}
+  .t2-industries .t2-ent{display:grid;grid-template-columns:26px minmax(0,1fr);grid-template-rows:auto 1fr;align-items:start;gap:2px 9px}
+  .t2-industries .t2-ent-icon{align-self:center}
+  .t2-ent .t2-ent-status{grid-column:1 / -1;display:flex;flex-wrap:wrap;gap:1px 6px;white-space:normal;overflow-wrap:anywhere}
   .dock .badge{color:#fff}
   .t2-ent em i,.t2-line em i{font-style:normal;font-weight:700;color:#2e9a6a}.t2-ent em i.w,.t2-line em i.w,.t2-big em.w,.t2-note.warn{color:#b8432e}
-  .t2-tools{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+  .t2-tools{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:1fr;gap:8px}
   #pane-mine :is(.t2-ents,.t2-tools,.t2-rows){row-gap:10px}
   #pane-mine .t2-ent{padding-block:10px}
   #pane-mine .t2-tool{padding-block:10px 8px}
   .t2-tool{position:relative;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 2px 6px;border-radius:12px;border:1px solid #ecdfc4;background:#fffaf0;font:inherit;font-size:12px;color:#5b4a35;cursor:pointer;min-width:0}
-  .t2-tool .ti.sm{width:24px;height:24px}.t2-tool span{white-space:nowrap}
+  .t2-tool .ti.sm{width:24px;height:24px}.t2-tool span{overflow-wrap:anywhere;text-align:center}
   .t2-dot{position:absolute;top:7px;right:8px;width:7px;height:7px;border-radius:50%;background:#2e9a6a}
   .t2-nav{display:flex;align-items:center;gap:8px;margin:0 0 12px;min-height:34px}
   .t2-nav>b{flex:1;text-align:center;font-size:17px;color:#3a2a1c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -2855,6 +2865,7 @@
   function plotCardHTML(p) {
     var icon, bg, title, sub, go, ready = false, bar = '';
     var pos = placeText(p);
+    var pending = Math.floor(p.pending || 0);
 
     if (p.kind === 'shop') {
       icon = p.shop || 'home';
@@ -2870,11 +2881,11 @@
       }
       else {
         var trn = { hot: '红火', ok: '一般', cold: '冷清' }[p.trade] || '';
-        sub = pos + ' · ' + (!(p.shelfN > 0) && p.shop !== 'farmshop' && p.upkeep ? '货架空着，每天白付 ' + p.upkeep : trn + ' · 货架 ' + (p.shelfN || 0) + '/' + (p.shelfCap || 0)) + (p.pending > 0 ? ' · 待收 ' + fmtGold(p.pending) : '');
-        go = p.pending > 0 ? '收账' : '经营';
+        sub = pos + ' · ' + (!(p.shelfN > 0) && p.shop !== 'farmshop' && p.upkeep ? '货架空着，每天白付 ' + p.upkeep : trn + ' · 货架 ' + (p.shelfN || 0) + '/' + (p.shelfCap || 0)) + (pending > 0 ? ' · 待收 ' + fmtGold(pending) : '');
+        go = pending > 0 ? '收账' : '经营';
         if (p.shelfCap) bar = '<div class="pc-bar shelf"><i style="width:' + Math.max(3, Math.min(100, Math.round((p.shelfN || 0) / p.shelfCap * 100))) + '%"></i></div>';
       }
-      if (!p.ranch) ready = p.pending > 0;
+      if (!p.ranch) ready = pending > 0;
     } else if (p.crop) {
       icon = p.crop;
       ready = !!p.ready;
@@ -3494,8 +3505,9 @@
         own = p.ownerFg;
       } else if (p.kind === 'shop') {
         title = p.title ? p.title + ' · ' + p.name : (p.home ? '我家 · ' : '') + p.name;
-        sub = '日入 ' + p.daily + (p.pending ? ' · 待收 ' + p.pending : ' · 明天来收');
-        if (p.pending) acts.push(['收账', 'collect', false, false, 'go']);
+        var pending = Math.floor(p.pending || 0);
+        sub = '日入 ' + p.daily + (pending > 0 ? ' · 待收 ' + fmtGold(pending) : ' · 暂无可收账款');
+        if (pending > 0) acts.push(['收账', 'collect', false, false, 'go']);
         else acts.push(['管理', 'manage', false, true]);
       } else if (p.crop) {
         var c = (townData.cfg.crops || {})[p.crop] || {};
