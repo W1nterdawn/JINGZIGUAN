@@ -207,7 +207,7 @@ module.exports = function (D) {
     const u = useOf(p);
     if (!u) return;
     if (u.res) { p.lastSettle = now; return; }
-    D.Econ().run(now);
+    return D.Econ().run(now);
   }
   function ref(k) { return D.Econ().price(k); }
 
@@ -241,11 +241,14 @@ module.exports = function (D) {
   }
   function stockFrom(who, p, k, qty) {
     if (!canSell(p, k)) return 0;
+    const settled = settle(p, Date.now());
     who.bag = who.bag || {};
     const room = freeRoom(p);
     const n = Math.max(0, Math.min(qty, who.bag[k] || 0, room));
-    if (!n) return 0;
-    settle(p, Date.now());
+    if (!n) {
+      if (settled) D.save();
+      return 0;
+    }
     who.bag[k] -= n; if (!who.bag[k]) delete who.bag[k];
     p.shelf = p.shelf || {};
     p.shelf[k] = (p.shelf[k] || 0) + n;
@@ -328,7 +331,14 @@ module.exports = function (D) {
           if (fm !== 'off' && q.kind !== 'shop' && q.crop && q.readyAt > now && !q.fert) {
             const need = q.size || 1;
             u.bag = u.bag || {};
-            if ((u.bag.fert || 0) < need && fm === 'buy') { const got = buyFert(u, need - (u.bag.fert || 0), reserve, now); if (got) log.fertBuy = (log.fertBuy || 0) + got; }
+            if ((u.bag.fert || 0) < need) {
+              if (D.Econ().run(now)) any = true;
+              if (takeOwnFert(u, mine, need - (u.bag.fert || 0), now)) any = true;
+              if (fm === 'buy' && (u.bag.fert || 0) < need) {
+                const got = buyFert(u, need - (u.bag.fert || 0), reserve, now);
+                if (got) { log.fertBuy = (log.fertBuy || 0) + got; any = true; }
+              }
+            }
             if ((u.bag.fert || 0) >= need) {
               u.bag.fert -= need; if (!u.bag.fert) delete u.bag.fert;
               q.readyAt = now + Math.round((q.readyAt - now) / 2); q.fert = true; log.fert++;
@@ -373,24 +383,39 @@ module.exports = function (D) {
     return any;
   }
 
-  // 伙计买化肥：先找最便宜、有货的农资店（别人的店钱给店主），没有就按系统价进；不突破留底钱
+  function takeOwnFert(u, mine, qty, now) {
+    let left = qty;
+    for (const s of mine) {
+      if (!left) break;
+      if (s.kind !== 'shop' || s.shopType !== 'farmshop' || s.sealedUntil > now) continue;
+      const n = Math.min(left, Math.floor((s.shelf || {}).fert || 0));
+      if (n <= 0) continue;
+      s.shelf.fert -= n;
+      if (!s.shelf.fert) delete s.shelf.fert;
+      u.bag.fert = (u.bag.fert || 0) + n;
+      left -= n;
+    }
+    return qty - left;
+  }
+
+  // 自家库存不足且允许外购时，先买比系统价便宜的，再按系统价补；保留设定的底钱。
   function buyFert(u, qty, reserve, now) {
     let left = qty, got = 0;
-    const shopsF = (db().world.plots || []).filter((p, i) => p && p.owner && p.shopType === 'farmshop' && (!db().world.part || db().world.part[i] < 0 || db().world.part[i] === i) && ((p.shelf || {}).fert || 0) >= 1 && !(p.sealedUntil > now))
+    const shopsF = allShops().filter((p) => p.owner !== u.id && p.shopType === 'farmshop' && ((p.shelf || {}).fert || 0) >= 1 && !(p.sealedUntil > now))
       .sort((a, b) => (a.fertPrice || G().fertPrice()) - (b.fertPrice || G().fertPrice()));
     for (const s of shopsF) {
       if (left <= 0) break;
       const unit = s.fertPrice || G().fertPrice();
       if (unit >= G().fertPrice()) break;
       const owner = userOf(s.owner);
-      if (owner && owner.id !== u.id && G().detained(owner, now)) continue;
-      const n = Math.min(left, Math.floor(s.shelf.fert), (s.owner === u.id ? left : Math.floor(((u.gold || 0) - reserve) / unit)));
+      if (owner && G().detained(owner, now)) continue;
+      const n = Math.min(left, Math.floor(s.shelf.fert), Math.floor(((u.gold || 0) - reserve) / unit));
       if (n <= 0) break;
-      settle(s, now);
       const cost = unit * n;
-      if (s.owner !== u.id) { u.gold -= cost; G().book(u, 'out', 'fert', cost, '农工买化肥 ' + n + ' 袋'); }
+      u.gold -= cost;
+      G().book(u, 'out', 'fert', cost, '农工买化肥 ' + n + ' 袋');
       s.shelf.fert -= n; if (s.shelf.fert < 0.01) delete s.shelf.fert;
-      if (s.owner !== u.id) s.pending = (s.pending || 0) + cost;
+      s.pending = (s.pending || 0) + cost;
       u.bag.fert = (u.bag.fert || 0) + n; left -= n; got += n;
     }
     if (left > 0) {
@@ -647,7 +672,10 @@ module.exports = function (D) {
       const share = Math.floor(price * s.pct);
       if (u) { u.gold = (u.gold || 0) + share; G().book(u, 'in', 'partner', share, '卖铺分款'); paid += share; }
     });
-    if (seller && paid) { const before = seller.gold || 0; seller.gold = Math.max(Math.min(0, before), before - paid); G().book(seller, 'out', 'partner', before - seller.gold, '卖铺分给合伙人'); }
+    if (seller && paid) {
+      seller.gold -= paid;
+      G().book(seller, 'out', 'partner', paid, '卖铺分给合伙人');
+    }
     delete p.partners;
     return paid;
   }
@@ -840,12 +868,13 @@ module.exports = function (D) {
       if (!sp || sp.kind !== 'shop' || isRes(sp) || isRanch(sp) || sp.shopType === 'workshop') return bad('这里不是铺子');
       if (sp.owner === me.id) return bad('自己的货直接下架就行');
       if (sp.sealedUntil > now) return bad('这家店被查封了');
-      const k = String(b.item || ''), have = Math.floor(((sp.shelf || {})[k]) || 0);
-      if (!have) return bad('这家店没有这样货了');
+      const k = String(b.item || ''), unit = playerUnit(sp, k), balance = me.gold || 0;
+      if (settle(sp, now)) save();
+      const have = Math.floor(((sp.shelf || {})[k]) || 0);
+      if (have <= 0) return bad('这家店没有这样货了');
       const qty = Math.max(1, Math.min(have, Math.floor(Number(b.qty) || 1)));
-      const unit = playerUnit(sp, k), cost = unit * qty;
-      if ((me.gold || 0) < cost) return bad('要 ' + cost + '，钱不够');
-      settle(sp, now);
+      const cost = unit * qty;
+      if (balance < cost) return bad('要 ' + cost + '，钱不够');
       sp.shelf[k] -= qty; if (sp.shelf[k] <= 0) delete sp.shelf[k];
       me.gold -= cost; G().book(me, 'out', 'shopbuy', cost, (sp.title || useOf(sp).name) + ' 买' + G().itemName(k) + ' ' + qty + ' ' + G().unitOf(k));
       me.bag = me.bag || {}; me.bag[k] = (me.bag[k] || 0) + qty;
@@ -1041,9 +1070,10 @@ module.exports = function (D) {
         if (op === 'collect') { const net = collect(me, s); if (net) { sum += net; n++; room--; } return; }
         if (op === 'price') { if (!isComm(s)) return; settle(s, now); s.price2 = lv.k; n++; room--; return; }
         if (op === 'off') {
+          if (settle(s, now)) save();
           const have = Math.floor((s.shelf || {})[k] || 0);
-          if (!have) return;
-          settle(s, now); delete s.shelf[k]; me.bag = me.bag || {}; me.bag[k] = (me.bag[k] || 0) + have; moved += have; n++; room--; return;
+          if (have <= 0) return;
+          delete s.shelf[k]; me.bag = me.bag || {}; me.bag[k] = (me.bag[k] || 0) + have; moved += have; n++; room--; return;
         }
         if (op === 'fill') {
           // 能卖的、仓库里有的，按样数平分剩下的空位

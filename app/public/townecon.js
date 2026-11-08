@@ -340,7 +340,7 @@
         + '<div class="t2-sec"><b>施肥 · 快一半，一格一袋</b></div><div class="bz-seg">' + [['keep', '不改'], ['off', '不施'], ['have', '有就施'], ['buy', '没有就买']].map(function (o) {
           return '<button data-pz="' + o[0] + '" class="' + (fert === o[0] ? 'on' : '') + '"><b>' + o[1] + '</b></button>';
         }).join('') + '</div>'
-        + (fert === 'buy' ? '<p class="sub">先找最便宜的农资店，没有就按系统价 ' + (G().fertPrice || 20) + ' 一袋</p>' : '')
+        + (fert === 'buy' || fert === 'have' ? '<p class="sub">先用粮仓，再取自家农资店。' + (fert === 'buy' ? '不够才外购。' : '') + '</p>' : '')
         + '<button class="pri" id="plGo"' + (n && (plan !== 'keep' || fert !== 'keep') ? '' : ' disabled') + '>' + K.ic('plan') + ' 这 ' + n + ' 块改成「' + esc([plan !== 'keep' ? planName(plan) : '', fert !== 'keep' ? FERT_NAME[fert] : ''].filter(Boolean).join('、') || '…') + '」</button>'
         + '<div class="t2-two plan-now">'
         + '<button class="ghost" id="plFert"' + (needFert ? '' : ' disabled') + '>' + K.ic('fert') + ' 现在施肥 · ' + needFert + ' 袋</button>'
