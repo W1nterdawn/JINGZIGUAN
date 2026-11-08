@@ -533,8 +533,8 @@
 
   /* ================= 今日账本：钱从哪来、到哪去 ================= */
   var BOOK = {
-    in: { shop: ['collect', '铺子收账'], station: ['sell', '出口'], market: ['market', '集市卖货'], contract: ['scroll', '合同交货'], deposit: ['coin', '押金退回'], grant: ['hall', '镇政府拨款'], refund: ['coin', '退还多扣开支'], land: ['buy', '卖地'], transfer: ['transfer', '街坊转来'] },
-    out: { seed: ['plant', '种子'], wage: ['user', '伙计工钱'], upkeep: ['grocery', '建筑开支（铺子、作坊、养殖、民宿）'], build: ['build', '盖房改造'], land: ['buy', '买地'], market: ['market', '集市进货'], shopbuy: ['grocery', '进店买货'], contract: ['scroll', '合同押金'], deposit: ['coin', '合同押金'], import: ['boat', '进口'], fert: ['fert', '化肥'], feed: ['fish', '鱼苗'], food: ['eat', '下馆子'], transfer: ['transfer', '转给街坊'], other: ['coin', '其他'] }
+    in: { reward: ['coin', '活动奖励'], interest: ['coin', '存款利息'], wage: ['coin', '帮工收入'], partner: ['coin', '合伙收入'], chamber: ['coin', '商会拨款'], unfreeze: ['coin', '解冻退回'], fee: ['coin', '手续费退回'], compensation: ['coin', '守地补偿'], shop: ['collect', '铺子收账'], station: ['sell', '出口'], market: ['market', '集市卖货'], contract: ['scroll', '合同交货'], deposit: ['coin', '押金退回'], grant: ['hall', '镇政府拨款'], refund: ['coin', '退款补偿'], land: ['buy', '卖地'], transfer: ['transfer', '街坊转来'] },
+    out: { fine: ['coin', '罚款'], partner: ['coin', '合伙支出'], chamber: ['coin', '商会支出'], freeze: ['coin', '冻结款'], fee: ['coin', '手续费'], seed: ['plant', '种子'], wage: ['user', '伙计工钱'], upkeep: ['grocery', '建筑开支（铺子、作坊、养殖、民宿）'], build: ['build', '盖房改造'], land: ['buy', '买地'], market: ['market', '集市进货'], shopbuy: ['grocery', '进店买货'], contract: ['scroll', '合同押金'], deposit: ['coin', '合同押金'], import: ['boat', '进口'], fert: ['fert', '化肥'], feed: ['fish', '饲料和鱼苗'], food: ['eat', '下馆子'], transfer: ['transfer', '转给街坊'], other: ['coin', '其他'] }
   };
   function bookHTML(which) {
     var M = G().me || {}, b = which === 'prev' ? M.bookPrev : M.book;
@@ -556,7 +556,7 @@
       }).join('');
     }
     return '<div class="bk-sum"><div><em>收入</em><b class="in">+' + gold(tin) + '</b></div><div><em>支出</em><b class="out">−' + gold(tout) + '</b></div><div><em>净</em><b class="' + (tin - tout >= 0 ? 'in' : 'out') + '">' + (tin - tout >= 0 ? '+' : '−') + gold(Math.abs(tin - tout)) + '</b></div></div>'
-      + '<h5 class="bk-h">收入</h5><div class="sm-list">' + rows('in') + '</div><h5 class="bk-h">支出</h5><div class="sm-list">' + rows('out') + '</div>'
+      + '<p class="sub">含冻结、解冻及存款收支；明细仅保留最近80条。</p>' + '<h5 class="bk-h">收入</h5><div class="sm-list">' + rows('in') + '</div><h5 class="bk-h">支出</h5><div class="sm-list">' + rows('out') + '</div>'
       + (log.length ? '<button class="ghost bk-clear" id="bkClr">清空明细（合计不变）</button>' : '');
   }
   var bookTab = 'today';
@@ -610,3 +610,4 @@
   };
   if (UI.data()) UI.render(UI.data());
 })();
+
