@@ -750,21 +750,38 @@
     var cardList = function (l, none) { return l.length ? '<div class="plot-list">' + l.map(UI.plotCard).join('') + '</div>' : empty(none || '没有'); };
     var bk = M.book || {}, sum = function (o) { return Object.keys(o || {}).reduce(function (a, k) { return a + o[k]; }, 0); }, net = sum(bk.in) - sum(bk.out);
     var page = MP.page, html = '';
+    var quickPlots = [];
+    function batchCost(C, p) { return C.weighted ? (p.n || 1) : 1; }
+    function batchPlots(C, list) {
+      if (list.length <= 1) return list;
+      var room = C.cap, limit = C.weighted ? 100 : 200, picked = [];
+      list.forEach(function (p) {
+        var need = batchCost(C, p);
+        if (need > room || picked.length >= limit) return;
+        room -= need;
+        picked.push(p);
+      });
+      return picked;
+    }
+    function quickCollect(icon, label, n, unit, attr) {
+      return '<button type="button" class="pri t2-wide" ' + attr + (MP.collecting ? ' disabled' : '') + '>'
+        + ic(icon) + '一键' + label + ' · ' + n + ' ' + unit + '</button>';
+    }
     // 养殖、作坊、铺子：和田地一样——上面分栏，勾选，底部操作条；只选一个不用伙计，多选按伙计数封顶
     var sealedWork = res.filter(function (p) { return p.sealedUntil > nowT; });
     var IND = {
-      pens: { title: '养殖', cap: farmCap, unit: '座', role: '农工', per: 8, help: '喂玉米才会长（玉米不够按进口价现买），出栏后收蛋、肉、鱼。喂、收都要你亲手来。<br>只选一座不用伙计；多选要雇农工，一次最多 农工 × 8 座，超出会提示工人不足。',
-        tabs: [['ready', '能收', status.penReady, 1], ['grow', '在长', pens.filter(function (p) { return p.ranch.readyAt > nowT; }), 0], ['idle', '空着', status.penIdle, 1]],
+      pens: { title: '养殖', cap: farmCap, unit: '座', role: '农工', collect: ['ready', 'rcollect', 'harvest', '收获'], help: '喂玉米才会长（玉米不够按进口价现买），出栏后收蛋、肉、鱼。喂、收都要你亲手来。<br>只选一座不用伙计；多选要雇农工，一次最多 农工 × 8 座，超出会提示工人不足。',
+        tabs: [['ready', '待收', status.penReady, 1], ['grow', '在长', pens.filter(function (p) { return p.ranch.readyAt > nowT; }), 0], ['idle', '空着', status.penIdle, 1]],
         row: function (p) { var r = p.ranch; return [p.shop || 'coop', p.title || p.name, (!r.readyAt ? '空着 · 喂 ' + r.feed + ' 筐玉米' : r.readyAt <= nowT ? '出栏了 · ' + r.n + ' ' + itemName(r.out) : UI.span(r.readyAt - nowT) + '后出栏 · ' + r.n + ' ' + itemName(r.out)) + ' · ' + esc(UI.place(p))]; },
         bar: function (t, n) { return t === 'ready' ? '<button class="pri" data-iact="rcollect"' + (n ? '' : ' disabled') + '>' + ic('harvest') + '收' + (n ? ' ' + n + ' 座' : '') + '</button>' : '<button class="pri" data-iact="rfeed"' + (n ? '' : ' disabled') + '>' + ic('corn') + '喂' + (n ? ' ' + n + ' 座' : '') + '</button>'; },
         note: '仓库玉米 ' + ((d.bag || {}).corn || 0) + ' 筐' },
-      work: { title: '作坊', cap: shopCap, unit: '座', role: '店伙计', per: 1, help: '一个位子一次做一批。只选一座不用伙计；多选要雇店伙计，每格店面一个伙计。<br>点「›」进作坊看在做的活、设生产计划。',
-        tabs: [['done', '做好了', status.workReady, 1], ['idle', '有空位', status.workIdle, 1], ['busy', '在做', res.filter(function (p) { return !(p.sealedUntil > nowT) && (p.work || []).some(function (j) { return j.readyAt > nowT; }); }), 0]]
+      work: { title: '作坊', cap: shopCap, unit: '座', role: '店伙计', weighted: true, collect: ['done', 'wcollect', 'harvest', '收货'], help: '一个位子一次做一批。只选一座不用伙计；多选要雇店伙计，每格店面一个伙计。<br>点「›」进作坊看在做的活、设生产计划。',
+        tabs: [['done', '待收', status.workReady, 1], ['idle', '有空位', status.workIdle, 1], ['busy', '在做', res.filter(function (p) { return !(p.sealedUntil > nowT) && (p.work || []).some(function (j) { return j.readyAt > nowT; }); }), 0]]
           .concat(sealedWork.length ? [['sealed', '查封', sealedWork, 0]] : []),
         row: function (p) { var w = p.work || [], dn = w.filter(function (j) { return j.readyAt <= nowT; }), nx = w.filter(function (j) { return j.readyAt > nowT; }).sort(function (a, b) { return a.readyAt - b.readyAt; })[0];
           return ['workshop', p.title || p.name, p.sealedUntil > nowT ? '查封中 · 剩 ' + left(p.sealedUntil) : (p.n || 1) + ' 个位子' + (dn.length ? ' · <i>' + dn.length + ' 单待收</i>' : '') + (nx ? ' · ' + itemName(nx.recipe) + ' ' + UI.span(nx.readyAt - nowT) + '后好' : '') + (workshopFree(p) ? ' · 空 ' + workshopFree(p) + ' 个' : '')]; },
         bar: function (t, n) { return t === 'done' ? '<button class="pri" data-iact="wcollect"' + (n ? '' : ' disabled') + '>' + ic('harvest') + '收货' + (n ? ' · ' + n + ' 座' : '') + '</button>' : '<button class="pri" data-iact="wstart"' + (n ? '' : ' disabled') + '>' + ic('workshop') + '开工' + (n ? ' · ' + n + ' 座' : '') + '</button>'; } },
-      shops: { title: '铺子', cap: shopCap, unit: '家', role: '店伙计', per: 1, help: MHELP.shops + '<br>只选一家不用伙计；多选要雇店伙计，每格店面一个伙计。点「›」进铺子。',
+      shops: { title: '铺子', cap: shopCap, unit: '家', role: '店伙计', weighted: true, collect: ['pend', 'scollect', 'collect', '收账'], help: MHELP.shops + '<br>只选一家不用伙计；多选要雇店伙计，每格店面一个伙计。点「›」进铺子。',
         tabs: [['pend', '待收账', status.shopReady, 1], ['empty', '货架空', idleShops, 1], ['all', '全部', biz, 1]],
         row: function (p) { var lv = ((BZ.prices || []).find(function (l) { return l.k === p.priceLv; }) || {}).name || ''; return [p.shop || 'grocery', p.title || p.name, (p.shop === 'depot' ? '货栈 · ' : '') + '货架 ' + (p.shelfN || 0) + '/' + (p.shelfCap || 0) + (lv ? ' · ' + lv : '') + (p.pending > 0 ? ' · <i>待收 ' + gold(p.pending) + '</i>' : '')]; },
         bar: function (t, n) { return (t === 'pend' ? '<button class="pri" data-iact="scollect"' + (n ? '' : ' disabled') + '>' + ic('collect') + '收账' + (n ? ' · ' + n + ' 家' : '') + '</button>' : '<button class="pri" data-iact="sfill"' + (n ? '' : ' disabled') + '>' + ic('barn') + '从仓库补满</button>')
@@ -781,8 +798,15 @@
       var h = navHead(C.title, '', C.help)
         + '<div class="bz-seg t2-seg">' + tabs.map(function (t) { return '<button data-itab="' + key + ':' + t[0] + '" class="' + (cur === t[0] ? 'on' : '') + '"><b>' + t[1] + ' ' + t[2].length + '</b></button>'; }).join('') + '</div>'
         + (C.note ? '<p class="t2-note">' + C.note + '</p>' : '');
-      if (!list.length) return h + empty('没有' + tab[1] + '的', '');
-      if (pick) h += '<div class="t2-sec"><b>' + (selL.length ? '选了 ' + selL.length + ' ' + C.unit : '点一行来选') + '<em class="t2-cap">' + (C.cap ? ' · 一次最多 ' + C.cap + ' ' + C.unit : ' · 没雇' + C.role + '，一次一' + C.unit) + '</em></b><button class="t2-link" data-iall="' + key + '">' + (selL.length ? '清空' : C.cap ? '选 ' + Math.min(C.cap, list.length) + ' ' + C.unit : '') + '</button></div>';
+      if (!list.length) return h + empty(cur === C.collect[0] ? '暂无待收' : '没有' + tab[1] + '的');
+      var batch = pick ? batchPlots(C, list) : [];
+      if (cur === C.collect[0]) {
+        quickPlots = batch;
+        if (batch.length) h += quickCollect(C.collect[2], C.collect[3], batch.length, C.unit, 'data-iact="' + C.collect[1] + '" data-quick');
+        if (batch.length < list.length) h += '<p class="t2-note">工人不足，' + (batch.length ? '本次可收 ' + batch.length + ' / ' + list.length + ' ' + C.unit : '可选一' + C.unit + '单独收') + '</p>';
+      }
+      if (pick) h += '<div class="t2-sec"><b>' + (selL.length ? '选了 ' + selL.length + ' ' + C.unit : '点一行来选') + '<em class="t2-cap">' + (C.cap ? ' · 批量最多 ' + C.cap + ' ' + (C.weighted ? '格店面' : C.unit) : ' · 没雇' + C.role + '，一次一' + C.unit) + '</em></b>'
+        + (selL.length || batch.length ? '<button class="t2-link" data-iall="' + key + '">' + (selL.length ? '清空' : '选 ' + batch.length + ' ' + C.unit) + '</button>' : '') + '</div>';
       h += '<div class="t2-rows">' + list.map(function (p) {
         var k = p.x + ',' + p.y, r = C.row(p), on = pick && !!MP.sel[k];
         return '<div class="t2-line' + (pick ? ' t2-pick' + (on ? ' on' : '') : '') + '"' + (pick ? ' data-ik="' + key + '|' + k + '"' : ' data-open="' + k + '"') + '>' + ic(r[0]) + '<span class="t2-row-m"><b>' + esc(r[1]) + '</b><em>' + r[2] + '</em></span>'
@@ -817,7 +841,7 @@
       // 工具：图标格，开着的打个绿点
       var tool = function (attr, icon, name, on) { return '<button class="t2-tool" ' + attr + '>' + (on ? '<i class="t2-dot"></i>' : '') + ic(icon) + '<span>' + name + '</span></button>'; };
       html += '<h5 class="t2-h5">工具</h5><div class="t2-tools">'
-        + tool('data-ec="board"', 'chart', '行情牌') + tool('data-go="farm" data-entry', 'plant', '种地')
+        + tool('data-ec="board"', 'chart', '行情牌')
         + tool('data-ec="dock"', 'boat', '码头', !!M.trip) + tool('data-ec="defend"', 'lock', '自动守地', !!(M.autoDefend || {}).on)
         + tool('data-ec="sellplan"', 'sell', '余货出口', !!((BM.sellPlan || {}).on)) + tool('data-h="fertbuy"', 'fert', '买化肥') + tool('data-h="market"', 'market', '集市')
         + '</div>';
@@ -835,11 +859,11 @@
       if (MP.selTab !== ft) { MP.sel = {}; MP.selTab = ft; }
       var list = ft === 'ready' ? ready : ft === 'grow' ? grow : idle;
       html += navHead('田地', '', MHELP.farm)
-        + '<div class="bz-seg t2-seg">' + [['ready', '能收', ready], ['grow', '在长', grow], ['idle', '空着', idle]].map(function (t) {
+        + '<div class="bz-seg t2-seg">' + [['ready', '待收', ready], ['grow', '在长', grow], ['idle', '空着', idle]].map(function (t) {
           return '<button data-ft="' + t[0] + '" class="' + (ft === t[0] ? 'on' : '') + '"><b>' + t[1] + ' ' + t[2].length + '</b></button>';
         }).join('') + '</div>';
       if (ft === 'ready') {
-        html += (ready.length ? (farmCap ? '<button class="pri t2-wide" data-harvest-all>' + ic('harvest') + ' 一键收 ' + Math.min(ready.length, farmCap) + ' 块</button>' : '<p class="t2-note">点地块一块块收；雇农工能一键收（每个管 8 块）</p>') : '') + cardList(ready, '还没有熟的');
+        html += (status.farmReady.length ? (farmCap ? quickCollect('harvest', '收菜', Math.min(status.farmReady.length, farmCap), '块', 'data-harvest-all') : '<p class="t2-note">点地块一块块收；雇农工能一键收（每个管 8 块）</p>') : '') + cardList(ready, '还没有熟的');
       } else if (!list.length) {
         html += empty(ft === 'grow' ? '没有在长的' : '没有空地', ft === 'grow' ? '' : '买地在地图上点空地');
       } else {
@@ -976,31 +1000,49 @@
       MP.cmode = a; MP.cplots = ks; mineGo('crop');
     }); });
     // 养殖 / 作坊 / 铺子：分栏、勾选、全选、进去、底部操作
-    var keep = function (fn) { var st = UI.sheet() ? UI.sheet().scrollTop : 0; fn(); UI.rerender('mine'); if (UI.sheet()) UI.sheet().scrollTop = st; };
+    var keep = function (fn) { var st = UI.sheet() ? UI.sheet().scrollTop : 0; if (fn) fn(); UI.rerender('mine'); if (UI.sheet()) UI.sheet().scrollTop = st; };
     var selPlots = function () { return Object.keys(MP.sel).map(function (k) { var x = k.split(','); return { x: +x[0], y: +x[1] }; }); };
+    function collectOnce(b, run) {
+      if (MP.collecting) return;
+      MP.collecting = true;
+      b.disabled = true;
+      return run().finally(function () {
+        MP.collecting = false;
+        keep();
+      });
+    }
     pane.querySelectorAll('[data-itab]').forEach(function (b) { b.addEventListener('click', function () { var a = b.getAttribute('data-itab').split(':'); MP['t_' + a[0]] = a[1]; mineGo(a[0]); }); });
     pane.querySelectorAll('[data-ik]').forEach(function (b) { b.addEventListener('click', function () {
-      var a = b.getAttribute('data-ik').split('|'), C = IND[a[0]], k = a[1];
+      var a = b.getAttribute('data-ik').split('|'), C = IND[a[0]], k = a[1], list = C.tabs.find(function (t) { return t[0] === MP['t_' + a[0]]; })[2];
       keep(function () {
         if (MP.sel[k]) { delete MP.sel[k]; return; }
-        if (Object.keys(MP.sel).length >= Math.max(1, C.cap)) { if (!C.cap) MP.sel = {}; else return UI.toast('一次最多 ' + C.cap + ' ' + C.unit + '：多雇' + C.role + '能管更多'); }
+        var chosen = list.filter(function (p) { return MP.sel[p.x + ',' + p.y] || p.x + ',' + p.y === k; });
+        if (chosen.length > 1 && !C.cap) MP.sel = {};
+        else if (chosen.length > 1 && chosen.reduce(function (n, p) { return n + batchCost(C, p); }, 0) > C.cap)
+          return UI.toast('工人不足，一次最多管 ' + C.cap + ' ' + (C.weighted ? '格店面' : C.unit));
         MP.sel[k] = 1;
       });
     }); });
     pane.querySelectorAll('[data-iall]').forEach(function (b) { b.addEventListener('click', function () {
       var key = b.getAttribute('data-iall'), C = IND[key], t = C.tabs.find(function (x) { return x[0] === MP['t_' + key]; }), had = Object.keys(MP.sel).length;
-      keep(function () { MP.sel = {}; if (!had && t) t[2].slice(0, C.cap).forEach(function (p) { MP.sel[p.x + ',' + p.y] = 1; }); });
+      keep(function () { MP.sel = {}; if (!had && t) batchPlots(C, t[2]).forEach(function (p) { MP.sel[p.x + ',' + p.y] = 1; }); });
     }); });
     pane.querySelectorAll('[data-open]').forEach(function (b) { b.addEventListener('click', function (ev) { ev.stopPropagation(); var a = b.getAttribute('data-open').split(','), p = UI.plotAt(+a[0], +a[1]); if (p) UI.manage(p); }); });
     pane.querySelectorAll('[data-iact]').forEach(function (b) { b.addEventListener('click', function () {
-      var a = b.getAttribute('data-iact'), plots = selPlots(), done = function (r) { if (r && r.ok !== false) { MP.sel = {}; UI.rerender('mine'); } };
+      var a = b.getAttribute('data-iact'), selectedTab = MP.selTab;
+      var plots = b.hasAttribute('data-quick') ? quickPlots.map(function (p) { return { x: p.x, y: p.y }; }) : selPlots();
+      var done = function (r) { if (r && r.ok !== false && MP.selTab === selectedTab) MP.sel = {}; };
       if (!plots.length) return;
       if (a === 'sprice') return mineGo('sprice');
       if (a === 'wstart') { MP.wrecK = ''; return mineGo('wrec'); }
+      if (a === 'rcollect' || a === 'wcollect' || a === 'scollect') return collectOnce(b, function () {
+        if (a === 'rcollect') return act('/api/biz/ranchAll', { op: 'collect', plots: plots }, 'POST').then(done);
+        if (a === 'wcollect') return act('/api/g2/workshop/collectMany', { plots: plots }, 'POST').then(done);
+        return act('/api/biz/shopsBatch', { op: 'collect', plots: plots }, 'POST').then(done);
+      });
       b.disabled = true;
-      if (a === 'rcollect' || a === 'rfeed') return act('/api/biz/ranchAll', { op: a === 'rfeed' ? 'feed' : 'collect', plots: plots }, 'POST').then(done);
-      if (a === 'wcollect') return act('/api/g2/workshop/collectMany', { plots: plots }, 'POST').then(done);
-      if (a === 'scollect' || a === 'sfill') return act('/api/biz/shopsBatch', { op: a === 'sfill' ? 'fill' : 'collect', plots: plots }, 'POST').then(done);
+      if (a === 'rfeed') return act('/api/biz/ranchAll', { op: 'feed', plots: plots }, 'POST').then(done).finally(keep);
+      if (a === 'sfill') return act('/api/biz/shopsBatch', { op: 'fill', plots: plots }, 'POST').then(done).finally(keep);
     }); });
     pane.querySelectorAll('[data-wr]').forEach(function (b) { b.addEventListener('click', function () { var k = b.getAttribute('data-wr'); keep(function () { MP.wrecK = MP.wrecK === k ? '' : k; }); }); });
     pane.querySelectorAll('[data-wper]').forEach(function (b) { b.addEventListener('click', function () {
@@ -1020,8 +1062,7 @@
     }); });
     pane.querySelectorAll('[data-harvest-all]').forEach(function (b) {
       b.addEventListener('click', function () {
-        b.disabled = true;
-        UI.act('/api/world/harvestAll', {});
+        collectOnce(b, function () { return UI.act('/api/world/harvestAll', {}); });
       });
     });
     pane.querySelectorAll('[data-ia]').forEach(function (b) {
