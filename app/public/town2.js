@@ -656,7 +656,7 @@
   /* ================= 我的：三层（入口 → 列表 → 一样东西），同一个面板里换页 ================= */
   var MP = { page: '', item: '', farm: '', bag: 'all' };
   var MPAGE = { farm: ['field', '田地'], shops: ['grocery', '铺子'], sprice: ['coin', '定价'], wrec: ['workshop', '开工'], pens: ['coop', '养殖'], work: ['workshop', '作坊'], homes: ['home', '住宅'],
-    bag: ['barn', '粮仓'], staff: ['user', '伙计'], book: ['scroll', '账本'], money: ['collect', '钱庄 · 转账'] };
+    overview: ['user', '个人总览'], bag: ['barn', '粮仓'], staff: ['user', '伙计'], book: ['scroll', '账本'], money: ['collect', '钱庄 · 转账'] };
   var MHELP = {
     farm: '不会自动补种，种什么由你定。<br>自己种：马上下种，花自己的钱。<br>交给农工：农工去种一次，每个农工最多管 8 块。<br>9 格以上的大田多收 25%。',
     shops: '货架有货才有客人。地段好、同行少、定价低，客人就多。货架空着也要付开支。<br>补货在每家铺子里设经营计划，雇了店伙计就会照着补；也能单家点进去手动上架。',
@@ -669,13 +669,39 @@
   var BAG_GROUPS = [['veg', '菜', ['radish', 'tomato', 'corn', 'berry', 'melon', 'chrys']], ['meat', '蛋肉鱼', ['egg', 'pork', 'fish']],
     ['goods', '加工品', ['pickle', 'ketchup', 'jam', 'juice', 'lafish', 'lapork']]];
   function bagGroup(k) { var g = BAG_GROUPS.find(function (x) { return x[2].indexOf(k) > -1; }); return g ? g[0] : 'other'; }
+  function minePlots(d) {
+    var uid = me();
+    return uid ? (d.plots || []).filter(function (p) { return p.owner === uid && p.anchor !== false; }) : [];
+  }
+  function workshopFree(p) { return Math.max(0, (p.n || 1) - (p.work || []).length); }
+  function industryStatus(plots, now) {
+    var s = { farmReady: [], farmIdle: [], penReady: [], penIdle: [], workReady: [], workIdle: [], shopReady: [], shopIdle: [], workFree: 0, workDone: 0, pending: 0 };
+    plots.forEach(function (p) {
+      if (p.sealedUntil > now || p.residential) return;
+      if (p.kind !== 'shop') {
+        if (!p.crop) s.farmIdle.push(p);
+        else if (p.ready) s.farmReady.push(p);
+      } else if (p.shop === 'workshop') {
+        var free = workshopFree(p), done = (p.work || []).filter(function (j) { return j.readyAt <= now; }).length;
+        if (free) { s.workIdle.push(p); s.workFree += free; }
+        if (done) { s.workReady.push(p); s.workDone += done; }
+      } else if (p.ranch) {
+        if (!p.ranch.readyAt) s.penIdle.push(p);
+        else if (p.ranch.readyAt <= now) s.penReady.push(p);
+      } else {
+        if (p.pending >= 1) { s.shopReady.push(p); s.pending += Math.floor(p.pending); }
+        if (p.shelfCap > 0 && !(p.shelfN > 0)) s.shopIdle.push(p);
+      }
+    });
+    return s;
+  }
   function mineGo(page, item) {
     MP.page = page || ''; if (item != null) MP.item = item;
     UI.rerender('mine');
     var sh = UI.sheet(); if (sh) sh.scrollTop = 0;
   }
   function navHead(title, back, help) {
-    var bt = back ? MPAGE[back][1] : '我的';
+    var bt = back ? MPAGE[back][1] : '仓库';
     return '<div class="t2-nav"><button class="t2-back" data-go="' + (back || '') + '">‹ ' + bt + '</button><b>' + title + '</b>'
       + (help ? '<button class="t2-q" data-help aria-label="说明">?</button></div><div class="t2-help" hidden>' + help + '</div>' : '<i></i></div>');
   }
@@ -685,7 +711,7 @@
     if (!pane.getAttribute('data-nav')) { MP.page = ''; pane.setAttribute('data-nav', '1'); }   // 每次打开都从第一层开始
     pane.className = 'town-pane t2-pane';
     var G = d.g2 || {}, M = G.me || {}, BZ = d.biz || {}, BM = BZ.me || {};
-    var mine = (d.plots || []).filter(function (p) { return p.owner === me() && p.anchor !== false; });
+    var mine = minePlots(d), nowT = Date.now(), status = industryStatus(mine, nowT);
     var farm = mine.filter(function (p) { return p.kind !== 'shop'; }), shops = mine.filter(function (p) { return p.kind === 'shop'; });
     var ready = farm.filter(function (p) { return p.crop && p.ready; });
     var grow = farm.filter(function (p) { return p.crop && !p.ready; }).sort(function (a, b) { return (a.left || 0) - (b.left || 0); });
@@ -695,10 +721,7 @@
     var res = all.filter(function (p) { return p.shop === 'workshop'; });   // 货栈有货架、收账，跟铺子一起管
     var pens = all.filter(function (p) { return !!p.ranch; });
     var biz = all.filter(function (p) { return res.indexOf(p) < 0 && pens.indexOf(p) < 0; });
-    var pend = shops.reduce(function (a, p) { return a + (p.pending > 0 ? p.pending : 0); }, 0);
-    var penReady = pens.filter(function (p) { return p.ranch.readyAt && p.ranch.readyAt <= Date.now(); }).length;
-    var penIdle = pens.filter(function (p) { return !p.ranch.readyAt; }).length;
-    var idleShops = biz.filter(function (p) { return !p.ranch && p.shop !== 'farmshop' && !(p.shelfN > 0) && (p.upkeep || 0) > 0; });
+    var idleShops = status.shopIdle;
     var cells = function (l) { return l.reduce(function (a, p) { return a + (p.n || 1); }, 0); };
     // 货架上的货也算进粮仓里显示（没卖完可以下架拿去别的途径卖）
     var shelfAt = {};
@@ -725,32 +748,29 @@
     var bk = M.book || {}, sum = function (o) { return Object.keys(o || {}).reduce(function (a, k) { return a + o[k]; }, 0); }, net = sum(bk.in) - sum(bk.out);
     var page = MP.page, html = '';
     // 养殖、作坊、铺子：和田地一样——上面分栏，勾选，底部操作条；只选一个不用伙计，多选按伙计数封顶
-    var nowT = Date.now();
-    var wDone = function (p) { return (p.work || []).some(function (j) { return j.readyAt <= nowT; }); };
-    var wFree = function (p) { return Math.max(0, (p.n || 1) - (p.work || []).length); };
-    var wReady = res.filter(wDone).length;
-    var wDoneN = res.reduce(function (a, p) { return a + (p.work || []).filter(function (j) { return j.readyAt <= nowT; }).length; }, 0);
+    var sealedWork = res.filter(function (p) { return p.sealedUntil > nowT; });
     var IND = {
       pens: { title: '养殖', cap: farmCap, unit: '座', role: '农工', per: 8, help: '喂玉米才会长（玉米不够按进口价现买），出栏后收蛋、肉、鱼。喂、收都要你亲手来。<br>只选一座不用伙计；多选要雇农工，一次最多 农工 × 8 座，超出会提示工人不足。',
-        tabs: [['ready', '能收', pens.filter(function (p) { return p.ranch.readyAt && p.ranch.readyAt <= nowT; }), 1], ['grow', '在长', pens.filter(function (p) { return p.ranch.readyAt > nowT; }), 0], ['idle', '空着', pens.filter(function (p) { return !p.ranch.readyAt; }), 1]],
+        tabs: [['ready', '能收', status.penReady, 1], ['grow', '在长', pens.filter(function (p) { return p.ranch.readyAt > nowT; }), 0], ['idle', '空着', status.penIdle, 1]],
         row: function (p) { var r = p.ranch; return [p.shop || 'coop', p.title || p.name, (!r.readyAt ? '空着 · 喂 ' + r.feed + ' 筐玉米' : r.readyAt <= nowT ? '出栏了 · ' + r.n + ' ' + itemName(r.out) : UI.span(r.readyAt - nowT) + '后出栏 · ' + r.n + ' ' + itemName(r.out)) + ' · ' + esc(UI.place(p))]; },
         bar: function (t, n) { return t === 'ready' ? '<button class="pri" data-iact="rcollect"' + (n ? '' : ' disabled') + '>' + ic('harvest') + '收' + (n ? ' ' + n + ' 座' : '') + '</button>' : '<button class="pri" data-iact="rfeed"' + (n ? '' : ' disabled') + '>' + ic('corn') + '喂' + (n ? ' ' + n + ' 座' : '') + '</button>'; },
         note: '仓库玉米 ' + ((d.bag || {}).corn || 0) + ' 筐' },
       work: { title: '作坊', cap: shopCap, unit: '座', role: '店伙计', per: 1, help: '一个位子一次做一批。只选一座不用伙计；多选要雇店伙计，每格店面一个伙计。<br>点「›」进作坊看在做的活、设生产计划。',
-        tabs: [['done', '做好了', res.filter(wDone), 1], ['idle', '有空位', res.filter(function (p) { return !wDone(p) && wFree(p) > 0; }), 1], ['busy', '在做', res.filter(function (p) { return !wDone(p) && !wFree(p); }), 0]],
+        tabs: [['done', '做好了', status.workReady, 1], ['idle', '有空位', status.workIdle, 1], ['busy', '在做', res.filter(function (p) { return !(p.sealedUntil > nowT) && (p.work || []).some(function (j) { return j.readyAt > nowT; }); }), 0]]
+          .concat(sealedWork.length ? [['sealed', '查封', sealedWork, 0]] : []),
         row: function (p) { var w = p.work || [], dn = w.filter(function (j) { return j.readyAt <= nowT; }), nx = w.filter(function (j) { return j.readyAt > nowT; }).sort(function (a, b) { return a.readyAt - b.readyAt; })[0];
-          return ['workshop', p.title || p.name, (p.n || 1) + ' 个位子' + (dn.length ? ' · <i>' + dn.length + ' 份好了</i>' : '') + (nx ? ' · ' + itemName(nx.recipe) + ' ' + UI.span(nx.readyAt - nowT) + '后好' : '') + (wFree(p) ? ' · 空 ' + wFree(p) + ' 个' : '')]; },
+          return ['workshop', p.title || p.name, p.sealedUntil > nowT ? '查封中 · 剩 ' + left(p.sealedUntil) : (p.n || 1) + ' 个位子' + (dn.length ? ' · <i>' + dn.length + ' 单待收</i>' : '') + (nx ? ' · ' + itemName(nx.recipe) + ' ' + UI.span(nx.readyAt - nowT) + '后好' : '') + (workshopFree(p) ? ' · 空 ' + workshopFree(p) + ' 个' : '')]; },
         bar: function (t, n) { return t === 'done' ? '<button class="pri" data-iact="wcollect"' + (n ? '' : ' disabled') + '>' + ic('harvest') + '收货' + (n ? ' · ' + n + ' 座' : '') + '</button>' : '<button class="pri" data-iact="wstart"' + (n ? '' : ' disabled') + '>' + ic('workshop') + '开工' + (n ? ' · ' + n + ' 座' : '') + '</button>'; } },
       shops: { title: '铺子', cap: shopCap, unit: '家', role: '店伙计', per: 1, help: MHELP.shops + '<br>只选一家不用伙计；多选要雇店伙计，每格店面一个伙计。点「›」进铺子。',
-        tabs: [['pend', '待收账', biz.filter(function (p) { return p.pending >= 1; }), 1], ['empty', '货架空', idleShops, 1], ['all', '全部', biz, 1]],
+        tabs: [['pend', '待收账', status.shopReady, 1], ['empty', '货架空', idleShops, 1], ['all', '全部', biz, 1]],
         row: function (p) { var lv = ((BZ.prices || []).find(function (l) { return l.k === p.priceLv; }) || {}).name || ''; return [p.shop || 'grocery', p.title || p.name, (p.shop === 'depot' ? '货栈 · ' : '') + '货架 ' + (p.shelfN || 0) + '/' + (p.shelfCap || 0) + (lv ? ' · ' + lv : '') + (p.pending > 0 ? ' · <i>待收 ' + gold(p.pending) + '</i>' : '')]; },
         bar: function (t, n) { return (t === 'pend' ? '<button class="pri" data-iact="scollect"' + (n ? '' : ' disabled') + '>' + ic('collect') + '收账' + (n ? ' · ' + n + ' 家' : '') + '</button>' : '<button class="pri" data-iact="sfill"' + (n ? '' : ' disabled') + '>' + ic('barn') + '从仓库补满</button>')
           + '<button data-iact="sprice"' + (n ? '' : ' disabled') + '>' + ic('coin') + '定价</button>'; },
-        note: idleShops.length ? '<span class="warn">' + idleShops.length + ' 家货架空着，每天白付 ' + gold(idleShops.reduce(function (a, p) { return a + (p.upkeep || 0); }, 0)) + '</span>' : '' }
+        note: idleShops.length ? '<span class="warn">' + idleShops.length + ' 家货架空着</span>' : '' }
     };
     function industryPage(key) {
       var C = IND[key], tabs = C.tabs, cur = MP['t_' + key];
-      if (!tabs.some(function (t) { return t[0] === cur; })) cur = (tabs.find(function (t) { return t[2].length && t[3]; }) || tabs[tabs.length - 1])[0];
+      if (!tabs.some(function (t) { return t[0] === cur; })) cur = (tabs.find(function (t) { return t[2].length; }) || tabs[tabs.length - 1])[0];
       MP['t_' + key] = cur;
       if (MP.selTab !== key + ':' + cur) { MP.sel = {}; MP.selTab = key + ':' + cur; }
       var tab = tabs.find(function (t) { return t[0] === cur; }), list = tab[2], pick = !!tab[3];
@@ -771,40 +791,38 @@
     if (page === 'item' && !(d.bag || {})[MP.item] && !(shelfAt[MP.item] || []).length && !(mktAt[MP.item] || []).length && !(wayAt[MP.item] || []).length) page = MP.page = 'bag';
 
     if (!page) {
-      html += UI.asset(d);
-      // 待办：一点就办
-      var todo = [];
-      if (ready.length) todo.push(farmCap ? '<button class="t2-todo go" data-todo="harvest">' + ic('harvest') + '收菜 · ' + Math.min(ready.length, farmCap) + ' 块</button>' : '<button class="t2-todo go" data-ft="ready">' + ic('harvest') + ready.length + ' 块熟了</button>');
-      if (pend > 0) todo.push(shopCap ? '<button class="t2-todo go" data-todo="collect">' + ic('collect') + '收账 · ' + gold(pend) + '</button>' : '<button class="t2-todo go" data-go="shops">' + ic('collect') + '待收 ' + gold(pend) + '</button>');
-      if (penReady) todo.push(farmCap ? '<button class="t2-todo go" data-todo="rcollect">' + ic('coop') + '收养殖 · ' + Math.min(penReady, farmCap) + ' 座</button>' : '<button class="t2-todo" data-go="pens">' + ic('coop') + '养殖能收 · ' + penReady + '</button>');
-      if (penIdle) todo.push(farmCap ? '<button class="t2-todo go" data-todo="rfeed">' + ic('coop') + '喂养殖 · ' + Math.min(penIdle, farmCap) + ' 座</button>' : '<button class="t2-todo" data-go="pens">' + ic('coop') + '养殖空着 · ' + penIdle + ' 座</button>');
-      if (wReady) todo.push(shopCap ? '<button class="t2-todo go" data-todo="wcollect">' + ic('workshop') + '作坊收货 · ' + Math.min(wReady, shopCap) + ' 座</button>' : '<button class="t2-todo" data-go="work">' + ic('workshop') + '作坊能收 · ' + wReady + ' 座</button>');
-      if (idleShops.length) todo.push('<button class="t2-todo warn" data-go="shops">' + ic('grocery') + idleShops.length + ' 家货架空</button>');
-      if (idle.length && !ready.length) todo.push('<button class="t2-todo" data-ft="idle">' + ic('soil') + idle.length + ' 块地空着</button>');
-      if (offers.length) todo.push('<button class="t2-todo" data-go="staff">' + ic('transfer') + offers.length + ' 人请你入伙</button>');
-      html += todo.length ? '<div class="t2-todos">' + todo.join('') + '</div>' : '<p class="t2-calm">暂时没有要处理的事</p>';
-      // 产业入口：带一个关键数字
-      var ent = function (pg, sub) { return '<button class="t2-ent" data-go="' + pg + '">' + ic(MPAGE[pg][0]) + '<span><b>' + MPAGE[pg][1] + '</b><em>' + sub + '</em></span></button>'; };
+      var ent = function (pg, sub, readyText, idleText) {
+        return '<button class="t2-ent" data-go="' + pg + '" data-entry><span class="t2-ent-icon">' + ic(MPAGE[pg][0])
+          + (readyText || idleText ? '<i class="t2-dot" aria-hidden="true"></i>' : '') + '</span><span><b>' + MPAGE[pg][1] + '</b><em>' + sub + '</em>'
+          + (readyText || idleText ? '<em class="t2-ent-status">' + (readyText ? '<i>' + readyText + '</i>' : '')
+            + (idleText ? '<i class="w">' + idleText + '</i>' : '') + '</em>' : '') + '</span></button>';
+      };
       var ents = [];
-      if (!mine.length) html += empty('还没有地', '点地图上的空地，第一块免费');
-      if (farm.length) ents.push(ent('farm', farm.length + ' 块' + (ready.length ? ' · <i>' + ready.length + ' 块能收</i>' : grow.length ? ' · 最快 ' + UI.span(grow[0].left || 0) : '')));
-      if (biz.length) ents.push(ent('shops', biz.length + ' 家' + (pend > 0 ? ' · <i>待收 ' + gold(pend) + '</i>' : idleShops.length ? ' · <i class="w">' + idleShops.length + ' 家空</i>' : '')));
-      if (pens.length) ents.push(ent('pens', pens.length + ' 座' + (penReady ? ' · <i>' + penReady + ' 座能收</i>' : penIdle ? ' · ' + penIdle + ' 座空着' : '')));
-      if (res.length) ents.push(ent('work', res.length + ' 座' + (wDoneN ? ' · <i>' + wDoneN + ' 份能收</i>' : '')));
+      if (farm.length) ents.push(ent('farm', farm.length + ' 块' + (grow.length ? ' · ' + grow.length + ' 块在长' : ''),
+        status.farmReady.length && '待收 ' + status.farmReady.length + ' 块', status.farmIdle.length && '空地 ' + status.farmIdle.length + ' 块'));
+      if (biz.length) ents.push(ent('shops', biz.length + ' 家', status.pending && '待收账 ' + gold(status.pending), idleShops.length && '空架 ' + idleShops.length + ' 家'));
+      if (pens.length) ents.push(ent('pens', pens.length + ' 座', status.penReady.length && '待收 ' + status.penReady.length + ' 座', status.penIdle.length && '待喂 ' + status.penIdle.length + ' 座'));
+      if (res.length) ents.push(ent('work', res.length + ' 座', status.workDone && '待收 ' + status.workDone + ' 单', status.workFree && '空位 ' + status.workFree + ' 个'));
       if (homes.length) ents.push(ent('homes', homes.length + ' 座'));
-      ents.push(ent('bag', bagKeys.length ? bagKeys.length + ' 种' : '空的'));
-      if (mine.length) ents.push(ent('staff', staff.length ? staff.length + ' 个 · ' + gold(BM.wages || 0) + '/天' : '没雇'));
-      ents.push(ent('book', bk.d ? '今天 <i class="' + (net >= 0 ? '' : 'w') + '">' + (net >= 0 ? '+' : '−') + gold(Math.abs(net)) + '</i>' : '今天没进出'));
-      ents.push(ent('money', '存款 ' + gold(M.bank || 0)));
-      html += '<h5 class="t2-h5">我的产业</h5><div class="t2-ents">' + ents.join('') + '</div>';
+      html += '<h5 class="t2-h5">我的产业</h5>' + (ents.length ? '<div class="t2-ents">' + ents.join('') + '</div>' : empty('还没有地', '点地图上的空地，第一块免费'));
+      var personal = [ent('overview', '家底和产业'), ent('bag', bagKeys.length ? bagKeys.length + ' 种' : '空的')];
+      if (mine.length || offers.length) personal.push(ent('staff', staff.length ? staff.length + ' 个 · ' + gold(BM.wages || 0) + '/天' : '没雇', offers.length && offers.length + ' 人请你入伙'));
+      personal.push(ent('book', bk.d ? '今天 <i class="' + (net >= 0 ? '' : 'w') + '">' + (net >= 0 ? '+' : '−') + gold(Math.abs(net)) + '</i>' : '今天没进出'));
+      personal.push(ent('money', '存款 ' + gold(M.bank || 0)));
+      html += '<h5 class="t2-h5">个人与库存</h5><div class="t2-ents">' + personal.join('') + '</div>';
       // 工具：图标格，开着的打个绿点
-      var nPlan = mine.filter(function (p) { return p.bplan; }).length;
       var tool = function (attr, icon, name, on) { return '<button class="t2-tool" ' + attr + '>' + (on ? '<i class="t2-dot"></i>' : '') + ic(icon) + '<span>' + name + '</span></button>'; };
       html += '<h5 class="t2-h5">工具</h5><div class="t2-tools">'
         + tool('data-ec="board"', 'chart', '行情牌') + tool('data-go="farm"', 'plant', '种地')
         + tool('data-ec="dock"', 'boat', '码头', !!M.trip) + tool('data-ec="defend"', 'lock', '自动守地', !!(M.autoDefend || {}).on)
         + tool('data-ec="sellplan"', 'sell', '余货出口', !!((BM.sellPlan || {}).on)) + tool('data-h="fertbuy"', 'fert', '买化肥') + tool('data-h="market"', 'market', '集市')
         + '</div>';
+    } else if (page === 'overview') {
+      html += navHead('个人总览', '') + UI.asset(d) + '<div class="t2-rows">'
+        + [['field', '田地', farm.length + ' 块'], ['grocery', '铺子', biz.length + ' 家'], ['coop', '养殖', pens.length + ' 座'],
+          ['workshop', '作坊', res.length + ' 座'], ['home', '住宅', homes.length + ' 座'], ['user', '伙计', staff.length + ' 个']].map(function (r) {
+          return '<div class="t2-line">' + ic(r[0]) + '<span class="t2-row-m"><b>' + r[1] + '</b></span><span class="t2-row-q">' + r[2] + '</span></div>';
+        }).join('') + '</div>';
     } else if (page === 'farm') {
       var ft = MP.farm || (ready.length ? 'ready' : idle.length ? 'idle' : 'grow');
       if (MP.selTab !== ft) { MP.sel = {}; MP.selTab = ft; }
@@ -814,7 +832,7 @@
           return '<button data-ft="' + t[0] + '" class="' + (ft === t[0] ? 'on' : '') + '"><b>' + t[1] + ' ' + t[2].length + '</b></button>';
         }).join('') + '</div>';
       if (ft === 'ready') {
-        html += (ready.length ? (farmCap ? '<button class="pri t2-wide" data-todo="harvest">' + ic('harvest') + ' 一键收 ' + Math.min(ready.length, farmCap) + ' 块</button>' : '<p class="t2-note">点地块一块块收；雇农工能一键收（每个管 8 块）</p>') : '') + cardList(ready, '还没有熟的');
+        html += (ready.length ? (farmCap ? '<button class="pri t2-wide" data-harvest-all>' + ic('harvest') + ' 一键收 ' + Math.min(ready.length, farmCap) + ' 块</button>' : '<p class="t2-note">点地块一块块收；雇农工能一键收（每个管 8 块）</p>') : '') + cardList(ready, '还没有熟的');
       } else if (!list.length) {
         html += empty(ft === 'grow' ? '没有在长的' : '没有空地', ft === 'grow' ? '' : '买地在地图上点空地');
       } else {
@@ -857,7 +875,7 @@
         + ((BZ.prices || [])).map(function (l) { return '<button class="t2-line" data-slv="' + l.k + '"><span class="t2-row-m"><b>' + esc(l.name) + '</b><em>行情 ×' + l.m + '</em></span><i class="t2-chev-r"></i></button>'; }).join('') + '</div>';
     } else if (page === 'wrec') {
       var selW = res.filter(function (p) { return MP.sel[p.x + ',' + p.y]; }), C2 = cfg(), R2 = C2.recipes || {}, bag2 = d.bag || {};
-      var slotsW = selW.reduce(function (a, p) { return a + Math.max(0, (p.n || 1) - (p.work || []).length); }, 0);
+      var slotsW = selW.reduce(function (a, p) { return a + workshopFree(p); }, 0);
       html += navHead('开工', 'work') + '<p class="t2-note">选了 ' + selW.length + ' 座 · ' + slotsW + ' 个空位子，一个位子一次做一批</p><div class="t2-rows">'
         + Object.keys(R2).filter(function (r) { return !R2[r].illegal; }).map(function (r) {
           var rc = R2[r], can = Infinity;
@@ -922,7 +940,15 @@
     UI.bindMine(pane);
     if (window.TownBiz && page === 'staff') { TownBiz.bindStaff(pane); TownBiz.bindOffers(pane); }
     if (window.TownEcon) { TownEcon.bindMine(pane); if (page === 'book') TownEcon.bindBook(pane); }
-    pane.querySelectorAll('[data-go]').forEach(function (b) { b.addEventListener('click', function () { mineGo(b.getAttribute('data-go')); }); });
+    pane.querySelectorAll('[data-go]').forEach(function (b) { b.addEventListener('click', function () {
+      var pg = b.getAttribute('data-go');
+      if (b.hasAttribute('data-entry')) {
+        if (pg === 'farm') MP.farm = '';
+        if (IND[pg]) delete MP['t_' + pg];
+        MP.selTab = '';
+      }
+      mineGo(pg);
+    }); });
     pane.querySelectorAll('[data-help]').forEach(function (b) { b.addEventListener('click', function () { var h = pane.querySelector('.t2-help'); if (h) h.hidden = !h.hidden; }); });
     pane.querySelectorAll('[data-ft]').forEach(function (b) { b.addEventListener('click', function () { MP.farm = b.getAttribute('data-ft'); mineGo('farm'); }); });
     pane.querySelectorAll('[data-bg2]').forEach(function (b) { b.addEventListener('click', function () { MP.bag = b.getAttribute('data-bg2'); mineGo('bag'); }); });
@@ -983,13 +1009,10 @@
       var pr = MP.cmode === 'me' ? act('/api/world/plantMany', { plots: plots, crop: k }, 'POST') : act('/api/biz/order', { plots: plots, crop: k }, 'POST');
       pr.then(function (r) { if (r && r.ok !== false) { MP.sel = {}; MP.farm = MP.cmode === 'me' ? 'grow' : MP.farm; mineGo('farm'); } });
     }); });
-    pane.querySelectorAll('[data-todo]').forEach(function (b) {
+    pane.querySelectorAll('[data-harvest-all]').forEach(function (b) {
       b.addEventListener('click', function () {
         b.disabled = true;
-        var t = b.getAttribute('data-todo');
-        if (t === 'rcollect' || t === 'rfeed') return UI.act('/api/biz/ranchAll', { op: t === 'rfeed' ? 'feed' : 'collect' });
-        if (t === 'wcollect') return UI.act('/api/g2/workshop/collectMany', { plots: res.filter(wDone).map(function (p) { return { x: p.x, y: p.y }; }) });
-        UI.act(t === 'harvest' ? '/api/world/harvestAll' : '/api/biz/collectAll', {});
+        UI.act('/api/world/harvestAll', {});
       });
     });
     pane.querySelectorAll('[data-ia]').forEach(function (b) {
@@ -1030,8 +1053,13 @@
     var mineTk = (G.takeovers || []).filter(function (t) { return t.mineOwner; }).length;
     badge('badge-market', mineTk, true);
     badge('badge-gov', ((G.chambers || []).filter(function (c) { return c.invited; }).length));
-    // 有人请我入伙：仓库角标提示
-    if (((d.biz || {}).offers || []).length) badge('badge-mine', 1, true);
+    // 仓库角标按产业地点去重，入伙邀请优先显示。
+    if (((d.biz || {}).offers || []).length) {
+      badge('badge-mine', 1, true);
+    } else {
+      var s = industryStatus(minePlots(d), Date.now());
+      badge('badge-mine', new Set(s.farmReady.concat(s.farmIdle, s.penReady, s.penIdle, s.workReady, s.workIdle, s.shopReady, s.shopIdle)).size);
+    }
   }
   // 公告、镇务的角标归这里管；集市的角标原来就有（在卖的单数），有人收我的地时改成「!」
   function badge(id, n, hot) {
