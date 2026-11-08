@@ -1,5 +1,5 @@
 /* 荆紫关 2.0 优化界面：行情牌、铺子实时成交和进账飘字、养殖、饭馆吃饭、偷菜和稻草人、码头（打鱼、夜里黑市）、
- * 自动守地、批量种植计划、举报私烟。依赖 index.html 的 window.TownUI 和 town2.js 的组件。
+ * 自动守地、批量种植计划。依赖 index.html 的 window.TownUI 和 town2.js 的组件。
  */
 (function () {
   'use strict';
@@ -284,7 +284,7 @@
     html += '<div class="ec-black' + (night ? ' on' : '') + '">' + K.ic('moon') + '<div><b>' + (night ? '夜市开着' : '夜市还没开') + '</b><span>'
       + (night ? '私烟约 ' + gold(C.price || 600) + ' 一包，今晚还收 ' + Math.max(0, G().blackLeft == null ? (C.nightCap || 30) : G().blackLeft) + ' 包 · 每次有 ' + Math.round((C.catch || 0.08) * 100) + '% 被当场抓' : '晚上 ' + (C.from || 20) + ' 点到早上 ' + (C.to || 5) + ' 点') + '</span></div></div>';
     if (night && bag.smokes) html += '<div class="t2-two"><input class="fi" id="dkN" type="number" min="1" max="' + bag.smokes + '" value="' + bag.smokes + '" inputmode="numeric"><button class="ghost danger" id="dkBlack">偷偷卖掉</button></div>'
-      + '<p class="sub warn">违法：被抓或被举报，没收、罚 30%（至少 500）、拘留 ' + (C.hours || 4) + ' 小时、作坊查封</p>';
+      + '<p class="sub warn">违法：被稽查抓到，没收、罚 30%（至少 500）、拘留 ' + (C.hours || 4) + ' 小时、作坊查封</p>';
     html += '<button class="ghost" data-close>关闭</button>';
     UI.open(html);
     bind('dkFish', function () { call('/api/g2/fish', {}).then(function () { setTimeout(openDock, 0); }); });
@@ -531,15 +531,6 @@
     bind('sbGo', function () { var q = Math.max(1, Math.min(have, Math.floor(Number(n.value) || 1))); UI.close(); call('/api/biz/buy', { x: at.x, y: at.y, item: k, qty: q }); });
   }
 
-  /* ================= 举报私烟 ================= */
-  function report(uid) {
-    var p = (D().plots || []).find(function (q) { return q.owner === uid && q.anchor !== false; });
-    if (!p) return UI.toast('他没有地，举报不了');
-    var dep = G().reportDeposit || 50;
-    if (!confirm('举报他贩卖私烟？\n押 ' + dep + ' 金币。他仓库里有私烟、或作坊正在卷，当场核实：退押金、拿罚款两成；没现货交镇政府核实，不实押金充公。')) return;
-    UI.close(); call('/api/g2/report', xy(p));
-  }
-
   /* ================= 今日账本：钱从哪来、到哪去 ================= */
   var BOOK = {
     in: { shop: ['collect', '铺子收账'], station: ['sell', '出口'], market: ['market', '集市卖货'], contract: ['scroll', '合同交货'], deposit: ['coin', '押金退回'], grant: ['hall', '镇政府拨款'], refund: ['coin', '退还多扣开支'], land: ['buy', '卖地'], transfer: ['transfer', '街坊转来'] },
@@ -615,7 +606,7 @@
   window.TownEcon = {
     shopFlowHTML: shopFlowHTML, shelfMarketHTML: shelfMarketHTML, bindShelfMarket: bindShelfMarket, buyFromShop: buyFromShop, bizPlan: openBizPlan, workshopPlanHTML: workshopPlanHTML, bindWorkshopPlan: bindWorkshopPlan, sellPlan: openSellPlan, bookFold: bookFold, bookBody: bookBody, bindBook: bindBook, bu: bu, su: su, board: openBoard, boardHTML: boardHTML, eventHTML: eventHTML, salesHTML: salesHTML, popSales: popSales, ranch: openRanch, eatHTML: eatHTML, bindEat: bindEat,
     stealInfo: stealInfo, steal: steal, scarecrow: scarecrow, dock: openDock, autoDefend: openAutoDefend, plan: openPlan, planName: planName,
-    report: report, mineTools: mineTools, bindMine: bindMine, price: price, itemName: itemName
+    mineTools: mineTools, bindMine: bindMine, price: price, itemName: itemName
   };
   if (UI.data()) UI.render(UI.data());
 })();

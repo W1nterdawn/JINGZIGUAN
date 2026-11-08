@@ -217,7 +217,7 @@ module.exports = function (D) {
     const got = Math.floor(p.pending || 0);
     if (got <= 0 || !owner) return 0;
     p.pending -= got;
-    const t = G().tax('shop', got * G().TAX.shop, owner.name + ' 的' + (p.title || (useOf(p) || {}).name || '铺子') + (why ? why : '营业税'));
+    const t = G().tax('shop', got * G().TAX.shop, owner.name + ' 的' + (p.title || (useOf(p) || {}).name || '铺子') + (why ? why : '营业税'), owner);
     let net = got - t;
     (p.partners || []).forEach((s) => {
       const u = userOf(s.uid);
@@ -502,7 +502,7 @@ module.exports = function (D) {
       if (!r.n) return;
       u.bag[k] -= r.n; if (!u.bag[k]) delete u.bag[k];
       const rate = G().FARM_ITEMS[k] ? G().TAX.farm : G().GOODS[k] ? G().TAX.goods : G().TAX.market;
-      const tx = G().tax('market', r.gold * rate, u.name + ' 出口的税');
+      const tx = G().tax('market', r.gold * rate, u.name + ' 出口的税', u);
       u.gold = (u.gold || 0) + r.gold - tx; G().book(u, 'in', 'station', r.gold - tx);
       log.sold = (log.sold || 0) + r.n;
     });
@@ -583,7 +583,7 @@ module.exports = function (D) {
     if (n > 0) {
       seller.bag[c.item] -= n; if (!seller.bag[c.item]) delete seller.bag[c.item];
       const pay = n * c.price;
-      const tx = sameHall(c.buyer, c.seller) ? 0 : G().tax('market', pay * G().tradeRate(c.item), '供货合同成交税');
+      const tx = sameHall(c.buyer, c.seller) ? 0 : G().tax('market', pay * G().tradeRate(c.item), '供货合同成交税', seller);
       seller.gold = (seller.gold || 0) + pay - tx; G().book(seller, 'in', 'contract', pay - tx, nameOf(c.buyer) + ' 的合同 ' + n + ' ' + G().unitOf(c.item) + G().itemName(c.item));
       // 玩家之间的钱（内循环）：按实际成交算，押金不算
       if (D.Econ && D.Econ().flowAdd) D.Econ().flowAdd('inner', pay);
@@ -1263,7 +1263,7 @@ module.exports = function (D) {
         if (partnerPct(shop) + offer.pct > BIZ.maxPartner) return bad('股份已经分完了');
         if ((me.gold || 0) < offer.price) return bad('入伙要 ' + offer.price);
         me.gold -= offer.price;
-        const tx = G().tax('estate', offer.price * G().TAX.estate, '合伙入股税');
+        const tx = G().tax('estate', offer.price * G().TAX.estate, '合伙入股税', owner);
         owner.gold = (owner.gold || 0) + offer.price - tx;
         const ex = (shop.partners || []).find((s) => s.uid === me.id);
         if (ex) ex.pct += offer.pct; else (shop.partners = shop.partners || []).push({ uid: me.id, pct: offer.pct, price: offer.price, at: now });

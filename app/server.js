@@ -86,7 +86,7 @@ function marketTrade(me, order, qty) {
   const cost = qty * order.price;
   if ((me.gold || 0) < cost) return 0;
   me.gold -= cost; G2.book(me, 'out', 'market', cost, '集市买' + G2.itemName(order.crop) + ' ' + qty + ' ' + G2.unitOf(order.crop));
-  const fee = G2.tax('market', cost * G2.tradeRate(order.crop), '集市成交税');
+  const fee = G2.tax('market', cost * G2.tradeRate(order.crop), '集市成交税', seller);
   const income = cost - fee;
   seller.gold = (seller.gold || 0) + income; G2.book(seller, 'in', 'market', income, me.name + ' 买' + G2.itemName(order.crop) + ' ' + qty + ' ' + G2.unitOf(order.crop));
   me.bag = me.bag || {};
@@ -2130,7 +2130,7 @@ function api(req, res, url) {
       if (!me.bag[crop]) delete me.bag[crop];
       // 卖出去要交税：农产品 3%，加工品 6%（收购站代扣）
       const rate = G2.FARM_ITEMS[crop] ? G2.TAX.farm : G2.GOODS[crop] ? G2.TAX.goods : G2.TAX.market;
-      const tx = G2.tax('market', r.gold * rate, me.name + ' 的出口税');
+      const tx = G2.tax('market', r.gold * rate, me.name + ' 的出口税', me);
       const net = r.gold - tx;
       const u = G2.unitOf(crop);
       addGold(me, net, me.name + ' 把 ' + r.n + ' ' + u + G2.itemName(crop) + '出口了 +' + net);

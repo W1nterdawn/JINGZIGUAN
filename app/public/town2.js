@@ -1,5 +1,5 @@
 /* 荆紫关 2.0 界面：公告/指南、镇务（财政、钱庄、商会、执法）、集市（货物、地产、招工）、
- * 地块卡片上的 2.0 操作（施肥、铲除、挂牌、退地、进货、改造、加工、收购、举报、帮工）。
+ * 地块卡片上的 2.0 操作（施肥、铲除、挂牌、退地、进货、改造、加工、收购、帮工）。
  * 依赖 index.html 暴露的 window.TownUI。文案尽量短。
  */
 (function () {
@@ -128,7 +128,6 @@
       case 'gov': UI.hide(); UI.pane('gov'); return true;
       case 'more': openMore(p); return true;
       case 'tk-respond': openRespond(p); return true;
-      case 'report': if (window.TownEcon) { TownEcon.report(p.owner); return true; } return false;
       case 'dock': if (window.TownEcon) { TownEcon.dock(); return true; } return false;
       case 'board': if (window.TownEcon) { TownEcon.board(); return true; } return false;
       case 'steal': if (window.TownEcon) { TownEcon.steal(p); return true; } return false;
@@ -223,7 +222,7 @@
     UI.sheet().querySelectorAll('[data-r]').forEach(function (b) {
       b.addEventListener('click', function () {
         var k = b.getAttribute('data-r'), inp = R[k].in, max = 200;
-        if (R[k].illegal && !confirm('卷私烟是违法的：被举报当场查到，没收、罚款、拘留 4 小时，作坊查封一天。还做吗？')) return;
+        if (R[k].illegal && !confirm('卷私烟是违法的：在码头卖可能被稽查当场抓到，没收、罚款、拘留 4 小时，作坊查封一天。还做吗？')) return;
         Object.keys(inp).forEach(function (i) { max = Math.min(max, Math.floor((bag[i] || 0) / inp[i])); });
         if (max < 1) return UI.toast('原料不够');
         var n = Number(prompt('做几批？（原料够做 ' + max + ' 批，一批出 ' + (R[k].out || 1) + ' ' + BU(k) + '，自动分到 ' + (p.n || 1) + ' 个位子上）', String(max))) || 0;
@@ -358,7 +357,7 @@
       ['flag', '收购', '出估值 1.5 倍以上能强制收购住宅以外的地：出价冻结 6 小时、交 5% 服务费。地主冻结两成就能守住（7 天内再被收要冻三成五、五成），守住还拿 3% 补偿；可以开自动守地。'],
       ['hall', '商会', '有 3 家铺子能建。会员铺子客流 +5%；会长把四合院或商楼设成会馆，变 +10%，会员之间的合同免税。'],
       ['collect', '钱庄', '存钱有日息，利息从金库出。罚款身上不够会扣存款。'],
-      ['lock', '执法', '烟叶合法种、按专卖价出口；卷成私烟夜里去码头卖能翻几倍，但会被举报：没收、罚款、拘留 4 小时、作坊查封。拘留期间伙计照常干活。']
+      ['lock', '执法', '烟叶合法种、按专卖价出口；卷成私烟夜里去码头卖能翻几倍，但每卖一次都可能被稽查抓到：没收、罚款、拘留 4 小时、作坊查封。拘留期间伙计照常干活。']
     ];
     return fold('g-new', 'scroll', '2.0 新玩法', rows.length + ' 条', '<div class="t2-list">' + rows.map(function (r) {
       return '<div class="t2-row">' + ic(r[0]) + '<span><b class="t2-rt">' + r[1] + '</b>' + r[2] + '</span></div>';
@@ -467,12 +466,8 @@
   function bind(id, fn) { var el = $(id); if (el) el.addEventListener('click', fn); }
   function govLaw(body, G) {
     var A = G.admin || {}, us = A.users || [];
-    var RP = A.reports || [], DT = A.detained || [];
+    var DT = A.detained || [];
     var html = hero('lock', '执法', '处罚会公示 · 罚款身上不够扣存款', '');
-    html += fold('l-rep', 'flag', '举报待核实', RP.length ? RP.length + ' 条' : '', RP.length ? '<div class="t2-list">' + RP.map(function (r) {
-      return '<div class="t2-row"><span>' + esc(r.reporter) + ' 举报 ' + esc(r.target) + '<em>' + hm(r.at) + (r.note ? ' · ' + esc(r.note) : '') + '</em></span>'
-        + '<button class="t2-btn" data-rok="' + r.id + '">核实</button><button class="t2-btn ghost" data-rno="' + r.id + '">驳回</button></div>';
-    }).join('') + '</div>' : empty('没有待核实的举报'), true);
     html += fold('l-det', 'lock', '拘留中', DT.length ? DT.length + ' 人' : '', DT.length ? (DT.length > 1 ? '<div class="gr-tools"><button class="t2-btn ghost" id="lwRelAll">全部释放</button></div>' : '') + '<div class="t2-list">' + DT.map(function (u) {
       return '<div class="t2-row"><span>' + esc(u.name) + '<em>' + esc(u.reason) + ' · 剩 ' + left(u.until) + '</em></span><button class="t2-btn" data-rel="' + u.id + '">释放</button></div>';
     }).join('') + '</div>' : empty('没人被拘留'), true);
@@ -494,8 +489,6 @@
       + '<button class="pri" id="lwGo">' + ic('lock') + ' 处罚</button>';
     html += fold('l-act', 'rename', '处罚', nSel ? '已选 ' + nSel + ' 人' : '', pun, true);
     body.innerHTML = html;
-    body.querySelectorAll('[data-rok]').forEach(function (b) { b.addEventListener('click', function () { if (confirm('核实并处罚？罚款 + 拘留。')) act('/api/g2/report/' + b.getAttribute('data-rok'), { ok: true }, 'POST'); }); });
-    body.querySelectorAll('[data-rno]').forEach(function (b) { b.addEventListener('click', function () { act('/api/g2/report/' + b.getAttribute('data-rno'), { ok: false }, 'POST'); }); });
     body.querySelectorAll('[data-rel]').forEach(function (b) { b.addEventListener('click', function () { act('/api/g2/release', { to: b.getAttribute('data-rel') }, 'POST'); }); });
     var redraw = function () { var st = UI.sheet() ? UI.sheet().scrollTop : 0; govLaw(body, G); if (UI.sheet()) UI.sheet().scrollTop = st; };
     var keepIn = function () { LW.amt = num('lwN'); LW.hrs = num('lwH'); LW.why = val('lwR'); };
@@ -1023,7 +1016,7 @@
     badge('badge-guide', fresh);
     var mineTk = (G.takeovers || []).filter(function (t) { return t.mineOwner; }).length;
     badge('badge-market', mineTk, true);
-    badge('badge-gov', ((G.admin || {}).reports || []).length + ((G.chambers || []).filter(function (c) { return c.invited; }).length));
+    badge('badge-gov', ((G.chambers || []).filter(function (c) { return c.invited; }).length));
     // 有人请我入伙：仓库角标提示
     if (((d.biz || {}).offers || []).length) badge('badge-mine', 1, true);
   }

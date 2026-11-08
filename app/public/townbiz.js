@@ -528,11 +528,9 @@
     html += K.fold('v-farm', 'field', '田地', farms.length + ' 块', farms.length ? '<div class="t2-list">' + farms.map(function (p) {
       return '<div class="t2-row" data-vx="' + p.x + ',' + p.y + '">' + K.ic(p.crop || 'soil') + '<span>' + esc(p.crop ? p.name : '空地') + '<em>' + (p.n || 1) + ' 格 · ' + esc(UI.place(p)) + '</em></span><b class="bz-go">›</b></div>';
     }).join('') + '</div>' : K.empty('没有田'), shops.length === 0);
-    if (uid !== me() && window.TownEcon) html += '<button class="ghost" id="vRep">' + K.ic('lock') + ' 举报私烟</button>';
     html += '<button class="ghost" data-close>关闭</button>';
     UI.open(html);
     K.bindFolds(UI.sheet());
-    bind('vRep', function () { TownEcon.report(uid); });
     UI.sheet().querySelectorAll('[data-vx]').forEach(function (r) { r.addEventListener('click', function () { var a = r.getAttribute('data-vx').split(','); var p = UI.plotAt(+a[0], +a[1]); UI.close(); if (p) UI.focus(p); }); });
   }
 

@@ -700,7 +700,7 @@ module.exports = function (D) {
     // 反倾销：同一个人当天卖得越多，自己的收价跌得越快（不会低于保底）
     const Dp = Math.max(1, expDepth(k) * ECON.dumpK);
     for (let i = 0; i < qty; i++) { const mine = uid ? used + i : 0; const u = Math.max(expUnit(k, v + i) / (1 + mine / Dp), guardFloor(k, used + i)); g += u; if (!i) first = u; last = u; }
-    return { n: qty, gold: Math.floor(g), first: Math.round(first), last: Math.round(last) };
+    return { n: qty, gold: Math.floor(g), raw: g, first: Math.round(first), last: Math.round(last) };
   }
   // 卖给出口：照收，量越大越便宜。返回 { n, gold, unit(均价) }
   function stationSell(k, qty, now, uid) {
@@ -712,6 +712,13 @@ module.exports = function (D) {
     qty = Math.max(0, Math.floor(qty));
     if (!qty) return { n: 0, gold: 0, why: '数量不对' };
     const q = stationQuote(k, qty, now, uid);
+    // 出口收入零头按人累计，满 1 金币补进下一笔（分很多次小批卖也不吃亏）
+    const seller = uid && (db().users || []).find((x) => x.id === uid);
+    if (seller && q.raw != null) {
+      const acc = (seller.expCarry || 0) + q.raw;
+      q.gold = Math.floor(acc + 1e-9);
+      seller.expCarry = Math.round((acc - q.gold) * 1e6) / 1e6; if (!seller.expCarry) delete seller.expCarry;
+    }
     const v = expVol(k, now);
     e.exp[k] = { v: v + qty, at: now };
     if (uid) { guardUsed(uid, k, now); const g = e.guard.u[uid] = e.guard.u[uid] || {}; g[k] = (g[k] || 0) + qty; }

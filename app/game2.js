@@ -5,7 +5,6 @@
  *       管理员拨款只能花金库里有的钱，每笔都记账公开。
  * 公告：管理员发，置顶；执法（罚款、拘留）自动公示。
  * 执法：罚款进金库；拘留期间不能生产，庄稼停长、铺子停收，放出来接着来。
- * 罂粟：收菜时偶尔捡到种子，种了值钱但会被举报。地里正长着就当场核实；否则交管理员核实。
  * 钱庄：存取自由，日息从金库出，金库没钱就没有利息；饿死时存款和家产一起没。
  * 地产：自由挂牌、买卖，卖家交 5% 税。
  * 强制收购：住宅（瓦房、四合院）不能强收；其他地出价 ≥ 估值 1.5 倍、钱先押上，公示 24 小时，
@@ -36,9 +35,9 @@ const TAKEOVER = { mult: 1.5, notice: 6 * HOUR, fee: 0.05, feeToOwner: 0.03, lad
 const BANK_RATE = 0.001;               // 日息 0.1%
 const CHAMBER = { minShops: 3, fee: 5000, boost: 0.05 };
 const REPORT_DEPOSIT = 50;
-// 私烟：烟叶在作坊里私自卷成私烟，晚上 8 点到早上 5 点在码头黑市卖。每卖一次有 8% 撞上稽查；街坊也能举报。
-// 查实：没收私烟、罚 30%（至少 500）、拘留 4 小时、作坊查封 24 小时；举报人拿罚款两成
-const CONTRA = { fineMin: 500, fineRate: 0.3, hours: 4, reward: 0.2, seal: 24 * HOUR, catch: 0.08, from: 20, to: 5, price: 600, nightCap: 30 };
+// 私烟：烟叶在作坊里私自卷成私烟，晚上 8 点到早上 5 点在码头黑市卖。每卖一次有 8% 撞上稽查（举报已取消）。
+// 查实：没收私烟、罚 30%（至少 500）、拘留 4 小时、作坊查封 24 小时
+const CONTRA = { fineMin: 500, fineRate: 0.3, hours: 4, seal: 24 * HOUR, catch: 0.08, from: 20, to: 5, price: 600, nightCap: 30 };
 const POPPY = CONTRA;   // 旧名字
 // 偷菜：熟了 1 小时没收，街坊能顺手摘一成（至少 1 个）；每茬最多被摘 2 次，每人每天最多摘 10 次；稻草人 60 金币护 3 天
 const STEAL = { after: HOUR, share: 0.1, perCrop: 2, perDay: 10, scarecrow: 60, scareDays: 3 };
@@ -106,6 +105,18 @@ module.exports = function (D) {
       d.gov.seedFund2 = true;
     }
     ['notices', 'reports', 'estate', 'takeovers', 'jobs', 'chambers'].forEach((k) => { if (!Array.isArray(d[k])) d[k] = []; });
+    // 一次性：举报取消，还在待核实的举报结束掉、押金原数退给举报人（只退一次）；已处理的记录不动
+    if (!d.gov.closeReports1108) {
+      let n = 0, sum = 0;
+      d.reports.forEach((r) => {
+        if (r.status !== 'open') return;
+        const dep = r.deposit != null ? r.deposit : REPORT_DEPOSIT;
+        const u = (d.users || []).find((x) => x.id === r.reporter);
+        if (u && dep > 0) { u.gold = (u.gold || 0) + dep; n++; sum += dep; book(u, 'in', 'deposit', dep, '举报取消，押金退回'); }
+        r.status = 'closed'; r.closedWhy = '举报取消，押金退回';
+      });
+      d.gov.closeReports1108 = { at: Date.now(), n: n, sum: sum };
+    }
     (d.users || []).forEach((u) => {
       // 免费第一块地：已经有过地的人视为用过了
       if (u.freeUsed === undefined) {
@@ -151,10 +162,22 @@ module.exports = function (D) {
     g.ledger.unshift({ at: Date.now(), kind: kind, amount: Math.round(amount), text: String(text).slice(0, 80) });
     if (g.ledger.length > LEDGER_MAX) g.ledger.length = LEDGER_MAX;
   }
-  function tax(kind, amount, text) {
-    const E = D.Econ && D.Econ(); if (E && E.flowAdd) E.flowAdd('tax', Math.round(amount || 0));
-    const t = Math.round(amount);
-    if (t > 0) ledger('tax', t, text);
+  // 税：按纳税人、税种累计带小数的应纳税额，满 1 金币才扣，零头留在 u.taxCarry 里（存盘，重启不丢）。
+  // 拆成很多小笔交易也一分不少；只把这次实际扣到的整数计入金库和税收统计
+  function tax(kind, amount, text, payer) {
+    const a = Math.max(0, Number(amount) || 0);
+    let t;
+    if (payer) {
+      const c = payer.taxCarry = payer.taxCarry || {};
+      const acc = (c[kind] || 0) + a;
+      t = Math.floor(acc + 1e-9);
+      const rest = Math.round((acc - t) * 1e6) / 1e6;
+      if (rest > 0) c[kind] = rest; else delete c[kind];
+    } else t = Math.floor(a + 1e-9);
+    if (t > 0) {
+      const E = D.Econ && D.Econ(); if (E && E.flowAdd) E.flowAdd('tax', t);
+      ledger('tax', t, text);
+    }
     return t;
   }
 
@@ -293,11 +316,7 @@ module.exports = function (D) {
 
   /* ---------------- 私烟：查有没有现货、处罚 ---------------- */
   function dayRoll(u) { return D.dayRoll(u); }
-  function hasSmokes(u) {
-    if (((u.bag || {}).smokes || 0) > 0) return true;
-    return W.plotsOf(db().world, u.id).some((p) => (p.work || []).some((j) => j.recipe === 'smokes'));
-  }
-  function punishSmokes(t, rep, by, why) {
+  function punishSmokes(t, by, why) {
     const now = Date.now();
     t.bag = t.bag || {};
     const had = t.bag.smokes || 0;
@@ -308,17 +327,7 @@ module.exports = function (D) {
     });
     const f = fine(t, Math.max(CONTRA.fineMin, ((t.gold || 0) + (t.bank || 0)) * CONTRA.fineRate), '贩卖私烟（' + why + '，没收 ' + had + ' 包）', by);
     detain(t, CONTRA.hours, '贩卖私烟', by);
-    if (rep) {
-      const reward = Math.min(Math.round(f * CONTRA.reward), db().gov.treasury || 0);
-      rep.gold = (rep.gold || 0) + REPORT_DEPOSIT + reward;
-      if (reward) ledger('reward', -reward, '举报奖励给 ' + rep.name);
-    }
-    db().reports.forEach((x) => {
-      if (x.target === t.id && x.status === 'open') {
-        x.status = 'done';
-        const o = userOf(x.reporter); if (o && o !== rep) o.gold = (o.gold || 0) + REPORT_DEPOSIT;
-      }
-    });
+    return f;
   }
   // 晚上 8 点到第二天 5 点算同一晚
   function nightKey(t) { return D.dateKey(t - 6 * HOUR); }
@@ -381,8 +390,11 @@ module.exports = function (D) {
     if (days <= 0) return false;
     u.bankDay = day;
     if (!u.bank) return true;
-    const want = Math.floor(u.bank * BANK_RATE * days);
+    // 利息零头累计（原来每天向下取整，存款不到 1000 永远拿不到利息）
+    const acc = (u.bankCarry || 0) + u.bank * BANK_RATE * days;
+    const want = Math.floor(acc + 1e-9);
     const pay = Math.min(want, db().gov.treasury || 0);
+    u.bankCarry = Math.round((acc - want) * 1e6) / 1e6; if (!u.bankCarry) delete u.bankCarry;
     if (pay > 0) { u.bank += pay; ledger('interest', -pay, u.name + ' 的存款利息'); }
     return true;
   }
@@ -494,7 +506,7 @@ module.exports = function (D) {
       tax: TAX, fertPrice: fertPrice(), cpi: cpi(),
       river: d.river && d.river.d === D.dateKey(Date.now()) ? d.river.n : 0,
       blackLeft: CONTRA.nightCap - (d.black && d.black.k === nightKey(Date.now()) ? d.black.n : 0),
-      takeoverRule: TAKEOVER, bankRate: BANK_RATE, steal: Object.assign({}, STEAL, { scarecrow: scareCost() }), fishing: Object.assign({}, FISHING, { cost: fishCost() }), contra: CONTRA, chamberRule: CHAMBER, reportDeposit: REPORT_DEPOSIT,
+      takeoverRule: TAKEOVER, bankRate: BANK_RATE, steal: Object.assign({}, STEAL, { scarecrow: scareCost() }), fishing: Object.assign({}, FISHING, { cost: fishCost() }), contra: CONTRA, chamberRule: CHAMBER,
       goods: GOODS, recipes: RECIPES, items: Object.assign({}, OTHER),
       estate: d.estate.map((e) => ({ id: e.id, x: e.x, y: e.y, price: e.price, seller: nameOf(e.seller), mine: !!(me && e.seller === me.id), at: e.at })),
       takeovers: d.takeovers.filter((t) => t.state === 'open').map((t) => ({
@@ -527,8 +539,7 @@ module.exports = function (D) {
         book: me.book && me.book.d === D.dateKey(Date.now()) ? me.book : null, bookPrev: me.book && me.book.d !== D.dateKey(Date.now()) ? me.book : (me.bookPrev || null),
         today: (function () { const dd = me.daily && me.daily.d === D.dateKey(Date.now()) ? me.daily : {}; return { steal: dd.steal || 0, trips: dd.trips || 0 }; })(),
         detainedUntil: detained(me) ? me.detainedUntil : 0, detainReason: detained(me) ? me.detainReason : '',
-        shops: shopsOf(me).length,
-        reports: d.reports.filter((r) => r.reporter === me.id).slice(0, 10).map((r) => ({ id: r.id, target: nameOf(r.target), status: r.status, at: r.at }))
+        shops: shopsOf(me).length
       };
       // 我当工人：老板们能收的地
       const bosses = d.jobs.filter((j) => j.worker === me.id).map((j) => j.employer);
@@ -544,7 +555,6 @@ module.exports = function (D) {
     }
     if (admin) {
       out.admin = {
-        reports: d.reports.filter((r) => r.status === 'open').map((r) => ({ id: r.id, reporter: nameOf(r.reporter), target: nameOf(r.target), x: r.x, y: r.y, at: r.at, note: r.note || '' })),
         detained: users().filter((u) => detained(u)).map((u) => ({ id: u.id, name: u.name, until: u.detainedUntil, reason: u.detainReason || '' })),
         users: users().filter((u) => u.claimed).map((u) => ({
           id: u.id, name: u.name, fg: u.fg || '', gold: Math.floor(u.gold || 0), bank: Math.floor(u.bank || 0),
@@ -685,36 +695,8 @@ module.exports = function (D) {
       D.save(); ok('已释放');
     });
 
-    /* ---- 举报私烟 ---- */
-    if (p === '/api/g2/report' && method === 'POST') return body((b) => {
-      const spot = anchorOf(b.x, b.y);
-      if (!spot || !spot.owner) return bad('这块地没人');
-      if (spot.owner === me.id) return bad('不能举报自己');
-      const target = userOf(spot.owner);
-      if (db().reports.some((r) => r.reporter === me.id && r.target === target.id && r.status === 'open')) return bad('你已经举报过他了，等核实');
-      if ((me.gold || 0) < REPORT_DEPOSIT) return bad('举报要押 ' + REPORT_DEPOSIT + ' 金币');
-      me.gold -= REPORT_DEPOSIT;
-      const r = { id: D.uid('r_'), reporter: me.id, target: target.id, x: spot.x, y: spot.y, at: now, status: 'open' };
-      db().reports.unshift(r);
-      if (db().reports.length > 200) db().reports.length = 200;
-      // 有现货（仓库里有私烟、作坊正在卷私烟）：当场核实
-      if (hasSmokes(target)) {
-        punishSmokes(target, me, me.id, '举报核实');
-        r.status = 'done';
-        D.save(); return ok('核实了，' + target.name + ' 受罚，你拿到奖励');
-      }
-      r.note = target.smokesAt && now - target.smokesAt < DAY ? '最近在码头卖过私烟' : '';
-      D.save(); ok('没查到现货，等镇政府核实');
-    });
-    if ((m = p.match(/^\/api\/g2\/report\/([^/]+)$/)) && method === 'POST') return body((b) => {
-      if (!admin()) return bad('没有权限', 403);
-      const r = db().reports.find((x) => x.id === m[1] && x.status === 'open');
-      if (!r) return bad('这条举报已处理', 404);
-      if (b.ok) { const t = userOf(r.target); if (t) punishSmokes(t, userOf(r.reporter), me.id, '镇政府核实'); r.status = 'done'; D.save(); return ok('已核实并处罚'); }
-      r.status = 'rejected';
-      ledger('fee', REPORT_DEPOSIT, '不实举报押金充公');
-      D.save(); ok('已驳回，押金充公');
-    });
+    /* ---- 举报私烟：已取消（只保留码头随机稽查）。旧接口一律拒绝，不扣押金 ---- */
+    if ((p === '/api/g2/report' || /^\/api\/g2\/report\/[^/]+$/.test(p)) && method === 'POST') return bad('举报已取消，码头黑市有随机稽查', 410);
 
     /* ---- 码头黑市：晚上卖私烟 ---- */
     if (p === '/api/g2/black' && method === 'POST') return body((b) => {
@@ -727,7 +709,7 @@ module.exports = function (D) {
       if (qty <= 0) return bad('今晚黑市的货收满了');
       me.smokesAt = now;
       if (Math.random() < CONTRA.catch) {
-        punishSmokes(me, null, null, '码头稽查当场抓获');
+        punishSmokes(me, null, '码头稽查当场抓获');
         D.save(); return J(res, 200, { ok: false, caught: true, msg: '撞上烟草稽查！私烟没收，罚款加拘留', town: D.worldPayload(me), state: D.statePayload(me) });
       }
       const unit = Math.round(CONTRA.price * (0.85 + Math.random() * 0.3));
@@ -775,7 +757,7 @@ module.exports = function (D) {
       if (!spot || !seller || spot.owner !== e.seller) { db().estate = db().estate.filter((x) => x !== e); D.save(); return bad('这块地已经不归他了', 404); }
       if ((me.gold || 0) < e.price) return bad('金币不够，还差 ' + (e.price - (me.gold || 0)));
       me.gold -= e.price; book(me, 'out', 'land', e.price);
-      const t = tax('estate', e.price * TAX.estate, '地产成交税');
+      const t = tax('estate', e.price * TAX.estate, '地产成交税', seller);
       seller.gold = (seller.gold || 0) + e.price - t; book(seller, 'in', 'land', e.price - t);
       transfer(spot, me.id, e.price);
       D.townNote(me.name + ' 买下了 ' + seller.name + ' 的地，' + e.price + ' 金币');
