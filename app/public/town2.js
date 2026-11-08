@@ -72,7 +72,6 @@
     var p = o.p;
     if (!p || !p.owner || !UI.state()) return null;
     var mine = p.owner === me(), G = g2(), out = {};
-    var TR = (window.TownBiz || {}).TRADE || {};
     if (mine) {
       if (p.kind === 'shop') {
         // 自己的房子：主按钮是「经营」，有进账再加一个收账
@@ -89,7 +88,7 @@
           var ww = p.work || [], wdn = ww.filter(function (j) { return j.readyAt <= Date.now(); }).length, free = workshopFree(p);
           out.sub = '作坊 · ' + (wdn ? '待收 ' + wdn + ' 单' : ww.length ? '在做 ' + ww.length + ' 单' : '未开工') + (free ? ' · 空位 ' + free + ' 个' : '');
         }
-        else out.sub = (!(p.shelfN > 0) && p.shop !== 'farmshop' && p.upkeep ? '货架空着 · 每天白付开支 ' + gold(p.upkeep) : ((TR[p.trade] || [])[0] || '') + ' · 货架 ' + (p.shelfN || 0) + '/' + (p.shelfCap || 0));
+        else out.sub = shelfStatus(p) + (p.upkeep ? ' · 开支 ' + gold(p.upkeep) + '/天' : '');
         var pending = Math.floor(p.pending || 0);
         if (pending > 0) { out.sub += ' · 待收 ' + gold(pending); acts.push(['收账', 'collect', false, false, 'go']); }
         acts.push(['经营', 'manage', false, pending > 0, pending > 0 ? '' : 'go']);
@@ -108,7 +107,8 @@
     // 别人的地
     if (p.kind === 'shop') {
       acts.push([p.residential ? '看看' : '进店', 'shop-view', false, false, 'go']);
-      if (!p.residential) out.sub = p.ownerName + ' · ' + (p.title ? (p.name || '') + ' · ' : '') + ((TR[p.trade] || [])[0] || '');
+      var desc = p.residential ? '住宅' : p.ranch ? (p.ranch.readyAt ? (p.ranch.readyAt <= Date.now() ? '已出栏' : '养殖中') : '待喂') : p.shop === 'workshop' ? '作坊' : shelfStatus(p);
+      out.sub = [!info.ownerLink && p.ownerName, UI.place(p), desc].filter(Boolean).join(' · ');
     } else {
       var si = window.TownEcon ? TownEcon.stealInfo(p) : null;
       if (si && si.ok) acts.push(['顺手摘', 'steal', false, false, 'go']);
@@ -345,7 +345,7 @@
       ['sell', '出口', '外地市场照收不限量，从行情六成起收；出口得越多收价越低，几天不卖价会慢慢回来。想卖好价：上自己铺子、挂集市、签供货合同。'],
       ['scroll', '今日账本', '仓库里看今天、昨天的钱从哪来、到哪去：收账、出口、集市、种子、工钱、开支一项一项列着。'],
       ['build', '盖房', '先选建筑（民房、院落、铺面、商楼、作坊、货栈、鸡舍、猪圈、鱼塘），再选用途，自己起招牌、挑外观。'],
-      ['coop', '养殖', '鸡舍 3 小时一茬、猪圈 8 小时、鱼塘 6 小时，喂玉米出蛋、肉、鱼（玉米不够按进口价现买）；鸡猪攒粪肥当化肥。不怕偷，离线也长。'],
+      ['coop', '养殖', '鸡舍喂玉米，猪圈可选蔬果，鱼塘用萝卜做青料并放鱼苗。猪圈默认喂番茄。西瓜和草莓按格分，没用完的饲料留给下一茬。'],
       ['boat', '码头', '白天租船下江打鱼，30 一趟，一小时回来；晚上有夜市。'],
       ['home', '住宅', '住宅不产金币，是伙计住的地方（每格 1 个），不能被强制收购。'],
       ['user', '伙计', '农工按你的种植计划种地、把多余的货出口；店伙计按经营计划补货上架、照作坊计划开工。收菜、施肥、喂、收账都要你亲手来。按天发工钱。'],
@@ -675,6 +675,11 @@
     return uid ? (d.plots || []).filter(function (p) { return p.owner === uid && p.anchor !== false; }) : [];
   }
   function workshopFree(p) { return Math.max(0, (p.n || 1) - (p.work || []).length); }
+  function shelfStatus(p) {
+    if (p.shop === 'inn') return '民宿 · 房费独立结算';
+    if (p.shelfN > 0) return '货架 ' + p.shelfN + '/' + (p.shelfCap || 0);
+    return p.hasStock ? '还有开封余货' : '空货架';
+  }
   function industryStatus(plots, now) {
     var s = { farmReady: [], farmIdle: [], penReady: [], penIdle: [], workReady: [], workIdle: [], shopReady: [], shopIdle: [], workFree: 0, workDone: 0, pending: 0 };
     plots.forEach(function (p) {
@@ -691,7 +696,7 @@
         else if (p.ranch.readyAt <= now) s.penReady.push(p);
       } else {
         if (p.pending >= 1) { s.shopReady.push(p); s.pending += Math.floor(p.pending); }
-        if (p.shelfCap > 0 && !(p.shelfN > 0)) s.shopIdle.push(p);
+        if (p.shop !== 'inn' && p.shelfCap > 0 && !p.hasStock && !(p.shelfN > 0)) s.shopIdle.push(p);
       }
     });
     return s;
@@ -782,11 +787,16 @@
     // 养殖、作坊、铺子：和田地一样——上面分栏，勾选，底部操作条；只选一个不用伙计，多选按伙计数封顶
     var sealedWork = res.filter(function (p) { return p.sealedUntil > nowT; });
     var IND = {
-      pens: { title: '养殖', cap: farmCap, unit: '座', role: '农工', collect: ['ready', 'rcollect', 'harvest', '收获'], help: '喂玉米才会长（玉米不够按进口价现买），出栏后收蛋、肉、鱼。喂、收都要你亲手来。<br>只选一座不用伙计；多选要雇农工，一次最多 农工 × 8 座，超出会提示工人不足。',
+      pens: { title: '养殖', cap: farmCap, unit: '座', role: '农工', collect: ['ready', 'rcollect', 'harvest', '收获'], help: '鸡舍喂玉米，鱼塘用白萝卜做青料，还要鱼苗。批量喂猪优先用备好的猪饲料，缺的用番茄。进单座猪圈可以换饲料。<br>默认饲料不足按进口价补购。单座不用伙计，多选每个农工最多管 8 座。',
         tabs: [['ready', '待收', status.penReady, 1], ['grow', '在长', pens.filter(function (p) { return p.ranch.readyAt > nowT; }), 0], ['idle', '空着', status.penIdle, 1]],
-        row: function (p) { var r = p.ranch; return [p.shop || 'coop', p.title || p.name, (!r.readyAt ? '空着 · 喂 ' + r.feed + ' 筐玉米' : r.readyAt <= nowT ? '出栏了 · ' + r.n + ' ' + itemName(r.out) : UI.span(r.readyAt - nowT) + '后出栏 · ' + r.n + ' ' + itemName(r.out)) + ' · ' + esc(UI.place(p))]; },
+        row: function (p) {
+          var r = p.ranch, feed = r.feedItem || 'corn';
+          var ration = '默认 ' + r.feed + ' 筐' + itemName(feed);
+          if (r.fry) ration += ' · 鱼苗 ' + gold(r.fry) + ' 金币';
+          return [p.shop || 'coop', p.title || p.name, (!r.readyAt ? '待喂 · ' + ration : r.readyAt <= nowT ? '出栏了 · ' + r.n + ' ' + itemName(r.out) : UI.span(r.readyAt - nowT) + '后出栏 · ' + r.n + ' ' + itemName(r.out)) + ' · ' + esc(UI.place(p))];
+        },
         bar: function (t, n) { return t === 'ready' ? '<button class="pri" data-iact="rcollect"' + (n ? '' : ' disabled') + '>' + ic('harvest') + '收' + (n ? ' ' + n + ' 座' : '') + '</button>' : '<button class="pri" data-iact="rfeed"' + (n ? '' : ' disabled') + '>' + ic('corn') + '喂' + (n ? ' ' + n + ' 座' : '') + '</button>'; },
-        note: '仓库玉米 ' + ((d.bag || {}).corn || 0) + ' 筐' },
+        note: '点「›」进单座猪圈选饲料' },
       work: { title: '作坊', cap: shopCap, unit: '座', role: '店伙计', weighted: true, collect: ['done', 'wcollect', 'harvest', '收货'], help: '一个位子一次做一批。只选一座不用伙计；多选要雇店伙计，每格店面一个伙计。<br>点「›」进作坊看在做的活、设生产计划。',
         tabs: [['done', '待收', status.workReady, 1], ['idle', '有空位', status.workIdle, 1], ['busy', '在做', res.filter(function (p) { return !(p.sealedUntil > nowT) && (p.work || []).some(function (j) { return j.readyAt > nowT; }); }), 0]]
           .concat(sealedWork.length ? [['sealed', '查封', sealedWork, 0]] : []),
@@ -795,7 +805,7 @@
         bar: function (t, n) { return t === 'done' ? '<button class="pri" data-iact="wcollect"' + (n ? '' : ' disabled') + '>' + ic('harvest') + '收货' + (n ? ' · ' + n + ' 座' : '') + '</button>' : '<button class="pri" data-iact="wstart"' + (n ? '' : ' disabled') + '>' + ic('workshop') + '开工' + (n ? ' · ' + n + ' 座' : '') + '</button>'; } },
       shops: { title: '铺子', cap: shopCap, unit: '家', role: '店伙计', weighted: true, collect: ['pend', 'scollect', 'collect', '收账'], help: MHELP.shops + '<br>只选一家不用伙计；多选要雇店伙计，每格店面一个伙计。点「›」进铺子。',
         tabs: [['pend', '待收账', status.shopReady, 1], ['empty', '货架空', idleShops, 1], ['all', '全部', biz, 1]],
-        row: function (p) { var lv = ((BZ.prices || []).find(function (l) { return l.k === p.priceLv; }) || {}).name || '', pending = Math.floor(p.pending || 0); return [p.shop || 'grocery', p.title || p.name, (p.shop === 'depot' ? '货栈 · ' : '') + '货架 ' + (p.shelfN || 0) + '/' + (p.shelfCap || 0) + (lv ? ' · ' + lv : '') + (pending > 0 ? ' · <i>待收 ' + gold(pending) + '</i>' : '')]; },
+        row: function (p) { var lv = ((BZ.prices || []).find(function (l) { return l.k === p.priceLv; }) || {}).name || '', pending = Math.floor(p.pending || 0); return [p.shop || 'grocery', p.title || p.name, (p.shop === 'depot' ? '货栈 · ' : '') + shelfStatus(p) + (lv ? ' · ' + lv : '') + (pending > 0 ? ' · <i>待收 ' + gold(pending) + '</i>' : '')]; },
         bar: function (t, n) { return (t === 'pend' ? '<button class="pri" data-iact="scollect"' + (n ? '' : ' disabled') + '>' + ic('collect') + '收账' + (n ? ' · ' + n + ' 家' : '') + '</button>' : '<button class="pri" data-iact="sfill"' + (n ? '' : ' disabled') + '>' + ic('barn') + '从仓库补满</button>')
           + '<button data-iact="sprice"' + (n ? '' : ' disabled') + '>' + ic('coin') + '定价</button>'; },
         note: idleShops.length ? '<span class="warn">' + idleShops.length + ' 家货架空着</span>' : '' }

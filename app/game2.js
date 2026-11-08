@@ -436,6 +436,7 @@ module.exports = function (D) {
     leaveChamber(u, true);
     u.bank = 0;
     u.staff = [];
+    delete u.pigFeed;
     (d.contracts || []).forEach((c) => {
       if (c.state === 'done') return;
       if (c.buyer === u.id) { c.escrow = 0; c.state = 'done'; c.endWhy = '买家破产'; }

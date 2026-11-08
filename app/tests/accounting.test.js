@@ -181,6 +181,77 @@ test('无计划时 runStaff 不收菜、不施肥、不喂、不收账', () => {
   assert.equal(f.owner.bag.fert, 5); assert.equal(f.owner.bag.corn, 5);
 });
 
+test('猪饲料按格扣整批，西瓜和草莓余料供下一茬，缺料不扣钱货', () => {
+  const f = fixture(), route = '/api/biz/ranch';
+  Object.assign(f.plot, { shopType: 'pigpen', bld: 'pigpen', size: 2 });
+  f.E.importPrice = () => 72;
+  f.owner.bag = { melon: 1, berry: 1, tomato: 4, radish: 10, corn: 4 };
+  const feed = (feedItem) => f.call(f.B, route, f.owner, { op: 'feed', feedItem });
+  assert.equal(feed('melon').status, 200);
+  assert.equal(f.owner.bag.melon, undefined);
+  assert.equal(f.owner.pigFeed, 8);
+  assert.equal(feed('berry').status, 400);
+  assert.equal(f.owner.bag.berry, 1);
+  f.plot.readyAt = 0;
+  assert.equal(feed().status, 200);
+  assert.equal(f.owner.pigFeed, 6);
+  assert.equal(f.owner.bag.tomato, 4);
+  f.owner.pigFeed = 0;
+  for (const item of ['radish', 'corn', 'berry']) {
+    f.plot.readyAt = 0;
+    assert.equal(feed(item).status, 200);
+    assert.equal(f.owner.bag[item], undefined);
+  }
+  assert.equal(f.owner.pigFeed, 1);
+  f.plot.readyAt = 0;
+  assert.equal(feed('melon').status, 400);
+  assert.equal(f.owner.pigFeed, 1);
+  assert.equal(f.owner.gold, 10000);
+  assert.equal(f.plot.readyAt, 0);
+  f.G.onReset(f.owner);
+  assert.equal(f.owner.pigFeed, undefined);
+});
+
+test('批量喂猪跨猪圈共用余料，只补购剩下的番茄', () => {
+  const f = fixture(), a = { ...f.plot, shopType: 'pigpen', bld: 'pigpen', size: 2 };
+  const b = { ...a, x: 1, size: 3 };
+  f.db.world.plots = [a, b];
+  f.W.anchorAt = (_, x) => f.db.world.plots[x];
+  f.owner.staff = [{ role: 'farm' }];
+  f.owner.pigFeed = 3;
+  f.owner.bag = { tomato: 1, melon: 2 };
+  f.E.importPrice = (k) => { assert.equal(k, 'tomato'); return 72; };
+  const result = f.call(f.B, '/api/biz/ranchAll', f.owner, { op: 'feed', plots: [{ x: 0, y: 0 }, { x: 1, y: 0 }] });
+  assert.equal(result.status, 200);
+  assert.ok(a.readyAt && b.readyAt);
+  assert.equal(f.owner.pigFeed, undefined);
+  assert.deepEqual(f.owner.bag, { melon: 2 });
+  assert.equal(f.owner.gold, 9928);
+  assert.equal(f.owner.book.out.feed, 72);
+});
+
+test('鸡舍用玉米，鱼塘用萝卜；鱼苗与补购金额按实际缺口扣一次', () => {
+  const f = fixture(), feed = (feedItem) => f.call(f.B, '/api/biz/ranch', f.owner, { op: 'feed', feedItem });
+  f.E.importPrice = (k) => ({ corn: 36, radish: 14 })[k];
+  f.owner.bag = { corn: 2, radish: 1 };
+  Object.assign(f.plot, { shopType: 'coop', bld: 'coop', size: 2 });
+  assert.equal(feed().status, 200);
+  assert.equal(f.owner.bag.corn, undefined);
+  Object.assign(f.plot, { shopType: 'pond', bld: 'pond', size: 2, readyAt: 0 });
+  f.owner.gold = 51;
+  assert.equal(feed().status, 400);
+  assert.equal(f.owner.bag.radish, 1);
+  assert.equal(f.owner.gold, 51);
+  assert.equal(feed('corn').status, 400);
+  f.owner.gold = 52;
+  const quote = f.B.view({}, f.plot, f.owner.id).ranch.feedOptions[0];
+  assert.deepEqual([quote.item, quote.qty, quote.missing, quote.buy, quote.fry], ['radish', 4, 3, 42, 10]);
+  assert.equal(feed().status, 200);
+  assert.equal(f.owner.gold, 0);
+  assert.equal(f.owner.bag.radish, undefined);
+  assert.equal(f.owner.book.out.feed, 52);
+});
+
 function realMarket(f, elapsed) {
   Object.assign(f.W, { frontOf: () => '', priceAt: () => 350, landmarkList: () => [] });
   const engine = require('../econ')({
@@ -190,6 +261,31 @@ function realMarket(f, elapsed) {
   Object.assign(f.E, engine);
   engine.state().last = Date.now() - elapsed;
 }
+
+test('空铺和货栈没有新销售，开封余货与民宿房费例外，养殖不直接进账', () => {
+  const f = fixture(), realNow = Date.now;
+  Date.now = () => Date.parse('2026-11-08T13:00:00+08:00');
+  try {
+    const building = (shopType, bld, x, extras) => ({ ...f.plot, x, shopType, bld, shelf: {}, pending: 0, ...extras });
+    const store = building('grocery', 'store', 0), depot = building('depot', 'depot', 1);
+    const loose = building('grocery', 'store', 2, { open: { radish: 1 } });
+    const inn = building('inn', 'yard', 3), pond = building('pond', 'pond', 4, { readyAt: Date.now() - 1000 });
+    f.db.world.plots = [store, depot, loose, inn, pond];
+    realMarket(f, 2 * 3600000);
+    const visible = f.B.view({}, loose, f.owner.id);
+    assert.equal(visible.shelfN, 0);
+    assert.equal(visible.hasStock, true);
+    f.E.run(Date.now(), true);
+    for (const p of [store, depot, pond]) assert.equal(p.today?.rev || 0, 0);
+    assert.ok(loose.today.rev > 0);
+    assert.ok(inn.today.rev > 0);
+    f.W.anchorAt = (_, x) => f.db.world.plots[x];
+    const before = f.owner.gold;
+    assert.equal(f.call(f.B, '/api/biz/ranch', f.owner, { x: 4, y: 0, op: 'collect' }).status, 200);
+    assert.equal(f.owner.gold, before);
+    assert.equal(f.owner.bag.fish, 3);
+  } finally { Date.now = realNow; }
+});
 
 test('NPC 买光后，玩家买不到同一批货，批量下架也拿不到', () => {
   const realNow = Date.now;

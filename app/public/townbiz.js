@@ -43,8 +43,8 @@
     if (k === 'workshop') return '把农产品做成加工品';
     if (k === 'depot') return '批发给外地客商，按行情价收';
     if (k === 'coop') return '喂玉米，3 小时下一茬蛋，攒粪肥';
-    if (k === 'pigpen') return '喂玉米，8 小时出一茬猪肉，攒粪肥';
-    if (k === 'pond') return '挖在田里，喂玉米放鱼苗，6 小时出鱼';
+    if (k === 'pigpen') return '可选蔬果喂养，8 小时出猪肉，攒粪肥';
+    if (k === 'pond') return '白萝卜做青料，放鱼苗后 6 小时出鱼';
     if (k === 'inn') return '接游客，离古建筑越近客人越多';
     return '卖 ' + (U.sells || []).slice(0, 4).map(itemName).join('、') + ((U.sells || []).length > 4 ? ' 等' : '');
   }
@@ -141,7 +141,7 @@
         }
         var flowHTML = window.TownEcon ? TownEcon.salesHTML(p, true) + TownEcon.shopFlowHTML(p) : '';
       }
-      if (!(p.shelfN > 0) && p.shop !== 'farmshop' && !U.tourist && p.upkeep) html += '<div class="bk-warn">' + K.ic('barn') + '<span><b>货架空着</b>每天还要付开支 ' + gold(p.upkeep) + '，空货架一分钱不进</span></div>';
+      if (!p.hasStock && !(p.shelfN > 0) && p.shop !== 'farmshop' && !U.tourist && p.upkeep) html += '<div class="bk-warn">' + K.ic('barn') + '<span><b>货架空着</b>每天还要付开支 ' + gold(p.upkeep) + '，补货后才能卖货</span></div>';
       if (p.sealedUntil > Date.now()) html += '<p class="sub warn">查封整顿中，' + UI.span(p.sealedUntil - Date.now()) + '后恢复营业</p>';
       var pending = Math.floor(p.pending || 0);
       if (pending > 0) html += '<button class="pri" id="bzCol">' + K.ic('collect') + ' 收账 ' + gold(pending) + '<small>扣 ' + Math.round((((D().g2 || {}).tax || {}).shop || 0.06) * 100) + '% 税' + ((p.partners || []).length ? '、分给合伙人' : '') + '</small></button>';

@@ -30,13 +30,15 @@ const BUILDINGS = {
   workshop: { name: '作坊', min: 2, cost: 720, cap: 1, up: 1, uses: ['workshop'], desc: '加工农产品' },
   depot: { name: '货栈', min: 2, cost: 560, cap: 1, up: 1, uses: ['depot'], desc: '批发给外地客商' },
   coop: { name: '鸡舍', min: 1, cost: 250, cap: 1, up: 1, uses: ['coop'], desc: '喂玉米，下鸡蛋' },
-  pigpen: { name: '猪圈', min: 2, cost: 350, cap: 1, up: 1, uses: ['pigpen'], desc: '喂玉米，出猪肉' },
-  pond: { name: '鱼塘', min: 1, cost: 400, cap: 1, up: 1, uses: ['pond'], desc: '挖在田里，放鱼苗养鱼', field: true }
+  pigpen: { name: '猪圈', min: 2, cost: 350, cap: 1, up: 1, uses: ['pigpen'], desc: '可选蔬果喂养，出猪肉' },
+  pond: { name: '鱼塘', min: 1, cost: 400, cap: 1, up: 1, uses: ['pond'], desc: '用白萝卜做青料，放鱼苗养鱼', field: true }
 };
 const FOOD = ['radish', 'tomato', 'corn', 'berry', 'melon', 'egg', 'pork', 'fish'];
 const GOODS_ALL = ['pickle', 'ketchup', 'jam', 'juice'];
 const isRanchUse = (k) => !!(USES_RANCH[k]);
 const USES_RANCH = { coop: 1, pigpen: 1, pond: 1 };
+// 每种饲料按「仓库整批数量、能喂的格次」计算；番茄是批量喂猪的默认饲料。
+const PIG_FEEDS = { tomato: [1, 1], radish: [5, 1], corn: [2, 1], melon: [1, 10], berry: [1, 3] };
 // demand：一格铺子、地段 1.0、没有同行时每天能卖掉的货值（按市价）；mult：售价相对市价的倍数（饭馆做成菜更值钱）
 const USES = {
   home: { name: '瓦房', fit: 0, res: true, lodge: 1, kind: 'house', tone: '#dcccb0' },
@@ -50,9 +52,9 @@ const USES = {
   workshop: { name: '作坊', fit: 0, upkeep: 6, kind: 'shop', tone: '#d9c4a0' },
   depot: { name: '货栈', fit: 0, demand: 500, mult: 1, upkeep: 10, kind: 'shop', tone: '#d6c7a6', sells: FOOD.concat(['chrys'], GOODS_ALL, ['lafish', 'lapork']), shelf: 150, wholesale: true },
   // 养殖：每格每一茬吃多少玉米、出什么、几小时；粪肥当化肥用
-  coop: { name: '鸡舍', fit: 0, upkeep: 3, kind: 'shop', tone: '#e8dcc0', ranch: { feed: 1, out: 'egg', n: 3, hours: 3, manure: 0.5 } },
-  pigpen: { name: '猪圈', fit: 0, upkeep: 4, kind: 'shop', tone: '#d9c4a0', ranch: { feed: 2, out: 'pork', n: 2, hours: 8, manure: 1 } },
-  pond: { name: '鱼塘', fit: 0, upkeep: 3, kind: 'shop', tone: '#8fb8b0', ranch: { feed: 1, fry: 5, out: 'fish', n: 3, hours: 6 } }
+  coop: { name: '鸡舍', fit: 0, upkeep: 3, kind: 'shop', tone: '#e8dcc0', ranch: { feedItem: 'corn', feed: 1, out: 'egg', n: 3, hours: 3, manure: 0.5 } },
+  pigpen: { name: '猪圈', fit: 0, upkeep: 4, kind: 'shop', tone: '#d9c4a0', ranch: { feedItem: 'tomato', feed: PIG_FEEDS.tomato[0], out: 'pork', n: 2, hours: 8, manure: 1 } },
+  pond: { name: '鱼塘', fit: 0, upkeep: 3, kind: 'shop', tone: '#8fb8b0', ranch: { feedItem: 'radish', feed: 2, fry: 5, out: 'fish', n: 3, hours: 6 } }
 };
 // 旧数据里的房子：按用途配上建筑
 const LEGACY_BLD = { home: 'house', yard: 'yard', grocery: 'store', flower: 'store', cafe: 'store', workshop: 'workshop' };
@@ -486,18 +488,33 @@ module.exports = function (D) {
 
   /* ---------------- 养殖：喂、收 ---------------- */
   function isRanch(p) { return p.kind === 'shop' && !!USES_RANCH[p.shopType]; }
-  // 喂一茬：扣玉米（鱼塘还要鱼苗钱），到点出货。返回 true 或者不能喂的原因
-  function ranchFeed(u, p, now) {
+  function ranchFeedOptions(u, p, r) {
+    const pig = p.shopType === 'pigpen', size = p.size || 1, bag = u.bag || {};
+    const reserve = pig ? Math.max(0, Math.floor(u.pigFeed || 0)) : 0;
+    const saved = Math.min(reserve, size), need = size - saved, fry = Math.round((r.fry || 0) * size * cpi());
+    const choices = pig ? PIG_FEEDS : { [r.feedItem]: [r.feed, 1] };
+    return Object.entries(choices).map(([item, [qtyPer, cellsPer]]) => {
+      const groups = Math.ceil(need / cellsPer), qty = groups * qtyPer;
+      const have = Math.max(0, Math.floor(bag[item] || 0)), missing = Math.max(0, qty - have);
+      const buy = !missing ? 0 : item === r.feedItem ? Math.ceil(missing * D.Econ().importPrice(item)) : null;
+      return { item, qty, have, missing, buy, fry, saved, remaining: reserve - saved + groups * cellsPer - need };
+    });
+  }
+  // 先验足库存和金币；不足时整茬不动，切好的猪饲料留给下一茬。
+  function ranchFeed(u, p, now, item) {
     const r = (USES[p.shopType] || {}).ranch;
     if (!r) return '这里不是养殖的地方';
     if (p.readyAt) return '这一茬还没出栏';
-    const n = p.size || 1, corn = r.feed * n, fry = Math.round((r.fry || 0) * n * cpi());
-    u.bag = u.bag || {};
-    // 玉米不够：缺的按进口价现买（行情 ×1.2），养殖不会因为没种玉米卡住
-    const have = Math.min(u.bag.corn || 0, corn), lack = corn - have, buy = lack ? Math.ceil(lack * D.Econ().importPrice('corn')) : 0;
-    if ((u.gold || 0) < fry + buy) return lack ? '玉米差 ' + lack + ' 个，现买要 ' + buy + (fry ? '，鱼苗 ' + fry : '') + '，钱不够' : '鱼苗要 ' + fry;
-    if (have) { u.bag.corn -= have; if (!u.bag.corn) delete u.bag.corn; }
-    if (fry + buy) { u.gold -= fry + buy; G().book(u, 'out', 'feed', fry + buy); }
+    const q = ranchFeedOptions(u, p, r).find((o) => o.item === (item || r.feedItem));
+    if (!q) return '这里不能喂这种饲料';
+    const name = G().itemName(q.item), unit = G().unitOf(q.item);
+    if (q.buy === null) return name + '还差 ' + q.missing + ' ' + unit;
+    const cost = q.buy + q.fry;
+    if (cost > 0 && (u.gold || 0) < cost) return (q.buy ? '补购' + name + ' ' + q.buy + ' 金币' : '') + (q.fry ? (q.buy ? '，' : '') + '鱼苗 ' + q.fry + ' 金币' : '') + '，钱不够';
+    const used = q.qty - q.missing;
+    if (used) { u.bag[q.item] -= used; if (!u.bag[q.item]) delete u.bag[q.item]; }
+    if (p.shopType === 'pigpen') { if (q.remaining) u.pigFeed = q.remaining; else delete u.pigFeed; }
+    if (cost) { u.gold -= cost; G().book(u, 'out', 'feed', cost); }
     p.readyAt = now + r.hours * HOUR;
     p.fedAt = now;
     return true;
@@ -641,7 +658,11 @@ module.exports = function (D) {
     const u = useOf(p) || {}, b = bldOf(p);
     if (u.ranch) {
       v.bld = p.bld; v.bldName = b.name; v.look = p.look || 0; v.upkeep = upkeepOf(p);
-      v.ranch = { out: u.ranch.out, feed: u.ranch.feed * (p.size || 1), n: u.ranch.n * (p.size || 1), hours: u.ranch.hours, fry: (u.ranch.fry || 0) * (p.size || 1), readyAt: p.readyAt || 0 };
+      v.ranch = { out: u.ranch.out, feedItem: u.ranch.feedItem, feed: u.ranch.feed * (p.size || 1), n: u.ranch.n * (p.size || 1), hours: u.ranch.hours, fry: Math.round((u.ranch.fry || 0) * (p.size || 1) * cpi()), readyAt: p.readyAt || 0 };
+      if (p.owner === meId && !p.readyAt) {
+        const owner = userOf(meId);
+        if (owner) v.ranch.feedOptions = ranchFeedOptions(owner, p, u.ranch);
+      }
       return v;
     }
     v.bld = p.bld || LEGACY_BLD[p.shopType];
@@ -653,7 +674,9 @@ module.exports = function (D) {
     v.daily = estDaily(p);
     v.priceLv = markupOf(p).k;
     v.upkeep = upkeepOf(p);
-    v.shelfN = Math.floor(shelfCount(p));
+    const stock = shelfCount(p);
+    v.shelfN = Math.floor(stock);
+    v.hasStock = stock > 0 || Object.values(p.open || {}).some((n) => n > 0);
     v.shelfCap = shelfCap(p);
     if (dm) { v.rivals = dm.rivals; v.busy = dm.comp; }
     // 生意好坏：今天卖的和潜力比
@@ -923,7 +946,7 @@ module.exports = function (D) {
         const r = ranchCollect(me, s);
         save(); return ok('收了 ' + r.got + ' ' + G().unitOf(r.out) + G().itemName(r.out) + (r.manure ? '，攒了 ' + r.manure + ' 袋粪肥（当化肥用）' : ''));
       }
-      const r = ranchFeed(me, s, now);
+      const r = ranchFeed(me, s, now, b.feedItem);
       if (r !== true) return bad(r);
       save(); ok('喂上了，' + USES[s.shopType].ranch.hours + ' 小时后出栏');
     });

@@ -439,37 +439,35 @@
   .badge.ok{background:#2f9e78}
 
   /* 选中地块的卡片：从底部弹起，图标栏让位 */
-  .tile-card{position:absolute;left:10px;right:10px;bottom:12px;z-index:5;max-width:460px;margin:0 auto;
+  .tile-card{position:absolute;left:10px;right:10px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:5;max-width:460px;margin:0 auto;
     background:rgba(255,252,246,.98);border:1px solid #e0d2b2;border-radius:20px;
-    box-shadow:0 14px 32px rgba(80,60,25,.24);padding:12px;
-    display:flex;align-items:center;gap:12px;transform:translateY(24px) scale(.96);opacity:0;pointer-events:none;
-    transition:transform .22s cubic-bezier(.2,.9,.3,1.25),opacity .18s}
-  .tile-card.on{transform:none;opacity:1;pointer-events:auto}
-  .tc-ico{width:56px;height:56px;border-radius:16px;flex:0 0 auto;display:grid;place-items:center;
+    box-shadow:0 10px 24px rgba(80,60,25,.2);padding:10px 12px 12px;
+    display:grid;grid-template-columns:44px minmax(0,1fr) auto;align-items:start;gap:8px 10px;
+    transform:translateY(16px);opacity:0;visibility:hidden;pointer-events:none;
+    transition:transform .18s ease,opacity .18s,visibility 0s .18s}
+  .tile-card.on{transform:none;opacity:1;visibility:visible;pointer-events:auto;transition-delay:0s}
+  .tc-ico{width:44px;height:44px;border-radius:13px;display:grid;place-items:center;
     background:linear-gradient(180deg,#fffaf0,#f3e9d4);box-shadow:inset 0 0 0 1px #eadcbc}
-  .tc-main{flex:1;min-width:0}
-  .tc-main b{display:block;font-size:15px;font-weight:800;color:#33291c;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:16px}
-  .tc-main span{display:block;font-size:12px;color:#8a7c64;margin-top:2px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tc-ico .ti.lg{width:32px;height:32px}
+  .tc-main{min-width:0;align-self:center}
+  .tc-main b{display:block;font-size:15px;font-weight:800;color:#33291c;line-height:1.3;overflow-wrap:anywhere}
+  .tc-meta{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;margin-top:3px;font-size:12px;color:#78674d;line-height:1.35}
+  .tc-status{min-width:0;overflow-wrap:anywhere}
+  .tc-owner{border:0;background:transparent;padding:2px 0;color:#795224;font:inherit;font-weight:700;text-decoration:underline;text-underline-offset:2px;cursor:pointer;max-width:100%;overflow-wrap:anywhere}
   .tc-bar{height:6px;border-radius:3px;background:#eee4cf;overflow:hidden;margin-top:6px}
   .tc-bar i{display:block;height:100%;background:linear-gradient(90deg,#f0c75e,#dfa53f);border-radius:3px;transition:width 1s linear}
-  .tc-acts{display:flex;gap:6px;flex:0 0 auto;padding-top:10px}
-  .tc-acts button{display:inline-flex;align-items:center;gap:5px;border:none;border-radius:13px;padding:9px 13px 9px 10px;font-size:13.5px;font-weight:800;cursor:pointer;white-space:nowrap;
-    background:linear-gradient(180deg,#ff8a6b,#f2593f);color:#fff;font-family:inherit;box-shadow:0 3px 0 #c8432d;letter-spacing:1px}
-  .tc-acts button:active{transform:translateY(2px);box-shadow:0 1px 0 #c8432d}
-  .tc-acts button.ghost{background:#f3ead8;color:#6b5a3e;box-shadow:0 3px 0 #ddcda9}
-  .tc-acts button.go{background:linear-gradient(180deg,#52c08f,#2f9e78);box-shadow:0 3px 0 #1f7a5a}
+  .tc-acts{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+  .tc-acts button{display:inline-flex;align-items:center;gap:5px;max-width:100%;min-height:38px;margin:0;border:1px solid #e4d6bb;border-radius:11px;
+    padding:7px 12px;font:inherit;font-size:13px;font-weight:700;line-height:1.25;cursor:pointer;background:#fff9ed;color:#5f4c31;overflow-wrap:anywhere}
+  .tc-acts button:active:not(:disabled){transform:translateY(1px)}
+  .tc-acts button.tc-primary{background:#267b58;border-color:#267b58;color:#fff}
   .tc-acts button:disabled{opacity:.45;cursor:not-allowed}
-  .tc-pen{position:absolute;right:30px;top:3px;border:none;background:transparent;width:26px;height:26px;cursor:pointer;padding:2px;opacity:.85}
-  .tc-acts .ti.sm{width:20px;height:20px}
+  .tc-controls{display:flex;align-items:center;gap:2px}
+  .tc-controls button{display:grid;place-items:center;width:36px;height:36px;padding:0;border:0;border-radius:9px;background:transparent;color:#78674d;cursor:pointer}
+  .tc-controls button:active{background:#efe5d2}
+  .tc-acts .ti.sm,.tc-pen .ti.sm{width:18px;height:18px;flex:0 0 auto}
   .tc-acts button .ti svg *{vector-effect:non-scaling-stroke}
-  .tc-x{position:absolute;right:4px;top:2px;border:none;background:transparent;color:#bfb29a;font-size:18px;width:28px;height:28px;cursor:pointer}
-  @media(max-width:460px){
-    .tile-card{flex-wrap:wrap;gap:8px}
-    .tile-card .tc-main{padding-right:36px}
-    .tile-card .tc-main b{padding-right:0}
-    .tile-card .tc-main span{white-space:normal;overflow-wrap:anywhere}
-    .tile-card .tc-acts{flex:1 0 100%;flex-wrap:wrap;justify-content:flex-end;padding-top:0}
-  }
+  .tc-x{font-size:22px;line-height:1}
 
   /* 飘字：+金币、收成 */
   .fx-layer{position:absolute;inset:0;pointer-events:none;z-index:6;overflow:hidden}
@@ -2881,7 +2879,8 @@
       }
       else {
         var trn = { hot: '红火', ok: '一般', cold: '冷清' }[p.trade] || '';
-        sub = pos + ' · ' + (!(p.shelfN > 0) && p.shop !== 'farmshop' && p.upkeep ? '货架空着，每天白付 ' + p.upkeep : trn + ' · 货架 ' + (p.shelfN || 0) + '/' + (p.shelfCap || 0)) + (pending > 0 ? ' · 待收 ' + fmtGold(pending) : '');
+        var stock = p.shop === 'inn' ? '房费独立结算' : p.shelfN > 0 ? '货架 ' + p.shelfN + '/' + (p.shelfCap || 0) : p.hasStock ? '还有开封余货' : '空货架';
+        sub = [pos, trn, stock, pending > 0 ? '待收 ' + fmtGold(pending) : ''].filter(Boolean).join(' · ');
         go = pending > 0 ? '收账' : '经营';
         if (p.shelfCap) bar = '<div class="pc-bar shelf"><i style="width:' + Math.max(3, Math.min(100, Math.round((p.shelfN || 0) / p.shelfCap * 100))) + '%"></i></div>';
       }
@@ -3463,6 +3462,7 @@
     var me = townMe();
     var s = townData.stats || {};
     var ico = '', own = '', title = '', sub = '', bar = '', acts = [];
+    var ownerLink = state && window.Town2 && window.TownBiz && o.p && o.p.owner && o.p.owner !== me ? o.p.ownerName : '';
 
     if (o.info) {
       ico = { road: 'road', bridge: 'bridge', water: 'river', bank: 'river', dock: 'dock' }[o.info.terrain] || 'road'; title = o.name;
@@ -3500,7 +3500,7 @@
         else acts.push([free ? '免费拿' : '买下', 'buy', full]);
       } else if (p.owner !== me) {
         title = p.title || (p.ownerName + (p.home ? '家' : '的' + (p.kind === 'shop' ? p.name : (p.crop ? p.name : '地'))));
-        if (p.title) sub = p.ownerName + ' · ';
+        if (p.title && !ownerLink) sub = p.ownerName + ' · ';
         sub = (sub || '') + placeText(p) + (p.kind === 'shop' ? ' · 日入 ' + p.daily : (p.crop ? (p.ready ? ' · 熟了' : ' · ' + fmtSpan(p.left)) : ''));
         own = p.ownerFg;
       } else if (p.kind === 'shop') {
@@ -3526,17 +3526,20 @@
       }
     }
 
-    if (window.Town2) { var x2 = Town2.tile(o, acts, { sub: sub, title: title }); if (x2) { if (x2.sub != null) sub = x2.sub; if (x2.title != null) title = x2.title; } }
+    if (window.Town2) { var x2 = Town2.tile(o, acts, { sub: sub, title: title, ownerLink: ownerLink }); if (x2) { if (x2.sub != null) sub = x2.sub; if (x2.title != null) title = x2.title; } }
+    if (ownerLink) acts = acts.filter(function (a) { return a[1] !== 'villager'; });
+    var lead = acts.find(function (a) { return !a[2] && a[4] === 'go'; }) || acts.find(function (a) { return !a[2] && !a[3]; });
     box.innerHTML = '<div class="tc-ico"' + (own ? ' style="box-shadow:inset 0 0 0 2.5px ' + esc(own) + '"' : '') + '>' + tagHTML(ico, 'lg') + '</div>'
-      + '<div class="tc-main"><b>' + esc(title) + '</b><span>' + esc(sub) + '</span>' + bar + '</div>'
+      + '<div class="tc-main"><b id="tc-title">' + esc(title) + '</b><div class="tc-meta"><span class="tc-status">' + esc(sub) + '</span>'
+      + (ownerLink ? '<button type="button" class="tc-owner" data-act="villager">地主 ' + esc(ownerLink) + '</button>' : '') + '</div>' + bar + '</div>'
+      + '<div class="tc-controls">' + (o.p && o.p.owner && o.p.owner === me ? '<button type="button" class="tc-pen" aria-label="改名" title="改名"><span class="ti sm">' + TownIcon('rename') + '</span></button>' : '')
+      + '<button type="button" class="tc-x" aria-label="关闭">×</button></div>'
       + (acts.length ? '<div class="tc-acts">' + acts.map(function (a) {
-        var cls = a[3] ? 'ghost' : (a[4] || '');
         var ic = ({ buy: 'buy', plant: 'plant', build: 'build', harvest: 'harvest', collect: 'collect', manage: '', market: 'market', checkin: 'coin', 'shop-checkin': 'barber', 'shop-square': 'scroll' })[a[1]];
-        return '<button data-act="' + a[1] + '"' + (cls ? ' class="' + cls + '"' : '') + (a[2] ? ' disabled' : '') + '>'
+        return '<button type="button" data-act="' + a[1] + '"' + (a === lead ? ' class="tc-primary"' : '') + (a[2] ? ' disabled' : '') + '>'
           + (ic ? '<span class="ti sm">' + TownIcon(ic) + '</span>' : '') + esc(a[0]) + '</button>';
-      }).join('') + '</div>' : '')
-      + (o.p && o.p.owner === me ? '<button class="tc-pen" aria-label="改名" title="改名"><span class="ti sm">' + TownIcon('rename') + '</span></button>' : '')
-      + '<button class="tc-x" aria-label="关闭">×</button>';
+      }).join('') + '</div>' : '');
+    box.setAttribute('aria-labelledby', 'tc-title');
     box.classList.add('on');
     $('townDock').classList.add('off');
     box.querySelector('.tc-x').addEventListener('click', hideTile);
@@ -3914,7 +3917,7 @@
         if (sp && sp.crop && !sp.ready) {
           sp.left = Math.max(0, sp.readyAt - now);
           // 只改倒计时和进度条，不重画整张卡片（重画会让正在按的按钮失效）
-          var box = $('tileCard'), el = box && box.querySelector('.tc-main span'), bar = box && box.querySelector('.tc-bar i');
+          var box = $('tileCard'), el = box && box.querySelector('.tc-status'), bar = box && box.querySelector('.tc-bar i');
           if (sp.left <= 0) refreshTile();
           else if (sp.owner === townMe() && el && bar) {
             el.textContent = '还差 ' + fmtSpan(sp.left);

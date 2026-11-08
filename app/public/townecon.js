@@ -208,17 +208,38 @@
     var r = p.ranch || {}, at = xy(p), bag = D().bag || {}, now = Date.now();
     var U = (((D().biz || {}).uses) || {})[p.shop] || {};
     var state = !r.readyAt ? 'idle' : r.readyAt <= now ? 'ready' : 'grow';
+    var feedItem = r.feedItem || 'corn';
     var html = '<div class="bz-head">' + K.ic(RANCH_IC[p.shop] || 'coop', 'xl') + '<div><b>' + esc(p.title || U.name || p.name) + '</b><span>' + (p.n || 1) + ' 格 · ' + esc(UI.place(p)) + ' · 开支 ' + gold(p.upkeep || 0) + '/天</span></div>'
       + '<button class="bz-pen" id="rnRen" aria-label="改名">' + K.ic('rename') + '</button></div>';
     html += '<div class="ec-ranch ' + state + '"><div class="ec-r-ico">' + K.ic(r.out, 'xl') + '</div><div><b>'
       + (state === 'idle' ? '空着，喂上一茬' : state === 'ready' ? '出栏了：' + r.n + ' ' + bu(r.out) + esc(itemName(r.out)) : '在长：' + left(r.readyAt) + '后出 ' + r.n + ' ' + bu(r.out) + esc(itemName(r.out))) + '</b>'
-      + '<span>一茬 ' + r.hours + ' 小时 · 吃 ' + r.feed + ' ' + bu('corn') + '玉米' + (r.fry ? ' + 鱼苗 ' + gold(r.fry) : '') + ' · 行情 ' + price(r.out) + '/' + bu(r.out) + '</span>'
+      + '<span>一茬 ' + r.hours + ' 小时 · ' + (p.shop === 'pigpen' ? '可选蔬果' : r.feed + ' ' + bu(feedItem) + esc(itemName(feedItem))) + (r.fry ? ' + 鱼苗 ' + gold(r.fry) + ' 金币' : '') + ' · 行情 ' + price(r.out) + '/' + bu(r.out) + '</span>'
       + (state === 'grow' ? '<div class="tc-bar"><i style="width:' + Math.max(4, Math.round((1 - (r.readyAt - now) / (r.hours * 3600000)) * 100)) + '%"></i></div>' : '') + '</div></div>';
     if (state === 'ready') html += '<button class="pri" id="rnGet">' + K.ic('harvest') + ' 收' + esc(itemName(r.out)) + '</button>';
     if (state === 'idle') {
-      var lack = (bag.corn || 0) < r.feed;
-      html += '<button class="pri" id="rnFeed"' + (lack ? ' disabled' : '') + '>' + K.ic('corn') + ' 喂 ' + r.feed + ' ' + bu('corn') + '玉米' + (r.fry ? '、放鱼苗' : '') + '<small>仓库有 ' + (bag.corn || 0) + ' ' + bu('corn') + '</small></button>';
-      if (lack) html += '<p class="sub warn">玉米不够：种玉米（1 小时熟），或者去集市买、签供货合同</p>';
+      var have = bag[feedItem] || 0;
+      var options = r.feedOptions || [{ item: feedItem, qty: r.feed, have: have, missing: Math.max(0, r.feed - have), buy: have < r.feed ? null : 0, fry: r.fry || 0 }];
+      if (options[0] && !options[0].qty) options = options.slice(0, 1);
+      var multiple = options.length > 1;
+      if (multiple) html += '<h4 class="bk-h">选饲料</h4><div class="t2-menu">';
+      html += options.map(function (q) {
+        var cost = q.buy === null ? null : q.buy + q.fry, cash = D().gold || 0;
+        var title = q.qty ? '喂 ' + q.qty + ' ' + bu(q.item) + esc(itemName(q.item)) : '用备好的猪饲料';
+        var detail = [];
+        if (q.qty) detail.push('仓库 ' + q.have + ' ' + bu(q.item));
+        if (q.saved) detail.push('余料抵 ' + q.saved + ' 格');
+        if (q.buy === null) detail.push('还差 ' + q.missing + ' ' + bu(q.item));
+        else if (q.buy) detail.push('补购 ' + gold(q.buy) + ' 金币');
+        if (q.fry) detail.push('鱼苗 ' + gold(q.fry) + ' 金币');
+        if (q.remaining) detail.push('喂后余料可供 ' + q.remaining + ' 格');
+        var poor = cost > 0 && cost > cash;
+        if (poor) detail.push('金币不足');
+        var attrs = ' data-feed-item="' + q.item + '"' + (cost === null || poor ? ' disabled' : '');
+        var hint = detail.join(' · '), icon = K.ic(q.qty ? q.item : 'pigpen');
+        return multiple ? '<button' + attrs + '>' + icon + '<b>' + title + '<i>' + hint + '</i></b><span>' + (cost === null ? '缺料' : cost ? gold(cost) + ' 金币' : '用库存') + '</span></button>'
+          : '<button class="pri"' + attrs + '>' + icon + ' ' + title + '<small>' + hint + '</small></button>';
+      }).join('');
+      if (multiple) html += '</div>';
     }
     html += (p.shop !== 'pond' ? '<p class="sub">鸡、猪的粪攒成化肥放进仓库</p>' : '')
       + '<div class="bz-acts"><button data-ra="convert">' + K.ic('build') + '<span>改造</span></button><button data-ra="estate">' + K.ic('buy') + '<span>' + (p.forSale ? '改价' : '挂牌') + '</span></button><button data-ra="demolish" class="danger">' + K.ic('demolish') + '<span>拆掉</span></button></div>'
@@ -226,7 +247,17 @@
     UI.open(html);
     var back = function () { setTimeout(function () { var q = UI.plotAt(p.x, p.y); if (q) openRanch(q); }, 0); };
     bind('rnGet', function () { call('/api/biz/ranch', { x: at.x, y: at.y, op: 'collect' }).then(back); });
-    bind('rnFeed', function () { call('/api/biz/ranch', { x: at.x, y: at.y, op: 'feed' }).then(back); });
+    var feedButtons = UI.sheet().querySelectorAll('[data-feed-item]'), feeding = false;
+    feedButtons.forEach(function (b) { b.addEventListener('click', function () {
+      if (feeding) return;
+      feeding = true;
+      var enabled = Array.from(feedButtons).filter(function (x) { return !x.disabled; });
+      enabled.forEach(function (x) { x.disabled = true; });
+      call('/api/biz/ranch', { x: at.x, y: at.y, op: 'feed', feedItem: b.getAttribute('data-feed-item') }).then(back, function () {
+        feeding = false;
+        enabled.forEach(function (x) { x.disabled = false; });
+      });
+    }); });
     bind('rnRen', function () { UI.close(); UI.rename && UI.rename(p); });
     UI.sheet().querySelectorAll('[data-ra]').forEach(function (b) {
       b.addEventListener('click', function () {
