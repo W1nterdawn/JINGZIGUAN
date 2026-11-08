@@ -174,3 +174,108 @@ test('农工取自家化肥不花钱，重复轮询不重复施肥', () => {
   assert.equal(field.fert, true); assert.equal(f.plot.shelf.fert, 9); assert.equal(f.owner.gold, 0); assert.equal(f.owner.book, undefined);
   f.B.runStaff(now + 1, 0); assert.equal(f.plot.shelf.fert, 9);
 });
+
+function realMarket(f, elapsed) {
+  Object.assign(f.W, { frontOf: () => '', priceAt: () => 350, landmarkList: () => [] });
+  const engine = require('../econ')({
+    CROPS: {}, getDb: () => f.db, world: f.W, Biz: () => f.B,
+    dateKey, book: f.G.book, townNote: () => {}
+  });
+  Object.assign(f.E, engine);
+  engine.state().last = Date.now() - elapsed;
+}
+
+test('NPC 买光后，玩家买不到同一批货，批量下架也拿不到', () => {
+  const realNow = Date.now;
+  Date.now = () => Date.parse('2026-11-08T13:00:00+08:00');
+  try {
+    for (const url of ['/api/biz/buy', '/api/biz/shopsBatch']) {
+      const f = fixture();
+      Object.assign(f.plot, { shopType: 'diner', shelf: { radish: 1 }, builtAt: Date.now() - 86400000 });
+      realMarket(f, 3600000);
+      const buyer = url.endsWith('/buy');
+      const res = f.call(f.B, url, buyer ? f.buyer : f.owner, { op: 'off', item: 'radish', qty: 1, plots: [{ x: 0, y: 0 }] });
+      assert.equal(res.status, 400);
+      assert.equal(f.buyer.gold, 10000);
+      assert.equal(f.buyer.bag.radish, undefined);
+      assert.equal(f.owner.bag.radish, undefined);
+      assert.equal(f.plot.shelf.radish, undefined);
+      assert.equal(f.plot.sales.reduce((sum, sale) => sum + sale.n, 0), 6);
+      assert.ok(f.plot.sales.every(sale => !sale.b));
+    }
+  } finally { Date.now = realNow; }
+});
+
+test('跨日上架只转移损耗后剩余的货', () => {
+  const realNow = Date.now;
+  Date.now = () => Date.parse('2026-11-08T00:00:10+08:00');
+  try {
+    const f = fixture();
+    f.owner.bag.radish = 100;
+    Object.assign(f.plot, { shopType: 'diner', bld: 'tower', size: 2, shelf: {} });
+    realMarket(f, 60000);
+    f.E.state().stat = { d: '2026-11-07', items: {} };
+    assert.equal(f.call(f.B, '/api/biz/shelf', f.owner, { op: 'on', item: 'radish', qty: 100 }).status, 200);
+    assert.equal(f.plot.shelf.radish, 99);
+    assert.equal(f.owner.bag.radish, undefined);
+  } finally { Date.now = realNow; }
+});
+
+test('农工先用粮仓、自家店，再买便宜的外部化肥；仅有就施时不外购', () => {
+  for (const [mode, size, ownStock, spent, ownLeft] of [
+    ['buy', 1, 2, 0, 2],
+    ['buy', 3, 1, 10, undefined],
+    ['have', 2, 1, 0, undefined],
+    ['have', 3, 1, 0, undefined]
+  ]) {
+    const f = fixture(), now = Date.now();
+    f.owner.bag.fert = 1;
+    f.owner.staff = [{ role: 'farm' }];
+    f.owner.staffPaid = dateKey(now);
+    delete f.plot.fertPrice; // 自家店采用系统标价，仍可直接取货。
+    f.plot.shelf.fert = ownStock;
+    const other = { owner: 'b', kind: 'shop', shopType: 'farmshop', fertPrice: 10, shelf: { fert: 10 } };
+    const field = { owner: 'a', kind: 'farm', crop: 'radish', size, pfert: mode, readyAt: now + 60000 };
+    f.db.world.plots.push(other, field);
+    assert.equal(f.B.runStaff(now, 0), true);
+    assert.equal(!!field.fert, !(mode === 'have' && size === 3));
+    assert.equal(f.plot.shelf.fert, ownLeft);
+    assert.equal(other.shelf.fert, 10 - spent / 10);
+    assert.equal(f.owner.gold, 10000 - spent);
+    assert.equal(f.owner.book?.out.fert || 0, spent);
+  }
+});
+
+test('挂牌过户从原主的卖价、存款和负余额扣完旧欠费，合伙分款仍对应', () => {
+  const f = fixture();
+  f.owner.gold = 0; f.owner.bank = 20;
+  f.plot.pending = -200;
+  f.plot.partners = [{ uid: 'b', pct: 0.2 }];
+  f.db.estate.push({ id: 'e', seller: 'a', a: 0, price: 100 });
+  assert.equal(f.call(f.G, '/api/g2/estate/e/buy', f.buyer).status, 200);
+  assert.equal(f.owner.gold, -105);
+  assert.equal(f.owner.bank, 0);
+  assert.equal(f.owner.book.in.land, 95);
+  assert.equal(f.owner.book.out.upkeep, 200);
+  assert.equal(f.buyer.gold, 9920);
+  assert.equal(f.buyer.book.out.upkeep, undefined);
+  assert.equal(f.plot.owner, f.buyer.id);
+  assert.equal(f.plot.pending, 0);
+});
+
+test('主动接受收购和到期收购都由原主结清维护欠费', () => {
+  for (const accept of [true, false]) {
+    const f = fixture();
+    f.owner.gold = 0;
+    f.plot.pending = -3500;
+    f.call(f.G, '/api/g2/takeover', f.buyer, { offer: 3000 });
+    const t = f.db.takeovers[0];
+    if (accept) assert.equal(f.call(f.G, '/api/g2/takeover/' + t.id + '/accept', f.owner).status, 200);
+    else f.G.tick(t.endsAt);
+    assert.equal(f.owner.gold, -500);
+    assert.equal(f.owner.book.out.upkeep, 3500);
+    assert.equal(f.buyer.gold, 6850);
+    assert.equal(f.plot.pending, 0);
+    assert.equal(f.plot.owner, f.buyer.id);
+  }
+});

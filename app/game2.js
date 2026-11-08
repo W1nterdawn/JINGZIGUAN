@@ -248,12 +248,28 @@ module.exports = function (D) {
   function settlePendingTo(spot, owner, why) { return D.Biz().collect(owner, spot, ' ' + why + '前结清的营业税'); }
   // 整块地过户：先把铺子的账结给原主、作坊的活还给原主。
   // price 只记地价部分（退地按它退一半），整笔成交价另记 paid，估值不受成交价影响
-  function transfer(spot, toId, price) {
+  function transfer(spot, toId, price, taxPaid = 0) {
     const from = userOf(spot.owner);
     settlePendingTo(spot, from, '过户');
+    if (from) {
+      from.gold = (from.gold || 0) + price - taxPaid;
+      book(from, 'in', 'land', price - taxPaid, taxPaid ? '卖地成交' : '地产成交');
+    }
     returnWork(spot, from);
     D.Biz().unshelf(spot, from);                       // 货架上的货归原主
     D.Biz().payPartnersOnSale(spot, price, from);      // 合伙人按股分卖价
+    if (spot.pending < 0) {
+      // 过户前结清旧账。沿用整金币扣费，余额不足的部分记在原主身上。
+      const due = Math.floor(-spot.pending);
+      if (from && due > 0) {
+        const fromCash = Math.min(due, Math.max(0, from.gold || 0));
+        const fromBank = Math.min(due - fromCash, Math.max(0, from.bank || 0));
+        if (fromBank > 0) from.bank -= fromBank;
+        from.gold = (from.gold || 0) - (due - fromBank);
+        book(from, 'out', 'upkeep', due, '过户结清旧开支');
+      }
+      spot.pending = 0;
+    }
     delete spot.offers;
     W.setParcelOwner(db().world, aIdx(spot), toId);
     spot.price = Math.min(Math.round(price), landPrice(spot));
@@ -368,7 +384,6 @@ module.exports = function (D) {
         changed = true; return;
       }
       // 没守：过户，原地主拿全部出价（服务费买家发起时已经交过）
-      owner.gold = (owner.gold || 0) + t.offer; book(owner, 'in', 'land', t.offer, '收购成交');
       t.state = 'done';
       transfer(spot, buyer.id, t.offer);
       D.townNote(buyer.name + ' 强制收购了 ' + owner.name + ' 的地，付 ' + t.offer);
@@ -759,8 +774,7 @@ module.exports = function (D) {
       if ((me.gold || 0) < e.price) return bad('金币不够，还差 ' + (e.price - (me.gold || 0)));
       me.gold -= e.price; book(me, 'out', 'land', e.price);
       const t = tax('estate', e.price * TAX.estate, '地产成交税', seller);
-      seller.gold = (seller.gold || 0) + e.price - t; book(seller, 'in', 'land', e.price - t);
-      transfer(spot, me.id, e.price);
+      transfer(spot, me.id, e.price, t);
       D.townNote(me.name + ' 买下了 ' + seller.name + ' 的地，' + e.price + ' 金币');
       D.save(); return ok('买下了');
     }
@@ -851,11 +865,10 @@ module.exports = function (D) {
       if (t.owner !== me.id) return bad('这不是你的地', 403);
       if (m[2] === 'accept') {
         unfreeze(t);
-        me.gold = (me.gold || 0) + t.offer; book(me, 'in', 'land', t.offer, '收购成交');
         t.state = 'done';
         transfer(spot, buyer.id, t.offer);
         D.townNote(me.name + ' 把地卖给了 ' + buyer.name + '，' + t.offer);
-        D.save(); return ok('成交，到手 ' + t.offer);
+        D.save(); return ok('成交，卖价 ' + t.offer);
       }
       // 守地：按阶梯冻结出价的 20%/35%/50%，到期原数退回；身上不够可以动存款
       if (t.defend) return bad('已经在守了');
