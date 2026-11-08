@@ -1,0 +1,176 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const dateKey = (t) => new Date(t + 8 * 3600000).toISOString().slice(0, 10);
+
+function fixture() {
+  const owner = { id: 'a', name: '甲', gold: 10000, bank: 0, bag: {}, hunger: 0 };
+  const buyer = { id: 'b', name: '乙', gold: 10000, bank: 0, bag: {}, hunger: 0 };
+  const plot = { x: 0, y: 0, owner: 'a', kind: 'shop', shopType: 'farmshop', bld: 'store', size: 1, shelf: { fert: 10 }, fertPrice: 10, pending: 0 };
+  const db = { users: [owner, buyer], world: { plots: [plot] }, gov: { treasury: 10000, ledger: [] }, estate: [], takeovers: [], chambers: [], contracts: [], notices: [] };
+  let serial = 0;
+  const W = { index: () => 0, anchorAt: () => plot, plotsOf: (_, id) => db.world.plots.filter(p => p.owner === id), parcelPrice: () => 100, setParcelOwner: (_, i, id) => { plot.owner = id; }, shopRate: () => 1, canBuild: () => true };
+  const E = { cpi: () => 1, run: () => {}, flowAdd: () => {}, price: () => 12, ITEMS: { radish: { food: 30, serv: 6, name: '白萝卜' } }, servLeft: (p, k) => (p.shelf[k] || 0) * 6, takeServ: (p, k, n) => { p.shelf[k] -= n / 6; } };
+  let G, B;
+  const D = { getDb: () => db, world: W, dateKey, clean: s => String(s || ''), uid: () => 'id' + ++serial, CROPS: {}, Econ: () => E, Biz: () => B, G2: () => G, save: () => {}, townNote: () => {}, withBody: (req, res, fn) => fn(req.body), json: (res, status, data) => Object.assign(res, { status, data }), worldPayload: () => ({}), statePayload: () => ({}) };
+  G = require('../game2')(D); B = require('../biz')(D);
+  function call(mod, url, user, body = {}) { const res = {}; mod.route({ body }, res, url, 'POST', user); assert.notEqual(res.status, 500); return res; }
+  return { owner, buyer, plot, db, G, B, W, E, call };
+}
+
+test('跨北京时间零点不合并流水，同日仍累计次数', () => {
+  const f = fixture(), realNow = Date.now;
+  try {
+    let now = Date.parse('2026-11-07T23:59:00+08:00'); Date.now = () => now;
+    f.G.book(f.owner, 'out', 'fert', 100);
+    now += 120000; f.G.book(f.owner, 'out', 'fert', 20); f.G.book(f.owner, 'out', 'fert', 30);
+    assert.equal(f.owner.book.out.fert, 50); assert.equal(f.owner.bookPrev.out.fert, 100);
+    assert.deepEqual(f.owner.bookLog.map(x => [x.n, x.c || 1]), [[100, 1], [50, 2]]);
+    assert.equal(f.owner.gold, 10000);
+  } finally { Date.now = realNow; }
+});
+
+test('拆成小笔收税与整笔一致，重建模块后零头保留', () => {
+  const f = fixture(); let split = 0;
+  for (let i = 0; i < 100; i++) split += f.G.tax('shop', 0.06, '', f.owner);
+  assert.equal(split, f.G.tax('shop', 6, '', f.buyer));
+  assert.equal(f.db.gov.treasury, 10012);
+  f.G.tax('shop', 0.4, '', f.owner);
+  const G2 = require('../game2')({ getDb: () => f.db, world: f.W, Econ: () => f.E });
+  assert.equal(G2.tax('shop', 0.6, '', f.owner), 1);
+});
+
+test('收账按税后金额分成，重复收账不重复发钱', () => {
+  const f = fixture(); f.plot.pending = 100; f.plot.partners = [{ uid: 'b', pct: 0.2 }];
+  assert.equal(f.B.collect(f.owner, f.plot), 76);
+  assert.equal(f.owner.gold, 10076); assert.equal(f.buyer.gold, 10018);
+  assert.equal(f.db.gov.treasury, 10006);
+  assert.equal(f.owner.book.in.shop, 76); assert.equal(f.buyer.book.in.shop, 18);
+  assert.equal(f.B.collect(f.owner, f.plot), 0);
+});
+
+test('自家化肥可零现金取用，不产生虚假支出', () => {
+  const f = fixture(); f.owner.gold = 0;
+  assert.equal(f.call(f.B, '/api/biz/fert', f.owner, { qty: 3 }).status, 200);
+  assert.equal(f.owner.gold, 0); assert.equal(f.owner.book, undefined);
+  assert.equal(f.owner.bag.fert, 3); assert.equal(f.plot.shelf.fert, 7); assert.equal(f.plot.pending, 0);
+});
+
+test('买别人化肥只扣一次，货款进入卖家待收；余额不足不动钱货', () => {
+  const f = fixture();
+  assert.equal(f.call(f.B, '/api/biz/fert', f.buyer, { qty: 3 }).status, 200);
+  assert.equal(f.buyer.gold, 9970); assert.equal(f.buyer.book.out.fert, 30); assert.equal(f.plot.pending, 30);
+  f.buyer.gold = 0;
+  assert.equal(f.call(f.B, '/api/biz/fert', f.buyer, { qty: 1 }).status, 400);
+  assert.equal(f.plot.shelf.fert, 7); assert.equal(f.plot.pending, 30);
+});
+
+test('自家饭馆吃饭只消耗食材，不消失金币', () => {
+  const f = fixture(); f.plot.shopType = 'diner'; f.plot.shelf = { radish: 10 }; f.owner.gold = 0;
+  assert.equal(f.call(f.B, '/api/biz/eat', f.owner).status, 200);
+  assert.equal(f.owner.gold, 0); assert.equal(f.owner.book, undefined); assert.equal(f.plot.pending, 0);
+  assert.ok(f.owner.hunger > 0); assert.ok(f.plot.shelf.radish < 10);
+});
+
+test('别人饭馆吃饭：扣款等于店铺进账与个人账本', () => {
+  const f = fixture(); f.plot.shopType = 'diner'; f.plot.shelf = { radish: 10 };
+  assert.equal(f.call(f.B, '/api/biz/eat', f.buyer).status, 200);
+  assert.equal(10000 - f.buyer.gold, f.plot.pending);
+  assert.equal(f.buyer.book.out.food, f.plot.pending);
+});
+
+test('收购撤回：本金退回一次，手续费不退，账本完整', () => {
+  const f = fixture();
+  assert.equal(f.call(f.G, '/api/g2/takeover', f.buyer, { offer: 3000 }).status, 200);
+  const t = f.db.takeovers[0]; assert.equal(f.buyer.gold, 6850);
+  assert.equal(f.buyer.book.out.freeze, 3000); assert.equal(f.buyer.book.out.fee, 150);
+  assert.equal(f.call(f.G, '/api/g2/takeover/' + t.id + '/cancel', f.buyer).status, 200);
+  assert.equal(f.buyer.gold, 9850); assert.equal(f.buyer.book.in.unfreeze, 3000);
+  assert.equal(f.call(f.G, '/api/g2/takeover/' + t.id + '/cancel', f.buyer).status, 404);
+  assert.equal(f.buyer.gold, 9850);
+});
+
+test('守地现金加存款冻结与解冻总额一致', () => {
+  const f = fixture(); f.owner.gold = 100; f.owner.bank = 1000;
+  f.call(f.G, '/api/g2/takeover', f.buyer, { offer: 3000 }); const t = f.db.takeovers[0];
+  assert.equal(f.call(f.G, '/api/g2/takeover/' + t.id + '/defend', f.owner, { bank: true }).status, 200);
+  assert.equal(f.owner.gold + f.owner.bank, 500); assert.equal(f.owner.book.out.freeze, 600);
+  f.call(f.G, '/api/g2/takeover/' + t.id + '/cancel', f.buyer);
+  assert.equal(f.owner.gold + f.owner.bank, 1100); assert.equal(f.owner.book.in.unfreeze, 600);
+});
+
+test('追加同一合伙人的股份，回购返还累计入伙价', () => {
+  const f = fixture(); f.plot.partners = [{ uid: 'b', pct: 0.1, price: 100 }];
+  f.plot.offers = [{ id: 'offer', to: 'b', pct: 0.1, price: 200 }];
+  assert.equal(f.call(f.B, '/api/biz/partner', f.buyer, { op: 'accept', id: 'offer' }).status, 200);
+  assert.equal(f.plot.partners[0].price, 300);
+  assert.equal(f.call(f.B, '/api/biz/partner', f.owner, { op: 'buyback', uid: 'b' }).status, 200);
+  assert.equal(f.buyer.book.in.partner, 300); assert.equal(f.buyer.book.out.partner, 200);
+});
+
+// Execute the real server route blocks with in-memory dependencies; no server, credentials or live requests.
+function serverBlock(start, end, context) {
+  const source = fs.readFileSync(path.join(__dirname, '../server.js'), 'utf8');
+  const from = source.indexOf(start), to = source.indexOf(end, from + start.length);
+  assert.ok(from >= 0 && to > from);
+  return vm.runInNewContext('(function(){' + source.slice(from, to) + '})()', context);
+}
+function landFixture(marked) {
+  const f = fixture(); f.plot.kind = 'farm'; f.plot.owner = null; f.owner.freeUsed = true;
+  Object.assign(f.W, { MAX_PLOTS: 999, canBuy: () => true, terrainAt: () => 'field', parcelCells: () => [0], clearParcel: () => { f.plot.owner = null; f.plot.price = 0; delete f.plot.landTreasury; } });
+  const c = { req: {}, res: {}, p: '/api/world/buy', method: 'POST', me: f.owner, db: f.db, world: f.W, G2: f.G, Biz: f.B, SHOPS: {}, Date, withBody: (_, __, fn) => fn({ x: 0, y: 0 }), json: (_, status, data) => ({ status, data }), townNote: () => {}, save: () => {}, worldPayload: () => ({}), statePayload: () => ({}) };
+  if (marked !== undefined) Object.assign(f.plot, { owner: 'a', price: 100, landTreasury: marked });
+  return { ...f, c };
+}
+const buy = f => serverBlock("  if (p === '/api/world/buy'", '  /* 种', f.c);
+const refund = f => { f.c.p = '/api/world/demolish'; return serverBlock("  if (p === '/api/world/demolish'", "  if (p === '/api/food/eat'", f.c); };
+
+test('新购系统土地款入库，退地按原比例从财政退且不可重复', () => {
+  const f = landFixture(); assert.equal(buy(f).status, 200);
+  assert.equal(f.owner.gold, 9900); assert.equal(f.db.gov.treasury, 10100); assert.equal(f.plot.landTreasury, true);
+  assert.equal(refund(f).status, 200); assert.equal(f.owner.gold, 9950); assert.equal(f.db.gov.treasury, 10050);
+  assert.equal(f.owner.book.in.refund, 50); assert.equal(refund(f).status, 400);
+  assert.equal(f.db.gov.treasury, 10050);
+});
+
+test('历史土地退款不追溯财政；新土地财政不足时不部分执行', () => {
+  const old = landFixture(false); assert.equal(refund(old).status, 200); assert.equal(old.db.gov.treasury, 10000);
+  const fresh = landFixture(true); fresh.db.gov.treasury = 0;
+  assert.equal(refund(fresh).status, 400); assert.equal(fresh.owner.gold, 10000); assert.equal(fresh.plot.owner, 'a');
+});
+
+test('买地余额不足不扣款、不入库、不转移土地', () => {
+  const f = landFixture(); f.owner.gold = 99;
+  assert.equal(buy(f).status, 400); assert.equal(f.owner.gold, 99); assert.equal(f.db.gov.treasury, 10000); assert.equal(f.plot.owner, null);
+});
+
+test('罚款只扣现有资金：负现金不转嫁成额外存款扣款', () => {
+  const f = fixture(); f.owner.isAdmin = true; f.buyer.gold = -100; f.buyer.bank = 500;
+  assert.equal(f.call(f.G, '/api/g2/fine', f.owner, { to: 'b', amount: 200, reason: '测试' }).status, 200);
+  assert.equal(f.buyer.gold, -100); assert.equal(f.buyer.bank, 300);
+  assert.equal(f.buyer.book.out.fine, 200); assert.equal(f.db.gov.treasury, 10200);
+});
+
+test('奖励和出口只记实际入账，余额不足的扣款只记实扣', () => {
+  const f = fixture(), source = fs.readFileSync(path.join(__dirname, '../server.js'), 'utf8');
+  const code = source.slice(source.indexOf('function addGold('), source.indexOf('function goldLog('));
+  const addGold = vm.runInNewContext(code + ';addGold', { G2: f.G, dayRoll: () => ({}), townNote: () => {} });
+  f.owner.gold = 10; addGold(f.owner, -200, '罚款');
+  assert.equal(f.owner.gold, 0); assert.equal(f.owner.book.out.fine, 10);
+  addGold(f.owner, 30, '打卡'); addGold(f.owner, 97, '出口', 'station');
+  assert.equal(f.owner.book.in.reward, 30); assert.equal(f.owner.book.in.station, 97); assert.equal(f.owner.gold, 127);
+});
+
+test('农工取自家化肥不花钱，重复轮询不重复施肥', () => {
+  const f = fixture(); const now = Date.now();
+  f.owner.gold = 0; f.owner.staff = [{ role: 'farm' }]; f.owner.staffPaid = dateKey(now);
+  f.owner.staffPrefs = { fert: true, fertBuy: true };
+  const field = { owner: 'a', kind: 'farm', crop: 'radish', size: 1, readyAt: now + 60000 };
+  f.db.world.plots.push(field);
+  f.B.runStaff(now, 0);
+  assert.equal(field.fert, true); assert.equal(f.plot.shelf.fert, 9); assert.equal(f.owner.gold, 0); assert.equal(f.owner.book, undefined);
+  f.B.runStaff(now + 1, 0); assert.equal(f.plot.shelf.fert, 9);
+});

@@ -384,18 +384,18 @@ module.exports = function (D) {
       if (unit >= G().fertPrice()) break;
       const owner = userOf(s.owner);
       if (owner && owner.id !== u.id && G().detained(owner, now)) continue;
-      const n = Math.min(left, Math.floor(s.shelf.fert), Math.floor(((u.gold || 0) - reserve) / unit));
+      const n = Math.min(left, Math.floor(s.shelf.fert), (s.owner === u.id ? left : Math.floor(((u.gold || 0) - reserve) / unit)));
       if (n <= 0) break;
       settle(s, now);
       const cost = unit * n;
-      u.gold -= cost; G().book(u, 'out', 'fert', cost);
+      if (s.owner !== u.id) { u.gold -= cost; G().book(u, 'out', 'fert', cost, '农工买化肥 ' + n + ' 袋'); }
       s.shelf.fert -= n; if (s.shelf.fert < 0.01) delete s.shelf.fert;
-      if (s.owner === u.id) u.gold += cost; else s.pending = (s.pending || 0) + cost;
+      if (s.owner !== u.id) s.pending = (s.pending || 0) + cost;
       u.bag.fert = (u.bag.fert || 0) + n; left -= n; got += n;
     }
     if (left > 0) {
       const unit = G().fertPrice(), n = Math.min(left, Math.floor(((u.gold || 0) - reserve) / unit));
-      if (n > 0) { const cost = unit * n; u.gold -= cost; G().book(u, 'out', 'fert', cost); u.bag.fert = (u.bag.fert || 0) + n; got += n; }
+      if (n > 0) { const cost = unit * n; u.gold -= cost; G().book(u, 'out', 'fert', cost, '农工买化肥 ' + n + ' 袋'); u.bag.fert = (u.bag.fert || 0) + n; got += n; }
     }
     return got;
   }
@@ -645,9 +645,9 @@ module.exports = function (D) {
     (p.partners || []).forEach((s) => {
       const u = userOf(s.uid);
       const share = Math.floor(price * s.pct);
-      if (u) { u.gold = (u.gold || 0) + share; paid += share; }
+      if (u) { u.gold = (u.gold || 0) + share; G().book(u, 'in', 'partner', share, '卖铺分款'); paid += share; }
     });
-    if (seller && paid) seller.gold = Math.max(Math.min(0, seller.gold || 0), (seller.gold || 0) - paid);
+    if (seller && paid) { const before = seller.gold || 0; seller.gold = Math.max(Math.min(0, before), before - paid); G().book(seller, 'out', 'partner', before - seller.gold, '卖铺分给合伙人'); }
     delete p.partners;
     return paid;
   }
@@ -988,7 +988,7 @@ module.exports = function (D) {
       const k = ks[0], it = E.ITEMS[k], per = it.food / it.serv;
       const n = Math.min(E.servLeft(s, k), Math.ceil(40 / per));
       const unit = E.price(k) / it.serv * markupOf(s).m * 1.5;
-      const cost = Math.max(1, Math.round(unit * n));
+      const cost = s.owner === me.id ? 0 : Math.max(1, Math.round(unit * n));
       if ((me.gold || 0) < cost) return bad('这顿要 ' + cost);
       E.takeServ(s, k, n);
       me.gold -= cost; G().book(me, 'out', 'food', cost);
@@ -1145,13 +1145,13 @@ module.exports = function (D) {
       const have = Math.floor((s.shelf || {}).fert || 0);
       const qty = Math.max(1, Math.min(have, Math.floor(Number(b.qty) || 1)));
       if (!have) return bad('卖完了');
-      const unit = s.fertPrice || G().fertPrice(), cost = unit * qty;
+      const unit = s.fertPrice || G().fertPrice(), cost = s.owner === me.id ? 0 : unit * qty;
       if ((me.gold || 0) < cost) return bad('要 ' + cost);
       settle(s, now);
-      me.gold -= cost; G().book(me, 'out', 'fert', cost);
+      me.gold -= cost; G().book(me, 'out', 'fert', cost, '买化肥 ' + qty + ' 袋');
       s.shelf.fert -= qty; if (s.shelf.fert < 0.01) delete s.shelf.fert;
       me.bag = me.bag || {}; me.bag.fert = (me.bag.fert || 0) + qty;
-      if (s.owner === me.id) me.gold += cost; else s.pending = (s.pending || 0) + cost;
+      if (s.owner !== me.id) s.pending = (s.pending || 0) + cost;
       save(); ok('买了 ' + qty + ' 袋化肥，花 ' + cost);
     });
 
@@ -1262,11 +1262,11 @@ module.exports = function (D) {
         if (!owner) return bad('店主不在了');
         if (partnerPct(shop) + offer.pct > BIZ.maxPartner) return bad('股份已经分完了');
         if ((me.gold || 0) < offer.price) return bad('入伙要 ' + offer.price);
-        me.gold -= offer.price;
+        me.gold -= offer.price; G().book(me, 'out', 'partner', offer.price, '入伙');
         const tx = G().tax('estate', offer.price * G().TAX.estate, '合伙入股税', owner);
-        owner.gold = (owner.gold || 0) + offer.price - tx;
+        owner.gold = (owner.gold || 0) + offer.price - tx; G().book(owner, 'in', 'partner', offer.price - tx, '出让股份');
         const ex = (shop.partners || []).find((s) => s.uid === me.id);
-        if (ex) ex.pct += offer.pct; else (shop.partners = shop.partners || []).push({ uid: me.id, pct: offer.pct, price: offer.price, at: now });
+        if (ex) { ex.pct += offer.pct; ex.price = (ex.price || 0) + offer.price; } else (shop.partners = shop.partners || []).push({ uid: me.id, pct: offer.pct, price: offer.price, at: now });
         D.townNote(me.name + ' 入伙了 ' + owner.name + ' 的' + (shop.title || (useOf(shop) || {}).name) + '，占 ' + Math.round(offer.pct * 100) + '%');
         save(); return ok('入伙了，以后收账按 ' + Math.round(offer.pct * 100) + '% 分钱');
       }
@@ -1278,8 +1278,8 @@ module.exports = function (D) {
         const sp = s.partners[i], u = userOf(sp.uid), cost = sp.price || 0;
         if ((me.gold || 0) < cost) return bad('按入伙价回购要 ' + cost);
         collect(me, s);
-        me.gold -= cost;
-        if (u) u.gold = (u.gold || 0) + cost;
+        me.gold -= cost; G().book(me, 'out', 'partner', cost, '回购股份');
+        if (u) { u.gold = (u.gold || 0) + cost; G().book(u, 'in', 'partner', cost, '退伙'); }
         s.partners.splice(i, 1);
         save(); return ok('按入伙价 ' + cost + ' 收回了股份');
       }
@@ -1295,3 +1295,4 @@ module.exports = function (D) {
     batchCap: (u, role) => ((u && u.staff) || []).filter((x) => x.role === role).length * ((STAFF[role] || {}).cap || 0), priceLevel: markupOf, PRICES_LIST: PRICES, isRanch, ranchFeed, ranchCollect, ranchClear, importsHome, bestCrop, shelfCap, shelfCount, unshelf, stockFrom, canSell, lodging, runStaff, tickContracts, payPartnersOnSale, view, payload, route, invalidate, ref
   };
 };
+
