@@ -518,7 +518,7 @@ module.exports = function (D) {
     const out = {
       treasury: d.gov.treasury || 0,
       notices: d.notices.slice(0, 30),
-      ledger: d.gov.ledger.slice(0, 40),
+      ledger: d.gov.ledger.filter((x) => D.dateKey(x.at) === D.dateKey(now)).slice(0, 40),
       tax: TAX, fertPrice: fertPrice(), cpi: cpi(),
       river: d.river && d.river.d === D.dateKey(Date.now()) ? d.river.n : 0,
       blackLeft: CONTRA.nightCap - (d.black && d.black.k === nightKey(Date.now()) ? d.black.n : 0),
@@ -1020,7 +1020,7 @@ module.exports = function (D) {
       D.save(); ok('收到 ' + done.map((j) => (j.out || j.qty) + ' ' + unitOf(j.recipe) + GOODS[j.recipe].name).join('、'));
     });
 
-    /* ---- 作坊批量：选几座一起开工 / 收货；只选一座不用伙计，多座要店伙计（每个管 3 座） ---- */
+    /* ---- 作坊批量：选几座一起开工 / 收货；只选一座不用伙计，多座要店伙计（每格店面一个） ---- */
     if ((p === '/api/g2/workshop/startMany' || p === '/api/g2/workshop/collectMany') && method === 'POST') return body((b) => {
       const list = [], seen = new Set();
       (Array.isArray(b.plots) ? b.plots : []).slice(0, 100).forEach((xy) => {
@@ -1030,9 +1030,15 @@ module.exports = function (D) {
       });
       if (!list.length) return bad('没选作坊');
       let room = D.Biz().batchCap(me, 'shop');
-      if (list.length === 1) room = Math.max(room, 1);
-      if (!room) return bad('几座一起管要雇店伙计（每个管 3 座）；也可以一座座点进去');
-      const over = Math.max(0, list.length - room), use = list.slice(0, room), tail = over ? '（店伙计管不过来，' + over + ' 座没动）' : '';
+      if (list.length === 1) room = Math.max(room, list[0].size || 1);
+      if (!room) return bad('几座一起管要雇店伙计（每格店面一个）；也可以一座座点进去');
+      const use = []; let over = 0, capLeft = room;
+      list.forEach((s) => {
+        const need = s.size || 1;
+        if (need > capLeft) { over++; return; }
+        capLeft -= need; use.push(s);
+      });
+      const tail = over ? '（工人不足，' + over + ' 座没动）' : '';
       me.bag = me.bag || {};
       if (p === '/api/g2/workshop/collectMany') {
         const got = {};

@@ -10,7 +10,7 @@ function fixture() {
   const owner = { id: 'a', name: '甲', gold: 10000, bank: 0, bag: {}, hunger: 0 };
   const buyer = { id: 'b', name: '乙', gold: 10000, bank: 0, bag: {}, hunger: 0 };
   const plot = { x: 0, y: 0, owner: 'a', kind: 'shop', shopType: 'farmshop', bld: 'store', size: 1, shelf: { fert: 10 }, fertPrice: 10, pending: 0 };
-  const db = { users: [owner, buyer], world: { plots: [plot] }, gov: { treasury: 10000, ledger: [] }, estate: [], takeovers: [], chambers: [], contracts: [], notices: [] };
+  const db = { users: [owner, buyer], world: { plots: [plot] }, gov: { treasury: 10000, ledger: [] }, estate: [], takeovers: [], chambers: [], contracts: [], notices: [], jobs: [] };
   let serial = 0;
   const W = { index: () => 0, anchorAt: () => plot, plotsOf: (_, id) => db.world.plots.filter(p => p.owner === id), parcelPrice: () => 100, setParcelOwner: (_, i, id) => { plot.owner = id; }, shopRate: () => 1, canBuild: () => true };
   const E = { cpi: () => 1, run: () => {}, flowAdd: () => {}, price: () => 12, ITEMS: { radish: { food: 30, serv: 6, name: '白萝卜' } }, servLeft: (p, k) => (p.shelf[k] || 0) * 6, takeServ: (p, k, n) => { p.shelf[k] -= n / 6; } };
@@ -18,7 +18,7 @@ function fixture() {
   const D = { getDb: () => db, world: W, dateKey, clean: s => String(s || ''), uid: () => 'id' + ++serial, CROPS: {}, Econ: () => E, Biz: () => B, G2: () => G, save: () => {}, townNote: () => {}, withBody: (req, res, fn) => fn(req.body), json: (res, status, data) => Object.assign(res, { status, data }), worldPayload: () => ({}), statePayload: () => ({}) };
   G = require('../game2')(D); B = require('../biz')(D);
   function call(mod, url, user, body = {}) { const res = {}; mod.route({ body }, res, url, 'POST', user); assert.notEqual(res.status, 500); return res; }
-  return { owner, buyer, plot, db, G, B, W, E, call };
+  return { owner, buyer, plot, db, G, B, W, E, call, D, CROPS: D.CROPS };
 }
 
 test('跨北京时间零点不合并流水，同日仍累计次数', () => {
@@ -164,15 +164,21 @@ test('奖励和出口只记实际入账，余额不足的扣款只记实扣', ()
   assert.equal(f.owner.book.in.reward, 30); assert.equal(f.owner.book.in.station, 97); assert.equal(f.owner.gold, 127);
 });
 
-test('农工取自家化肥不花钱，重复轮询不重复施肥', () => {
+test('无计划时 runStaff 不收菜、不施肥、不喂、不收账', () => {
   const f = fixture(); const now = Date.now();
-  f.owner.gold = 0; f.owner.staff = [{ role: 'farm' }]; f.owner.staffPaid = dateKey(now);
-  f.owner.staffPrefs = { fert: true, fertBuy: true };
-  const field = { owner: 'a', kind: 'farm', crop: 'radish', size: 1, readyAt: now + 60000 };
-  f.db.world.plots.push(field);
+  f.owner.staff = [{ role: 'farm' }, { role: 'shop' }];
+  f.owner.staffPaid = dateKey(now);
+  f.owner.staffPrefs = { fert: true, fertBuy: true, restock: true, collect: true, feed: true };
+  f.owner.bag = { fert: 5, corn: 5 };
+  const field = { owner: 'a', kind: 'farm', crop: 'radish', size: 1, readyAt: now - 60000, pfert: 'have' };
+  const coop = { owner: 'a', kind: 'shop', shopType: 'coop', bld: 'coop', size: 1, readyAt: now - 60000, shelf: {} };
+  const shop = { owner: 'a', kind: 'shop', shopType: 'grocery', bld: 'store', size: 1, shelf: {}, pending: 100 };
+  f.db.world.plots.push(field, coop, shop);
   f.B.runStaff(now, 0);
-  assert.equal(field.fert, true); assert.equal(f.plot.shelf.fert, 9); assert.equal(f.owner.gold, 0); assert.equal(f.owner.book, undefined);
-  f.B.runStaff(now + 1, 0); assert.equal(f.plot.shelf.fert, 9);
+  assert.equal(field.crop, 'radish'); assert.equal(field.fert, undefined); assert.equal(field.readyAt, now - 60000);
+  assert.equal(coop.readyAt, now - 60000);
+  assert.equal(shop.pending, 100);
+  assert.equal(f.owner.bag.fert, 5); assert.equal(f.owner.bag.corn, 5);
 });
 
 function realMarket(f, elapsed) {
@@ -221,29 +227,106 @@ test('跨日上架只转移损耗后剩余的货', () => {
   } finally { Date.now = realNow; }
 });
 
-test('农工先用粮仓、自家店，再买便宜的外部化肥；仅有就施时不外购', () => {
-  for (const [mode, size, ownStock, spent, ownLeft] of [
-    ['buy', 1, 2, 0, 2],
-    ['buy', 3, 1, 10, undefined],
-    ['have', 2, 1, 0, undefined],
-    ['have', 3, 1, 0, undefined]
-  ]) {
+test('地块的 pfert 不再被 runStaff 执行施肥、买肥', () => {
+  for (const mode of ['have', 'buy']) {
     const f = fixture(), now = Date.now();
-    f.owner.bag.fert = 1;
     f.owner.staff = [{ role: 'farm' }];
     f.owner.staffPaid = dateKey(now);
-    delete f.plot.fertPrice; // 自家店采用系统标价，仍可直接取货。
-    f.plot.shelf.fert = ownStock;
+    f.owner.bag = { fert: 1 };
     const other = { owner: 'b', kind: 'shop', shopType: 'farmshop', fertPrice: 10, shelf: { fert: 10 } };
-    const field = { owner: 'a', kind: 'farm', crop: 'radish', size, pfert: mode, readyAt: now + 60000 };
+    const field = { owner: 'a', kind: 'farm', crop: 'radish', size: 1, pfert: mode, readyAt: now + 60000 };
     f.db.world.plots.push(other, field);
-    assert.equal(f.B.runStaff(now, 0), true);
-    assert.equal(!!field.fert, !(mode === 'have' && size === 3));
-    assert.equal(f.plot.shelf.fert, ownLeft);
-    assert.equal(other.shelf.fert, 10 - spent / 10);
-    assert.equal(f.owner.gold, 10000 - spent);
-    assert.equal(f.owner.book?.out.fert || 0, spent);
+    f.B.runStaff(now, 0);
+    assert.equal(field.fert, undefined);
+    assert.equal(field.readyAt, now + 60000);
+    assert.equal(f.owner.bag.fert, 1);
+    assert.equal(other.shelf.fert, 10);
+    assert.equal(f.owner.gold, 10000);
   }
+});
+
+test('order、bplan、wplan 计划仍由 runStaff 执行', () => {
+  const f = fixture(); const now = Date.now();
+  f.CROPS.radish = { seed: 1, grow: 3600000, name: '白萝卜' };
+  f.owner.staff = [{ role: 'farm' }, { role: 'shop' }, { role: 'shop' }];
+  f.owner.staffPaid = dateKey(now);
+  f.owner.bag = { radish: 10, melon: 3 };
+  const field = { owner: 'a', kind: 'farm', size: 1, order: 'radish' };
+  const shop = { owner: 'a', kind: 'shop', shopType: 'grocery', bld: 'store', size: 1, shelf: {}, bplan: { items: { radish: 5 }, market: 0, import: false, price: 'fixed' } };
+  const ws = { owner: 'a', kind: 'shop', shopType: 'workshop', bld: 'workshop', size: 1, work: [], wplan: { recipe: 'juice', qty: 1, stopGlut: false } };
+  f.db.world.plots.push(field, shop, ws);
+  f.B.runStaff(now, 0);
+  assert.equal(field.crop, 'radish'); assert.equal(field.order, undefined);
+  assert.equal(shop.shelf.radish, 5);
+  assert.equal(ws.work.length, 1); assert.equal(f.owner.bag.melon, 2);
+});
+
+test('批量超过工人容量提示「工人不足」，不悄悄处理剩余', () => {
+  const f = fixture();
+  f.CROPS.radish = { seed: 1, grow: 3600000, name: '白萝卜', hidden: false };
+  f.owner.staff = [{ id: 's1', role: 'farm' }];
+  const plots = [];
+  for (let i = 0; i < 12; i++) plots.push({ x: i, y: 0, owner: 'a', kind: 'farm', size: 1 });
+  f.db.world.plots = plots;
+  f.W.anchorAt = (_, x) => plots[x];
+  f.W.plotsOf = (_, id) => plots.filter((p) => p.owner === id);
+  const res = f.call(f.B, '/api/biz/order', f.owner, { crop: 'radish', plots: plots.map((p) => ({ x: p.x, y: p.y })) });
+  assert.equal(res.status, 200);
+  assert.match(res.data.msg, /工人不足/);
+  assert.equal(plots.filter((p) => p.order === 'radish').length, 8);
+});
+
+test('店伙计按占地格数：size=2 的店要 2 个店伙计才执行计划', () => {
+  const now = Date.now();
+  // 1 个店伙计（容量 1 格）：size=2 的店不执行
+  {
+    const f = fixture();
+    f.owner.staff = [{ role: 'shop' }];
+    f.owner.staffPaid = dateKey(now);
+    f.owner.bag = { radish: 10 };
+    const shop = { owner: 'a', kind: 'shop', shopType: 'grocery', bld: 'store', size: 2, shelf: {}, bplan: { items: { radish: 5 }, market: 0, import: false, price: 'fixed' } };
+    f.db.world.plots.push(shop);
+    f.B.runStaff(now, 0);
+    assert.equal(shop.shelf.radish, undefined);
+  }
+  // 2 个店伙计（容量 2 格）：size=2 的店执行
+  {
+    const f = fixture();
+    f.owner.staff = [{ role: 'shop' }, { role: 'shop' }];
+    f.owner.staffPaid = dateKey(now);
+    f.owner.bag = { radish: 10 };
+    const shop = { owner: 'a', kind: 'shop', shopType: 'grocery', bld: 'store', size: 2, shelf: {}, bplan: { items: { radish: 5 }, market: 0, import: false, price: 'fixed' } };
+    f.db.world.plots.push(shop);
+    f.B.runStaff(now, 0);
+    assert.equal(shop.shelf.radish, 5);
+  }
+});
+
+test('批量管理按 size 计占用，超容量提示「工人不足」', () => {
+  const f = fixture();
+  f.owner.staff = [{ id: 's1', role: 'shop' }];
+  const small = { x: 0, y: 0, owner: 'a', kind: 'shop', shopType: 'grocery', bld: 'store', size: 1, shelf: {}, pending: 100 };
+  const big = { x: 1, y: 0, owner: 'a', kind: 'shop', shopType: 'grocery', bld: 'store', size: 2, shelf: {}, pending: 100 };
+  const plots = [small, big];
+  f.db.world.plots = plots;
+  f.W.anchorAt = (_, x) => plots[x];
+  f.W.plotsOf = (_, id) => plots.filter((p) => p.owner === id);
+  const res = f.call(f.B, '/api/biz/shopsBatch', f.owner, { op: 'collect', plots: [{ x: 0, y: 0 }, { x: 1, y: 0 }] });
+  assert.equal(res.status, 200);
+  assert.match(res.data.msg, /工人不足/);
+  assert.equal(small.pending, 0);   // size=1 被收了
+  assert.equal(big.pending, 100);   // size=2 没动
+});
+
+test('财政收支只给今日', () => {
+  const f = fixture(); const now = Date.now();
+  f.db.gov.ledger = [
+    { at: now, kind: 'tax', amount: 10, text: '今天的税' },
+    { at: now - 86400000, kind: 'tax', amount: 99, text: '昨天的税' }
+  ];
+  const p = f.G.payload(f.owner);
+  assert.equal(p.ledger.length, 1);
+  assert.equal(p.ledger[0].amount, 10);
 });
 
 test('挂牌过户从原主的卖价、存款和负余额扣完旧欠费，合伙分款仍对应', () => {
