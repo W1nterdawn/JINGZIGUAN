@@ -1399,6 +1399,7 @@
         building(B, c, bx);
         if (c.pending) S.markers.push({ x: bx.X, y: bx.top + 1.15, z: bx.Z, kind: 'coin' });
         if (c.ranch && c.ranch.readyAt && c.ranch.readyAt <= now && mine) S.markers.push({ x: bx.X, y: bx.top + 0.8, z: bx.Z });
+        if (mine && c.shop === 'workshop' && (c.work || []).some(function (j) { return j.readyAt <= now; })) S.markers.push({ x: bx.X, y: bx.top + 0.8, z: bx.Z });
       }
       if (c.forSale) {
         var fs2 = bpt(bx, 1, 0, 0.2), ff = { x: fs2[0], y: bx.top, z: fs2[1], r: -bx.ang };
@@ -2269,7 +2270,7 @@
         var pc = 1 - left / p.grow;
         st = left <= 0 ? 3 : (pc > .6 ? 2 : (pc > .25 ? 1 : 0));
       }
-      s.push(p.x + ',' + p.y + ',' + p.owner + ',' + (p.kind || '') + ',' + (p.shop || p.crop || '') + ',' + (p.home ? 1 : 0) + ',' + st + ',' + (p.title || '') + ',' + (p.pending ? 1 : 0) + ',' + (p.forSale ? 1 : 0) + ',' + (p.bld || '') + ',' + (p.look || 0) + ',' + (p.shelfN ? 1 : 0));
+      s.push(p.x + ',' + p.y + ',' + p.owner + ',' + (p.kind || '') + ',' + (p.shop || p.crop || '') + ',' + (p.home ? 1 : 0) + ',' + st + ',' + (p.title || '') + ',' + (p.pending ? 1 : 0) + ',' + (p.forSale ? 1 : 0) + ',' + (p.bld || '') + ',' + (p.look || 0) + ',' + (p.shelfN ? 1 : 0) + ',' + ((p.work || []).some(function (j) { return j.readyAt <= (d.now || Date.now()); }) ? 1 : 0) + ',' + ((p.ranch && p.ranch.readyAt && p.ranch.readyAt <= (d.now || Date.now())) ? 1 : 0));
     });
     return s.join('|');
   }

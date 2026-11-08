@@ -85,7 +85,10 @@
           return out;
         }
         if (p.residential) out.sub = (p.bldName || '') + ' · 住宅 · 伙计住这里';
-        else if (p.shop === 'workshop') out.sub = '作坊 · ' + ((p.work || []).length ? (p.work || []).length + ' 份在做' : '空着');
+        else if (p.shop === 'workshop') {
+          var ww = p.work || [], wdn = ww.filter(function (j) { return j.readyAt <= Date.now(); }).length;
+          out.sub = '作坊 · ' + (wdn ? wdn + ' 份好了' : ww.length ? ww.length + ' 份在做' : '空着');
+        }
         else out.sub = (!(p.shelfN > 0) && p.shop !== 'farmshop' && p.upkeep ? '货架空着 · 每天白付开支 ' + gold(p.upkeep) : ((TR[p.trade] || [])[0] || '') + ' · 货架 ' + (p.shelfN || 0) + '/' + (p.shelfCap || 0)) + (p.pending > 0 ? ' · 待收 ' + gold(p.pending) : '');
         if (p.pending > 0) acts.push(['收账', 'collect', false, false, 'go']);
         acts.push(['经营', 'manage', false, !(p.pending > 0) ? false : true, p.pending > 0 ? '' : 'go']);
@@ -706,7 +709,7 @@
     var mktN = function (k) { return (mktAt[k] || []).reduce(function (a, m) { return a + m.qty; }, 0); };
     // 还没到仓库的：作坊在做、养殖在长、进口在路上、打鱼船、合同（只显示，到点自动进仓库或货架）
     var wayAt = {}, wayAdd = function (k, o) { (wayAt[k] = wayAt[k] || []).push(o); };
-    res.forEach(function (p) { (p.work || []).forEach(function (j) { wayAdd(j.recipe, { p: p, n: j.out || j.qty, t: j.readyAt, txt: '作坊在做' }); }); });
+    res.forEach(function (p) { (p.work || []).forEach(function (j) { wayAdd(j.recipe, { p: p, n: j.out || j.qty, t: j.readyAt, txt: '作坊' + (j.readyAt <= Date.now() ? '做好了' : '在做') }); }); });
     pens.forEach(function (p) { var r = p.ranch; if (r.readyAt) wayAdd(r.out, { p: p, n: r.n, t: r.readyAt, txt: '养殖' + (r.readyAt <= Date.now() ? '能收了' : '在长') }); });
     all.forEach(function (p) { (p.imports || []).forEach(function (im) { wayAdd(im.k, { p: p, n: im.n, t: im.at, txt: '进口在路上，到了直接上货架' }); }); });
     if (M.trip) wayAdd('fish', { n: 0, t: M.trip.back, txt: '打鱼船在外' });
@@ -724,6 +727,8 @@
     var nowT = Date.now();
     var wDone = function (p) { return (p.work || []).some(function (j) { return j.readyAt <= nowT; }); };
     var wFree = function (p) { return Math.max(0, (p.n || 1) - (p.work || []).length); };
+    var wReady = res.filter(wDone).length;
+    var wDoneN = res.reduce(function (a, p) { return a + (p.work || []).filter(function (j) { return j.readyAt <= nowT; }).length; }, 0);
     var IND = {
       pens: { title: '养殖', cap: farmCap, unit: '座', role: '农工', per: 8, help: '喂玉米才会长（玉米不够按进口价现买），出栏后收蛋、肉、鱼。喂、收都要你亲手来。<br>只选一座不用伙计；多选要雇农工，一次最多 农工 × 8 座，超出会提示工人不足。',
         tabs: [['ready', '能收', pens.filter(function (p) { return p.ranch.readyAt && p.ranch.readyAt <= nowT; }), 1], ['grow', '在长', pens.filter(function (p) { return p.ranch.readyAt > nowT; }), 0], ['idle', '空着', pens.filter(function (p) { return !p.ranch.readyAt; }), 1]],
@@ -771,6 +776,7 @@
       if (ready.length) todo.push(farmCap ? '<button class="t2-todo go" data-todo="harvest">' + ic('harvest') + '收菜 · ' + Math.min(ready.length, farmCap) + ' 块</button>' : '<button class="t2-todo go" data-ft="ready">' + ic('harvest') + ready.length + ' 块熟了</button>');
       if (pend > 0) todo.push(shopCap ? '<button class="t2-todo go" data-todo="collect">' + ic('collect') + '收账 · ' + gold(pend) + '</button>' : '<button class="t2-todo go" data-go="shops">' + ic('collect') + '待收 ' + gold(pend) + '</button>');
       if (penReady) todo.push(farmCap ? '<button class="t2-todo go" data-todo="rcollect">' + ic('coop') + '收养殖 · ' + Math.min(penReady, farmCap) + ' 座</button>' : '<button class="t2-todo" data-go="pens">' + ic('coop') + '养殖能收 · ' + penReady + '</button>');
+      if (wReady) todo.push(shopCap ? '<button class="t2-todo go" data-todo="wcollect">' + ic('workshop') + '作坊收货 · ' + Math.min(wReady, shopCap) + ' 座</button>' : '<button class="t2-todo" data-go="work">' + ic('workshop') + '作坊能收 · ' + wReady + ' 座</button>');
       if (idleShops.length) todo.push('<button class="t2-todo warn" data-go="shops">' + ic('grocery') + idleShops.length + ' 家货架空</button>');
       if (idle.length && !ready.length) todo.push('<button class="t2-todo" data-ft="idle">' + ic('soil') + idle.length + ' 块地空着</button>');
       if (offers.length) todo.push('<button class="t2-todo" data-go="staff">' + ic('transfer') + offers.length + ' 人请你入伙</button>');
@@ -782,7 +788,7 @@
       if (farm.length) ents.push(ent('farm', farm.length + ' 块' + (ready.length ? ' · <i>' + ready.length + ' 块能收</i>' : grow.length ? ' · 最快 ' + UI.span(grow[0].left || 0) : '')));
       if (biz.length) ents.push(ent('shops', biz.length + ' 家' + (pend > 0 ? ' · <i>待收 ' + gold(pend) + '</i>' : idleShops.length ? ' · <i class="w">' + idleShops.length + ' 家空</i>' : '')));
       if (pens.length) ents.push(ent('pens', pens.length + ' 座' + (penReady ? ' · <i>' + penReady + ' 座能收</i>' : '')));
-      if (res.length) ents.push(ent('work', res.length + ' 座'));
+      if (res.length) ents.push(ent('work', res.length + ' 座' + (wDoneN ? ' · <i>' + wDoneN + ' 份能收</i>' : '')));
       if (homes.length) ents.push(ent('homes', homes.length + ' 座'));
       ents.push(ent('bag', bagKeys.length ? bagKeys.length + ' 种' : '空的'));
       if (mine.length) ents.push(ent('staff', staff.length ? staff.length + ' 个 · ' + gold(BM.wages || 0) + '/天' : '没雇'));
@@ -980,6 +986,7 @@
         b.disabled = true;
         var t = b.getAttribute('data-todo');
         if (t === 'rcollect' || t === 'rfeed') return UI.act('/api/biz/ranchAll', { op: t === 'rfeed' ? 'feed' : 'collect' });
+        if (t === 'wcollect') return UI.act('/api/g2/workshop/collectMany', { plots: res.filter(wDone).map(function (p) { return { x: p.x, y: p.y }; }) });
         UI.act(t === 'harvest' ? '/api/world/harvestAll' : '/api/biz/collectAll', {});
       });
     });
