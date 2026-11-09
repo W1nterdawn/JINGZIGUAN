@@ -521,3 +521,56 @@ test('批量五座只够两座，其他不扣料；非法饲料整次拒绝', ()
  assert.equal(r.status,200);assert.equal(f.db.world.plots.filter(p=>p.readyAt).length,2);assert.match(JSON.stringify(r),/跳过 3 座/);assert.match(JSON.stringify(r),/还差 12/);
  assert.deepEqual(f.owner.bag,{tomato:99});assert.equal(f.owner.gold,10000);
 });
+
+function exportFixture() {
+  const f = fixture();
+  const now = Date.parse('2026-11-09T10:00:00+08:00');
+  const CROPS = { radish: { seed: 3 }, melon: { seed: 70 } };
+  f.db.econ = { N: 600, cpi: 1, p0v: 2, popJump1107: 1, stat: { d: dateKey(now), items: {} } };
+  const engine = require('../econ')({
+    CROPS, RECIPES: () => f.G.RECIPES, Biz: () => f.B, getDb: () => f.db, world: f.W, dateKey
+  });
+  Object.assign(f.E, engine);
+  return { ...f, now, CROPS };
+}
+
+test('出口加价按玩家、商品、日期累计，拆单不重置，额度用完统一报价', () => {
+  const { E, owner, buyer, now } = exportFixture();
+  const regular = E.stationQuote('pickle', 1, now).raw;
+  assert.ok(Math.abs(E.stationQuote('pickle', 1, now, owner.id).raw / regular - 1.1) < 1e-9);
+  E.stationSell('pickle', 23, now, owner.id);
+  const normalTwo = E.stationQuote('pickle', 2, now).raw;
+  const normalOne = E.stationQuote('pickle', 1, now).raw;
+  assert.ok(Math.abs(E.stationQuote('pickle', 2, now, owner.id).raw - normalTwo - normalOne * 0.1) < 1e-9);
+  E.stationSell('pickle', 1, now, owner.id);
+  assert.equal(E.stationQuote('pickle', 2, now, owner.id).raw, E.stationQuote('pickle', 2, now).raw);
+  assert.ok(E.stationQuote('pickle', 1, now, buyer.id).raw > E.stationQuote('pickle', 1, now).raw);
+  assert.ok(E.stationQuote('melon', 1, now, owner.id).raw > E.stationQuote('melon', 1, now).raw);
+  assert.ok(E.stationQuote('pickle', 1, now + 86400000, owner.id).raw > E.stationQuote('pickle', 1, now + 86400000).raw);
+});
+
+test('出口预估和结算同价，余货阈值计入加价、全镇折价和保底', () => {
+  const { db, E, G, owner, now, CROPS } = exportFixture();
+  const realNow = Date.now;
+  Date.now = () => now;
+  try {
+    db.econ.P = { pickle: 30 };
+    db.econ.exp = { pickle: { v: 12.4, at: now } };
+    db.econ.guard = { d: dateKey(now), u: { [owner.id]: { pickle: 22 } } };
+    owner.expCarry = 0.75;
+    owner.taxCarry = { market: 0.6 };
+    const base = E.stationQuote('pickle', 1, now).raw;
+    assert.equal(E.stationQtyAt('pickle', 50, base * 1.05, now, owner.id), 2);
+    assert.equal(E.stationQtyAt('pickle', 50, 10.35, now, owner.id), 50);
+    const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+    const quoteJs = html.slice(html.indexOf('  function stationOf('), html.indexOf('  // 一批的量词'))
+      + html.slice(html.indexOf('  function exportBonusLeft('), html.indexOf('  function openSellForm('));
+    const ctx = { townData: { cfg: { crops: CROPS, goods: G.GOODS }, econ: E.board(),
+      g2: { tax: G.TAX, me: { expUsed: E.guardMap(owner.id), expCarry: owner.expCarry, marketTaxCarry: owner.taxCarry.market } } } };
+    const preview = vm.runInNewContext(quoteJs + "\nexpQuote('pickle', 10)", ctx);
+    const settled = E.stationSell('pickle', 10, now, owner.id);
+    const tax = G.tax('market', settled.gold * G.TAX.goods, '', owner);
+    assert.deepEqual([preview.gold, preview.tax, preview.net, preview.first, preview.last],
+      [settled.gold, tax, settled.gold - tax, settled.first, settled.last]);
+  } finally { Date.now = realNow; }
+});

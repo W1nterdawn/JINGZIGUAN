@@ -493,7 +493,7 @@
   /* ================= 仓库余货出口 ================= */
   function openSellPlan() {
     var sp = (((D().biz || {}).me || {}).sellPlan) || { on: false, keepDays: 2, minPct: 50 };
-    var html = '<h3>' + K.ic('sell') + ' 余货出口</h3><p class="sub">农工每小时看一遍仓库：每样东西留够全镇 N 天的量（给自己铺子、集市、合同用），多出来的在出口价不低于行情 X% 时卖掉，跌到这个价就停，不会贱卖</p>'
+    var html = '<h3>' + K.ic('sell') + ' 余货出口</h3><p class="sub">农工每小时检查余货。按实际出口报价逐批判断，含个人加价，税前单价低于设定比例就停。</p>'
       + '<label class="t2-sw"><span><b>开启</b><em>要雇了农工才会执行</em></span><input type="checkbox" id="spOn"' + (sp.on ? ' checked' : '') + '><i></i></label>'
       + '<label class="fl">每样留够全镇几天的量</label><div class="gr-amts" id="spDays">' + [1, 2, 3, 5, 7].map(function (v) { return '<button data-d="' + v + '" class="' + ((sp.keepDays == null ? 2 : sp.keepDays) === v ? 'on' : '') + '">' + v + ' 天</button>'; }).join('') + '</div>'
       + '<label class="fl">出口价不低于行情的</label><div class="gr-amts" id="spPct">' + [30, 40, 50, 60, 70].map(function (v) { return '<button data-p="' + v + '" class="' + ((sp.minPct || 50) === v ? 'on' : '') + '">' + v + '%</button>'; }).join('') + '</div>'

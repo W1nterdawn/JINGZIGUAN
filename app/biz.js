@@ -434,14 +434,10 @@ module.exports = function (D) {
       const it = E.ITEMS[k];
       if (!it || it.noRetail || it.contraband || !(u.bag[k] > 0)) return;
       const keep = Math.ceil(Math.max(1, (dw[k] || 0) / Math.max(1, E.price(k))) * Math.max(0, sp.keepDays == null ? 2 : sp.keepDays));
-      let n = (u.bag[k] || 0) - keep;
-      if (n <= 0) return;
-      // 第 i 批收价 = base / (1 + (v+i)/D) ≥ 最低价  →  i ≤ D·(base/最低价 − 1) − v
+      const surplus = (u.bag[k] || 0) - keep;
+      if (surplus <= 0) return;
       const floor = E.price(k) * Math.max(10, Math.min(100, sp.minPct || 50)) / 100;
-      const b = E.board().items[k] || {};
-      const base = b.expBase || 0, Dp = E.expDepth(k), v = E.expVol(k, now);
-      if (base < floor) return;
-      n = Math.min(n, Math.floor(Dp * (base / floor - 1) - v) + 1);
+      const n = E.stationQtyAt(k, surplus, floor, now, u.id);
       if (n <= 0) return;
       const r = E.stationSell(k, n, now, u.id);
       if (!r.n) return;

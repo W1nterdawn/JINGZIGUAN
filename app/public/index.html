@@ -3789,18 +3789,19 @@
     var c = townData.cfg || {};
     return (c.crops || {})[k] || (c.goods || {})[k] || (c.items || {})[k] || { name: k, sell: 0 };
   }
+  function exportBonusLeft(k, st, me) {
+    return me ? Math.max(0, (st.expBonusN || 0) - ((me.expUsed || {})[k] || 0)) : 0;
+  }
   // 用最近一次行情快照预估，按服务端顺序计算折价、保底和零头。
   function expQuote(k, qty) {
     var st = stationOf(k) || {}, me = ((townData || {}).g2 || {}).me;
-    var base = st.expQuoteBase != null ? st.expQuoteBase : st.expBase || 0;
+    var base = st.expQuoteBase || 0;
     var depth = st.expDepth || 1, volume = st.expVol || 0, floor = st.expFloor || 0;
-    var used = me ? (me.expUsed || {})[k] || 0 : st.guardN || 24;
-    var personalDepth = Math.max(1, depth * (st.dumpK || 0.5));
-    var seed = st.seed || 0, total = 0, first = 0, last = 0;
+    var bonusLeft = exportBonusLeft(k, st, me), bonusRate = st.expBonusRate || 0;
+    var total = 0, first = 0, last = 0;
     for (var i = 0; i < qty; i++) {
-      var guard = seed ? (used + i < (st.guardN || 24) ? Math.max(seed * st.guardMul, st.guardP0v || 0) : seed * st.guardMul2) : 0;
       var townPrice = Math.max(floor, base / (1 + (volume + i) / depth));
-      var price = Math.max(guard, townPrice / (1 + (me ? used + i : 0) / personalDepth));
+      var price = i < bonusLeft ? townPrice * (1 + bonusRate) : townPrice;
       total += price;
       if (!i) first = price;
       last = price;
@@ -3817,9 +3818,11 @@
   function openSellForm(k) {
     var c = itemOf(k), st = stationOf(k) || {}, rate = stationTax(k), u = buOf(k);
     var have = (townData.bag || {})[k] || 0;
+    var bonusLeft = exportBonusLeft(k, st, (townData.g2 || {}).me);
     var html = '<h3>' + tagHTML(k, 'sm') + ' 出口' + esc(c.name) + '</h3>'
-      + '<p class="sub">外地照收，不限量；但一次卖得越多越便宜，几天不卖价格慢慢回来。</p>'
+      + '<p class="sub">全镇用同一出口价，随全镇出口量缓慢下降，有保底。</p>'
       + '<p class="sub keep">镇内行情 ' + (st.P || 0) + ' / ' + u + ' · 出口税 ' + Math.round(rate * 100) + '%</p>'
+      + (st.expBonusN ? '<div class="kv"><span>今日加价额度</span><b>' + (bonusLeft ? '剩 ' + bonusLeft + ' ' + u + ' · +' + Math.round(st.expBonusRate * 100) + '%' : '已用完') + '</b></div>' : '')
       + (st.glut ? '<p class="sub warn">' + esc(c.name) + '全镇存货够卖 ' + st.days + ' 天，已经过剩：出口价会一路往下走</p>' : '')
       + (function () {
         // 快和贵二选一：出口马上到手但越卖越便宜；上铺子一批卖得多，但要等客人一份一份买

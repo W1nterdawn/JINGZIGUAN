@@ -342,7 +342,7 @@
       ['grocery', '铺子', '客人一份一份地买，货架有货才卖得出去，空货架不赚钱；店里能看到最近的成交。每天有开支，生鲜每天损耗 3%。'],
       ['market', '客流', '地段越好客人越多；附近铺子扎堆人气更旺；同一种店互相抢客。定价越高客人越少。'],
       ['coin', '税和收益', '种地养殖卖出去交 3%，铺子收账交 6%，集市和合同 5%，卖地 5%；自己吃不收。税低的毛利薄，开铺子本钱大、加价空间也大，大家分开干最赚。'],
-      ['sell', '出口', '外地市场照收不限量。出口按镇内行情和基准价中较低的那个打八折起算，卖得越多收价越低，有保底。选数量后可看预计到手。'],
+      ['sell', '出口', '全镇统一报价。收购价随行情和全镇出口量变化，有保底。个人每天每种商品前几批有加价，选数量后可看额度和预计到手。'],
       ['scroll', '今日账本', '仓库里看今天、昨天的钱从哪来、到哪去：收账、出口、集市、种子、工钱、开支一项一项列着。'],
       ['build', '盖房', '先选建筑（民房、院落、铺面、商楼、作坊、货栈、鸡舍、猪圈、鱼塘），再选用途，自己起招牌、挑外观。'],
       ['coop', '养殖', '鸡舍喂玉米，猪圈可选蔬果，鱼塘用萝卜做青料并放鱼苗。猪圈默认喂番茄。西瓜和草莓按格分，没用完的饲料留给下一茬。'],
@@ -925,7 +925,7 @@
         + '<div class="t2-rows">' + Object.keys(CR).filter(function (k) { return !CR[k].hidden; }).map(function (k) {
           // 过剩的东西按出口价算（卖不到行情价）；不过剩的按行情价
           var it = I0[k] || {}, seed = it.seed || CR[k].seed || 0, P = it.P || CR[k].sell || 0;
-          var sellAt = it.glut ? (UI.expPrice ? UI.expPrice(k) : Math.max(it.station || 0, seed * (it.guardMul || 1.2))) : P, prof = Math.round(sellAt - seed);
+          var sellAt = it.glut ? (UI.expPrice ? UI.expPrice(k) : it.station || 0) : P, prof = Math.round(sellAt - seed);
           var tag = it.glut ? '<i class="t2-tag w">过剩</i>' : (it.days != null && it.days < 2) ? '<i class="t2-tag g">缺</i>' : '';
           return '<button class="t2-line" data-crop="' + k + '">' + ic(k) + '<span class="t2-row-m"><b>' + esc(CR[k].name) + tag + '</b><em>' + UI.span(CR[k].grow) + ' · 种子 ' + gold(Math.round(seed)) + '/格' + (cmode === 'me' ? ' · 共 ' + gold(Math.round(seed * cc)) : ' · ' + (MP.rounds || 1) + ' 轮种子约 ' + gold(Math.round(seed * cc) * (MP.rounds || 1))) + '</em></span><span class="t2-row-q ' + (prof > 0 ? 'in' : 'out') + '">' + (prof >= 0 ? '+' : '') + gold(prof) + '<small>/格' + (it.glut ? ' 出口价' : '') + '</small></span></button>';
         }).join('') + '</div>';
