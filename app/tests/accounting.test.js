@@ -500,3 +500,24 @@ test('在长计划占名额；收完已有作物后才开始所选轮次', () =>
  f.B.runStaff(now+11002,0);assert.equal(f.owner.bag.radish,16);assert.equal(plots[0].order,undefined);
  f.B.runStaff(now+12003,0);assert.equal(plots[8].crop,null);assert.equal(f.owner.bag.radish,16);
 });
+
+test('批量选择西瓜喂猪，缺料大圈跳过，小圈仍能喂；混选鸡鱼各用本身饲料', () => {
+ const f=fixture(); const mk=(x,type,size)=>({...f.plot,x,shopType:type,bld:type,size,readyAt:0});
+ const large=mk(0,'pigpen',12),small=mk(1,'pigpen',2),coop=mk(2,'coop',1),pond=mk(3,'pond',1);
+ f.db.world.plots=[large,small,coop,pond];f.W.anchorAt=(_,x)=>f.db.world.plots[x];f.owner.staff=[{role:'farm'}];
+ f.owner.bag={melon:1,corn:1,radish:2};f.E.importPrice=()=>{throw Error('不许补购');};
+ const r=f.call(f.B,'/api/biz/ranchAll',f.owner,{op:'feed',pigFeed:'melon',plots:f.db.world.plots.map(p=>({x:p.x,y:0}))});
+ assert.equal(r.status,200);assert.match(JSON.stringify(r),/喂了 3 座/);assert.match(JSON.stringify(r),/跳过 1 座/);
+ assert.equal(large.readyAt,0);assert.ok(small.readyAt&&coop.readyAt&&pond.readyAt);
+ assert.deepEqual(f.owner.bag,{});assert.equal(f.owner.pigFeed,8);assert.equal(f.owner.gold,9995);
+});
+
+test('批量五座只够两座，其他不扣料；非法饲料整次拒绝', () => {
+ const f=fixture();f.db.world.plots=Array.from({length:5},(_,x)=>({...f.plot,x,shopType:'pigpen',bld:'pigpen',size:2,readyAt:0}));
+ f.W.anchorAt=(_,x)=>f.db.world.plots[x];f.owner.staff=[{role:'farm'}];f.owner.bag={corn:8,tomato:99};
+ const data={op:'feed',pigFeed:'smokes',plots:f.db.world.plots.map(p=>({x:p.x,y:0}))};
+ assert.equal(f.call(f.B,'/api/biz/ranchAll',f.owner,data).status,400);assert.equal(f.owner.bag.corn,8);
+ data.pigFeed='corn';const r=f.call(f.B,'/api/biz/ranchAll',f.owner,data);
+ assert.equal(r.status,200);assert.equal(f.db.world.plots.filter(p=>p.readyAt).length,2);assert.match(JSON.stringify(r),/跳过 3 座/);
+ assert.deepEqual(f.owner.bag,{tomato:99});assert.equal(f.owner.gold,10000);
+});

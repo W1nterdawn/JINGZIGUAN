@@ -787,16 +787,16 @@
     // 养殖、作坊、铺子：和田地一样——上面分栏，勾选，底部操作条；只选一个不用伙计，多选按伙计数封顶
     var sealedWork = res.filter(function (p) { return p.sealedUntil > nowT; });
     var IND = {
-      pens: { title: '养殖', cap: farmCap, unit: '座', role: '农工', collect: ['ready', 'rcollect', 'harvest', '收获'], help: '鸡舍喂玉米，鱼塘用白萝卜做青料，还要鱼苗。批量喂猪优先用备好的猪饲料，缺的用番茄。进单座猪圈可以换饲料。<br>默认饲料不足按进口价补购。单座不用伙计，多选每个农工最多管 8 座。',
+      pens: { title: '养殖', cap: farmCap, unit: '座', role: '农工', collect: ['ready', 'rcollect', 'harvest', '收获'], help: '鸡舍喂玉米，鱼塘用白萝卜做青料，还要鱼苗。批量可选猪饲料，优先用余料；库存够一座喂一座，缺料跳过，不自动购买。<br>单座不用伙计，多选每个农工最多管 8 座。',
         tabs: [['ready', '待收', status.penReady, 1], ['grow', '在长', pens.filter(function (p) { return p.ranch.readyAt > nowT; }), 0], ['idle', '空着', status.penIdle, 1]],
         row: function (p) {
           var r = p.ranch, feed = r.feedItem || 'corn';
-          var ration = '默认 ' + r.feed + ' 筐' + itemName(feed);
+          var ration = p.shop === 'pigpen' ? '可选蔬果，优先用余料' : r.feed + ' 筐' + itemName(feed);
           if (r.fry) ration += ' · 鱼苗 ' + gold(r.fry) + ' 金币';
           return [p.shop || 'coop', p.title || p.name, (!r.readyAt ? '待喂 · ' + ration : r.readyAt <= nowT ? '出栏了 · ' + r.n + ' ' + itemName(r.out) : UI.span(r.readyAt - nowT) + '后出栏 · ' + r.n + ' ' + itemName(r.out)) + ' · ' + esc(UI.place(p))];
         },
         bar: function (t, n) { return t === 'ready' ? '<button class="pri" data-iact="rcollect"' + (n ? '' : ' disabled') + '>' + ic('harvest') + '收' + (n ? ' ' + n + ' 座' : '') + '</button>' : '<button class="pri" data-iact="rfeed"' + (n ? '' : ' disabled') + '>' + ic('corn') + '喂' + (n ? ' ' + n + ' 座' : '') + '</button>'; },
-        note: '点「›」进单座猪圈选饲料' },
+        note: '先选要喂的养殖场，再选猪饲料；缺料的跳过，其他照常喂' },
       work: { title: '作坊', cap: shopCap, unit: '座', role: '店伙计', weighted: true, collect: ['done', 'wcollect', 'harvest', '收货'], help: '一个位子一次做一批。只选一座不用伙计；多选要雇店伙计，每格店面一个伙计。<br>点「›」进作坊看在做的活、设生产计划。',
         tabs: [['done', '待收', status.workReady, 1], ['idle', '有空位', status.workIdle, 1], ['busy', '在做', res.filter(function (p) { return !(p.sealedUntil > nowT) && (p.work || []).some(function (j) { return j.readyAt > nowT; }); }), 0]]
           .concat(sealedWork.length ? [['sealed', '查封', sealedWork, 0]] : []),
@@ -834,6 +834,13 @@
         return '<div class="t2-line' + (pick ? ' t2-pick' + (on ? ' on' : '') : '') + '"' + (pick ? ' data-ik="' + key + '|' + k + '"' : ' data-open="' + k + '"') + '>' + ic(r[0]) + '<span class="t2-row-m"><b>' + esc(r[1]) + '</b><em>' + r[2] + '</em></span>'
           + (pick ? '<button class="t2-open" data-open="' + k + '" aria-label="进去">›</button><i class="t2-ck"></i>' : '<i class="t2-chev-r"></i>') + '</div>';
       }).join('') + '</div>';
+      if (key === 'pens' && cur === 'idle' && selL.some(function (p) { return p.shop === 'pigpen'; })) {
+        var pigKeys = ['tomato', 'radish', 'corn', 'melon', 'berry'], pigs = selL.filter(function (p) { return p.shop === 'pigpen'; });
+        if (!MP.pigFeed) MP.pigFeed = pigKeys.find(function (k) { return pigs.some(function (p) { return (p.ranch.feedOptions || []).some(function (q) { return q.item === k && !q.missing; }); }); }) || 'tomato';
+        h += '<div class="t2-sec"><b>猪吃什么</b><em>优先用备好的余料</em></div><div class="bz-seg t2-seg" style="flex-wrap:wrap">'
+          + pigKeys.map(function (k) { return '<button data-pig-feed="' + k + '" class="' + (MP.pigFeed === k ? 'on' : '') + '" style="flex:1 1 28%"><b>' + esc(itemName(k)) + '</b><small>仓库 ' + ((d.bag || {})[k] || 0) + (k === 'melon' ? ' 车' : ' 筐') + '</small></button>'; }).join('') + '</div>'
+          + '<p class="t2-note">够一座喂一座，不足的跳过；鸡仍吃玉米，鱼仍用白萝卜。每座需备齐一轮饲料。</p>';
+      }
       if (pick) h += '<div class="t2-bar">' + C.bar(cur, MP.collecting && cur === C.collect[0] ? 0 : selL.length) + '</div>';
       return h;
     }
@@ -1060,6 +1067,7 @@
       keep(function () { MP.sel = {}; if (!had && t) batchPlots(C, t[2]).forEach(function (p) { MP.sel[p.x + ',' + p.y] = 1; }); });
     }); });
     pane.querySelectorAll('[data-open]').forEach(function (b) { b.addEventListener('click', function (ev) { ev.stopPropagation(); var a = b.getAttribute('data-open').split(','), p = UI.plotAt(+a[0], +a[1]); if (p) UI.manage(p); }); });
+    pane.querySelectorAll('[data-pig-feed]').forEach(function (b) { b.addEventListener('click', function () { keep(function () { MP.pigFeed = b.getAttribute('data-pig-feed'); }); }); });
     pane.querySelectorAll('[data-iact]').forEach(function (b) { b.addEventListener('click', function () {
       var a = b.getAttribute('data-iact'), selectedTab = MP.selTab;
       var plots = b.hasAttribute('data-quick') ? quickPlots.map(function (p) { return { x: p.x, y: p.y }; }) : selPlots();
@@ -1073,7 +1081,7 @@
         return act('/api/biz/shopsBatch', { op: 'collect', plots: plots }, 'POST').then(done);
       });
       b.disabled = true;
-      if (a === 'rfeed') return act('/api/biz/ranchAll', { op: 'feed', plots: plots }, 'POST').then(done).finally(keep);
+      if (a === 'rfeed') return act('/api/biz/ranchAll', { op: 'feed', plots: plots, pigFeed: MP.pigFeed || 'tomato' }, 'POST').then(done).finally(keep);
       if (a === 'sfill') return act('/api/biz/shopsBatch', { op: 'fill', plots: plots }, 'POST').then(done).finally(keep);
     }); });
     pane.querySelectorAll('[data-wr]').forEach(function (b) { b.addEventListener('click', function () { var k = b.getAttribute('data-wr'); keep(function () { MP.wrecK = MP.wrecK === k ? '' : k; }); }); });
