@@ -2921,10 +2921,15 @@
       + '<span class="pc-go">' + go + '</span></div>';
   }
 
-  // 收购站：按行情价六成收，每样每天有额度；农产品交 3% 税，其他 6%
+  // 收购站按出口价结算，和镇内批发参考价分开。
   function stationOf(k) { var it = ((townData && townData.econ) || {}).items || {}; return it[k] || null; }
   function isFarmItem(k) { return !!(((townData.cfg || {}).crops || {})[k]) || k === 'egg' || k === 'pork' || k === 'fish'; }
-  function stationTax(k) { var T = ((townData.g2 || {}).tax) || {}; return isFarmItem(k) ? (T.farm != null ? T.farm : 0.03) : (T.goods != null ? T.goods : 0.06); }
+  function stationTax(k) {
+    var T = ((townData.g2 || {}).tax) || {};
+    if (isFarmItem(k)) return T.farm != null ? T.farm : 0.03;
+    if (((townData.cfg || {}).goods || {})[k]) return T.goods != null ? T.goods : 0.06;
+    return T.market != null ? T.market : 0.05;
+  }
   // 一批的量词（一车西瓜、一筐萝卜、一桶西瓜汁）和零卖一份的量词（一块、一杯）
   function buOf(k) { var it = (((townData || {}).cfg || {}).items || {})[k]; return (it && it.bu) || '个'; }
   function servOf(k) { var it = (((townData || {}).cfg || {}).items || {})[k]; return it ? { n: it.serv || 1, u: it.unit || '份' } : { n: 1, u: '份' }; }
@@ -2948,7 +2953,7 @@
         + (canSell ? '<button data-sell="' + k + '" title="出口">' + tagHTML('sell', 'sm') + (st && st.station ? expShow(k) : base) + '</button>' : '')
         + (canList ? '<button class="pri" data-list="' + k + '">' + tagHTML('market', 'sm') + '挂单</button>' : '')
         + '</div></div>';
-    }).join('') + '</div><p class="sub" style="margin:8px 2px 0;font-size:12px">按钮上的数是出口现在一批的收价：照收不限量，但卖得越多越便宜。卖给铺子、集市、合同能拿行情价；农产品卖出交 3% 税，自己吃不收。</p>';
+    }).join('') + '</div><p class="sub" style="margin:8px 2px 0;font-size:12px">按钮显示首批出口预估单价（税前）。批量出口按所选数量逐批计价。</p>';
   }
 
   // 我的家底：现金、地、房、存粮各占多少，一根横条看比例
@@ -3307,8 +3312,7 @@
         canEat: !!c.food, canSell: !!(st && st.station && k !== 'smokes'), canList: !!((crop && !crop.hidden) || good || k === 'fert'),
         full: ((d.stats || {}).hunger || 0) >= 100, outlet: bestOutlet(k) };
     },
-    // 你现在出口一批能拿到的价（全镇行情、你今天卖了多少、保底都算进去）
-    // 出口价（大家都一样）：全镇行情，最低成本 ×1.1；每人前几批的加成不单独显示，卖的时候自动算进去
+    // 按个人出口记录预估首批税前单价。
     expPrice: function (k) { return expShow(k); },
     eat: function (k) { return townAct('/api/food/eat', { crop: k }); }, sellForm: function (k) { openSellForm(k); }, listForm: function (k) { openMarketForm(k); },
     fx: function (t, x, y, k, dl) { townFx(t, x, y, k, dl); }, rename: function (p) { openRename(p); }
@@ -3785,31 +3789,37 @@
     var c = townData.cfg || {};
     return (c.crops || {})[k] || (c.goods || {})[k] || (c.items || {})[k] || { name: k, sell: 0 };
   }
-  // 卖给系统：按今天已经卖了多少分档打折（和后端 SYS_TIERS 一样算）
-  // 出口报价（和服务器同一个算法）：第 i 批的收价 = 起收价 ÷ (1 + (最近出口量 + i) ÷ 出口深度)，不低于保底价
+  // 用最近一次行情快照预估，按服务端顺序计算折价、保底和零头。
   function expQuote(k, qty) {
-    var st = stationOf(k) || {}, base = st.expBase || 0, D = st.expDepth || 1, v = st.expVol || 0, fl = st.expFloor || 1, g = 0, first = 0, last = 0;
-    // 农作物保底按人算：今天前 guardN 批不低于种子钱 ×1.2，之后不低于种子钱
-    var used = ((((townData || {}).g2 || {}).me || {}).expUsed || {})[k] || 0, seed = st.seed || 0;
-    // 反倾销：自己今天卖得越多，自己的收价跌得越快（保底不变）
-    var Dp = Math.max(1, D * (st.dumpK || 0.5));
-    for (var i = 0; i < qty; i++) { var gf = seed ? (used + i < (st.guardN || 24) ? Math.max(seed * (st.guardMul || 1.2), st.guardP0v || 0) : seed * (st.guardMul2 || 1.1)) : 0; var u = Math.max(fl, gf, base / (1 + (v + i) / D) / (1 + (used + i) / Dp)); g += u; if (!i) first = u; last = u; }
-    return { gold: Math.floor(g), first: Math.round(first), last: Math.round(last) };
+    var st = stationOf(k) || {}, me = ((townData || {}).g2 || {}).me;
+    var base = st.expQuoteBase != null ? st.expQuoteBase : st.expBase || 0;
+    var depth = st.expDepth || 1, volume = st.expVol || 0, floor = st.expFloor || 0;
+    var used = me ? (me.expUsed || {})[k] || 0 : st.guardN || 24;
+    var personalDepth = Math.max(1, depth * (st.dumpK || 0.5));
+    var seed = st.seed || 0, total = 0, first = 0, last = 0;
+    for (var i = 0; i < qty; i++) {
+      var guard = seed ? (used + i < (st.guardN || 24) ? Math.max(seed * st.guardMul, st.guardP0v || 0) : seed * st.guardMul2) : 0;
+      var townPrice = Math.max(floor, base / (1 + (volume + i) / depth));
+      var price = Math.max(guard, townPrice / (1 + (me ? used + i : 0) / personalDepth));
+      total += price;
+      if (!i) first = price;
+      last = price;
+    }
+    var gross = qty ? Math.floor(total + ((me || {}).expCarry || 0) + 1e-9) : 0;
+    var tax = qty ? Math.floor(gross * stationTax(k) + ((me || {}).marketTaxCarry || 0) + 1e-9) : 0;
+    return { gold: gross, tax: tax, net: gross - tax, first: Math.round(first), last: Math.round(last) };
   }
   function expShow(k) {
     var st = stationOf(k);
     if (!st || !st.station) return 0;
-    return Math.round(Math.max(st.station, st.seed ? st.seed * (st.guardMul2 || 1.1) : 0));
+    return expQuote(k, 1).first;
   }
   function openSellForm(k) {
     var c = itemOf(k), st = stationOf(k) || {}, rate = stationTax(k), u = buOf(k);
     var have = (townData.bag || {})[k] || 0;
     var html = '<h3>' + tagHTML(k, 'sm') + ' 出口' + esc(c.name) + '</h3>'
       + '<p class="sub">外地照收，不限量；但一次卖得越多越便宜，几天不卖价格慢慢回来。</p>'
-      + (function () {
-        var used = ((((townData || {}).g2 || {}).me || {}).expUsed || {})[k] || 0, n = st.guardN || 24, left = Math.max(0, n - used);
-        return '<p class="sub keep">现在出口一' + u + ' ' + expShow(k) + ' · 行情 ' + (st.P || 0) + ' · 税 ' + Math.round(rate * 100) + '%</p>';
-      })()
+      + '<p class="sub keep">镇内行情 ' + (st.P || 0) + ' / ' + u + ' · 出口税 ' + Math.round(rate * 100) + '%</p>'
       + (st.glut ? '<p class="sub warn">' + esc(c.name) + '全镇存货够卖 ' + st.days + ' 天，已经过剩：出口价会一路往下走</p>' : '')
       + (function () {
         // 快和贵二选一：出口马上到手但越卖越便宜；上铺子一批卖得多，但要等客人一份一份买
@@ -3819,8 +3829,8 @@
       })()
       + '<label class="fl">数量（有 ' + have + ' ' + u + '）</label>'
       + '<div class="t2-two"><input class="fi" id="sq" type="number" min="1" max="' + have + '" value="' + Math.min(have, Math.max(1, Math.round(st.expDepth || 1))) + '" inputmode="numeric"><button class="ghost" id="sqAll">全卖</button></div>'
-      + '<div class="sell-q"><div><em>头一' + u + '</em><b id="sqF"></b></div><div><em>最后一' + u + '</em><b id="sqL"></b></div><div><em>均价</em><b id="sqA"></b></div></div>'
-      + '<div class="kv"><span>到手</span><b id="sqGet"></b></div>'
+      + '<div class="sell-q"><div><em>头一' + u + '</em><b id="sqF"></b></div><div><em>最后一' + u + '</em><b id="sqL"></b></div><div><em>税前均价</em><b id="sqA"></b></div></div>'
+      + '<div class="kv"><span>预计到手</span><b id="sqGet"></b></div>'
       + '<p class="sub" id="sqTip" style="margin-top:4px"></p>'
       + '<button class="pri" id="doSell">卖掉</button>'
       + (k !== 'tobacco' ? '<button class="ghost" id="toList">挂到集市（按行情卖给人）</button>' : '')
@@ -3828,9 +3838,9 @@
     openModal(html);
     function upd() {
       var q = Math.max(0, Math.min(have, Math.floor(Number($('sq').value) || 0)));
-      var r = expQuote(k, q), tx = Math.round(r.gold * rate);
+      var r = expQuote(k, q), tx = r.tax;
       $('sqF').textContent = q ? r.first : '—'; $('sqL').textContent = q ? r.last : '—'; $('sqA').textContent = q ? Math.round(r.gold / q) : '—';
-      $('sqGet').textContent = fmtGold(r.gold - tx) + ' 金币' + (tx ? '（税 ' + tx + '）' : '');
+      $('sqGet').textContent = fmtGold(r.net) + ' 金币' + (tx ? '（税 ' + tx + '）' : '');
       $('sqTip').textContent = q && r.last < r.first * 0.6 ? '一次卖这么多，后面几' + u + '收价跌得厉害；分几天卖、挂集市、上自己铺子更划算' : '';
     }
     $('sq').addEventListener('input', upd);

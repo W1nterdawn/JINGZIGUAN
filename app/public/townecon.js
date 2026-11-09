@@ -67,7 +67,7 @@
       if (!ks.length) return;
       html += '<div class="ec-grp"><h4>' + g[0] + '</h4><div class="ec-rows">' + ks.map(function (k) {
         var it = I[k], pct = Math.max(4, Math.min(100, Math.round(it.P / (it.P0 * 2.2) * 100))), mid = Math.round(1 / 2.2 * 100);
-        return '<div class="ec-row">' + K.ic(k) + '<span class="ec-n"><b>' + esc(it.name) + '<i class="ec-bu">/' + bu(k) + '</i>' + (it.glut ? '<i class="bag-glut">过剩 ' + it.days + ' 天</i>' : '') + '</b><em>原价 ' + it.P0 + (compact ? '' : ' · 出口 ' + (UI.expPrice ? UI.expPrice(k) : it.station) + (it.imp ? ' · 进口 ' + it.imp : '')) + '</em></span>'
+        return '<div class="ec-row">' + K.ic(k) + '<span class="ec-n"><b>' + esc(it.name) + '<i class="ec-bu">/' + bu(k) + '</i>' + (it.glut ? '<i class="bag-glut">过剩 ' + it.days + ' 天</i>' : '') + '</b><em>原价 ' + it.P0 + (compact ? '' : ' · 首批出口估价 ' + (UI.expPrice ? UI.expPrice(k) : it.station) + (it.imp ? ' · 进口 ' + it.imp : '')) + '</em></span>'
           + '<span class="ec-bar"><i style="width:' + pct + '%"></i><b style="left:' + mid + '%"></b></span>'
           + '<span class="ec-p"><b>' + it.P + '</b>' + chg(it.chg) + '</span></div>';
       }).join('') + '</div></div>';
@@ -145,7 +145,7 @@
         var it = I[k], series = H.map(function (h) { return (h.P || {})[k]; }).concat([it.P]);
         return '<details class="sm-item"><summary>' + K.ic(k) + '<span><b>' + esc(it.name) + '<i class="ec-bu">/' + bu(k) + '</i>' + (it.glut ? '<i class="bag-glut">过剩</i>' : '') + '</b><em>原价 ' + it.P0 + (it.days != null ? ' · 存货够 ' + (it.days >= 10 ? Math.round(it.days) : it.days) + ' 天' : '') + '</em></span>'
           + spark(series, 46, 20) + '<span class="sm-px"><b>' + it.P + '</b>' + chg(it.chg) + '</span><i class="sm-arr"></i></summary>'
-          + '<div class="bd-detail"><div><em>出口</em><b>' + (it.station ? (UI.expPrice ? UI.expPrice(k) : it.station) : '—') + '</b></div><div><em>进口</em><b>' + (it.imp || '—') + '</b></div><div><em>零卖一' + (it.unit || '份') + '</em><b>' + Math.max(1, Math.round(it.P / (it.serv || 1) * 1.5)) + '</b></div></div></details>';
+          + '<div class="bd-detail"><div><em>首批出口估价</em><b>' + (it.station ? (UI.expPrice ? UI.expPrice(k) : it.station) : '—') + '</b></div><div><em>进口</em><b>' + (it.imp || '—') + '</b></div><div><em>零卖一' + (it.unit || '份') + '</em><b>' + Math.max(1, Math.round(it.P / (it.serv || 1) * 1.5)) + '</b></div></div></details>';
       }).join('') + '</div>';
     });
     return html;

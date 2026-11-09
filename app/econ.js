@@ -764,7 +764,8 @@ module.exports = function (D) {
       const P = price(k), prev = e.prev[k] || P;
       items[k] = { name: it.name, P: Math.round(P), P0: Math.round(P0(k)), chg: Math.round((P / prev - 1) * 1000) / 10, serv: it.serv, unit: it.unit,
         glut: !it.noRetail && glut(k), days: it.noRetail ? null : Math.round(stockDays(k) * 10) / 10,
-        station: stationPrice(k), expBase: Math.round(expBase(k)), expDepth: Math.round(expDepth(k) * 10) / 10, expVol: Math.round(expVol(k) * 10) / 10, expFloor: Math.round(P0(k) * ECON.expFloor), seed: Math.round(seedCost(k) * 10) / 10, guardN: ECON.guardN, guardMul: ECON.guardMul, guardMul2: ECON.guardMul2, guardP0v: seedCost(k) ? Math.round(P0(k) * ECON.guardP0 * 10) / 10 : 0, dumpK: ECON.dumpK,
+        station: stationPrice(k), expBase: Math.round(expBase(k)), expQuoteBase: expBase(k), expDepth: expDepth(k), expVol: expVol(k), expFloor: P0(k) * ECON.expFloor,
+        seed: seedCost(k), guardN: ECON.guardN, guardMul: ECON.guardMul, guardMul2: ECON.guardMul2, guardP0v: P0(k) * ECON.guardP0, dumpK: ECON.dumpK,
         imp: it.noRetail ? (k === 'fert' ? 9 : null) : importPrice(k), retail: !it.noRetail, fresh: !!it.fresh, food: it.food };
     });
     const ev = e.event && !e.event.none && e.event.pick >= 0 && e.event.d === dayKey(now0()) ? { text: e.event.text, type: e.event.cands[e.event.pick].type, k: e.event.cands[e.event.pick].k || null, name: EVENTS[e.event.cands[e.event.pick].type].name } : null;

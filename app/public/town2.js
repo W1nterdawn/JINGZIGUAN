@@ -342,7 +342,7 @@
       ['grocery', '铺子', '客人一份一份地买，货架有货才卖得出去，空货架不赚钱；店里能看到最近的成交。每天有开支，生鲜每天损耗 3%。'],
       ['market', '客流', '地段越好客人越多；附近铺子扎堆人气更旺；同一种店互相抢客。定价越高客人越少。'],
       ['coin', '税和收益', '种地养殖卖出去交 3%，铺子收账交 6%，集市和合同 5%，卖地 5%；自己吃不收。税低的毛利薄，开铺子本钱大、加价空间也大，大家分开干最赚。'],
-      ['sell', '出口', '外地市场照收不限量，从行情六成起收；出口得越多收价越低，几天不卖价会慢慢回来。想卖好价：上自己铺子、挂集市、签供货合同。'],
+      ['sell', '出口', '外地市场照收不限量。出口按镇内行情和基准价中较低的那个打八折起算，卖得越多收价越低，有保底。选数量后可看预计到手。'],
       ['scroll', '今日账本', '仓库里看今天、昨天的钱从哪来、到哪去：收账、出口、集市、种子、工钱、开支一项一项列着。'],
       ['build', '盖房', '先选建筑（民房、院落、铺面、商楼、作坊、货栈、鸡舍、猪圈、鱼塘），再选用途，自己起招牌、挑外观。'],
       ['coop', '养殖', '鸡舍喂玉米，猪圈可选蔬果，鱼塘用萝卜做青料并放鱼苗。猪圈默认喂番茄。西瓜和草莓按格分，没用完的饲料留给下一茬。'],
@@ -964,7 +964,7 @@
       var it = UI.item(MP.item), st = it.st || {};
       html += navHead(esc(it.name), 'bag', MHELP.item)
         + '<div class="t2-big">' + ic(it.k, 'lg') + '<b>仓库 ' + it.n + ' ' + it.unit + '</b>' + (st.glut ? '<em class="w">全镇存货够卖 ' + (st.days >= 10 ? Math.round(st.days) : st.days) + ' 天，过剩</em>' : st.days != null ? '<em>全镇存货够卖 ' + (st.days >= 10 ? Math.round(st.days) : st.days) + ' 天</em>' : '') + '</div>'
-        + '<div class="bk-sum"><div><em>行情 / ' + it.unit + '</em><b>' + (st.P ? gold(st.P) : '—') + '</b></div><div><em>出口 / ' + it.unit + '</em><b>' + (it.canSell ? gold(UI.expPrice ? UI.expPrice(it.k) : st.station) : '—') + '</b></div><div><em>自家铺子</em><b>' + (it.outlet ? '约 ' + gold(it.outlet.net) : '—') + '</b></div></div>'
+        + '<div class="bk-sum"><div><em>行情 / ' + it.unit + '</em><b>' + (st.P ? gold(st.P) : '—') + '</b></div><div><em>首批出口估价</em><b>' + (it.canSell ? gold(UI.expPrice ? UI.expPrice(it.k) : st.station) : '—') + '</b></div><div><em>自家铺子</em><b>' + (it.outlet ? '约 ' + gold(it.outlet.net) : '—') + '</b></div></div>'
         + '<div class="t2-acts">'
         + (it.outlet ? '<button class="pri" data-ia="shop"' + (it.n && !it.outlet.full ? '' : ' disabled') + '>' + ic('grocery') + (it.outlet.full ? '自家货架满了' : '上自家铺子') + '</button>' : '')
         + (it.canList ? '<button data-ia="list"' + (it.n ? '' : ' disabled') + '>' + ic('market') + '挂集市</button>' : '')
