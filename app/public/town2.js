@@ -909,8 +909,8 @@
         html += empty(ft === 'grow' ? '没有在长的' : '没有空地', ft === 'grow' ? '' : '买地在地图上点空地');
       } else {
         var selC = cells(selL);
-        html += '<div class="t2-sec"><b>' + (selL.length ? '选了 ' + selL.length + ' 块 · ' + selC + ' 格' : '点地块来选') + '<em class="t2-cap">' + (farmCap ? ' · 一次最多 ' + farmCap + ' 块' : ' · 没雇农工，一次一块') + '</em></b>'
-          + (selL.length || farmCap ? '<button class="t2-link" data-pall>' + (selL.length ? '清空' : '选 ' + Math.min(farmCap, list.length) + ' 块') + '</button>' : '') + '</div>'
+        html += '<div class="t2-sec"><b><span data-farm-summary>' + (selL.length ? '选了 ' + selL.length + ' 块 · ' + selC + ' 格' : '点地块来选') + '</span><em class="t2-cap">' + (farmCap ? ' · 一次最多 ' + farmCap + ' 块' : ' · 没雇农工，一次一块') + '</em></b>'
+          + '<button class="t2-link" data-pall style="display:' + (selL.length || farmCap ? '' : 'none') + '">' + (selL.length ? '清空' : '选 ' + Math.min(farmCap, list.length) + ' 块') + '</button>' + '</div>'
           + '<div class="t2-rows">' + list.map(function (p) {
             var k = p.x + ',' + p.y, on = !!MP.sel[k], sub = [(p.n || 1) + ' 格'];
             if (p.crop) sub.unshift(p.ready ? '熟了' : '还差 ' + UI.span(p.left || 0)), sub.push(esc(UI.place(p)));
@@ -925,8 +925,8 @@
         var fertNeed = selL.filter(function (p) { return !p.fert; }).reduce(function (a, p) { return a + (p.n || 1); }, 0);
         html += '<div class="t2-bar">' + (ft === 'idle'
           ? '<button class="pri" data-pact="me"' + (selL.length ? '' : ' disabled') + '>' + ic('plant') + '自己种</button><button data-pact="staff"' + (selL.length ? '' : ' disabled') + '>' + ic('user') + '交给农工' + (hands ? '' : '<small>没雇</small>') + '</button>'
-          : '<button class="pri" data-pact="fert"' + (fertNeed && farmCap ? '' : ' disabled') + '>' + ic('fert') + '施肥' + (fertNeed ? ' · ' + fertNeed + ' 袋' : '') + '</button><button data-pact="staff"' + (selL.length ? '' : ' disabled') + '>' + ic('user') + '收完再种</button>')
-          + (selL.some(function (p) { return p.order; }) ? '<button data-pact="cancelPlan">取消计划</button>' : '')
+          : '<button class="pri" data-pact="fert"' + (fertNeed && farmCap ? '' : ' disabled') + '>' + ic('fert') + '施肥<span data-fert-count>' + (fertNeed ? ' · ' + fertNeed + ' 袋' : '') + '</span>' + '</button><button data-pact="staff"' + (selL.length ? '' : ' disabled') + '>' + ic('user') + '收完再种</button>')
+          + '<button data-pact="cancelPlan" style="display:' + (selL.some(function (p) { return p.order; }) ? '' : 'none') + '">取消计划</button>'
           + '</div>';
       }
     } else if (page === 'crop') {
@@ -1038,10 +1038,43 @@
     pane.querySelectorAll('[data-bg2]').forEach(function (b) { b.addEventListener('click', function () { MP.bag = b.getAttribute('data-bg2'); mineGo('bag'); }); });
     pane.querySelectorAll('[data-item]').forEach(function (b) { b.addEventListener('click', function () { mineGo('item', b.getAttribute('data-item')); }); });
     // 田地：点选、全选、底部操作
-    pane.querySelectorAll('[data-pk]').forEach(function (b) { b.addEventListener('click', function () { var k = b.getAttribute('data-pk'); if (MP.sel[k]) delete MP.sel[k]; else { var capN = Math.max(1, farmCap); if (Object.keys(MP.sel).length >= capN) { if (!farmCap) MP.sel = {}; else return UI.toast('一次最多 ' + farmCap + ' 块：多雇农工能管更多'); } MP.sel[k] = 1; } var st = UI.sheet() ? UI.sheet().scrollTop : 0; UI.rerender('mine'); if (UI.sheet()) UI.sheet().scrollTop = st; }); });
+    function updateFarmSelection() {
+      var list = MP.selTab === 'grow' ? grow : idle;
+      var selected = selectedRows(list);
+      pane.querySelectorAll('[data-pk]').forEach(function (row) {
+        row.classList.toggle('on', !!MP.sel[row.getAttribute('data-pk')]);
+      });
+      pane.querySelector('[data-farm-summary]').textContent = selected.length
+        ? '选了 ' + selected.length + ' 块 · ' + cells(selected) + ' 格' : '点地块来选';
+      var allButton = pane.querySelector('[data-pall]');
+      allButton.style.display = selected.length || farmCap ? '' : 'none';
+      allButton.textContent = selected.length ? '清空' : '选 ' + Math.min(farmCap, list.length) + ' 块';
+      var fertNeed = selected.filter(function (p) { return !p.fert; }).reduce(function (n, p) { return n + (p.n || 1); }, 0);
+      pane.querySelectorAll('[data-pact]').forEach(function (button) {
+        var action = button.getAttribute('data-pact');
+        if (action === 'cancelPlan') button.style.display = selected.some(function (p) { return p.order; }) ? '' : 'none';
+        else button.disabled = action === 'fert' ? !(fertNeed && farmCap) : !selected.length;
+      });
+      var fertCount = pane.querySelector('[data-fert-count]');
+      if (fertCount) fertCount.textContent = fertNeed ? ' · ' + fertNeed + ' 袋' : '';
+    }
+    pane.querySelectorAll('[data-pk]').forEach(function (b) { b.addEventListener('click', function () {
+      var k = b.getAttribute('data-pk');
+      if (MP.sel[k]) delete MP.sel[k];
+      else {
+        if (Object.keys(MP.sel).length >= Math.max(1, farmCap)) {
+          if (!farmCap) MP.sel = {};
+          else return UI.toast('一次最多 ' + farmCap + ' 块：多雇农工能管更多');
+        }
+        MP.sel[k] = 1;
+      }
+      updateFarmSelection();
+    }); });
     pane.querySelectorAll('[data-pall]').forEach(function (b) { b.addEventListener('click', function () {
-      var L = (MP.selTab === 'grow' ? grow : idle), had = Object.keys(MP.sel).length;
-      MP.sel = {}; if (!had) L.slice(0, farmCap).forEach(function (p) { MP.sel[p.x + ',' + p.y] = 1; }); UI.rerender('mine');
+      var list = MP.selTab === 'grow' ? grow : idle, had = Object.keys(MP.sel).length;
+      MP.sel = {};
+      if (!had) list.slice(0, farmCap).forEach(function (p) { MP.sel[p.x + ',' + p.y] = 1; });
+      updateFarmSelection();
     }); });
     pane.querySelectorAll('[data-pact]').forEach(function (b) { b.addEventListener('click', function () {
       var a = b.getAttribute('data-pact'), ks = Object.keys(MP.sel), plots = ks.map(function (k) { var x = k.split(','); return { x: +x[0], y: +x[1] }; });

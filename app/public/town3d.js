@@ -1745,7 +1745,7 @@
   }
 
   var _p = new T.Vector3();
-  // 文字排位：先放重要的，后面的和已放好的重叠就先藏起来（每帧算一次，几十个标签很快）
+  // 文字排位：先放重要的，后面的和已放好的重叠就先藏起来
   var PRIO = { lm: 0, pin: 1, home: 1, place: 2, road: 3, river: 4, prov: 5 };
   function prioOf(l) {
     if (l.prio != null) return l.prio;
@@ -1755,6 +1755,9 @@
     return best;
   }
   function placeLabels() {
+    // 地名只随镜头、窗口和地块变化重排，水面等动画继续正常播放。
+    if (!S.dirty) return;
+    S.dirty = false;
     var all = S.labels.concat(S.homeLabels);
     all.sort(function (a, b) { return prioOf(a) - prioOf(b); });
     var zoom = 18 / S.dist;
