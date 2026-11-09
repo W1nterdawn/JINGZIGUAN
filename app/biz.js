@@ -290,6 +290,38 @@ module.exports = function (D) {
     if (gone || keep.length > room) D.townNote(u.name + ' 发不起工钱或没地方住，走了 ' + (u.staff.length < keep.length ? keep.length - u.staff.length + gone : gone) + ' 个伙计');
     return true;
   }
+  function staffReserve(u) {
+    return Math.max(Number((u.staffPrefs || {}).reserve) || 0, 2 * u.staff.reduce((a, s) => a + wageOf(s.role), 0));
+  }
+
+  function activeFarmOrders(plots, capacity) {
+    return plots.filter((q) => q.kind !== 'shop' && q.order && D.CROPS[q.order]).slice(0, capacity);
+  }
+
+  // 下达任务和定时巡检共用同一套收种、扣款和轮次规则。
+  function runFarmOrder(u, q, reserve, log, now) {
+    if (q.sealedUntil > now) return;
+    if (q.crop) {
+      if (!(q.readyAt > 0 && q.readyAt <= now)) return;
+      G().harvestOne(u, q);
+      log.harvest = (log.harvest || 0) + 1;
+    }
+    if (q.orderGrowing) G().finishFarmRound(q);
+    if (!q.order) return;
+    const crop = D.CROPS[q.order];
+    const seed = Math.round(crop.seed * (q.size || 1) * cpi());
+    if (!((u.gold || 0) - seed >= reserve)) {
+      log.skipCash = (log.skipCash || 0) + 1;
+      return;
+    }
+    u.gold -= seed;
+    G().book(u, 'out', 'seed', seed, '农工种' + crop.name);
+    G().plantOn(q, q.order, now);
+    q.orderLeft = Math.max(0, (q.orderLeft == null ? 1 : q.orderLeft) - 1);
+    q.orderGrowing = true;
+    log.plant++;
+  }
+
   let lastRun = 0;
   function runStaff(now, every) {
     if (now - lastRun < every) return false;
@@ -304,26 +336,9 @@ module.exports = function (D) {
       const shops = u.staff.filter((s) => s.role === 'shop').length * STAFF.shop.cap;
       const mine = W.plotsOf(db().world, u.id);
       const log = { at: now, plant: 0, stock: 0 };
-      // 补种时身上至少留这么多：两天工钱，或者主人自己定的数（取大的）
-      const reserve = Math.max(Number(pr.reserve) || 0, 2 * u.staff.reduce((a, s) => a + wageOf(s.role), 0));
-      // 只执行玩家交代的计划：种植计划包含收获；不自行喂养、施肥、买肥、收账。
-      if (farms) {
-        // 名额由整个计划占用；在长、缺钱、查封都不让其他田轮流顶上。
-        mine.filter((q) => q.kind !== 'shop' && q.order && D.CROPS[q.order]).slice(0, farms).forEach((q) => {
-          if (q.sealedUntil > now) return;
-          if (q.crop) {
-            if (!(q.readyAt > 0 && q.readyAt <= now)) return;
-            G().harvestOne(u, q); log.harvest = (log.harvest || 0) + 1;
-            if (!q.order) return;
-          }
-          if (q.orderGrowing) G().finishFarmRound(q);
-          if (!q.order) return;
-          const crop = q.order, seed = Math.round(D.CROPS[crop].seed * (q.size || 1) * cpi());
-          // 留够钱：身上至少留两天工钱（或主人定的数）
-          if ((u.gold || 0) - seed >= reserve) { u.gold -= seed; G().book(u, 'out', 'seed', seed, '农工种' + D.CROPS[crop].name); G().plantOn(q, crop, now); q.orderLeft = Math.max(0, (q.orderLeft == null ? 1 : q.orderLeft) - 1); q.orderGrowing = true; log.plant++; }
-          else log.skipCash = (log.skipCash || 0) + 1;
-        });
-      }
+      const reserve = staffReserve(u);
+      // 名额由整个计划占用；在长、缺钱、查封都不让其他田轮流顶上。
+      activeFarmOrders(mine, farms).forEach((q) => runFarmOrder(u, q, reserve, log, now));
       if (farms && u.sellPlan && u.sellPlan.on) runSellPlan(u, log, now);
       if (shops) {
         // 店伙计只管铺子、货栈、作坊；只执行经营计划、作坊计划。每格店面占一个名额，容量不够的本轮跳过（不排队）。
@@ -865,7 +880,7 @@ module.exports = function (D) {
       save(); ok(me.sellPlan.on ? '农工会把多余的货在出口价不低于行情 ' + me.sellPlan.minPct + '% 时卖掉，每样留够 ' + me.sellPlan.keepDays + ' 天' : '不再自动出口');
     });
 
-    // 交给农工种：按选定轮数在巡检时执行，每个农工最多管 8 块。
+    // 交给农工种：当次尝试开工，后续轮次由巡检继续。
     if (p === '/api/biz/order' && method === 'POST') return body((b) => {
       const crop = b.crop == null || b.crop === '' ? null : String(b.crop);
       if (crop && !(D.CROPS[crop] && !D.CROPS[crop].hidden)) return bad('没有这种作物');
@@ -873,9 +888,10 @@ module.exports = function (D) {
       if (crop && !hands) return bad('先雇个农工');
       const rounds = b.rounds == null ? 1 : Number(b.rounds);
       if (crop && (!Number.isInteger(rounds) || rounds < 1 || rounds > 10)) return bad('轮次请选择 1 到 10');
-      const mineAll = W.plotsOf(db().world, me.id).filter((q) => q.order);
-      const seen = new Set(), changed = [];
-      let room = hands * ((STAFF.farm || {}).cap || 8) - mineAll.length, full = 0;
+      const plots = W.plotsOf(db().world, me.id);
+      const capacity = hands * STAFF.farm.cap;
+      const seen = new Set(), changed = new Set();
+      let room = capacity - plots.filter((q) => q.order).length, full = 0;
       (Array.isArray(b.plots) ? b.plots : []).slice(0, 300).forEach((xy) => {
         const s = W.anchorAt(db().world, Math.floor(Number(xy.x)), Math.floor(Number(xy.y)));
         if (!s || s.owner !== me.id || s.kind === 'shop' || seen.has(s)) return;
@@ -891,14 +907,29 @@ module.exports = function (D) {
           s.orderLeft = rounds;
         }
         delete s.orderGrowing;
-        changed.push({ x: s.x, y: s.y, order: s.order || null, orderRounds: s.orderLeft || 0 });
+        changed.add(s);
       });
-      const n = changed.length;
-      if (!n) return bad(full ? '工人不足：每个农工最多管 ' + ((STAFF.farm || {}).cap || 8) + ' 块' : '没选到自己的田');
-      const msg = crop ? n + ' 块已安排种' + D.CROPS[crop].name + ' ' + rounds + ' 轮，等农工巡检' + (full ? '（工人不足，' + full + ' 块没安排）' : '') : '取消了 ' + n + ' 块的交代';
+      const n = changed.size;
+      if (!n) return bad(full ? '工人不足：每个农工最多管 ' + STAFF.farm.cap + ' 块' : '没选到自己的田');
+      let msg = '取消了 ' + n + ' 块的交代';
+      const log = { at: now, plant: 0, stock: 0 };
+      if (crop) {
+        const reserve = staffReserve(me);
+        activeFarmOrders(plots, capacity).forEach((q) => {
+          if (changed.has(q)) runFarmOrder(me, q, reserve, log, now);
+        });
+        if (log.harvest || log.plant) me.staffLast = log;
+        msg = n + ' 块已安排种' + D.CROPS[crop].name + ' ' + rounds + ' 轮';
+        if (log.plant) msg += '，已播种 ' + log.plant + ' 块';
+        if (log.skipCash) msg += '，' + log.skipCash + ' 块等种子钱（需留工钱）';
+        if (full) msg += '（工人不足，' + full + ' 块没安排）';
+      }
       save();
-      if (b.light === true) return J(res, 200, { ok: true, msg, orders: changed });
-      return ok(msg);
+      if (b.light !== true) return ok(msg, { planted: log.plant });
+      // 实际收种后，沿用完整小镇刷新，同步金币、仓库、地图和倒计时。
+      if (log.plant || log.harvest) return J(res, 200, { ok: true, msg, planted: log.plant, town: D.worldPayload(me) });
+      const orders = Array.from(changed, (s) => ({ x: s.x, y: s.y, order: s.order || null, orderRounds: s.orderLeft || 0 }));
+      return J(res, 200, { ok: true, msg, orders });
     });
 
     if (p === '/api/biz/plan' && method === 'POST') return bad('旧版种植计划已停用，请刷新后到「田地 → 交给农工」设置', 410);

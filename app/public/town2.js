@@ -657,7 +657,7 @@
   var MPAGE = { farm: ['field', '田地'], shops: ['grocery', '铺子'], sprice: ['coin', '定价'], wrec: ['workshop', '开工'], pens: ['coop', '养殖'], work: ['workshop', '作坊'], homes: ['home', '住宅'],
     overview: ['user', '家底详情'], land: ['field', '我的地'], buildings: ['home', '我的房'], bag: ['barn', '粮仓'], staff: ['user', '伙计'], book: ['scroll', '账本'], money: ['collect', '钱庄 · 转账'] };
   var MHELP = {
-    farm: '自己种：马上下种，花自己的钱。<br>交给农工：选作物和轮数，等巡检开工，每个农工最多管 8 块。<br>9 格以上的大田多收 25%。',
+    farm: '自己种：马上下种，花自己的钱。<br>交给农工：选作物和轮数。空地可立即下种，已有作物收完再种。每个农工最多管 8 块。<br>9 格以上的大田多收 25%。',
     shops: '货架有货才有客人。地段好、同行少、定价低，客人就多。货架空着也要付开支。<br>补货在每家铺子里设经营计划，雇了店伙计就会照着补；也能单家点进去手动上架。',
     bag: '每天自动从粮仓吃饭，先吃最便宜的。生鲜每天损耗 1%。',
     item: '上自家铺子：按行情加价零卖，最赚，要等客人。<br>挂集市：卖给街坊，自己定价。<br>出口：马上到手，但一次卖得越多越便宜，几天后价格回来。',
@@ -1129,7 +1129,7 @@
       var manual = MP.cmode === 'me';
       b.disabled = MP.plantBusy = true;
       var pr = manual ? act('/api/world/plantMany', { plots: plots, crop: k }, 'POST') : postFarmOrder(plots, k, MP.rounds || 1);
-      pr.then(function (r) { if (r && r.ok !== false) { MP.sel = {}; if (manual) MP.farm = 'grow'; mineGo('farm'); } })
+      pr.then(function (r) { if (r && r.ok !== false) { MP.sel = {}; if (manual || r.planted) MP.farm = 'grow'; mineGo('farm'); } })
         .finally(function () { b.disabled = MP.plantBusy = false; });
     }); });
     pane.querySelectorAll('[data-harvest-all]').forEach(function (b) {

@@ -618,8 +618,8 @@ test('合同可提前供货，复用交货结算，重复请求和缺货不会�
 
 test('新版农工计划只回传实际变动地块，旧面板不会再保存无效计划', () => {
   const { owner, plot, D, B, call } = fixture();
-  Object.assign(plot, { kind: 'farm', crop: null });
-  D.CROPS.radish = { name: '白萝卜' };
+  Object.assign(plot, { kind: 'farm', crop: 'radish', readyAt: Date.now() + 3600000 });
+  D.CROPS.radish = { name: '白萝卜', seed: 2, grow: 1000 };
   owner.staff = [{ role: 'farm' }];
   D.worldPayload = D.statePayload = () => { throw new Error('轻量计划不应生成全镇或广场数据'); };
   const plots = [{ x: plot.x, y: plot.y }];
@@ -680,4 +680,43 @@ test('操作锁覆盖响应体下载和解析，成功及失败均释放', async
   await assert.rejects(c.api('/api/biz/fert', {})); assert.equal(c.actBusy, 0);
   c.fetch = () => Promise.resolve({ ok: false, status: 400, json: () => Promise.resolve({ error: '不足' }) });
   await assert.rejects(c.api('/api/biz/fert', {}), /不足/); assert.equal(c.actBusy, 0);
+});
+
+test('巡检刚跑完也能当次开工，只收种所选田，下一次巡检不重复扣种子钱', () => {
+  const f = fixture(), now = Date.now();
+  f.CROPS.radish = { seed: 2, grow: 3600000, name: '白萝卜' };
+  f.owner.staff = [{ role: 'farm' }];
+  f.owner.staffPaid = dateKey(now);
+  const empty = { x: 0, y: 0, owner: 'a', kind: 'farm', size: 1 };
+  const ripe = { ...empty, x: 1, crop: 'radish', readyAt: now - 1 };
+  const sealed = { ...empty, x: 2, sealedUntil: now + 3600000 };
+  f.db.world.plots = [empty, ripe, sealed];
+  f.W.anchorAt = (_, x) => f.db.world.plots[x];
+  f.D.worldPayload = () => ({ gold: f.owner.gold, bag: { ...f.owner.bag } });
+  f.D.statePayload = () => { throw new Error('新版开工不应生成广场数据'); };
+  f.B.runStaff(now, 60000);
+  const other = { ...empty, x: 3, order: 'radish', orderLeft: 1 };
+  f.db.world.plots.push(other);
+
+  const order = (plots) => f.call(f.B, '/api/biz/order', f.owner, { plots, crop: 'radish', rounds: 2, light: true });
+  const res = order([empty, ripe, sealed, empty]);
+  assert.equal(res.data.planted, 2);
+  assert.deepEqual(res.data.town, { gold: 9996, bag: { radish: 1 } });
+  assert.equal(empty.orderLeft, 1);
+  assert.equal(ripe.orderGrowing, true);
+  assert.equal(sealed.crop, undefined);
+  assert.equal(other.crop, undefined);
+  assert.equal(f.owner.book.out.seed, 4);
+
+  f.owner.gold = 1;
+  const poor = { ...empty, x: 4, crop: null, order: null };
+  f.db.world.plots.push(poor);
+  const pending = order([poor]);
+  assert.match(pending.data.msg, /等种子钱/);
+  assert.equal(poor.crop, null);
+  assert.equal(poor.orderLeft, 2);
+  assert.equal(f.owner.gold, 1);
+  f.B.runStaff(now + 60001, 60000);
+  assert.equal(f.owner.book.out.seed, 4);
+  assert.equal(f.owner.bag.radish, 1);
 });
