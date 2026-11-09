@@ -2008,11 +2008,11 @@
     var done = function () { if (isAct) actBusy = Math.max(0, actBusy - 1); };
     return fetch(path, {
       method: m,
-      headers: body ? { 'Content-Type': 'application/json' } : {},
+      headers: Object.assign(body ? { 'Content-Type': 'application/json' } : {}, opt && opt.townOnly ? { 'X-Town-Only': '1' } : {}),
       credentials: 'same-origin',
       body: body ? JSON.stringify(body) : undefined,
       signal: opt && opt.signal
-    }).then(function (r) { done(); return r; }, function (e) { done(); throw e; }).then(function (r) {
+    }).then(function (r) {
       noteVer(r);
       // 503 = 维护中。开着旧页面的人会被直接送到翻修页，而不是卡在一堆报错里
       if (r.status === 503 && !maintReloaded) {
@@ -2027,7 +2027,7 @@
         }
         return data;
       });
-    });
+    }).then(function (data) { done(); return data; }, function (e) { done(); throw e; });
   }
 
   function applyState(data) {

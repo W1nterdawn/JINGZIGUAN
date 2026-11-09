@@ -717,7 +717,7 @@ module.exports = function (D) {
   function route(req, res, p, method, me) {
     if (!p.startsWith('/api/biz/')) return false;
     const J = D.json, now = Date.now();
-    const ok = (msg, extra) => J(res, 200, Object.assign({ ok: true, msg: msg, town: D.worldPayload(me), state: D.statePayload(me) }, extra || {}));
+    const ok = (msg, extra) => J(res, 200, Object.assign({ ok: true, msg: msg, town: D.worldPayload(me), state: req.headers && req.headers['x-town-only'] === '1' ? undefined : D.statePayload(me) }, extra || {}));
     const bad = (msg, code) => J(res, code || 400, { error: sealedHit ? '这块地被查封了，解封前不能经营' : msg });
     const body = (fn) => D.withBody(req, res, (b) => { try { fn(b || {}); } catch (e) { console.error(e); bad('出错了，再试一次', 500); } });
     let sealedHit = false;

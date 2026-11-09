@@ -2181,6 +2181,21 @@ function api(req, res, url) {
     });
   }
 
+  // 批量撤单只处理当前用户仍持有的挂单；失效、重复 ID 不重复退货。
+  if (p === '/api/town/market/cancelMany' && method === 'POST') {
+    return withBody(req, res, (body) => {
+      if (!Array.isArray(body.ids) || !body.ids.length) return json(res, 400, { error: '请选择挂单' });
+      const ids = new Set(body.ids.filter((id) => typeof id === 'string'));
+      const orders = db.market.filter((o) => ids.has(o.id) && o.sellerId === me.id);
+      me.bag = me.bag || {};
+      orders.forEach((o) => { me.bag[o.crop] = (me.bag[o.crop] || 0) + o.qty; });
+      const removed = new Set(orders.map((o) => o.id));
+      db.market = db.market.filter((o) => !removed.has(o.id));
+      if (orders.length) save();
+      return json(res, 200, { ok: true, msg: '撤回了 ' + orders.length + ' 单', count: orders.length, town: worldPayload(me) });
+    });
+  }
+
   /* 买下市场里的单子（可只买一部分） */
   m = p.match(/^\/api\/town\/market\/([^/]+)\/buy$/);
   if (m && method === 'POST') {

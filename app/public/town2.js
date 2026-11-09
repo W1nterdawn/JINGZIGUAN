@@ -15,7 +15,7 @@
   function left(ts) { var ms = ts - Date.now(); return ms <= 0 ? '马上' : UI.span(ms); }
   function hm(ts) { var d = new Date(ts); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
   function act(path, body, method) {
-    if (method) return UI.api(path, body, method).then(function (r) { if (r.town) UI.render(r.town); if (r.msg) UI.toast(r.msg); return r; }).catch(function (e) { UI.toast(e.message); });
+    if (method) return UI.api(path, body, method, { townOnly: true }).then(function (r) { if (r.town) UI.render(r.town); if (r.msg) UI.toast(r.msg); return r; }).catch(function (e) { UI.toast(e.message); });
     return UI.act(path, body);
   }
   function num(id) { return Math.floor(Number(($(id) || {}).value) || 0); }
@@ -1113,7 +1113,14 @@
     pane.querySelectorAll('[data-slv]').forEach(function (b) { b.addEventListener('click', function () { b.disabled = true; act('/api/biz/shopsBatch', { op: 'price', level: +b.getAttribute('data-slv'), plots: selPlots() }, 'POST').then(function (r) { if (r && r.ok !== false) { MP.sel = {}; mineGo('shops'); } }); }); });
     pane.querySelectorAll('[data-off1]').forEach(function (b) { b.addEventListener('click', function () { var a = b.getAttribute('data-off1').split(','), p = UI.plotAt(+a[0], +a[1]), n = Math.floor(((p || {}).shelf || {})[MP.item] || 0); if (!n) return; b.disabled = true; act('/api/biz/shelf', { x: +a[0], y: +a[1], item: MP.item, qty: n, op: 'off' }, 'POST'); }); });
     pane.querySelectorAll('[data-unlist]').forEach(function (b) { b.addEventListener('click', function () { b.disabled = true; act('/api/town/market/' + encodeURIComponent(b.getAttribute('data-unlist')), null, 'DELETE'); }); });
-    pane.querySelectorAll('[data-unlistall]').forEach(function (b) { b.addEventListener('click', function () { var ids = (mktAt[b.getAttribute('data-unlistall')] || []).map(function (m) { return m.id; }), n = 0, last = null; b.disabled = true; ids.reduce(function (pr, id) { return pr.then(function () { return UI.api('/api/town/market/' + encodeURIComponent(id), null, 'DELETE').then(function (r) { n++; last = r; }).catch(function () {}); }); }, Promise.resolve()).then(function () { if (last && last.town) UI.render(last.town); UI.toast('撤回了 ' + n + ' 单'); }); }); });
+    pane.querySelectorAll('[data-unlistall]').forEach(function (b) { b.addEventListener('click', function () {
+      if (b.disabled) return;
+      var ids = (mktAt[b.getAttribute('data-unlistall')] || []).map(function (m) { return m.id; });
+      b.disabled = true;
+      UI.api('/api/town/market/cancelMany', { ids: ids }).then(function (r) {
+        if (r.town) UI.render(r.town); UI.toast(r.msg);
+      }).catch(function (e) { UI.toast(e.message); }).then(function () { b.disabled = false; });
+    }); });
     pane.querySelectorAll('[data-offall]').forEach(function (b) { b.addEventListener('click', function () { var k = b.getAttribute('data-offall'); b.disabled = true; act('/api/biz/shopsBatch', { op: 'off', item: k, plots: (shelfAt[k] || []).map(function (p) { return { x: p.x, y: p.y }; }) }, 'POST'); }); });
     pane.querySelectorAll('[data-rounds]').forEach(function (b) { b.addEventListener('click', function () { MP.rounds = +b.getAttribute('data-rounds'); UI.rerender('mine'); }); });
     pane.querySelectorAll('[data-crop]').forEach(function (b) { b.addEventListener('click', function () {

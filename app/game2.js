@@ -620,7 +620,7 @@ module.exports = function (D) {
   function route(req, res, p, method, me) {
     if (!p.startsWith('/api/g2/')) return false;
     const J = D.json, now = Date.now();
-    const ok = (msg, extra) => J(res, 200, Object.assign({ ok: true, msg: msg, town: D.worldPayload(me), state: D.statePayload(me) }, extra || {}));
+    const ok = (msg, extra) => J(res, 200, Object.assign({ ok: true, msg: msg, town: D.worldPayload(me), state: req.headers && req.headers['x-town-only'] === '1' ? undefined : D.statePayload(me) }, extra || {}));
     const bad = (msg, code) => J(res, code || 400, { error: msg });
     const body = (fn) => D.withBody(req, res, (b) => { try { fn(b || {}); } catch (e) { console.error(e); bad('出错了，再试一次', 500); } });
     const admin = () => me.isAdmin;
@@ -740,7 +740,7 @@ module.exports = function (D) {
       me.smokesAt = now;
       if (Math.random() < CONTRA.catch) {
         punishSmokes(me, null, '码头稽查当场抓获');
-        D.save(); return J(res, 200, { ok: false, caught: true, msg: '撞上烟草稽查！私烟没收，罚款加拘留', town: D.worldPayload(me), state: D.statePayload(me) });
+        D.save(); return J(res, 200, { ok: false, caught: true, msg: '撞上烟草稽查！私烟没收，罚款加拘留', town: D.worldPayload(me), state: req.headers && req.headers['x-town-only'] === '1' ? undefined : D.statePayload(me) });
       }
       const unit = Math.round(CONTRA.price * (0.85 + Math.random() * 0.3));
       me.bag.smokes -= qty; if (!me.bag.smokes) delete me.bag.smokes;

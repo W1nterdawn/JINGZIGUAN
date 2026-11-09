@@ -634,3 +634,50 @@ test('新版农工计划只回传实际变动地块，旧面板不会再保存�
   assert.deepEqual(canceled.data.orders, [{ x: plot.x, y: plot.y, order: null, orderRounds: 0 }]);
   assert.equal(plot.order, undefined);
 });
+
+test('精简响应跳过无用状态生成，旧客户端仍收到完整状态', () => {
+  for (const light of [false, true]) {
+    const f = fixture(); let states = 0;
+    f.D.statePayload = () => { states++; return { retained: true }; };
+    const res = {};
+    f.B.route({ body: { qty: 3 }, headers: light ? { 'x-town-only': '1' } : {} }, res, '/api/biz/fert', 'POST', f.owner);
+    assert.equal(res.status, 200); assert.equal(states, light ? 0 : 1);
+    assert.equal(f.owner.bag.fert, 3); assert.equal(f.plot.shelf.fert, 7);
+    assert.ok(res.data.town); assert.equal(!!res.data.state, !light);
+  }
+});
+
+test('批量撤单只退自己的剩余货，重复 ID 和重试不重复退', () => {
+  const f = fixture(); f.db.market = [
+    { id: 'a1', sellerId: 'a', crop: 'corn', qty: 3 },
+    { id: 'a2', sellerId: 'a', crop: 'corn', qty: 5 },
+    { id: 'b1', sellerId: 'b', crop: 'corn', qty: 99 }
+  ];
+  let saves = 0, payloads = 0;
+  const c = { req: {}, res: {}, p: '/api/town/market/cancelMany', method: 'POST', me: f.owner, db: f.db,
+    withBody: (_, __, fn) => fn({ ids: ['a1', 'a1', 'b1', 'gone', 'a2'] }),
+    json: (_, status, data) => ({ status, data }), save: () => saves++, worldPayload: () => { payloads++; return {}; } };
+  const run = () => serverBlock("  if (p === '/api/town/market/cancelMany'", '  /* 买下市场里的单子', c);
+  const first = run(); assert.equal(first.data.count, 2); assert.equal(f.owner.bag.corn, 8);
+  assert.equal(f.db.market.length, 1); assert.equal(f.db.market[0].id, 'b1');
+  assert.equal(saves, 1); assert.equal(payloads, 1);
+  assert.equal(run().data.count, 0); assert.equal(f.owner.bag.corn, 8); assert.equal(saves, 1);
+  assert.equal(f.owner.gold, 10000); assert.equal(f.buyer.bag.corn, undefined);
+});
+
+test('操作锁覆盖响应体下载和解析，成功及失败均释放', async () => {
+  const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+  const code = html.slice(html.indexOf('  function api('), html.indexOf('  function applyState('));
+  let finish, sent;
+  const c = { actEpoch: 0, actBusy: 0, noteVer: () => {}, maintReloaded: false,
+    fetch: (_, opts) => { sent = opts; return Promise.resolve({ ok: true, status: 200, json: () => new Promise(r => { finish = r; }) }); } };
+  vm.runInNewContext(code, c);
+  const task = c.api('/api/biz/fert', { qty: 1 }, 'POST', { townOnly: true });
+  await Promise.resolve(); await Promise.resolve();
+  assert.equal(c.actBusy, 1); assert.equal(sent.headers['X-Town-Only'], '1');
+  finish({ ok: true }); await task; assert.equal(c.actBusy, 0);
+  c.fetch = () => Promise.reject(new Error('offline'));
+  await assert.rejects(c.api('/api/biz/fert', {})); assert.equal(c.actBusy, 0);
+  c.fetch = () => Promise.resolve({ ok: false, status: 400, json: () => Promise.resolve({ error: '不足' }) });
+  await assert.rejects(c.api('/api/biz/fert', {}), /不足/); assert.equal(c.actBusy, 0);
+});

@@ -25,7 +25,7 @@
   function cur(p) { var q = UI.plotAt(p.x, p.y); return q && q.owner ? q : p; }
   function go(path, body) { return UI.act(path, body); }
   function call(path, body, method) {
-    return UI.api(path, body, method || 'POST').then(function (r) { if (r.town) UI.render(r.town); if (r.msg) UI.toast(r.msg); return r; })
+    return UI.api(path, body, method || 'POST', { townOnly: true }).then(function (r) { if (r.town) UI.render(r.town); if (r.msg) UI.toast(r.msg); return r; })
       .catch(function (e) { UI.toast(e.message); });
   }
   var BLD_ICON = { house: 'home', yard: 'yard', store: 'grocery', tower: 'tower', workshop: 'workshop', depot: 'depot', coop: 'coop', pigpen: 'pigpen', pond: 'pond' };
