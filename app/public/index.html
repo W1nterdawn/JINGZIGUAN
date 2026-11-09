@@ -2904,7 +2904,7 @@
       icon = p.crop;
       ready = !!p.ready;
       title = p.name + (ready ? ' · 可以收了' : ' · 还差 ' + fmtSpan(p.left));
-      sub = pos + ' · 行情 ' + fmtGold(livePrice(p.crop) * (p.n || 1)) + (p.plan && window.TownEcon ? ' · ' + TownEcon.planName(p.plan) : '');
+      sub = pos + ' · 行情 ' + fmtGold(livePrice(p.crop) * (p.n || 1));
       go = ready ? '收菜' : '看进度';
       if (!ready && p.grow) {
         var pc = Math.max(4, Math.min(100, Math.round((1 - p.left / p.grow) * 100)));
@@ -2913,9 +2913,10 @@
     } else {
       icon = 'soil';
       title = p.title || '空地';
-      sub = pos + ' · 空着' + (p.plan && window.TownEcon ? ' · ' + TownEcon.planName(p.plan) : '');
+      sub = pos + ' · 空着';
       go = '去种';
     }
+    if (p.order) sub += ' · ' + (!p.crop ? '等农工开工' : p.orderGrowing ? '计划种植中' : '收完再种') + ' · 剩 ' + p.orderRounds + ' 轮';
     return '<div class="plot-card' + (ready ? ' ready' : '') + '" data-x="' + p.x + '" data-y="' + p.y + '">'
       + '<div class="pc-ico">' + tagHTML(icon, 'lg') + '</div>'
       + '<div class="pc-main"><b>' + esc(title) + '</b><span class="pc-sub">' + esc(sub) + '</span>' + bar + '</div>'

@@ -617,7 +617,11 @@ module.exports = function (D) {
 
   /* ---------------- 给前端的数据 ---------------- */
   function view(v, p, meId) {
-    if (p && p.owner === meId && p.order) { v.order = p.order; v.orderRounds = (p.orderLeft == null ? 1 : p.orderLeft) + (p.orderGrowing ? 1 : 0); }
+    if (p && p.owner === meId && p.order) {
+      v.order = p.order;
+      v.orderRounds = (p.orderLeft == null ? 1 : p.orderLeft) + (p.orderGrowing ? 1 : 0);
+      v.orderGrowing = !!p.orderGrowing;
+    }
     if (p && p.owner === meId && p.pfert) v.pfert = p.pfert;
     if (p && p.owner === meId && p.bplan) v.bplan = p.bplan;
     if (p && p.owner === meId && p.wplan) v.wplan = p.wplan;
@@ -861,7 +865,7 @@ module.exports = function (D) {
       save(); ok(me.sellPlan.on ? '农工会把多余的货在出口价不低于行情 ' + me.sellPlan.minPct + '% 时卖掉，每样留够 ' + me.sellPlan.keepDays + ' 天' : '不再自动出口');
     });
 
-    // 交给农工种：选好的地，空着的马上种、在长的收完再种一次（一次性，不会一直补种）；农工每人最多管 8 块
+    // 交给农工种：按选定轮数在巡检时执行，每个农工最多管 8 块。
     if (p === '/api/biz/order' && method === 'POST') return body((b) => {
       const crop = b.crop == null || b.crop === '' ? null : String(b.crop);
       if (crop && !(D.CROPS[crop] && !D.CROPS[crop].hidden)) return bad('没有这种作物');
@@ -870,41 +874,34 @@ module.exports = function (D) {
       const rounds = b.rounds == null ? 1 : Number(b.rounds);
       if (crop && (!Number.isInteger(rounds) || rounds < 1 || rounds > 10)) return bad('轮次请选择 1 到 10');
       const mineAll = W.plotsOf(db().world, me.id).filter((q) => q.order);
-      const seen = new Set();
-      let room = hands * ((STAFF.farm || {}).cap || 8) - mineAll.length, n = 0, full = 0;
+      const seen = new Set(), changed = [];
+      let room = hands * ((STAFF.farm || {}).cap || 8) - mineAll.length, full = 0;
       (Array.isArray(b.plots) ? b.plots : []).slice(0, 300).forEach((xy) => {
         const s = W.anchorAt(db().world, Math.floor(Number(xy.x)), Math.floor(Number(xy.y)));
         if (!s || s.owner !== me.id || s.kind === 'shop' || seen.has(s)) return;
         seen.add(s);
-        if (!crop) { if (s.order) { delete s.order; delete s.orderLeft; delete s.orderGrowing; n++; } return; }
-        if (!s.order) { if (room <= 0) { full++; return; } room--; }
-        s.order = crop; s.orderLeft = rounds; delete s.orderGrowing; n++;
+        if (!crop) {
+          if (!s.order) return;
+          delete s.order;
+          delete s.orderLeft;
+        } else {
+          if (!s.order && room <= 0) { full++; return; }
+          if (!s.order) room--;
+          s.order = crop;
+          s.orderLeft = rounds;
+        }
+        delete s.orderGrowing;
+        changed.push({ x: s.x, y: s.y, order: s.order || null, orderRounds: s.orderLeft || 0 });
       });
+      const n = changed.length;
       if (!n) return bad(full ? '工人不足：每个农工最多管 ' + ((STAFF.farm || {}).cap || 8) + ' 块' : '没选到自己的田');
-      save(); ok(crop ? n + ' 块交给农工种' + D.CROPS[crop].name + ' ' + rounds + ' 轮，成熟自动收，完成停止' + (full ? '（工人不足，' + full + ' 块没安排）' : '') : '取消了 ' + n + ' 块的交代');
+      const msg = crop ? n + ' 块已安排种' + D.CROPS[crop].name + ' ' + rounds + ' 轮，等农工巡检' + (full ? '（工人不足，' + full + ' 块没安排）' : '') : '取消了 ' + n + ' 块的交代';
+      save();
+      if (b.light === true) return J(res, 200, { ok: true, msg, orders: changed });
+      return ok(msg);
     });
 
-    if (p === '/api/biz/plan' && method === 'POST') return body((b) => {
-      const plan = b.plan == null || b.plan === '' ? null : String(b.plan);
-      const fert = b.fert == null || b.fert === '' ? null : String(b.fert);
-      if (plan && !(plan === 'auto' || plan === 'same' || plan === 'none' || (D.CROPS[plan] && !D.CROPS[plan].hidden))) return bad('没有这种计划');
-      if (fert && ['off', 'have', 'buy', 'default'].indexOf(fert) < 0) return bad('施肥方式不对');
-      if (!plan && !fert) return bad('没改什么');
-      let n = 0;
-      const seen = new Set();
-      (Array.isArray(b.plots) ? b.plots : []).slice(0, 500).forEach((xy) => {
-        const s = W.anchorAt(db().world, Math.floor(Number(xy.x)), Math.floor(Number(xy.y)));
-        if (!s || s.owner !== me.id || s.kind === 'shop' || seen.has(s)) return;
-        seen.add(s);
-        if (plan) { if (plan === 'same') delete s.plan; else s.plan = plan; }
-        if (fert) { if (fert === 'default') delete s.pfert; else s.pfert = fert; }
-        n++;
-      });
-      if (!n) return bad('没选到自己的田');
-      const name = !plan ? '' : plan === 'auto' ? '跟行情种' : plan === 'same' ? '原样补种' : plan === 'none' ? '收完空着' : '种' + D.CROPS[plan].name;
-      const fname = !fert ? '' : { off: '不施肥', have: '想施', buy: '想施（缺肥自购）', default: '不施肥' }[fert];
-      save(); ok(n + ' 块地改成「' + [name, fname].filter(Boolean).join('、') + '」' + (fert ? '；施肥要你亲手来' : ''));
-    });
+    if (p === '/api/biz/plan' && method === 'POST') return bad('旧版种植计划已停用，请刷新后到「田地 → 交给农工」设置', 410);
 
     /* 养殖：喂一茬、出栏 */
     if (p === '/api/biz/ranch' && method === 'POST') return body((b) => {

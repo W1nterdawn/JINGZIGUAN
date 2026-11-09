@@ -615,3 +615,22 @@ test('合同可提前供货，复用交货结算，重复请求和缺货不会�
     assert.equal(B.tickContracts(start + 2 * day), false);
   } finally { Date.now = realNow; }
 });
+
+test('新版农工计划只回传实际变动地块，旧面板不会再保存无效计划', () => {
+  const { owner, plot, D, B, call } = fixture();
+  Object.assign(plot, { kind: 'farm', crop: null });
+  D.CROPS.radish = { name: '白萝卜' };
+  owner.staff = [{ role: 'farm' }];
+  D.worldPayload = D.statePayload = () => { throw new Error('轻量计划不应生成全镇或广场数据'); };
+  const plots = [{ x: plot.x, y: plot.y }];
+  const old = call(B, '/api/biz/plan', owner, { plots, plan: 'radish' });
+  assert.equal(old.status, 410);
+  assert.equal(plot.plan, undefined);
+  const placed = call(B, '/api/biz/order', owner, { plots, crop: 'radish', rounds: 3, light: true });
+  assert.equal(placed.status, 200);
+  assert.deepEqual(placed.data.orders, [{ x: plot.x, y: plot.y, order: 'radish', orderRounds: 3 }]);
+  const canceled = call(B, '/api/biz/order', owner, { plots, crop: null, light: true });
+  assert.equal(canceled.status, 200);
+  assert.deepEqual(canceled.data.orders, [{ x: plot.x, y: plot.y, order: null, orderRounds: 0 }]);
+  assert.equal(plot.order, undefined);
+});

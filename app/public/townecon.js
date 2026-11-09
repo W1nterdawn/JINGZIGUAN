@@ -334,80 +334,6 @@
     bind('adGo', function () { var b = { on: $('adOn').checked, max: Math.floor(Number($('adMax').value) || 0), bank: $('adBank').checked }; UI.close(); call('/api/g2/autodefend', b); });
   }
 
-  /* ================= 批量种植计划 ================= */
-  var PLAN_NAME = { auto: '跟行情种', same: '原样补种', none: '收完空着' };
-  function planName(k) { return PLAN_NAME[k] || ('种' + itemName(k)); }
-  var FERT_NAME = { off: '不施肥', have: '想施', buy: '想施（缺肥自购）' };
-  function openPlan(pre) {
-    var farms = (D().plots || []).filter(function (p) { return p.owner === me() && p.anchor !== false && p.kind !== 'shop'; });
-    if (!farms.length) return UI.toast('还没有田');
-    var sel = {}, plan = 'keep', fert = 'keep', filt = 'all';
-    (pre || []).forEach(function (p) { sel[p.x + ',' + p.y] = 1; });
-    if (!pre || !pre.length) farms.forEach(function (p) { sel[p.x + ',' + p.y] = 1; });
-    var M = (D().biz || {}).me || {}, hands = (M.staff || []).filter(function (s) { return s.role === 'farm'; }).length;
-    var crops = cfg().crops || {}, SR = G().steal || {};
-    var FILT = [['all', '全部'], ['idle', '空着的'], ['grow', '在长的'], ['ready', '熟了的'], ['nofert', '没施肥的']];
-    function fertOf(p) { return p.pfert || 'off'; }
-    function passes(p) { return filt === 'all' || (filt === 'idle' && !p.crop) || (filt === 'grow' && p.crop && !p.ready) || (filt === 'ready' && p.ready) || (filt === 'nofert' && p.crop && !p.ready && !p.fert); }
-    function draw() {
-      var shown = farms.filter(passes);
-      var n = Object.keys(sel).length, chosen = farms.filter(function (p) { return sel[p.x + ',' + p.y]; });
-      var cells = chosen.reduce(function (a, p) { return a + (p.n || 1); }, 0);
-      var needFert = chosen.filter(function (p) { return p.crop && !p.ready && !p.fert; }).reduce(function (a, p) { return a + (p.n || 1); }, 0);
-      var bigNoScare = chosen.filter(function (p) { return (p.n || 1) >= 4 && !p.scarecrow; });
-      var opts = ['keep', 'auto', 'same'].concat(Object.keys(crops).filter(function (k) { return !crops[k].hidden; }), ['none']);
-      var html = '<h3>' + K.ic('plan') + ' 种植计划</h3><p class="sub keep">' + (hands ? hands + ' 个农工，能管 ' + hands * 8 + ' 块地' : '还没雇农工，计划先存着') + '</p>'
-        + '<div class="gr-filters">' + FILT.map(function (f) { var c = farms.filter(function (p) { var o = filt; filt = f[0]; var r = passes(p); filt = o; return r; }).length; return '<button data-pf="' + f[0] + '" class="' + (filt === f[0] ? 'on' : '') + '"' + (c ? '' : ' disabled') + '>' + f[1] + '<em>' + c + '</em></button>'; }).join('') + '</div>'
-        + '<div class="t2-sec"><b>选了 ' + n + ' 块 · ' + cells + ' 格</b><span><button class="t2-link" id="plAll">全选</button> <button class="t2-link" id="plNone">清空</button></span></div>'
-        + '<div class="ec-plots">' + shown.map(function (p) {
-          var k = p.x + ',' + p.y, on = !!sel[k], fm = fertOf(p);
-          return '<button data-pk="' + k + '" class="' + (on ? 'on' : '') + '">' + K.ic(p.crop || 'soil') + '<span><b>' + esc(p.title || (p.crop ? p.name : '空地')) + '</b><em>' + (p.n || 1) + ' 格 · ' + esc(p.plan ? planName(p.plan) : '原样补种') + (fm !== 'off' ? ' · ' + (p.fert ? '已施肥' : FERT_NAME[fm]) : '') + (p.scarecrow ? ' · 稻草人' : '') + '</em></span><i></i></button>';
-        }).join('') + '</div>'
-        + '<div class="t2-sec"><b>收完种什么</b></div><div class="ec-opts">' + opts.map(function (k) {
-          var c = crops[k], it = (E().items || {})[k] || {};
-          var sub = k === 'keep' || k === 'auto' || k === 'same' || k === 'none' ? '' : (it.glut ? '过剩 · ' : '') + price(k) + ' · ' + UI.span(c.grow);
-          return '<button data-po="' + k + '" class="' + (plan === k ? 'on' : '') + (it.glut ? ' warn' : '') + '">' + K.ic(k === 'keep' ? 'lock' : k === 'auto' ? 'chart' : k === 'same' ? 'plant' : k === 'none' ? 'soil' : k) + '<b>' + esc(k === 'keep' ? '不改' : k === 'auto' ? '挑赚钱的' : k === 'none' ? '不再种' : planName(k).replace(/^种/, '')) + '</b>' + (sub ? '<em>' + esc(sub) + '</em>' : '') + '</button>';
-        }).join('') + '</div>'
-        + '<div class="t2-sec"><b>施肥偏好 · 只是记下</b></div><div class="bz-seg">' + [['keep', '不改'], ['off', '不施'], ['have', '想施'], ['buy', '想施（缺肥自购）']].map(function (o) {
-          return '<button data-pz="' + o[0] + '" class="' + (fert === o[0] ? 'on' : '') + '"><b>' + o[1] + '</b></button>';
-        }).join('') + '</div>'
-        + '<p class="sub">施肥要亲手来：点下面「现在施肥」按钮，或者一块块点进去施。</p>'
-        + '<button class="pri" id="plGo"' + (n && (plan !== 'keep' || fert !== 'keep') ? '' : ' disabled') + '>' + K.ic('plan') + ' 这 ' + n + ' 块改成「' + esc([plan !== 'keep' ? planName(plan) : '', fert !== 'keep' ? FERT_NAME[fert] : ''].filter(Boolean).join('、') || '…') + '」</button>'
-        + '<div class="t2-two plan-now">'
-        + '<button class="ghost" id="plFert"' + (needFert ? '' : ' disabled') + '>' + K.ic('fert') + ' 现在施肥 · ' + needFert + ' 袋</button>'
-        + '<button class="ghost" id="plScare"' + (bigNoScare.length ? '' : ' disabled') + '>' + K.ic('scarecrow') + ' 稻草人 · ' + gold((SR.scarecrow || 60) * bigNoScare.length) + '</button></div>'
-        + '<button class="ghost" data-close>关闭</button>';
-      UI.open(html);
-      var sh = UI.sheet();
-      sh.querySelectorAll('[data-pf]').forEach(function (b) { b.addEventListener('click', function () { filt = b.getAttribute('data-pf'); draw(); }); });
-      sh.querySelectorAll('[data-pk]').forEach(function (b) { b.addEventListener('click', function () { var k = b.getAttribute('data-pk'); if (sel[k]) delete sel[k]; else sel[k] = 1; draw(); }); });
-      sh.querySelectorAll('[data-po]').forEach(function (b) { b.addEventListener('click', function () { plan = b.getAttribute('data-po'); draw(); }); });
-      sh.querySelectorAll('[data-pz]').forEach(function (b) { b.addEventListener('click', function () { fert = b.getAttribute('data-pz'); draw(); }); });
-      bind('plAll', function () { shown.forEach(function (p) { sel[p.x + ',' + p.y] = 1; }); draw(); });
-      bind('plNone', function () { sel = {}; draw(); });
-      function plots() { return Object.keys(sel).map(function (k) { var a = k.split(','); return { x: +a[0], y: +a[1] }; }); }
-      bind('plGo', function () {
-        UI.close(); call('/api/biz/plan', { plots: plots(), plan: plan === 'keep' ? null : plan, fert: fert === 'keep' ? null : fert });
-      });
-      // 现在就给选中的、在长的地施肥（仓库化肥不够会提示去买）
-      bind('plFert', function () {
-        var todo = chosen.filter(function (p) { return p.crop && !p.ready && !p.fert; });
-        var have = (D().bag || {}).fert || 0;
-        if (have < needFert && !confirm('仓库只有 ' + have + ' 袋化肥，能施的先施，剩下的去买？')) return;
-        UI.close();
-        todo.reduce(function (pr, p) { return pr.then(function () { var at = xy(p); return UI.api('/api/g2/fert/use', at, 'POST').catch(function () {}); }); }, Promise.resolve())
-          .then(function () { return UI.api('/api/town', null, 'GET'); }).then(function (r) { UI.render(r); UI.toast('施完了'); if (((UI.data().bag || {}).fert || 0) === 0 && window.TownBiz) TownBiz.fertBuy(Math.max(1, needFert - have)); });
-      });
-      bind('plScare', function () {
-        if (!confirm('给 ' + bigNoScare.length + ' 块地立稻草人，一共 ' + gold((SR.scarecrow || 60) * bigNoScare.length) + '，护 ' + (SR.scareDays || 3) + ' 天？')) return;
-        UI.close();
-        bigNoScare.reduce(function (pr, p) { return pr.then(function () { return UI.api('/api/g2/scarecrow', xy(p), 'POST').catch(function () {}); }); }, Promise.resolve())
-          .then(function () { return UI.api('/api/town', null, 'GET'); }).then(function (r) { UI.render(r); UI.toast('稻草人立好了'); });
-      });
-    }
-    draw();
-  }
-
   /* ================= 经营计划：铺子货单、补货来源、定价 ================= */
   var MKT_OPTS = [[0, '只用仓库'], [90, '便宜才买'], [100, '不贵就买'], [110, '贵点也买']];
   function openBizPlan(pre) {
@@ -614,7 +540,6 @@
     var A = (G().me || {}).autoDefend || {};
     return '<div class="t2-grid ec-tools">'
       + '<button data-ec="board">' + K.ic('chart') + '<b>行情牌</b><span>' + (E().event ? '今日：' + esc(E().event.name) : gold(E().N || 0) + ' 人 · 游客 ' + (E().T || 0)) + '</span></button>'
-      + '<button data-ec="plan">' + K.ic('plan') + '<b>种植计划</b><span>批量给农工定</span></button>'
       + '<button data-ec="dock">' + K.ic('boat') + '<b>码头</b><span>' + ((G().me || {}).trip ? '船在江上' : '打鱼 · 夜市') + '</span></button>'
       + '<button data-ec="defend">' + K.ic('lock') + '<b>自动守地</b><span>' + (A.on ? '开着 · 最多 ' + gold(A.max || 0) : '关着') + '</span></button>'
       + '<button data-ec="bplan">' + K.ic('scroll') + '<b>经营计划</b><span>' + (function () { var n = (D().plots || []).filter(function (p) { return p.owner === me() && p.anchor !== false && p.bplan; }).length; return n ? n + ' 家照计划进货' : '铺子货单、进货、定价'; })() + '</span></button>'
@@ -625,7 +550,6 @@
       b.addEventListener('click', function () {
         var a = b.getAttribute('data-ec');
         if (a === 'board') return openBoard();
-        if (a === 'plan') return openPlan();
         if (a === 'dock') return openDock();
         if (a === 'defend') return openAutoDefend();
         if (a === 'bplan') return openBizPlan();
@@ -636,7 +560,7 @@
 
   window.TownEcon = {
     shopFlowHTML: shopFlowHTML, shelfMarketHTML: shelfMarketHTML, bindShelfMarket: bindShelfMarket, buyFromShop: buyFromShop, bizPlan: openBizPlan, workshopPlanHTML: workshopPlanHTML, bindWorkshopPlan: bindWorkshopPlan, sellPlan: openSellPlan, bookFold: bookFold, bookBody: bookBody, bindBook: bindBook, bu: bu, su: su, board: openBoard, boardHTML: boardHTML, eventHTML: eventHTML, salesHTML: salesHTML, popSales: popSales, ranch: openRanch, eatHTML: eatHTML, bindEat: bindEat,
-    stealInfo: stealInfo, steal: steal, scarecrow: scarecrow, dock: openDock, autoDefend: openAutoDefend, plan: openPlan, planName: planName,
+    stealInfo: stealInfo, steal: steal, scarecrow: scarecrow, dock: openDock, autoDefend: openAutoDefend, 
     mineTools: mineTools, bindMine: bindMine, price: price, itemName: itemName
   };
   if (UI.data()) UI.render(UI.data());
