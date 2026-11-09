@@ -124,9 +124,9 @@ module.exports = function (D) {
   // 玩家进店买一整批的价：行情 × 铺子定价档（货栈是批发，只加一成）
   function playerUnit(p, k) {
     const u = useOf(p) || {}, E = D.Econ();
-    return Math.max(1, Math.round(E.price(k) * (u.wholesale ? 1.1 : markupOf(p).m)));
+    return Math.max(1, Math.round(E.price(k) * markupOf(p).m));
   }
-  function markupOf(p) { const lv = PRICES.find((x) => x.k === p.price2) || PRICES[1]; return lv; }
+  function markupOf(p) { if ((useOf(p) || {}).wholesale) return { k: 0, name: '批发价', m: 1.1 }; const lv = PRICES.find((x) => x.k === p.price2) || PRICES[1]; return lv; }
 
   // 旧房子补上建筑、货架字段（进货改成真货架，旧的进货加成作废）
   function migrate(d) {
@@ -407,7 +407,7 @@ module.exports = function (D) {
       // 缺货到此停止；系统进口只能由玩家主动购买。
     });
     // 自动定价：每 6 小时看一次；计划里的货有一样快卖空就涨一档，全满着又 6 小时没卖出去就降一档
-    if (bp.price === 'auto' && !(q.priceAt > now - 6 * HOUR)) {
+    if (bp.price === 'auto' && isComm(q) && !(q.priceAt > now - 6 * HOUR)) {
       const ks = Object.keys(items).filter((k) => items[k] > 0 && canSell(q, k));
       if (ks.length) {
         const low = ks.some((k) => ((q.shelf || {})[k] || 0) < items[k] * 0.3);
@@ -658,7 +658,7 @@ module.exports = function (D) {
     if (u.res) { v.daily = 0; return v; }
     const dm = demandOf(p);
     v.daily = estDaily(p);
-    v.priceLv = markupOf(p).k;
+    v.canPrice = isComm(p); v.priceLv = markupOf(p).k; v.priceMul = markupOf(p).m;
     v.upkeep = upkeepOf(p);
     const stock = shelfCount(p);
     v.shelfN = Math.floor(stock);
@@ -814,6 +814,8 @@ module.exports = function (D) {
       const back = {}; Object.keys(s.shelf || {}).forEach((k) => { if (!(k in keep)) back[k] = s.shelf[k]; });
       s.shelf = back; unshelf(s, me); s.shelf = keep;
       ranchClear(me, s, now);   // 熟了的先收，出栏时间清掉
+      // 换用途后由玩家重新安排任务；旧任务不能在新建筑继续或改回来后复活。
+      if (s.shopType !== uk) { delete s.bplan; delete s.wplan; delete s.priceAt; }
       s.bld = bk; s.shopType = uk; s.lastSettle = now; s.pending = 0;
       if (U.res) { unshelf(s, me); delete s.partners; }
       importsHome(me, s, U.res ? null : (k) => (U.sells || []).indexOf(k) > -1);
@@ -857,7 +859,7 @@ module.exports = function (D) {
         const items = {};
         Object.keys(pl.items || {}).forEach((k) => { const t = Math.max(0, Math.min(9999, Math.floor(Number(pl.items[k]) || 0))); if (t > 0 && canSell(sp, k)) items[k] = t; });
         if (!Object.keys(items).length) { skipped++; return; }
-        sp.bplan = { items: items, market: Math.max(0, Math.min(150, Math.floor(Number(pl.market) || 0))), import: false, price: pl.price === 'auto' ? 'auto' : 'fixed' };
+        sp.bplan = { items: items, market: Math.max(0, Math.min(150, Math.floor(Number(pl.market) || 0))), import: false, price: isComm(sp) && pl.price === 'auto' ? 'auto' : 'fixed' };
         n++;
       });
       if (!n) return bad(skipped ? '选的铺子都不卖这些货' : '没选到自己的铺子');
@@ -1052,8 +1054,10 @@ module.exports = function (D) {
       (Array.isArray(b.plots) ? b.plots : []).slice(0, 100).forEach((xy) => {
         const s = W.anchorAt(db().world, Math.floor(Number(xy.x)), Math.floor(Number(xy.y)));
         if (!s || seen.has(s) || s.owner !== me.id || s.kind !== 'shop' || isRes(s) || isRanch(s) || s.shopType === 'workshop') return;
+        if (b.op === 'price' && !isComm(s)) return;
         seen.add(s); sel.push(s);
       });
+      if (b.op === 'price' && !sel.length) return bad('货栈固定批发价；农资店请单独定价');
       // 每格店面占一个店伙计名额；只选一家不用伙计
       let room = ((me.staff || []).filter((x) => x.role === 'shop').length) * ((STAFF.shop || {}).cap || 1);
       if (sel.length === 1) room = Math.max(room, sel[0].size || 1);

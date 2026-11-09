@@ -156,8 +156,19 @@ module.exports = function (D) {
   }
 
   /* ---------------- 金库 ---------------- */
+  // 日合计独立保存，明细截断不影响总额；旧记录不全时明确标记。
+  function fiscalDay(now) {
+    const g = db().gov, d = D.dateKey(now);
+    if (!g.ledgerDay || g.ledgerDay.d !== d) {
+      const rows = (g.ledger || []).filter((x) => D.dateKey(x.at) === d);
+      g.ledgerDay = { d, n: rows.length, in: 0, out: 0, partial: rows.length >= LEDGER_MAX };
+      rows.forEach((x) => { if (x.amount >= 0) g.ledgerDay.in += x.amount; else g.ledgerDay.out -= x.amount; });
+    }
+    return g.ledgerDay;
+  }
   function ledger(kind, amount, text) {
-    const g = db().gov;
+    const g = db().gov, now = Date.now(), day = fiscalDay(now), n = Math.round(amount);
+    day.n++; if (n >= 0) day.in += n; else day.out -= n;
     g.treasury = Math.max(0, Math.round((g.treasury || 0) + amount));
     g.ledger.unshift({ at: Date.now(), kind: kind, amount: Math.round(amount), text: String(text).slice(0, 80) });
     if (g.ledger.length > LEDGER_MAX) g.ledger.length = LEDGER_MAX;
@@ -525,13 +536,13 @@ module.exports = function (D) {
     const dk = D.dateKey(now);
     // 今日流水：统计口径用全量，列表只发最近 40 笔防止 payload 过大
     const todayLed = d.gov.ledger.filter((x) => D.dateKey(x.at) === dk);
-    let ledIn = 0, ledOut = 0;
-    todayLed.forEach((x) => { if (x.amount >= 0) ledIn += x.amount; else ledOut -= x.amount; });
+    const day = fiscalDay(now);
     const out = {
       treasury: d.gov.treasury || 0,
       notices: d.notices.slice(0, 30),
       ledger: todayLed.slice(0, 40),
-      ledgerToday: { n: todayLed.length, in: ledIn, out: ledOut },
+      ledgerToday: { n: day.n, in: day.in, out: day.out },
+      ledgerDate: dk, ledgerPartial: !!day.partial,
       tax: TAX, fertPrice: fertPrice(), cpi: cpi(),
       river: d.river && d.river.d === D.dateKey(Date.now()) ? d.river.n : 0,
       blackLeft: CONTRA.nightCap - (d.black && d.black.k === nightKey(Date.now()) ? d.black.n : 0),

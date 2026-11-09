@@ -41,7 +41,7 @@
     if (U.res) return k === 'yard' ? '住 1.5 个伙计/格，能做商会会馆' : '住 1 个伙计/格，不能被强制收购';
     if (k === 'farmshop') return '把化肥卖给街坊，自己定价';
     if (k === 'workshop') return '把农产品做成加工品';
-    if (k === 'depot') return '批发给外地客商，按行情价收';
+    if (k === 'depot') return '批发给外地客商，按行情加一成';
     if (k === 'coop') return '喂玉米，3 小时下一茬蛋，攒粪肥';
     if (k === 'pigpen') return '可选蔬果喂养，8 小时出猪肉，攒粪肥';
     if (k === 'pond') return '白萝卜做青料，放鱼苗后 6 小时出鱼';
@@ -104,7 +104,7 @@
   var SP = { key: '', page: '', scroll: 0 }, SPB = { key: '' };
   function openShop(p0, page) {
     var p = cur(p0), at = xy(p), U = (BZ().uses || {})[p.shop] || {}, B = (BZ().buildings || {})[p.bld] || {};
-    var key = at.x + ',' + at.y;
+    var key = at.x + ',' + at.y + ':' + p.shop + ':' + p.bld;
     if (SP.key !== key) { SP.page = ''; SP.scroll = 0; }
     if (page !== undefined) SP.page = page;
     SP.key = key;
@@ -159,7 +159,7 @@
       var pct = p.shelfCap ? Math.min(100, Math.round((p.shelfN || 0) / p.shelfCap * 100)) : 0;
       var shelfHTML = '<div class="bz-cap"><i style="width:' + pct + '%"></i></div>'
         + (sk.length ? '<div class="t2-list">' + sk.map(function (k) {
-          var lvM = ((BZ().prices || []).find(function (l) { return l.k === p.priceLv; }) || {}).m || 1.5;
+          var lvM = p.priceMul || (U.wholesale ? 1.1 : (((BZ().prices || []).find(function (l) { return l.k === p.priceLv; }) || {}).m || 1.5));
           var it = ((cfg().items || {})[k]) || {}, sv = it.serv || 1, opn = (p.open || {})[k];
           var cup = Math.max(1, Math.round(refPrice(k) * lvM * (U.mult || 1) / sv));
           return '<div class="t2-row">' + K.ic(k) + '<span>' + esc(itemName(k)) + '<em>一' + su(k) + '卖 ' + cup + (opn ? ' · 开封剩 ' + opn + ' ' + su(k) : '') + '</em></span><b>' + shelf[k] + ' ' + bu(k) + '</b><button class="t2-btn ghost" data-off="' + k + '">下架</button></div>';
@@ -192,7 +192,7 @@
         }).join('') + '</div>'
           + '<div class="t2-sec"><b>仓库不够时</b></div><div class="bz-seg">' + [[0, '只用仓库'], [90, '便宜才买'], [100, '不贵就买'], [110, '贵点也买']].map(function (o) { return '<button data-bpk="' + o[0] + '" class="' + (SPB.market === o[0] ? 'on' : '') + '"><b>' + o[1] + '</b></button>'; }).join('') + '</div>'
         + '<p class="t2-note">缺货不会自动从系统购买，请自行补货。</p>'
-          + '<div class="t2-sec"><b>定价</b></div><div class="bz-seg t2-seg"><button data-bpr="fixed" class="' + (SPB.price === 'fixed' ? 'on' : '') + '"><b>固定不变</b></button><button data-bpr="auto" class="' + (SPB.price === 'auto' ? 'on' : '') + '"><b>跟着卖得快慢调</b></button></div>';
+          + (U.wholesale || U.players ? '' : '<div class="t2-sec"><b>定价</b></div><div class="bz-seg t2-seg"><button data-bpr="fixed" class="' + (SPB.price === 'fixed' ? 'on' : '') + '"><b>固定不变</b></button><button data-bpr="auto" class="' + (SPB.price === 'auto' ? 'on' : '') + '"><b>跟着卖得快慢调</b></button></div>');
       }
       if (sameShops.length) bpHTML += '<div class="t2-sec"><b>同样用到</b></div><div class="t2-chips t2-chips-pick">' + sameShops.map(function (q) { var k2 = q.x + ',' + q.y; return '<button data-bpa="' + k2 + '" class="' + (SPB.also[k2] ? 'on' : '') + '">' + esc(q.title || q.name) + '</button>'; }).join('') + '</div>';
       bpHTML += '<button class="pri" id="bpSave">保存</button>';
@@ -207,14 +207,14 @@
         stock: ['上货', stockHTML], price: [priceT, priceHTML], flow: ['流水', flowHTML],
         plan: ['补货', bpHTML], partner: ['合伙', ptHTML + '<p class="sub">收账时按股份分钱。</p>']
       };
-      if (SP.page && pages[SP.page] && (SP.page !== 'flow' || flowHTML) && (SP.page !== 'plan' || window.TownEcon)) {
+      if (SP.page && pages[SP.page] && (SP.page !== 'price' || priceHTML) && (SP.page !== 'flow' || flowHTML) && (SP.page !== 'plan' || window.TownEcon)) {
         html = '<div class="t2-nav"><button class="t2-back" id="spBack">‹ ' + esc(title) + '</button><b>' + pages[SP.page][0] + '</b><i></i></div>' + pages[SP.page][1];
       } else {
         SP.page = '';
         html += '<h5 class="t2-h5">货架 ' + shelfT + '</h5>' + shelfHTML
           + '<div class="t2-rows bz-rows">'
           + row('stock', 'harvest', '上货', !shelfRoom ? '货架满了' : canOn ? '仓库里有 ' + canOn + ' 样能上' : '仓库里没有能卖的')
-          + (priceHTML ? row('price', 'coin', priceT, priceHint) : '')
+          + (priceHTML ? row('price', 'coin', priceT, priceHint) : U.wholesale ? '<p class="t2-note">固定批发价：行情加一成，不单独调价。</p>' : '')
           + (flowHTML ? row('flow', 'chart', '流水', '今天 ' + gold((p.today || {}).rev || 0)) : '')
           + row('plan', 'scroll', '补货', !hasHand ? '没有店伙计' : bp ? '按货单 · ' + Object.keys(bp.items).length + ' 样' : '不设计划')
           + row('partner', 'transfer', '合伙', pt.length ? pt.length + ' 人' : '没有')
@@ -532,7 +532,7 @@
     var U = (BZ().uses || {})[p.shop] || {}, tr = TRADE[p.trade] || TRADE.ok, PR = BZ().prices || [];
     var lv = PR.find(function (x) { return x.k === p.priceLv; });
     var html = '<div class="bz-head">' + K.ic(USE_ICON[p.shop] || 'home', 'xl') + '<div><b>' + esc(p.title || U.name || p.name) + '</b><span>' + esc(p.ownerName) + ' · ' + esc(p.bldName || '') + ' · ' + esc(U.name || '') + ' · ' + (p.n || 1) + ' 格</span></div></div>';
-    if (!U.res) html += '<div class="bz-trade ' + tr[1] + '"><i></i><b>' + tr[0] + '</b><span>' + (lv ? '定价' + lv.name : '') + (p.rivals ? ' · 附近同行 ' + p.rivals + ' 家' : '') + ' · 货架 ' + (p.shelfN || 0) + '/' + (p.shelfCap || 0) + '</span></div>';
+    if (!U.res) html += '<div class="bz-trade ' + tr[1] + '"><i></i><b>' + tr[0] + '</b><span>' + (U.wholesale ? '批发价 · 行情加一成' : lv ? '定价' + lv.name : '') + (p.rivals ? ' · 附近同行 ' + p.rivals + ' 家' : '') + ' · 货架 ' + (p.shelfN || 0) + '/' + (p.shelfCap || 0) + '</span></div>';
     else html += '<p class="sub">住宅，不能强制收购</p>';
     if (!U.res && window.TownEcon) html += TownEcon.salesHTML(p, false);
     // 货架上的货：玩家也能买

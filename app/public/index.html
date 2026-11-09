@@ -3188,7 +3188,8 @@
     renderGold(d.gold);
     renderTownHead(d);
     ensureMap(d);
-    if (townPane && modal.classList.contains('open') && $('pane-' + townPane)) {
+    if (townPane && modal.classList.contains('open') && $('pane-' + townPane)
+      && !(townPane === 'mine' && window.Town2 && Town2.collecting && Town2.collecting())) {
       // 正在输入金额、数量时别重画（会把输入清掉）；重画后滚动位置不变
       var ae = document.activeElement, pn = $('pane-' + townPane);
       if (!(ae && pn.contains(ae) && /^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName))) {

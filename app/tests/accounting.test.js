@@ -39,7 +39,7 @@ test('拆成小笔收税与整笔一致，重建模块后零头保留', () => {
   assert.equal(split, f.G.tax('shop', 6, '', f.buyer));
   assert.equal(f.db.gov.treasury, 10012);
   f.G.tax('shop', 0.4, '', f.owner);
-  const G2 = require('../game2')({ getDb: () => f.db, world: f.W, Econ: () => f.E });
+  const G2 = require('../game2')({ getDb: () => f.db, world: f.W, Econ: () => f.E, dateKey });
   assert.equal(G2.tax('shop', 0.6, '', f.owner), 1);
 });
 
@@ -719,4 +719,99 @@ test('巡检刚跑完也能当次开工，只收种所选田，下一次巡检�
   f.B.runStaff(now + 60001, 60000);
   assert.equal(f.owner.book.out.seed, 4);
   assert.equal(f.owner.bag.radish, 1);
+});
+
+test('财政超过 300 笔仍累计全日，重载不丢，跨北京时间零点清零', () => {
+  const f = fixture(), realNow = Date.now;
+  try {
+    let now = Date.parse('2026-11-09T23:59:00+08:00'); Date.now = () => now;
+    f.G.ledger('grant', -200, '早先支出');
+    for (let i = 0; i < 350; i++) f.G.ledger('tax', 1, '税');
+    const reload = require('../game2')(f.D);
+    assert.equal(f.db.gov.ledger.length, 300);
+    assert.deepEqual(reload.payload(f.owner).ledgerToday, { n: 351, in: 350, out: 200 });
+    now += 120000;
+    reload.ledger('tax', 5, '次日');
+    const p = reload.payload(f.owner);
+    assert.deepEqual(p.ledgerToday, { n: 1, in: 5, out: 0 });
+    assert.equal(p.ledgerDate, '2026-11-10');
+    assert.equal(p.ledgerPartial, false);
+  } finally { Date.now = realNow; }
+});
+
+test('旧财政记录已截断时不冒充完整合计', () => {
+  const f = fixture();
+  f.db.gov.ledger = Array.from({ length: 300 }, () => ({ at: Date.now(), amount: 1 }));
+  assert.equal(f.G.payload(f.owner).ledgerPartial, true);
+  f.G.ledger('tax', 5, '税');
+  assert.deepEqual(f.G.payload(f.owner).ledgerToday, { n: 301, in: 305, out: 0 });
+});
+
+test('各种改建清理旧计划，不能改回后复活；不支持的货退仓', () => {
+  for (const use of ['depot', 'workshop', 'home', 'coop', 'pigpen', 'pond', 'grocery', 'inn', 'diner', 'cafe', 'flower']) {
+    const f = fixture();
+    f.plot.size = 8; f.owner.gold = 100000;
+    f.plot.bplan = { items: { fert: 3 }, market: 100, price: 'auto' };
+    f.plot.wplan = { recipe: 'pickle' }; f.plot.priceAt = Date.now();
+    const bld = Object.keys(f.B.BUILDINGS).find(k => f.B.BUILDINGS[k].uses.includes(use));
+    const r = f.call(f.B, '/api/biz/convert', f.owner, { x: 0, y: 0, bld, use });
+    assert.equal(r.status, 200, use + ': ' + JSON.stringify(r.data));
+    assert.equal(f.plot.shopType, use);
+    assert.equal(f.plot.bplan, undefined, use); assert.equal(f.plot.wplan, undefined, use);
+    assert.equal(f.owner.bag.fert, 10, use);
+    assert.equal(f.plot.pending, 0);
+  }
+});
+
+test('货栈无论旧档位都按统一批发倍率，普通铺子仍可选档位', () => {
+  const f = fixture();
+  f.plot.shopType = 'depot';
+  for (const level of [1, 2, 3, 99]) {
+    f.plot.price2 = level;
+    assert.equal(f.B.priceLevel(f.plot).m, 1.1);
+    f.plot.shelf = { radish: 1 }; f.E.playerSale = () => {};
+    const before = f.buyer.gold;
+    assert.equal(f.call(f.B, '/api/biz/buy', f.buyer, { x: 0, y: 0, item: 'radish', qty: 1 }).status, 200);
+    assert.equal(before - f.buyer.gold, 13);
+    assert.equal(f.call(f.B, '/api/biz/price', f.owner, { x: 0, y: 0, level: 3 }).status, 400);
+  }
+  f.plot.shopType = 'grocery'; f.plot.price2 = 3;
+  assert.equal(f.B.priceLevel(f.plot).k, 3);
+  assert.notEqual(f.B.priceLevel(f.plot).m, 1.1);
+});
+
+test('实际 NPC 结算与估值不受货栈旧档位影响，展示同一倍率', () => {
+  const realNow = Date.now; Date.now = () => Date.parse('2026-11-09T13:00:00+08:00');
+  try {
+    const results = [1, 2, 3].map(level => {
+      const f = fixture(); Object.assign(f.plot, { shopType: 'depot', bld: 'depot', size: 2, price2: level, shelf: { radish: 1000 } });
+      realMarket(f, 3600000);
+      const estimate = f.E.estimate(f.plot);
+      f.E.run(Date.now(), true);
+      const v = f.B.view({}, f.plot, f.owner.id);
+      assert.equal(v.priceMul, 1.1);
+      return { estimate, revenue: f.plot.today.rev, stock: f.plot.shelf.radish, open: f.plot.open };
+    });
+    assert.deepEqual(results[0], results[1]); assert.deepEqual(results[1], results[2]);
+    assert.ok(results[0].revenue > 0);
+  } finally { Date.now = realNow; }
+});
+
+test('农资店货栈不接受自动调档，普通商铺仍接受', () => {
+  for (const [use, item, expected] of [['depot','radish','fixed'], ['farmshop','fert','fixed'], ['grocery','radish','auto']]) {
+    const f = fixture(); f.plot.shopType = use;
+    assert.equal(f.call(f.B, '/api/biz/bplan', f.owner, { plots: [{ x:0,y:0 }], plan: { items: { [item]: 10 }, price:'auto' } }).status, 200);
+    assert.equal(f.plot.bplan.price, expected);
+  }
+});
+
+test('旧批量入口混选货栈不占调价名额，只选货栈明确提示', () => {
+  const f = fixture();
+  Object.assign(f.plot, { shopType:'depot', bld:'depot', size:2 });
+  const shop = { ...f.plot, x:1, shopType:'grocery', bld:'store', size:1, price2:2 };
+  f.db.world.plots.push(shop); f.W.anchorAt = (_,x) => f.db.world.plots[x];
+  assert.equal(f.call(f.B, '/api/biz/shopsBatch', f.owner, { op:'price', level:3, plots:[{x:0,y:0},{x:1,y:0}] }).status, 200);
+  assert.equal(shop.price2, 3);
+  const r = f.call(f.B, '/api/biz/shopsBatch', f.owner, { op:'price', level:3, plots:[{x:0,y:0}] });
+  assert.equal(r.status, 400); assert.match(r.data.error,/固定批发价/);
 });

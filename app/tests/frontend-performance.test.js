@@ -111,3 +111,34 @@ test('局部勾选保留单块手动操作，施肥只统计未施肥的格数',
   assert.equal(grow.fertCount.textContent, '');
   assert.equal(grow.actions[0].disabled, true);
 });
+
+test('批量收取只重画一次面板，仍更新金币地图，失败也解锁', async () => {
+  let panes = 0, maps = 0, gold = 0;
+  const MP = { collecting: false }, sheet = { scrollTop: 50 };
+  const c = { MP, sheet, window: {}, townPane: 'mine', view: 'town',
+    modal: { classList: { contains: () => true } },
+    document: { activeElement: null }, $: () => ({}),
+    renderGold: () => gold++, renderTownHead() {}, ensureMap: () => maps++,
+    renderPane: () => panes++, startTownTick() {}, keep: () => panes++ };
+  c.Town2 = c.window.Town2 = { collecting: () => MP.collecting, after() {} };
+  vm.runInNewContext(between(source('index.html'), '  function renderTown(d) {', '  var townPane = null'), c);
+  vm.runInNewContext(between(source('town2.js'), '    function collectOnce(b, run) {', "    pane.querySelectorAll('[data-itab]')"), c);
+  let resolve;
+  const b = {}, pending = c.collectOnce(b, () => new Promise(r => { resolve = r; }));
+  assert.equal(c.collectOnce({}, () => { throw Error('不应重发'); }), undefined);
+  c.renderTown({ gold: 1 });
+  assert.equal(panes, 0); assert.equal(maps, 1); assert.equal(gold, 1);
+  resolve(); await pending;
+  assert.equal(panes, 1); assert.equal(MP.collecting, false);
+  c.renderTown({ gold: 2 }); assert.equal(panes, 2);
+  await assert.rejects(c.collectOnce({}, () => Promise.reject(Error('断网'))));
+  assert.equal(MP.collecting, false); assert.equal(panes, 3);
+});
+
+test('所有货栈和农资店退出批量档位定价，普通商铺保留', () => {
+  const c = {};
+  vm.runInNewContext(between(source('town2.js'), '  function canPrice(p)', '  function num(id)'), c);
+  for (const shop of ['depot', 'farmshop', 'workshop', 'home', 'coop']) assert.equal(c.canPrice({shop}), false);
+  for (const shop of ['grocery', 'diner', 'cafe', 'flower', 'inn']) assert.equal(c.canPrice({shop}), true);
+  assert.equal(c.canPrice({shop:'depot',canPrice:false,priceLv:3}), false);
+});
