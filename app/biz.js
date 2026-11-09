@@ -547,10 +547,14 @@ module.exports = function (D) {
       let left = n;
       if (c.shop != null) {
         const p = db().world.plots[c.shop];
-        if (p && p.owner === c.buyer && p.kind === 'shop') {
-          const room = freeRoom(p);
-          const put = canSell(p, c.item) ? Math.min(left, room) : 0;
-          if (put) { settle(p, now); p.shelf[c.item] = (p.shelf[c.item] || 0) + put; left -= put; }
+        if (p && p.owner === c.buyer && p.kind === 'shop' && canSell(p, c.item)) {
+          const put = Math.min(left, freeRoom(p));
+          if (put) {
+            settle(p, now);
+            p.shelf = p.shelf || {};
+            p.shelf[c.item] = (p.shelf[c.item] || 0) + put;
+            left -= put;
+          }
         }
       }
       if (left) { buyer.bag = buyer.bag || {}; buyer.bag[c.item] = (buyer.bag[c.item] || 0) + left; }
@@ -567,7 +571,7 @@ module.exports = function (D) {
     }
     c.left -= 1;
     c.nextAt = (c.nextAt || now) + DAY;
-    if (c.left <= 0) endContract(c, '到期');
+    if (c.left <= 0) endContract(c, '交货期数已结清');
     else if ((c.miss || 0) >= CONTRACT.missLimit) endContract(c, '连续 ' + CONTRACT.missLimit + ' 天没交够一半');
   }
   function endContract(c, why) {
@@ -1205,7 +1209,7 @@ module.exports = function (D) {
       D.townNote(me.name + ' 求购' + G().itemName(k) + '：每天 ' + qty + ' ' + G().unitOf(k) + '，一' + G().unitOf(k) + ' ' + price + '，' + days + ' 天');
       save(); ok('合同挂出去了，押了 ' + escrow);
     });
-    if ((m = p.match(/^\/api\/biz\/contract\/([^/]+)\/(sign|cancel|quit)$/)) && method === 'POST') return body((b) => {
+    if ((m = p.match(/^\/api\/biz\/contract\/([^/]+)\/(sign|cancel|quit|deliver)$/)) && method === 'POST') return body((b) => {
       b = b || {};
       const c = db().contracts.find((x) => x.id === m[1] && x.state !== 'done');
       if (!c) return bad('合同已经结束', 404);
@@ -1227,6 +1231,18 @@ module.exports = function (D) {
         save(); return ok('撤了，押金退回');
       }
       if (c.seller !== me.id) return bad('你没签这份合同', 403);
+      if (m[2] === 'deliver') {
+        if (c.state !== 'active' || c.left <= 0) return bad('这份合同不能供货');
+        // 绑定页面上的期数，防止重复请求或自动交货后又扣下一期。
+        if (b.left !== c.left) return bad('合同进度已更新，请刷新后再供货', 409);
+        if (G().detained(me, now)) return bad('拘留期间暂停供货', 403);
+        if (c.escrow < c.qty * c.price) return bad('合同押金不足');
+        const u = G().unitOf(c.item), have = Math.floor((me.bag || {})[c.item] || 0);
+        if (have < c.qty) return bad('仓库还差 ' + (c.qty - have) + ' ' + u + G().itemName(c.item));
+        deliver(c, now);
+        save();
+        return ok('已供货 ' + c.qty + ' ' + u + G().itemName(c.item) + (c.left ? '，剩 ' + c.left + ' 期' : '，合同已结清'));
+      }
       endContract(c, '卖家不做了');
       save(); return ok('不做了，剩下的押金退给买家');
     });

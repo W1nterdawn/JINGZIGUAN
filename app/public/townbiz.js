@@ -434,13 +434,13 @@
     var mine = C.filter(function (c) { return (c.mineBuyer || c.mineSeller) && c.state !== 'done'; });
     var done = C.filter(function (c) { return (c.mineBuyer || c.mineSeller) && c.state === 'done'; });
     function row(c) {
-      var st = c.state === 'open' ? '等人签' : c.state === 'active' ? '供货中 · 剩 ' + c.left + ' 天 · 已交 ' + c.delivered : '结束：' + esc(c.endWhy);
+      var st = c.state === 'open' ? '等人签' : c.state === 'active' ? '供货中 · 剩 ' + c.left + ' 期 · 已交 ' + c.delivered : '结束：' + esc(c.endWhy);
       var btn = c.state === 'open' && !c.mineBuyer ? '<button class="t2-btn" data-ks="' + c.id + '">签</button>'
         : c.state === 'open' && c.mineBuyer ? '<button class="t2-btn ghost" data-kc="' + c.id + '">撤</button>'
-          : c.state === 'active' && c.mineSeller ? '<button class="t2-btn ghost" data-kq="' + c.id + '">不做了</button>' : '';
+          : c.state === 'active' && c.mineSeller ? '<button type="button" class="t2-btn pri" data-kd="' + c.id + '">供货</button><button class="t2-btn ghost" data-kq="' + c.id + '">不做了</button>' : '';
       return '<div class="t2-row">' + K.ic(c.item) + '<span>' + esc(c.name) + ' 每天 ' + c.qty + ' ' + bu(c.item) + ' · ' + c.days + ' 天<em>' + esc(c.buyer) + (c.seller ? ' ← ' + esc(c.seller) : '') + ' · ' + st + '</em></span><b>' + c.price + '/' + bu(c.item) + '</b>' + btn + '</div>';
     }
-    var html = K.hero('scroll', '供货合同', '买家押钱，卖家每天自动交货');
+    var html = K.hero('scroll', '供货合同', '买家先押款，到期自动交货，也可提前交一期');
     html += open.length ? K.fold('k-open', 'buy', '求购', open.length + ' 份', '<div class="t2-list">' + open.map(row).join('') + '</div>', true) : '';
     html += mine.length ? K.fold('k-mine', 'transfer', '我的合同', mine.length + ' 份', '<div class="t2-list">' + mine.map(row).join('') + '</div>', true) : '';
     if (!open.length && !mine.length) html += '<p class="t2-calm">现在没人求购，你也没有合同</p>';
@@ -476,6 +476,13 @@
       if (confirm(msg)) call('/api/biz/contract/' + b.getAttribute('data-ks') + '/sign', { force: have < c.qty });
     }); });
     body.querySelectorAll('[data-kc]').forEach(function (b) { b.addEventListener('click', function () { call('/api/biz/contract/' + b.getAttribute('data-kc') + '/cancel', {}); }); });
+    body.querySelectorAll('[data-kd]').forEach(function (b) { b.addEventListener('click', function () {
+      if (b.disabled) return;
+      var c = C.find(function (x) { return x.id === b.getAttribute('data-kd'); });
+      if (!c) return;
+      b.disabled = true;
+      call('/api/biz/contract/' + c.id + '/deliver', { left: c.left }).finally(function () { b.disabled = false; });
+    }); });
     body.querySelectorAll('[data-kq]').forEach(function (b) { b.addEventListener('click', function () { if (confirm('不做了？剩下的押金退给买家。')) call('/api/biz/contract/' + b.getAttribute('data-kq') + '/quit', {}); }); });
   }
 

@@ -574,3 +574,44 @@ test('出口预估和结算同价，余货阈值计入加价、全镇折价和�
       [settled.gold, tax, settled.gold - tax, settled.first, settled.last]);
   } finally { Date.now = realNow; }
 });
+
+test('合同可提前供货，复用交货结算，重复请求和缺货不会多扣一期', () => {
+  const f = fixture(), { owner, buyer, db, B, call } = f;
+  const realNow = Date.now;
+  const start = Date.parse('2026-11-09T10:00:00+08:00');
+  const day = 86400000;
+  let now = start;
+  Date.now = () => now;
+  try {
+    f.CROPS.radish = { name: '白萝卜' };
+    owner.bag.radish = 9;
+    assert.equal(call(B, '/api/biz/contract', buyer, { item: 'radish', qty: 3, price: 20, days: 3 }).status, 200);
+    const [c] = db.contracts;
+    const route = '/api/biz/contract/' + c.id;
+    assert.equal(call(B, route + '/sign', owner).status, 200);
+    assert.equal(c.nextAt, start + day);
+    now += 60000;
+    assert.equal(call(B, route + '/deliver', buyer, { left: 2 }).status, 403);
+    assert.equal(call(B, route + '/deliver', owner, { left: 2 }).status, 200);
+    assert.equal(c.left, 1);
+    assert.equal(c.escrow, 60);
+    assert.equal(c.nextAt, start + 2 * day);
+    assert.equal(buyer.bag.radish, 6);
+    assert.equal(call(B, route + '/deliver', owner, { left: 2 }).status, 409);
+    owner.bag.radish = 2;
+    assert.equal(call(B, route + '/deliver', owner, { left: 1 }).status, 400);
+    assert.equal(owner.bag.radish, 2);
+    assert.equal(c.left, 1);
+    assert.equal(c.escrow, 60);
+    assert.equal(B.tickContracts(start + day), false);
+    owner.bag.radish = 3;
+    assert.equal(call(B, route + '/deliver', owner, { left: 1 }).status, 200);
+    assert.equal(c.state, 'done');
+    assert.equal(c.escrow, 0);
+    assert.equal(c.delivered, 9);
+    assert.equal(buyer.bag.radish, 9);
+    assert.equal(buyer.gold, 9820);
+    assert.equal(owner.gold, 10175);
+    assert.equal(B.tickContracts(start + 2 * day), false);
+  } finally { Date.now = realNow; }
+});
