@@ -518,6 +518,6 @@ test('批量五座只够两座，其他不扣料；非法饲料整次拒绝', ()
  const data={op:'feed',pigFeed:'smokes',plots:f.db.world.plots.map(p=>({x:p.x,y:0}))};
  assert.equal(f.call(f.B,'/api/biz/ranchAll',f.owner,data).status,400);assert.equal(f.owner.bag.corn,8);
  data.pigFeed='corn';const r=f.call(f.B,'/api/biz/ranchAll',f.owner,data);
- assert.equal(r.status,200);assert.equal(f.db.world.plots.filter(p=>p.readyAt).length,2);assert.match(JSON.stringify(r),/跳过 3 座/);
+ assert.equal(r.status,200);assert.equal(f.db.world.plots.filter(p=>p.readyAt).length,2);assert.match(JSON.stringify(r),/跳过 3 座/);assert.match(JSON.stringify(r),/还差 12/);
  assert.deepEqual(f.owner.bag,{tomato:99});assert.equal(f.owner.gold,10000);
 });

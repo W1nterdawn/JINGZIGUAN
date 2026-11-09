@@ -930,7 +930,7 @@ module.exports = function (D) {
       const op = b.op === 'feed' ? 'feed' : 'collect', part = db().world.part || [], got = {};
       if (op === 'feed' && b.pigFeed != null && !Object.prototype.hasOwnProperty.call(PIG_FEEDS, b.pigFeed)) return bad('猪不能喂这种饲料');
       let n = 0, why = '', over = 0, skipped = 0;
-      const reasons = new Set();
+      const skippedPlots = [];
       db().world.plots.forEach((s, i) => {
         if (!s || s.owner !== me.id || !isRanch(s) || (part[i] >= 0 && part[i] !== i) || s.sealedUntil > now || (pick && !pick.has(s))) return;
         if (op === 'collect') { if (!s.readyAt || s.readyAt > now) return; }
@@ -940,9 +940,28 @@ module.exports = function (D) {
           const r = ranchCollect(me, s); got[r.out] = (got[r.out] || 0) + r.got; n++; room--;
         } else {
           const r = ranchFeed(me, s, now, s.shopType === 'pigpen' ? b.pigFeed : undefined);
-          if (r === true) { n++; room--; } else { skipped++; reasons.add(r); why = Array.from(reasons).join('；'); }
+          if (r === true) { n++; room--; } else { skipped++; skippedPlots.push(s); why = r; }
         }
       });
+      if (skippedPlots.length) {
+        const sizes = {}, need = {}; let fry = 0;
+        skippedPlots.forEach((s) => {
+          sizes[s.shopType] = (sizes[s.shopType] || 0) + (s.size || 1);
+          fry += Math.round((USES[s.shopType].ranch.fry || 0) * (s.size || 1) * cpi());
+        });
+        Object.keys(sizes).forEach((type) => {
+          const r = USES[type].ranch, item = type === 'pigpen' ? (b.pigFeed || r.feedItem) : r.feedItem;
+          const q = ranchFeedOptions(me, { shopType: type, size: sizes[type] }, r).find((q) => q.item === item);
+          need[item] = (need[item] || 0) + q.qty;
+        });
+        const deficits = Object.keys(need).map((k) => {
+          const missing = Math.max(0, need[k] - Math.floor((me.bag || {})[k] || 0));
+          return missing ? G().itemName(k) + '还差 ' + missing + ' ' + G().unitOf(k) : '';
+        }).filter(Boolean);
+        const cash = Math.max(0, fry - Math.max(0, me.gold || 0));
+        if (cash) deficits.push('鱼苗费还差 ' + cash + ' 金币');
+        if (deficits.length) why = deficits.join('、');
+      }
       if (!n) return bad(op === 'collect' ? (over ? '工人不足，还有 ' + over + ' 座没收到' : '没有能收的') : (why || '都喂过了'));
       save();
       if (op === 'collect') return ok('收了 ' + n + ' 座：' + Object.keys(got).map((k) => got[k] + ' ' + G().unitOf(k) + G().itemName(k)).join('、') + (over ? '（工人不足，' + over + ' 座没收到）' : ''));

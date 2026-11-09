@@ -837,9 +837,9 @@
       if (key === 'pens' && cur === 'idle' && selL.some(function (p) { return p.shop === 'pigpen'; })) {
         var pigKeys = ['tomato', 'radish', 'corn', 'melon', 'berry'], pigs = selL.filter(function (p) { return p.shop === 'pigpen'; });
         if (!MP.pigFeed) MP.pigFeed = pigKeys.find(function (k) { return pigs.some(function (p) { return (p.ranch.feedOptions || []).some(function (q) { return q.item === k && !q.missing; }); }); }) || 'tomato';
-        h += '<div class="t2-sec"><b>猪吃什么</b><em>优先用备好的余料</em></div><div class="bz-seg t2-seg" style="flex-wrap:wrap">'
-          + pigKeys.map(function (k) { return '<button data-pig-feed="' + k + '" class="' + (MP.pigFeed === k ? 'on' : '') + '" style="flex:1 1 28%"><b>' + esc(itemName(k)) + '</b><small>仓库 ' + ((d.bag || {})[k] || 0) + (k === 'melon' ? ' 车' : ' 筐') + '</small></button>'; }).join('') + '</div>'
-          + '<p class="t2-note">够一座喂一座，不足的跳过；鸡仍吃玉米，鱼仍用白萝卜。每座需备齐一轮饲料。</p>';
+        h += '<div class="t2-sec t2-feed-head"><b>猪吃什么</b><em>优先用余料</em></div><div class="t2-feed-grid" role="group" aria-label="猪饲料">'
+          + pigKeys.map(function (k) { return '<button type="button" data-pig-feed="' + k + '" class="' + (MP.pigFeed === k ? 'on' : '') + '" aria-pressed="' + (MP.pigFeed === k) + '"><b>' + ic(k) + esc(itemName(k)) + '</b><small>仓库 ' + gold((d.bag || {})[k] || 0) + (k === 'melon' ? ' 车' : ' 筐') + '</small></button>'; }).join('') + '</div>'
+          + '<p class="t2-note t2-feed-note">每座备齐一轮再喂，缺料跳过，不补购。<br>鸡吃玉米，鱼用白萝卜。</p>';
       }
       if (pick) h += '<div class="t2-bar">' + C.bar(cur, MP.collecting && cur === C.collect[0] ? 0 : selL.length) + '</div>';
       return h;
