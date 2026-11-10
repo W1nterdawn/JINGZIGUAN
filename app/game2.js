@@ -146,10 +146,7 @@ module.exports = function (D) {
     d.estate = (d.estate || []).filter(conv);
     (d.takeovers || []).forEach((t) => {
       if (t.state === 'open' && !conv(t)) {
-        t.state = 'void';
-        const u = (d.users || []).find((x) => x.id === t.by);
-        if (u) u.gold = (u.gold || 0) + (t.offer || 0);
-        if (t.defend && !t.defend.cid) { const o = (d.users || []).find((x) => x.id === t.defend.by); if (o) o.gold = (o.gold || 0) + t.defend.amount; }
+        voidTk(t, 'void', d);
       } else if (t.state !== 'open') conv(t);
     });
     (d.reports || []).forEach((r) => { conv(r); });
@@ -157,8 +154,8 @@ module.exports = function (D) {
 
   /* ---------------- 金库 ---------------- */
   // 日合计独立保存，明细截断不影响总额；旧记录不全时明确标记。
-  function fiscalDay(now) {
-    const g = db().gov, d = D.dateKey(now);
+  function fiscalDay(now, g = db().gov) {
+    const d = D.dateKey(now);
     if (!g.ledgerDay || g.ledgerDay.d !== d) {
       const rows = (g.ledger || []).filter((x) => D.dateKey(x.at) === d);
       g.ledgerDay = { d, n: rows.length, in: 0, out: 0, partial: rows.length >= LEDGER_MAX };
@@ -166,8 +163,8 @@ module.exports = function (D) {
     }
     return g.ledgerDay;
   }
-  function ledger(kind, amount, text) {
-    const g = db().gov, now = Date.now(), day = fiscalDay(now), n = Math.round(amount);
+  function ledger(kind, amount, text, g = db().gov) {
+    const now = Date.now(), day = fiscalDay(now, g), n = Math.round(amount);
     day.n++; if (n >= 0) day.in += n; else day.out -= n;
     g.treasury = Math.max(0, Math.round((g.treasury || 0) + amount));
     g.ledger.unshift({ at: Date.now(), kind: kind, amount: Math.round(amount), text: String(text).slice(0, 80) });
@@ -295,9 +292,11 @@ module.exports = function (D) {
     D.Biz().invalidate();
   }
   // 收购作废：买家的出价、守地冻结的钱原数退回（服务费不退）
-  function voidTk(t, state) {
-    const b = userOf(t.by); if (b) { b.gold = (b.gold || 0) + t.offer; book(b, 'in', 'unfreeze', t.offer, '收购款退回'); }
-    unfreeze(t);
+  function voidTk(t, state, d = db()) {
+    if (t.state !== 'open') return;
+    const b = (d.users || []).find((u) => u.id === t.by);
+    if (b) { b.gold = (b.gold || 0) + t.offer; book(b, 'in', 'unfreeze', t.offer, '收购款退回'); }
+    unfreeze(t, d);
     t.state = state || 'void';
   }
   // 冻结守地的钱：先用身上的，不够再动存款
@@ -318,11 +317,27 @@ module.exports = function (D) {
     t.defend = { by: owner.id, amount: cost, at: Date.now(), auto: true };
     return true;
   }
-  function unfreeze(t) {
+  function unfreeze(t, d = db()) {
     const f = t.defend;
     if (!f) return;
-    if (f.cid) { const c = db().chambers.find((x) => x.id === f.cid); if (c) c.fund = (c.fund || 0) + f.amount; }
-    else { const o = userOf(f.by); if (o) { o.gold = (o.gold || 0) + f.amount; book(o, 'in', 'unfreeze', f.amount, '守地解冻'); } }
+    if (f.cid) {
+      const c = (d.chambers || []).find((x) => x.id === f.cid);
+      if (c) {
+        c.fund = (c.fund || 0) + f.amount;
+        const owner = (d.users || []).find((u) => u.id === t.owner);
+        clog(c, '守地解冻' + (owner ? ' · ' + owner.name : ''), f.amount);
+      } else {
+        // 最后一位会员被清档时，商会仍可能替已退会的人守地。
+        // 等收购结算后再按解散规则归入金库，期间继续守地。
+        ledger('fee', f.amount, '已解散商会的守地冻结款归公', d.gov);
+      }
+    } else {
+      const owner = (d.users || []).find((u) => u.id === f.by);
+      if (owner) {
+        owner.gold = (owner.gold || 0) + f.amount;
+        book(owner, 'in', 'unfreeze', f.amount, '守地解冻');
+      }
+    }
     t.defend = null;
   }
 
@@ -480,6 +495,9 @@ module.exports = function (D) {
   }
   function chamberOf(u) { return u && u.chamber ? db().chambers.find((c) => c.id === u.chamber) : null; }
   function shopsOf(u) { return W.plotsOf(db().world, u.id).filter((p) => D.Biz().isComm(p)); }
+  function chamberHasFrozenFunds(c) {
+    return db().takeovers.some((t) => t.state === 'open' && t.defend && t.defend.cid === c.id);
+  }
   function leaveChamber(u, quiet) {
     const c = chamberOf(u);
     delete u.chamber;
@@ -572,12 +590,14 @@ module.exports = function (D) {
       })
     };
     if (me) {
+      const yesterday = D.dateKey(now - DAY);
+      const prevBook = [me.book, me.bookPrev].find((b) => b && b.d === yesterday);
       out.me = {
         bank: me.bank || 0, freeUsed: !!me.freeUsed, chamber: me.chamber || null,
         autoDefend: me.autoDefend || null, trip: me.trip ? { back: me.trip.back } : null, tripLast: me.tripLast || null,
         bookLog: (me.bookLog || []).slice(-80), expUsed: D.Econ && D.Econ().guardMap ? D.Econ().guardMap(me.id) : {},
         expCarry: me.expCarry || 0, marketTaxCarry: (me.taxCarry || {}).market || 0,
-        book: me.book && me.book.d === D.dateKey(Date.now()) ? me.book : null, bookPrev: me.book && me.book.d !== D.dateKey(Date.now()) ? me.book : (me.bookPrev || null),
+        book: me.book && me.book.d === dk ? me.book : null, bookPrev: prevBook || null,
         today: (function () { const dd = me.daily && me.daily.d === D.dateKey(Date.now()) ? me.daily : {}; return { steal: dd.steal || 0, trips: dd.trips || 0 }; })(),
         detainedUntil: detained(me) ? me.detainedUntil : 0, detainReason: detained(me) ? me.detainReason : '',
         shops: shopsOf(me).length
@@ -1196,7 +1216,10 @@ module.exports = function (D) {
         D.save(); return ok('加入了');
       }
       if (!c) return bad('你不在商会里');
-      if (op === 'leave') { leaveChamber(me); D.save(); return ok('退出了'); }
+      if (op === 'leave') {
+        if (c.members.length === 1 && chamberHasFrozenFunds(c)) return bad('还有守地公款冻结，解冻后才能退出');
+        leaveChamber(me); D.save(); return ok('退出了');
+      }
       if (op === 'donate') {
         const a = Math.floor(Number(b.amount) || 0);
         if (a < 1 || (me.gold || 0) < a) return bad('金额不对');
@@ -1253,6 +1276,7 @@ module.exports = function (D) {
       }
       // 解散：公款按人头平分给会员（会长不能独吞）
       if (op === 'disband') {
+        if (chamberHasFrozenFunds(c)) return bad('还有守地公款冻结，解冻后才能解散');
         const ms = c.members.map(userOf).filter(Boolean);
         const each = ms.length ? Math.floor((c.fund || 0) / ms.length) : 0;
         const rest = (c.fund || 0) - each * ms.length;

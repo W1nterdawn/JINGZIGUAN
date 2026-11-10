@@ -29,7 +29,11 @@
   function itemOf(k) { return ((cfg().items || {})[k]) || ((E().items || {})[k]) || {}; }
   function bu(k) { return itemOf(k).bu || '个'; }
   function su(k) { return itemOf(k).unit || '份'; }
-  function hm(ts) { var d = new Date(ts); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
+  function hm(ts, beijing) {
+    var d = new Date(ts + (beijing ? 8 * 3600000 : 0));
+    var h = beijing ? d.getUTCHours() : d.getHours(), m = beijing ? d.getUTCMinutes() : d.getMinutes();
+    return ('0' + h).slice(-2) + ':' + ('0' + m).slice(-2);
+  }
   function ago(ts) { var s = Math.max(0, Math.round((Date.now() - ts) / 1000)); return s < 60 ? '刚刚' : s < 3600 ? Math.floor(s / 60) + ' 分钟前' : hm(ts); }
   function left(ts) { var ms = ts - Date.now(); return ms <= 0 ? '好了' : UI.span(ms); }
   function bjHour() { return new Date(Date.now() + 8 * 3600000).getUTCHours(); }
@@ -508,7 +512,7 @@
         var m = (BOOK[dir][k] || ['coin', k]), L = log.filter(function (x) { return x.dir === dir && x.cat === k; }).reverse();
         return '<details class="sm-item bk-item"><summary>' + K.ic(m[0]) + '<span>' + m[1] + '<em>' + (L.length ? L.reduce(function (a, x) { return a + (x.c || 1); }, 0) + ' 笔' : '明细已删') + '</em></span><i class="bk-bar ' + dir + '"><i style="width:' + Math.max(4, Math.round(o[k] / mx * 100)) + '%"></i></i><b class="' + dir + '">' + (dir === 'in' ? '+' : '−') + gold(o[k]) + '</b><i class="sm-arr"></i></summary>'
           + (L.length ? '<div class="sm-shops">' + L.map(function (x) {
-            return '<div class="sm-shop bk-line"><span><b>' + hm(x.at) + '</b><em>' + esc(x.note || m[1]) + (x.c > 1 ? ' ×' + x.c : '') + '</em></span><span class="sm-u"><b class="' + dir + '">' + (dir === 'in' ? '+' : '−') + gold(x.n) + '</b></span><button class="bk-del" data-bkd="' + x.id + '" aria-label="删掉这条">×</button></div>';
+            return '<div class="sm-shop bk-line"><span><b>' + hm(x.at, true) + '</b><em>' + esc(x.note || m[1]) + (x.c > 1 ? ' ×' + x.c : '') + '</em></span><span class="sm-u"><b class="' + dir + '">' + (dir === 'in' ? '+' : '−') + gold(x.n) + '</b></span><button class="bk-del" data-bkd="' + x.id + '" aria-label="删掉这条">×</button></div>';
           }).join('') + '</div>' : '') + '</details>';
       }).join('');
     }
