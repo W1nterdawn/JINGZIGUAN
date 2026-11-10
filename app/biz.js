@@ -479,12 +479,14 @@ module.exports = function (D) {
     });
   }
   // 先验足库存和金币；不足时整茬不动，切好的猪饲料留给下一茬。
-  function ranchFeed(u, p, now, item) {
+  function ranchFeed(u, p, now, item, allowSubstitute) {
     const r = (USES[p.shopType] || {}).ranch;
     if (!r) return '这里不是养殖的地方';
     if (p.readyAt) return '这一茬还没出栏';
-    const q = ranchFeedOptions(u, p, r).find((o) => o.item === (item || r.feedItem));
+    const options = ranchFeedOptions(u, p, r);
+    let q = options.find((o) => o.item === (item || r.feedItem));
     if (!q) return '这里不能喂这种饲料';
+    if (allowSubstitute && q.missing) q = options.find((o) => !o.missing) || q;
     const name = G().itemName(q.item), unit = G().unitOf(q.item);
     if (q.buy === null) return '仓库' + name + '不足，还差 ' + q.missing + ' ' + unit;
     const cost = q.buy + q.fry;
@@ -969,7 +971,8 @@ module.exports = function (D) {
         if (op === 'collect') {
           const r = ranchCollect(me, s); got[r.out] = (got[r.out] || 0) + r.got; n++; room--;
         } else {
-          const r = ranchFeed(me, s, now, s.shopType === 'pigpen' ? b.pigFeed : undefined);
+          const pig = s.shopType === 'pigpen';
+          const r = ranchFeed(me, s, now, pig ? b.pigFeed : undefined, pig);
           if (r === true) { n++; room--; } else { skipped++; skippedPlots.push(s); why = r; }
         }
       });
@@ -991,6 +994,7 @@ module.exports = function (D) {
         const cash = Math.max(0, fry - Math.max(0, me.gold || 0));
         if (cash) deficits.push('鱼苗费还差 ' + cash + ' 金币');
         if (deficits.length) why = deficits.join('、');
+        if (sizes.pigpen) why += '（猪的备选饲料也不够喂一座）';
       }
       if (!n) return bad(op === 'collect' ? (over ? '工人不足，还有 ' + over + ' 座没收到' : '没有能收的') : (why || '都喂过了'));
       save();

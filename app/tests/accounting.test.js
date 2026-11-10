@@ -216,11 +216,11 @@ test('批量喂猪只用库存与余料，缺料不自动补购', () => {
   const f = fixture(), now = Date.now();
   const a = { ...f.plot, shopType: 'pigpen', bld: 'pigpen', size: 2 }, b = { ...f.plot, x: 1, shopType: 'pigpen', bld: 'pigpen', size: 3 };
   f.db.world.plots = [a,b]; f.W.anchorAt=(_,x)=>f.db.world.plots[x]; f.owner.staff=[{role:'farm'}];
-  f.owner.pigFeed=3; f.owner.bag={tomato:1,melon:2};
+  f.owner.pigFeed=3; f.owner.bag={tomato:1};
   f.E.importPrice=()=>{throw Error('不得询价补购');};
   const result=f.call(f.B,'/api/biz/ranchAll',f.owner,{op:'feed',plots:[{x:0,y:0},{x:1,y:0}]});
   assert.equal(result.status,200); assert.ok(a.readyAt); assert.ok(!b.readyAt);
-  assert.equal(f.owner.pigFeed,1); assert.deepEqual(f.owner.bag,{tomato:1,melon:2}); assert.equal(f.owner.gold,10000);
+  assert.equal(f.owner.pigFeed,1); assert.deepEqual(f.owner.bag,{tomato:1}); assert.equal(f.owner.gold,10000);
 });
 
 test('鸡猪鱼缺饲料均不扣钱货；鱼塘只收明示鱼苗费', () => {
@@ -514,12 +514,12 @@ test('批量选择西瓜喂猪，缺料大圈跳过，小圈仍能喂；混选�
 
 test('批量五座只够两座，其他不扣料；非法饲料整次拒绝', () => {
  const f=fixture();f.db.world.plots=Array.from({length:5},(_,x)=>({...f.plot,x,shopType:'pigpen',bld:'pigpen',size:2,readyAt:0}));
- f.W.anchorAt=(_,x)=>f.db.world.plots[x];f.owner.staff=[{role:'farm'}];f.owner.bag={corn:8,tomato:99};
+ f.W.anchorAt=(_,x)=>f.db.world.plots[x];f.owner.staff=[{role:'farm'}];f.owner.bag={corn:8,tomato:1};
  const data={op:'feed',pigFeed:'smokes',plots:f.db.world.plots.map(p=>({x:p.x,y:0}))};
  assert.equal(f.call(f.B,'/api/biz/ranchAll',f.owner,data).status,400);assert.equal(f.owner.bag.corn,8);
  data.pigFeed='corn';const r=f.call(f.B,'/api/biz/ranchAll',f.owner,data);
  assert.equal(r.status,200);assert.equal(f.db.world.plots.filter(p=>p.readyAt).length,2);assert.match(JSON.stringify(r),/跳过 3 座/);assert.match(JSON.stringify(r),/还差 12/);
- assert.deepEqual(f.owner.bag,{tomato:99});assert.equal(f.owner.gold,10000);
+ assert.deepEqual(f.owner.bag,{tomato:1});assert.equal(f.owner.gold,10000);
 });
 
 function exportFixture() {
@@ -814,4 +814,18 @@ test('旧批量入口混选货栈不占调价名额，只选货栈明确提示',
   assert.equal(shop.price2, 3);
   const r = f.call(f.B, '/api/biz/shopsBatch', f.owner, { op:'price', level:3, plots:[{x:0,y:0}] });
   assert.equal(r.status, 400); assert.match(r.data.error,/固定批发价/);
+});
+
+
+test('批量喂猪白萝卜不够时改用玉米，只扣喂成的饲料', () => {
+  const f = fixture();
+  const pens = Array.from({ length: 3 }, (_, x) => ({ ...f.plot, x, shopType: 'pigpen', bld: 'pigpen', size: 1, readyAt: 0 }));
+  f.db.world.plots = pens; f.W.anchorAt = (_, x) => pens[x];
+  f.owner.staff = [{ role: 'farm' }]; f.owner.bag = { radish: 6, corn: 3 };
+  const r = f.call(f.B, '/api/biz/ranchAll', f.owner, { op: 'feed', pigFeed: 'radish', plots: pens.map(p => ({ x: p.x, y: 0 })) });
+  assert.equal(r.status, 200);
+  assert.match(r.data.msg, /喂了 2 座/);
+  assert.deepEqual(pens.map(p => !!p.readyAt), [true, true, false]);
+  assert.deepEqual(f.owner.bag, { radish: 1, corn: 1 });
+  assert.equal(f.owner.gold, 10000);
 });

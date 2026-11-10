@@ -390,13 +390,16 @@
     // 今日统计用接口给的汇总（全量），列表只发了最近 40 笔
     if (TD) { inSum = TD.in || 0; outSum = TD.out || 0; }
     else L.forEach(function (l) { if (l.amount >= 0) inSum += l.amount; else outSum -= l.amount; });
-    var n = TD ? (TD.n || 0) : L.length;
-    var ledLabel = n ? (G.ledgerDate ? G.ledgerDate + '（北京时间）' : '今日') + (G.ledgerPartial ? ' · 已留存记录' : '') + ' ' + n + ' 笔 · 收 ' + gold(inSum) + ' · 支 ' + gold(outSum) + (n > L.length ? '（列最近 ' + L.length + ' 笔）' : '') : '';
+    var today = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+    var stale = G.ledgerDate && G.ledgerDate !== today;
+    if (stale) L = [];
+    var ledLabel = stale ? '待刷新' : '收 ' + gold(inSum) + ' · 支 ' + gold(outSum);
+    var ledgerNote = !stale && G.ledgerPartial ? '<p class="t2-note">仅含已留存流水</p>' : '';
     var html = hero('hall', '镇政府金库', '只花库里有的钱，不印钱', '<b class="t2-num">' + gold(G.treasury || 0) + '</b>')
       + fold('v-tax', 'coin', '税率', '自己吃、自己用不收', '<div class="t2-chips"><i>铺子收账 ' + pct(T.shop) + '</i><i>农产品卖出 ' + pct(T.farm != null ? T.farm : 0.03) + '</i><i>集市、合同 ' + pct(T.market) + '</i><i>卖地 ' + pct(T.estate) + '</i><i>加工品出口 ' + pct(T.goods) + '</i></div>', true)
-      + fold('v-ledger', 'scroll', '收支', ledLabel, L.length ? '<div class="gv-led">' + L.map(function (l, i) {
+      + fold('v-ledger', 'scroll', '今日收支', ledLabel, ledgerNote + (L.length ? '<div class="gv-led">' + L.map(function (l, i) {
         return '<div class="gv-li' + (i >= 12 ? ' more' : '') + '"><span><b>' + esc(l.text) + '</b><em>' + hm(l.at, true) + '</em></span><i class="' + (l.amount >= 0 ? 'in' : 'out') + '">' + (l.amount >= 0 ? '+' : '') + gold(l.amount) + '</i></div>';
-      }).join('') + '</div>' + (L.length > 12 ? '<button class="t2-link" id="gvMore">再看 ' + (L.length - 12) + ' 笔</button>' : '') : empty('还没有收支'), true);
+      }).join('') + '</div>' + (L.length > 12 ? '<button class="t2-link" id="gvMore">再看 ' + (L.length - 12) + ' 笔</button>' : '') : empty(stale ? '跨日后请刷新' : '还没有收支')), true);
     body.innerHTML = html;
     bind('gvMore', function () { body.querySelectorAll('.gv-li.more').forEach(function (x) { x.classList.remove('more'); }); var b = $('gvMore'); if (b) b.remove(); });
   }
@@ -771,7 +774,7 @@
     var cardList = function (l, none) { return l.length ? '<div class="plot-list">' + l.map(UI.plotCard).join('') + '</div>' : empty(none || '没有'); };
     var bk = M.book || {}, sum = function (o) { return Object.keys(o || {}).reduce(function (a, k) { return a + o[k]; }, 0); }, net = sum(bk.in) - sum(bk.out);
     var page = MP.page, html = '';
-    var quickPlots = [];
+    var quickPlots = [], pigFeed = MP.pigFeed;
     function selectedRows(list) {
       var sel = MP.sel, rows = list.filter(function (p) { return sel[p.x + ',' + p.y]; });
       if (rows.length !== Object.keys(sel).length) {
@@ -799,7 +802,7 @@
     // 养殖、作坊、铺子：和田地一样——上面分栏，勾选，底部操作条；只选一个不用伙计，多选按伙计数封顶
     var sealedWork = res.filter(function (p) { return p.sealedUntil > nowT; });
     var IND = {
-      pens: { title: '养殖', cap: farmCap, unit: '座', role: '农工', collect: ['ready', 'rcollect', 'harvest', '收获'], help: '鸡舍喂玉米，鱼塘用白萝卜做青料，还要鱼苗。批量可选猪饲料，优先用余料；库存够一座喂一座，缺料跳过，不自动购买。<br>单座不用伙计，多选每个农工最多管 8 座。',
+      pens: { title: '养殖', cap: farmCap, unit: '座', role: '农工', collect: ['ready', 'rcollect', 'harvest', '收获'], help: '鸡舍喂玉米，鱼塘用白萝卜做青料，还要鱼苗。批量可选优先用的猪饲料，不够就换仓库里够喂一座的饲料。优先用余料，缺料跳过，不自动购买。<br>单座不用伙计，多选每个农工最多管 8 座。',
         tabs: [['ready', '待收', status.penReady, 1], ['grow', '在长', pens.filter(function (p) { return p.ranch.readyAt > nowT; }), 0], ['idle', '空着', status.penIdle, 1]],
         row: function (p) {
           var r = p.ranch, feed = r.feedItem || 'corn';
@@ -808,7 +811,7 @@
           return [p.shop || 'coop', p.title || p.name, (!r.readyAt ? '待喂 · ' + ration : r.readyAt <= nowT ? '出栏了 · ' + r.n + ' ' + itemName(r.out) : UI.span(r.readyAt - nowT) + '后出栏 · ' + r.n + ' ' + itemName(r.out)) + ' · ' + esc(UI.place(p))];
         },
         bar: function (t, n) { return t === 'ready' ? '<button class="pri" data-iact="rcollect"' + (n ? '' : ' disabled') + '>' + ic('harvest') + '收' + (n ? ' ' + n + ' 座' : '') + '</button>' : '<button class="pri" data-iact="rfeed"' + (n ? '' : ' disabled') + '>' + ic('corn') + '喂' + (n ? ' ' + n + ' 座' : '') + '</button>'; },
-        note: '先选要喂的养殖场，再选猪饲料；缺料的跳过，其他照常喂' },
+        note: '选好养殖场即可喂，也可以指定猪优先吃什么' },
       work: { title: '作坊', cap: shopCap, unit: '座', role: '店伙计', weighted: true, collect: ['done', 'wcollect', 'harvest', '收货'], help: '一个位子一次做一批。只选一座不用伙计；多选要雇店伙计，每格店面一个伙计。<br>点「›」进作坊看在做的活、设生产计划。',
         tabs: [['done', '待收', status.workReady, 1], ['idle', '有空位', status.workIdle, 1], ['busy', '在做', res.filter(function (p) { return !(p.sealedUntil > nowT) && (p.work || []).some(function (j) { return j.readyAt > nowT; }); }), 0]]
           .concat(sealedWork.length ? [['sealed', '查封', sealedWork, 0]] : []),
@@ -848,10 +851,10 @@
       }).join('') + '</div>';
       if (key === 'pens' && cur === 'idle' && selL.some(function (p) { return p.shop === 'pigpen'; })) {
         var pigKeys = ['tomato', 'radish', 'corn', 'melon', 'berry'], pigs = selL.filter(function (p) { return p.shop === 'pigpen'; });
-        if (!MP.pigFeed) MP.pigFeed = pigKeys.find(function (k) { return pigs.some(function (p) { return (p.ranch.feedOptions || []).some(function (q) { return q.item === k && !q.missing; }); }); }) || 'tomato';
-        h += '<div class="t2-sec t2-feed-head"><b>猪吃什么</b><em>优先用余料</em></div><div class="t2-feed-grid" role="group" aria-label="猪饲料">'
-          + pigKeys.map(function (k) { return '<button type="button" data-pig-feed="' + k + '" class="' + (MP.pigFeed === k ? 'on' : '') + '" aria-pressed="' + (MP.pigFeed === k) + '"><b>' + ic(k) + esc(itemName(k)) + '</b><small>仓库 ' + gold((d.bag || {})[k] || 0) + (k === 'melon' ? ' 车' : ' 筐') + '</small></button>'; }).join('') + '</div>'
-          + '<p class="t2-note t2-feed-note">每座备齐一轮再喂，缺料跳过，不补购。<br>鸡吃玉米，鱼用白萝卜。</p>';
+        if (!pigFeed) pigFeed = pigKeys.find(function (k) { return pigs.some(function (p) { return (p.ranch.feedOptions || []).some(function (q) { return q.item === k && !q.missing; }); }); }) || 'tomato';
+        h += '<div class="t2-sec t2-feed-head"><b>猪优先吃什么</b><em>余料先用</em></div><div class="t2-feed-grid" role="group" aria-label="猪饲料">'
+          + pigKeys.map(function (k) { return '<button type="button" data-pig-feed="' + k + '" class="' + (pigFeed === k ? 'on' : '') + '" aria-pressed="' + (pigFeed === k) + '"><b>' + ic(k) + esc(itemName(k)) + '</b><small>仓库 ' + gold((d.bag || {})[k] || 0) + (k === 'melon' ? ' 车' : ' 筐') + '</small></button>'; }).join('') + '</div>'
+          + '<p class="t2-note t2-feed-note">首选不够就换其他库存饲料。鸡吃玉米，鱼用白萝卜。</p>';
       }
       if (pick) h += '<div class="t2-bar">' + C.bar(cur, MP.collecting && cur === C.collect[0] ? 0 : selL.length) + '</div>';
       return h;
@@ -1136,7 +1139,7 @@
         return act('/api/biz/shopsBatch', { op: 'collect', plots: plots }, 'POST').then(done);
       });
       b.disabled = true;
-      if (a === 'rfeed') return act('/api/biz/ranchAll', { op: 'feed', plots: plots, pigFeed: MP.pigFeed || 'tomato' }, 'POST').then(done).finally(keep);
+      if (a === 'rfeed') return act('/api/biz/ranchAll', { op: 'feed', plots: plots, pigFeed: pigFeed }, 'POST').then(done).finally(keep);
       if (a === 'sfill') return act('/api/biz/shopsBatch', { op: 'fill', plots: plots }, 'POST').then(done).finally(keep);
     }); });
     pane.querySelectorAll('[data-wr]').forEach(function (b) { b.addEventListener('click', function () { var k = b.getAttribute('data-wr'); keep(function () { MP.wrecK = MP.wrecK === k ? '' : k; }); }); });
