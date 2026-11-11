@@ -667,7 +667,8 @@ test('批量撤单只退自己的剩余货，重复 ID 和重试不重复退', (
 
 test('操作锁覆盖响应体下载和解析，成功及失败均释放', async () => {
   const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
-  const code = html.slice(html.indexOf('  function api('), html.indexOf('  function applyState('));
+  // api() 依赖紧挨在它前面的 TownDelta（小镇差量拼装），一起截出来
+  const code = html.slice(html.indexOf('  /*TOWNDELTA-BEGIN*/'), html.indexOf('  function applyState('));
   let finish, sent;
   const c = { actEpoch: 0, actBusy: 0, noteVer: () => {}, maintReloaded: false,
     fetch: (_, opts) => { sent = opts; return Promise.resolve({ ok: true, status: 200, json: () => new Promise(r => { finish = r; }) }); } };

@@ -2016,13 +2016,74 @@
   function noteVer(r) { try { var v = r.headers.get('X-App-Version'); if (v) liveVer = v; } catch (e) {} }
   // 操作（非 GET）一开始就让在途的后台刷新作废，操作期间不发后台刷新；后台刷新（轮询、切回前台、到点刷新）共用一把锁
   var actEpoch = 0, actBusy = 0, bgBusy = false;
+  /*TOWNDELTA-BEGIN*/
+  // 小镇差量：服务器只发变了的地块和字段，这里拼回完整数据再交给渲染（渲染代码不变）。
+  // 底稿原样保存不交出去；交给渲染的是副本（地块浅复制、其他字段深复制），渲染里改了也不污染底稿。
+  var TownDelta = (function () {
+    // 分步上线：DEFAULT_ON=false 时只有打开过 ?delta=1 的设备启用；?delta=0 关掉
+    var DEFAULT_ON = false, on = DEFAULT_ON;
+    try {
+      var qd = /[?&]delta=([01])\b/.exec(location.search);
+      if (qd) localStorage.setItem('jzg-delta', qd[1]);
+      var ls = localStorage.getItem('jzg-delta');
+      if (ls === '1') on = true; else if (ls === '0') on = false;
+    } catch (e) {}
+    var vers = [];   // 最近 6 份：{ ver, plots, top }
+    function find(v) { for (var i = vers.length - 1; i >= 0; i--) if (vers[i].ver === v) return vers[i]; return null; }
+    function keep(rec) { vers.push(rec); if (vers.length > 6) vers.shift(); }
+    function out(rec) {
+      var o = JSON.parse(JSON.stringify(rec.top));
+      o.plots = rec.plots.map(function (p) { return p && typeof p === 'object' ? Object.assign({}, p) : p; });
+      return o;
+    }
+    // 收到的小镇数据 → 完整数据；差量对不上底稿返回 null（调用方改要完整的）
+    function take(t) {
+      if (!t || typeof t !== 'object') return t;
+      if (t.__delta) {
+        var b = find(t.base);
+        if (!b || b.plots.length !== t.n) return null;
+        var plots = b.plots.slice(), sent = {};
+        (t.p || []).forEach(function (e) {
+          if (e[2] !== 1) { plots[e[0]] = e[1]; sent[e[0]] = 1; return; }
+          // 只发了变了的几个字段：在底稿上改这几个、删掉没了的
+          var r = Object.assign({}, plots[e[0]] || {}), k;
+          for (k in e[1]) r[k] = e[1][k];
+          (e[3] || []).forEach(function (dk) { delete r[dk]; });
+          plots[e[0]] = r;
+        });
+        var top = Object.assign({}, b.top);
+        Object.keys(t.k || {}).forEach(function (k) { top[k] = t.k[k]; });
+        (t.d || []).forEach(function (k) { delete top[k]; });
+        // 没发的庄稼：剩余时间、熟没熟按这份的 now 重新算（和服务器算法一致）
+        var now = top.now;
+        if (typeof now === 'number') for (var i = 0; i < plots.length; i++) {
+          var q = plots[i];
+          if (!sent[i] && q && typeof q === 'object' && 'left' in q) plots[i] = Object.assign({}, q, { ready: now >= (q.readyAt || 0), left: Math.max(0, (q.readyAt || 0) - now) });
+        }
+        var rec = { ver: t.ver, plots: plots, top: top };
+        keep(rec); return out(rec);
+      }
+      if (t.__ver && Array.isArray(t.plots)) {
+        var top2 = {};
+        Object.keys(t).forEach(function (k) { if (k !== 'plots' && k !== '__ver') top2[k] = t[k]; });
+        var rec2 = { ver: t.__ver, plots: t.plots, top: top2 };
+        keep(rec2); return out(rec2);
+      }
+      return t;
+    }
+    function base() { return on && vers.length ? vers[vers.length - 1].ver : ''; }
+    function reset() { vers = []; }
+    return { take: take, base: base, reset: reset };
+  })();
+  /*TOWNDELTA-END*/
   function api(path, body, method, opt) {
     var m = method || (body ? 'POST' : 'GET'), isAct = m !== 'GET' && m !== 'HEAD';
     if (isAct) { actEpoch++; actBusy++; }
     var done = function () { if (isAct) actBusy = Math.max(0, actBusy - 1); };
     return fetch(path, {
       method: m,
-      headers: Object.assign(body ? { 'Content-Type': 'application/json' } : {}, opt && opt.townOnly ? { 'X-Town-Only': '1' } : {}),
+      headers: Object.assign(body ? { 'Content-Type': 'application/json' } : {}, opt && opt.townOnly ? { 'X-Town-Only': '1' } : {},
+        !(opt && opt.fullTown) && TownDelta.base() ? { 'X-Town-Base': TownDelta.base() } : {}),
       credentials: 'same-origin',
       body: body ? JSON.stringify(body) : undefined,
       signal: opt && opt.signal
@@ -2038,6 +2099,25 @@
           var e = new Error(data.error || (r.status === 503 ? '小镇正在翻修' : '请求失败'));
           e.status = r.status;
           throw e;
+        }
+        // 小镇数据可能是差量：拼回完整的；底稿对不上（很少见）就清掉底稿，地图接口重要一次完整的
+        try {
+          if (data && (data.__delta || data.__ver)) {
+            var full = TownDelta.take(data);
+            if (full) return full;
+            TownDelta.reset();
+            if (m === 'GET') return api(path, body, method, Object.assign({}, opt, { fullTown: true }));
+            return { ok: true };
+          }
+          if (data && data.town && (data.town.__delta || data.town.__ver)) {
+            var t = TownDelta.take(data.town);
+            if (t) data.town = t; else { delete data.town; TownDelta.reset(); setTimeout(function () { bgRefresh(false); }, 300); }
+          }
+        } catch (err) {
+          // 拼装出错不影响操作结果：丢掉这份小镇数据，下次轮询要完整的
+          TownDelta.reset();
+          if (data && data.town) delete data.town;
+          if (data && (data.__delta || data.__ver)) return api(path, body, method, Object.assign({}, opt, { fullTown: true }));
         }
         return data;
       });

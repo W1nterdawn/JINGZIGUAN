@@ -34,6 +34,14 @@ Worker → 设置 → 变量和机密 → 添加**机密** `opcpay_api_key`（�
 加好后自动重新部署，「我的」里出现「充值」；不配就整个关掉。代码在 `app/pay.js`。
 支付宝付完会跳回 `https://jingziguan.vip/?pay=back`：一人付项目里填的网址要是这个域名。
 
+## 小镇差量下发
+
+地图数据整份约 1.6MB（压缩后 ~130KB）。浏览器带上手里那份的版本号（请求头 `X-Town-Base`），服务器就只发变了的地块和字段（一般 3–15KB），浏览器拼回完整数据再渲染。代码：`app/server.js` 的 `townEncode`，`app/public/index.html` 的 `TownDelta`。
+
+- 总开关：Worker 变量 `TOWN_DELTA=0` → 一律发完整数据（老方式）
+- 单台设备：打开 `?delta=1` 启用、`?delta=0` 关闭（记在浏览器里）；`index.html` 里 `DEFAULT_ON` 决定默认
+- 认不得版本号（重启、换账号、太旧）就发完整的；拼装出错就丢掉重要完整的
+
 ## 部署后旧实例
 
 每次部署后，Town 可能还在跑旧代码。入口会把本次部署的时间带给 Town，Town 发现自己更旧就自动重启，不用手动处理。

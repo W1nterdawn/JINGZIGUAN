@@ -604,7 +604,71 @@ function send(res, code, buf, headers) {
   res.end(buf);
 }
 
+/* ---------------- 小镇差量下发 ----------------
+ * 地图数据整份 1.6MB（压缩后 ~130KB），每 10 秒轮询、每次操作都发一次。改成：
+ * 每次下发记下每块地、每个字段的指纹和版本号；浏览器下次带上它手里那份的版本号（x-town-base），
+ * 服务器认得这份（同一个人、最近 64 份以内）就只发变了的地块和字段，浏览器拼回完整数据再渲染；认不得就照旧发完整的。
+ * 关掉：环境变量 TOWN_DELTA=0。测试：TOWN_DELTA_DEBUG=1 时差量里附带完整数据，用来逐份比对 */
+const TD = { on: process.env.TOWN_DELTA !== '0', debug: process.env.TOWN_DELTA_DEBUG === '1', boot: crypto.randomBytes(3).toString('hex'), seq: 0, snaps: new Map() };
+function markTown(o) { Object.defineProperty(o, '__town', { value: true, enumerable: false }); return o; }
+// 53 位字符串指纹（cyrb53），碰撞概率可以忽略
+function tdHash(str) {
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < str.length; i++) { const ch = str.charCodeAt(i); h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677); }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return 4294967296 * (2097151 & h2) + (h1 >>> 0);
+}
+// 常变的数字（每次结算都会动）：只变了这些时，只发这些字段，不发整块地
+const TD_VOL = ['pending', 'value', 'sales', 'trade', 'shelfN', 'salesAll', 'open', 'today', 'shelf', 'buy', 'hist', 'demand'];
+const TD_VOLSET = new Set(TD_VOL);
+function townEncode(town, uid, base) {
+  if (!TD.on || !Array.isArray(town.plots)) return town;
+  const n = town.plots.length, NV = TD_VOL.length, ph = new Float64Array(n), pf = new Float64Array(n * NV), kh = {};
+  for (let i = 0; i < n; i++) {
+    const v = town.plots[i];
+    if (!v || typeof v !== 'object') { ph[i] = tdHash(JSON.stringify(v) || 'u'); continue; }
+    // 庄稼的 left / ready 每次都随时间变，但完全由 readyAt 和这份数据的 now 算出来：比较时不算它俩，浏览器自己补
+    const st = {};
+    for (const k in v) { if (k !== 'left' && k !== 'ready' && !TD_VOLSET.has(k)) st[k] = v[k]; }
+    ph[i] = tdHash(JSON.stringify(st));
+    for (let j = 0; j < NV; j++) { const k = TD_VOL[j]; if (k in v) pf[i * NV + j] = tdHash(JSON.stringify(v[k]) || 'u'); }
+  }
+  Object.keys(town).forEach(function (k) { if (k === 'plots') return; const s = JSON.stringify(town[k]); if (s !== undefined) kh[k] = tdHash(s); });
+  const now = Date.now(), ver = TD.boot + '.' + (++TD.seq);
+  TD.snaps.set(ver, { uid: uid, at: now, ph: ph, pf: pf, kh: kh });
+  // 只留最近 32 份、15 分钟内的（每份约 0.5MB 指纹）
+  for (const [v, sn] of TD.snaps) { if (TD.snaps.size > 32 || now - sn.at > 15 * 60000) TD.snaps.delete(v); else break; }
+  const b = base ? TD.snaps.get(base) : null;
+  if (!b || b.uid !== uid || b.ph.length !== n) return Object.assign({ __ver: ver }, town);
+  // [i, 整块地]；或 [i, 变了的常变字段, 1, 删掉的常变字段]
+  const p = [];
+  for (let i = 0; i < n; i++) {
+    const v = town.plots[i];
+    if (ph[i] !== b.ph[i]) { p.push([i, v === undefined ? null : v]); continue; }
+    if (!v || typeof v !== 'object') continue;
+    let set = null, del = null;
+    for (let j = 0; j < NV; j++) {
+      const x = i * NV + j; if (pf[x] === b.pf[x]) continue;
+      const k = TD_VOL[j];
+      if (pf[x] === 0) (del = del || []).push(k); else (set = set || {})[k] = v[k];
+    }
+    if (set || del) p.push(del ? [i, set || {}, 1, del] : [i, set, 1]);
+  }
+  const k = {}, d = [];
+  Object.keys(kh).forEach(function (key) { if (kh[key] !== b.kh[key]) k[key] = town[key]; });
+  Object.keys(b.kh).forEach(function (key) { if (!(key in kh)) d.push(key); });
+  const out = { __delta: 1, base: base, ver: ver, n: n, p: p, k: k, d: d };
+  if (TD.debug) out.full = town;
+  return out;
+}
+
 function json(res, code, obj) {
+  // 登录用户的小镇数据：浏览器带了上一版的版本号，就只发变了的地块和字段（见 townEncode）
+  if (obj && res && res._tdUid) {
+    if (obj.__town) obj = townEncode(obj, res._tdUid, res._tdBase);
+    else if (obj.town && obj.town.__town) obj = Object.assign({}, obj, { town: townEncode(obj.town, res._tdUid, res._tdBase) });
+  }
   const body = JSON.stringify(obj);
   send(res, code, Buffer.from(body), {
     'Content-Type': 'application/json; charset=utf-8',
@@ -1138,7 +1202,7 @@ function worldPayload(me) {
 
   const bag = Object.assign({}, me.bag || {});
 
-  return {
+  return markTown({
     ok: true,
     gold: me.gold || 0,
     bag: bag,
@@ -1176,7 +1240,7 @@ function worldPayload(me) {
     econ: Econ.board(),
     cfg: townCfg(),
     now: now
-  };
+  });
 }
 
 /* ---------------- 登录防爆破 ---------------- */
@@ -1353,6 +1417,7 @@ function api(req, res, url) {
   const p = url.pathname;
   const method = req.method;
   const me = currentUser(req);
+  if (me) { res._tdUid = me.id; res._tdBase = String(req.headers['x-town-base'] || '').slice(0, 40); }
   if (p !== '/api/health' && rateLimited(req, me, method !== 'GET')) return json(res, 429, { error: '太快了，歇一下再点' });
   // 记一下今天来过（算活跃玩家，基础需求跟着涨）；一天只写一次
   if (me && !me.tourist) { const dk = dateKey(Date.now()); if (me.activeDay !== dk) { me.activeDay = dk; save(); } }
