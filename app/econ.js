@@ -752,6 +752,16 @@ module.exports = function (D) {
   function importPrice(k) { return Math.round((ITEMS[k].noRetail && k === 'fert' ? 9 : price(k) * ECON.importRate)); }
 
   /* ---------------- 估算（盖房前、经营面板） ---------------- */
+  // 估算用的吸客力缓存：attract 要扫全镇铺子，估算每家店又要算所有同行，不缓存的话一次地图请求要几秒。
+  // 只给估算（展示用）用，30 秒或铺子数变了就重算；真实卖货结算（run）每轮自己算，不走这里
+  const attrCache = { at: 0, n: -1, m: new Map() };
+  function attractEst(q, all) {
+    const now = Date.now();
+    if (now - attrCache.at > 30000 || attrCache.n !== all.length) { attrCache.at = now; attrCache.n = all.length; attrCache.m = new Map(); }
+    let v = attrCache.m.get(q);
+    if (v === undefined) { v = attract(q, all); attrCache.m.set(q, v); }
+    return v;
+  }
   // 这家店一天大概能卖多少（满货，按现在的人口和行情）
   function estimate(p) {
     const e = state(), u = B().useOf(p);
@@ -762,9 +772,11 @@ module.exports = function (D) {
     const all = shops();
     const mine = all.indexOf(p) < 0 ? all.concat([p]) : all;
     const rivals = mine.filter((q) => q !== p && q.shopType === p.shopType);
-    const wMe = attract(p, mine) * Math.pow(ECON.refMarkup / markup(p), ECON.priceExp);
+    // 还没盖的（盖房前预估）把自己算进全镇，不能用缓存
+    const att = mine === all ? attractEst : attract;
+    const wMe = att(p, mine) * Math.pow(ECON.refMarkup / markup(p), ECON.priceExp);
     // 同行按「有货」算权重
-    const wOther = rivals.reduce((a, q) => a + attract(q, mine) * Math.pow(ECON.refMarkup / markup(q), ECON.priceExp) * (stocked(q) ? 1 : 0.1), 0);
+    const wOther = rivals.reduce((a, q) => a + att(q, mine) * Math.pow(ECON.refMarkup / markup(q), ECON.priceExp) * (stocked(q) ? 1 : 0.1), 0);
     const share = wMe / (wMe + wOther + outside(pool));
     const gross = spend * share;
     // 成本：按行情价进货的成本（饭馆、咖啡馆有加价）
