@@ -105,6 +105,7 @@
     steal: svg('<path d="M14 40V22a3 3 0 0 1 6 0v-6a3 3 0 0 1 6 0v4a3 3 0 0 1 6 0v4a3 3 0 0 1 6 0v8c0 6-4 10-10 10h-6c-4 0-8-2-8-2z" fill="#f1dfc0"/><circle cx="34" cy="12" r="6" fill="#e8553f"/><path d="M34 6V3" stroke="#5fa648"/>'),
     chart: svg('<rect x="6" y="8" width="36" height="32" rx="3" fill="#fbf6ea"/><path d="M10 32l8-8 6 5 8-11 6 5" stroke="#c2563a" stroke-width="2.6"/><path d="M10 36h28" stroke="#b9ab8c"/><circle cx="32" cy="18" r="2" fill="#c2563a"/>'),
     plan: svg('<rect x="8" y="6" width="30" height="36" rx="3" fill="#fbf6ea"/><path d="M14 16h6M14 25h6M14 34h6" stroke="#7fbf5a" stroke-width="3"/><path d="M24 16h9M24 25h9M24 34h9" stroke="#b9ab8c"/><path d="M34 34l6-6 3 3-6 6h-3z" fill="#f2c94c"/>'),
+    pay: svg('<circle cx="20" cy="24" r="15" fill="#f2c94c"/><circle cx="20" cy="24" r="10" fill="#f7d978" stroke="#c9961e" stroke-width="1.6"/><path d="M11 17a12 12 0 0 1 7-4" stroke="#fff6cf" stroke-width="2.2"/><rect x="25" y="22" width="18" height="18" rx="3.5" fill="#e34c3b"/><text x="34" y="35.5" text-anchor="middle" font-size="12" font-weight="700" fill="#fff" stroke="none" font-family="sans-serif">付</text>'),
     people: svg('<circle cx="17" cy="17" r="6" fill="#f1dfc0"/><circle cx="32" cy="15" r="5" fill="#f1dfc0"/><path d="M5 40c1-7 6-11 12-11s11 4 12 11z" fill="#5f8a9c"/><path d="M24 30c2-4 5-6 8-6 5 0 9 4 10 10H28" fill="#c2563a"/>')
   };
   window.TOWN_ICONS = I;

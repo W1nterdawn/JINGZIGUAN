@@ -506,6 +506,7 @@ module.exports = function (D) {
       tax: TAX, fertPrice: fertPrice(), cpi: cpi(),
       river: d.river && d.river.d === D.dateKey(Date.now()) ? d.river.n : 0,
       blackLeft: CONTRA.nightCap - (d.black && d.black.k === nightKey(Date.now()) ? d.black.n : 0),
+      payOn: !!process.env.opcpay_api_key,
       takeoverRule: TAKEOVER, bankRate: BANK_RATE, steal: Object.assign({}, STEAL, { scarecrow: scareCost() }), fishing: Object.assign({}, FISHING, { cost: fishCost() }), contra: CONTRA, chamberRule: CHAMBER,
       goods: GOODS, recipes: RECIPES, items: Object.assign({}, OTHER),
       estate: d.estate.map((e) => ({ id: e.id, x: e.x, y: e.y, price: e.price, seller: nameOf(e.seller), mine: !!(me && e.seller === me.id), at: e.at })),

@@ -533,7 +533,7 @@
 
   /* ================= 今日账本：钱从哪来、到哪去 ================= */
   var BOOK = {
-    in: { shop: ['collect', '铺子收账'], station: ['sell', '出口'], market: ['market', '集市卖货'], contract: ['scroll', '合同交货'], deposit: ['coin', '押金退回'], grant: ['hall', '镇政府拨款'], refund: ['coin', '退还多扣开支'], land: ['buy', '卖地'], transfer: ['transfer', '街坊转来'] },
+    in: { shop: ['collect', '铺子收账'], station: ['sell', '出口'], market: ['market', '集市卖货'], contract: ['scroll', '合同交货'], deposit: ['coin', '押金退回'], grant: ['hall', '镇政府拨款'], refund: ['coin', '退还多扣开支'], topup: ['pay', '充值换金币'], land: ['buy', '卖地'], transfer: ['transfer', '街坊转来'] },
     out: { seed: ['plant', '种子'], wage: ['user', '伙计工钱'], upkeep: ['grocery', '建筑开支（铺子、作坊、养殖、民宿）'], build: ['build', '盖房改造'], land: ['buy', '买地'], market: ['market', '集市进货'], shopbuy: ['grocery', '进店买货'], contract: ['scroll', '合同押金'], deposit: ['coin', '合同押金'], import: ['boat', '进口'], fert: ['fert', '化肥'], feed: ['fish', '鱼苗'], food: ['eat', '下馆子'], transfer: ['transfer', '转给街坊'], other: ['coin', '其他'] }
   };
   function bookHTML(which) {
@@ -587,6 +587,7 @@
       + '<button data-ec="dock">' + K.ic('boat') + '<b>码头</b><span>' + ((G().me || {}).trip ? '船在江上' : '打鱼 · 夜市') + '</span></button>'
       + '<button data-ec="defend">' + K.ic('lock') + '<b>自动守地</b><span>' + (A.on ? '开着 · 最多 ' + gold(A.max || 0) : '关着') + '</span></button>'
       + '<button data-ec="bplan">' + K.ic('scroll') + '<b>经营计划</b><span>' + (function () { var n = (D().plots || []).filter(function (p) { return p.owner === me() && p.anchor !== false && p.bplan; }).length; return n ? n + ' 家照计划进货' : '铺子货单、进货、定价'; })() + '</span></button>'
+      + (G().payOn ? '<button data-ec="pay">' + K.ic('pay') + '<b>充值</b><span>支付宝 · 积分换金币</span></button>' : '')
       + '<button data-ec="sellplan">' + K.ic('sell') + '<b>余货出口</b><span>' + ((((D().biz || {}).me || {}).sellPlan || {}).on ? '开着' : '关着') + '</span></button></div>';
   }
   function bindMine(root) {
@@ -599,14 +600,89 @@
         if (a === 'defend') return openAutoDefend();
         if (a === 'bplan') return openBizPlan();
         if (a === 'sellplan') return openSellPlan();
+        if (a === 'pay') return openPay();
       });
     });
   }
 
+  /* ================= 充值：支付宝买积分，1 积分 = 1 金币 ================= */
+  // 付没付以支付宝积分余额为准；页面跳回、点了购买都不算到账
+  var PAY = { op: '' };
+  function payOp() {
+    // 一次兑换操作一个随机号：网络重试沿用，成功或失败后换新
+    if (!PAY.op) { try { PAY.op = sessionStorage.getItem('payOp') || ''; } catch (e) {} }
+    if (!PAY.op) { PAY.op = 'op' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); try { sessionStorage.setItem('payOp', PAY.op); } catch (e) {} }
+    return PAY.op;
+  }
+  function payOpDone() { PAY.op = ''; try { sessionStorage.removeItem('payOp'); } catch (e) {} }
+  function openPay() {
+    UI.open('<h3 class="pay-h">' + K.ic('pay') + ' 充值</h3><p class="sub">正在查支付宝积分余额…</p><button class="ghost" data-close>关闭</button>');
+    UI.api('/api/pay/info').then(function (r) { if (UI.sheet()) payPanel(r); }).catch(function (e) {
+      UI.open('<h3 class="pay-h">' + K.ic('pay') + ' 充值</h3><p class="sub warn">' + esc(e.message || '支付服务暂时连不上') + '</p><button class="pri" id="pyRe">再试一次</button><button class="ghost" data-close>关闭</button>');
+      bind('pyRe', openPay);
+    });
+  }
+  function payPanel(r) {
+    var P = r.product || {}, opts = P.options || [], bal = r.balance || 0, pend = (r.pending || [])[0];
+    var html = '<h3 class="pay-h">' + K.ic('pay') + ' 充值</h3>'
+      + '<div class="bz-stats"><div><em>支付宝积分</em><b>' + gold(bal) + '</b></div><div><em>身上金币</em><b>' + gold(r.gold || 0) + '</b></div><div><em>积分换金币</em><b>1 : 1</b></div></div>';
+    if (pend) html += '<div class="bz-trade hot"><i></i><b>' + gold(pend.amount) + ' 积分正在兑换</b><span>' + esc(pend.msg || '支付宝正在确认') + '，确认后自动到账</span></div>'
+      + '<button class="pri" id="pyChk">查一下到账没有</button>';
+    else if (bal > 0) html += '<label class="fl">换多少金币（最多 ' + gold(bal) + '）</label>'
+      + '<div class="t2-two"><input class="fi" id="pyN" type="number" min="1" max="' + bal + '" value="' + bal + '" inputmode="numeric"><button class="ghost" id="pyAll">全部</button></div>'
+      + '<button class="pri" id="pyGo">换成金币</button>';
+    else html += '<p class="sub">积分用完了，买一份再来换。</p>';
+    html += '<h4 class="pay-s">买积分</h4>' + (opts.length ? '<div class="t2-list">' + opts.map(function (o) {
+      return '<div class="t2-row">' + K.ic('pay') + '<span>' + esc(o.name || (o.qty + ' 积分')) + '<em>' + gold(o.qty) + ' 积分 · 到手 ' + gold(o.qty) + ' 金币</em></span>'
+        + '<button class="t2-btn pay-buy" data-sku="' + esc(o.sku) + '">¥' + esc(o.price) + '</button></div>';
+    }).join('') + '</div>' : '<p class="sub">暂时没有可买的套餐</p>')
+      + '<p class="sub">点了会跳到支付宝付款。付完回来这里看积分余额：跳回页面不代表付款成功，以余额为准；积分不会自动变金币，要在这里换。</p>';
+    var rec = r.recent || [];
+    if (rec.length) html += '<h4 class="pay-s">最近兑换</h4><div class="t2-list">' + rec.map(function (x) {
+      return '<div class="t2-row"><span>' + (x.st === 'done' ? '到账 ' + gold(x.amount) + ' 金币' : '没换成 ' + gold(x.amount)) + '<em>' + hm(x.at) + (x.st !== 'done' && x.msg ? ' · ' + esc(x.msg) : '') + '</em></span></div>';
+    }).join('') + '</div>';
+    html += '<p class="pay-by">' + K.ic('pay') + '<span>由支付宝管理积分 · 一人付</span></p><button class="ghost" data-close>关闭</button>';
+    UI.open(html);
+    bind('pyChk', openPay);
+    bind('pyAll', function () { var n = $('pyN'); if (n) n.value = bal; });
+    bind('pyGo', function () {
+      var n = Math.floor(Number(($('pyN') || {}).value) || 0);
+      if (!(n >= 1 && n <= bal)) return UI.toast('填 1 到 ' + bal + ' 之间的整数');
+      if (!confirm('用 ' + n + ' 积分换 ' + n + ' 金币？换了不能退回。')) return;
+      var b = $('pyGo'); if (b) { b.disabled = true; b.textContent = '正在兑换…'; }
+      UI.api('/api/pay/redeem', { amount: n, op: payOp() }, 'POST').then(function (x) {
+        if (x.st === 'done' && x.same !== false) payOpDone();
+        if (x.msg) UI.toast(x.msg);
+        if (x.town) UI.render(x.town);
+        openPay();
+      }).catch(function (e) {
+        // 明确没扣成才换新号；网络不通保留原号，再点就是重试同一笔
+        if (e && e.status === 400) payOpDone();
+        UI.toast(e.message || '没换成');
+        openPay();
+      });
+    });
+    UI.sheet().querySelectorAll('.pay-buy').forEach(function (b) {
+      b.addEventListener('click', function () {
+        b.disabled = true; b.textContent = '去支付宝…';
+        UI.api('/api/pay/buy', { sku: b.getAttribute('data-sku') }, 'POST').then(function (x) {
+          if (x.url) location.href = x.url; else { b.disabled = false; UI.toast('没拿到购买入口，再点一次'); }
+        }).catch(function (e) { b.disabled = false; b.textContent = '重试'; UI.toast(e.message); });
+      });
+    });
+  }
+  // 从支付宝付完跳回来（?pay=back）：打开充值页查余额，不当作付款成功
+  (function () {
+    if (!/[?&]pay=back\b/.test(location.search)) return;
+    try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) {}
+    var tries = 0;
+    (function wait() { if (G().payOn && G().me) return openPay(); if (++tries < 40) setTimeout(wait, 500); })();
+  })();
+
   window.TownEcon = {
     shopFlowHTML: shopFlowHTML, shelfMarketHTML: shelfMarketHTML, bindShelfMarket: bindShelfMarket, buyFromShop: buyFromShop, bizPlan: openBizPlan, workshopPlanHTML: workshopPlanHTML, bindWorkshopPlan: bindWorkshopPlan, sellPlan: openSellPlan, bookFold: bookFold, bookBody: bookBody, bindBook: bindBook, bu: bu, su: su, board: openBoard, boardHTML: boardHTML, eventHTML: eventHTML, salesHTML: salesHTML, popSales: popSales, ranch: openRanch, eatHTML: eatHTML, bindEat: bindEat,
     stealInfo: stealInfo, steal: steal, scarecrow: scarecrow, dock: openDock, autoDefend: openAutoDefend, plan: openPlan, planName: planName,
-    mineTools: mineTools, bindMine: bindMine, price: price, itemName: itemName
+    mineTools: mineTools, bindMine: bindMine, pay: openPay, price: price, itemName: itemName
   };
   if (UI.data()) UI.render(UI.data());
 })();

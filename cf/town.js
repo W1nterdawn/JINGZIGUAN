@@ -17,6 +17,8 @@ export class Town extends DurableObject {
       process.env.AUTOSYNC = '0';           // 不往 GitHub 推源码
       process.env.NO_VIDEO = '1';           // 没有 ffmpeg，视频上传先关掉
       process.env.CF_DEPLOY = '1';
+      // 一人付 API Key：Worker 机密 opcpay_api_key，只在服务端用
+      if (env.opcpay_api_key) process.env.opcpay_api_key = env.opcpay_api_key;
       // 首页模板要给 server.js 读（注入分享码、分享页 meta）
       for (const f of ['index.html', 'manifest.webmanifest']) {
         try {
@@ -55,6 +57,8 @@ export class Town extends DurableObject {
     await this.ready;
     try { if (globalThis.__salonTick) globalThis.__salonTick(); } catch (e) { console.log('[tick] ' + e.message); }
     try { await this.marketEvent(); } catch (e) { console.log('[event] ' + e.message); }
+    // 一人付：还没确认的积分兑换，后台补查
+    try { if (globalThis.__salonPayRecover) await globalThis.__salonPayRecover(); } catch (e) { console.log('[pay] ' + e.message); }
     await this.ctx.storage.setAlarm(Date.now() + 5 * 60000);
   }
 

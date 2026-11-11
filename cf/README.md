@@ -28,6 +28,12 @@ GitHub 工作流「数据备份」（`.github/workflows/data-backup.yml`）每�
 - 想马上备份一次：GitHub → Actions → 数据备份 → Run workflow。
 - Cloudflare 构建只需要 `main`：Worker → 设置 → 构建 → 关掉「非生产分支构建」，`data` 分支就不会跑预览构建。
 
+## 一人付（充值）
+
+Worker → 设置 → 变量和机密 → 添加**机密** `opcpay_api_key`（一人付项目控制台申请的 API Key）。只在 Cloudflare 里填，不进代码、不发给别人。
+加好后自动重新部署，「我的」里出现「充值」；不配就整个关掉。代码在 `app/pay.js`。
+支付宝付完会跳回 `https://jingziguan.vip/?pay=back`：一人付项目里填的网址要是这个域名。
+
 ## 部署后旧实例
 
 每次部署后，Town 可能还在跑旧代码。入口会把本次部署的时间带给 Town，Town 发现自己更旧就自动重启，不用手动处理。

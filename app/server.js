@@ -115,6 +115,13 @@ const G2 = require('./game2.js')({
   BIG_FIELD: BIG_FIELD, Biz: () => Biz, Econ: () => Econ, dayRoll: (u) => dayRoll(u), dateKey: (t) => dateKey(t)
 });
 
+// 一人付：支付宝买积分、游戏里换金币（没配 opcpay_api_key 就整个关掉）。见 pay.js
+const Pay = require('./pay.js')({
+  getDb: () => db, save: () => save(), flush: () => flush(), json: (a, b, c) => json(a, b, c), withBody: (a, b, c) => withBody(a, b, c),
+  book: (u, d, c, n, t) => G2.book(u, d, c, n, t), origin: () => SITE_ORIGIN, worldPayload: (me) => worldPayload(me)
+});
+globalThis.__salonPayRecover = function () { return Pay.recover(); };
+
 // 测试用：把生长时间整体缩放（生产不设这个变量，等于 1）
 (function () {
   const s = Number(process.env.GROW_SCALE);
@@ -1374,6 +1381,7 @@ function api(req, res, url) {
   const blocked = G2.gate(me, p, method);
   if (blocked) return json(res, 403, { error: blocked });
   if (p.startsWith('/api/g2/')) return G2.route(req, res, p, method, me);
+  if (p.startsWith('/api/pay/')) return Pay.route(req, res, p, method, me);
   if (p.startsWith('/api/biz/')) return Biz.route(req, res, p, method, me);
 
   if (method === 'GET' && p === '/api/state') {
