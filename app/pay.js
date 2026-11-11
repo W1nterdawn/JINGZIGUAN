@@ -31,13 +31,16 @@ module.exports = function (D) {
     let r, j;
     try {
       r = await fetch(BASE + path, {
-        method: body === undefined ? 'GET' : 'POST', redirect: 'error',
+        // 不跟随跳转：Cloudflare 不支持 redirect:'error'（会直接抛错），用 manual 再把 3xx 当失败
+        method: body === undefined ? 'GET' : 'POST', redirect: 'manual',
         headers: { Authorization: 'Bearer ' + key(), 'Content-Type': 'application/json' },
         body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(TIMEOUT)
       });
     } catch (e) {
+      console.log('[opcpay] fetch ' + path + ' 失败：' + (e && e.name) + ' ' + (e && e.message));
       const err = new Error('支付服务暂时连不上'); err.network = true; err.retryable = true; throw err;
     }
+    if (r.status >= 300 && r.status < 400) { const err = new Error('支付服务返回了跳转，已拒绝'); err.status = r.status; err.retryable = false; throw err; }
     try { j = await r.json(); if (!j || typeof j !== 'object' || Array.isArray(j)) throw 0; }
     catch (e) { const err = new Error('支付服务返回异常'); err.status = r.status; err.retryable = r.status === 429 || r.status >= 500; throw err; }
     if (!r.ok) {
