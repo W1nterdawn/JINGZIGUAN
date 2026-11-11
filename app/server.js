@@ -918,10 +918,13 @@ function townNote(text) {
   if (db.townLog.length > TOWN_LOG_MAX) db.townLog.length = TOWN_LOG_MAX;
 }
 
-function addGold(u, n, text) {
+function addGold(u, n, text, category) {
   if (!u || !n) return 0;
   // 扣钱最多扣到 0；已经欠着的（管理员撤回交易留下的负数）不会被一笔进账清零，进账先还债
-  u.gold = Math.max(Math.min(0, u.gold || 0), (u.gold || 0) + n);
+  const before = u.gold || 0;
+  u.gold = Math.max(Math.min(0, before), before + n);
+  const actual = u.gold - before;
+  if (actual) G2.book(u, actual > 0 ? 'in' : 'out', category || (actual > 0 ? 'reward' : 'fine'), Math.abs(actual), text || '广场奖励');
   const d = dayRoll(u);
   d.gold = (d.gold || 0) + n;
   if (text) townNote(text);
@@ -1737,7 +1740,7 @@ function api(req, res, url) {
         author.muteCount = (author.muteCount || 0) + 1;
         mutedNow = true;
         // 被街坊联名禁言要罚钱，罚到 0 为止
-        fine = Math.min(author.gold || 0, GOLD_RATE.muteFine);
+        fine = Math.max(0, Math.min(author.gold || 0, GOLD_RATE.muteFine));
         if (fine) { addGold(author, -fine, author.name + ' 被联名禁言 24 小时，罚款 ' + fine + ' 金币'); G2.ledger('fine', fine, author.name + ' 联名禁言罚款'); }
         else townNote(author.name + ' 被联名禁言 24 小时，身上没钱，罚款免了');
       }
@@ -1864,7 +1867,9 @@ function api(req, res, url) {
       if ((me.gold || 0) < price) {
         return json(res, 400, { error: '金币不够，还差 ' + (price - (me.gold || 0)) });
       }
-      me.gold -= price; G2.book(me, 'out', 'land', price, '买地 ' + (spot.size || 1) + ' 格');
+      me.gold -= price; G2.book(me, 'out', 'land', price, '买地 ' + n + ' 格');
+      if (price > 0) G2.ledger('land', price, me.name + ' 买系统土地');
+      spot.landTreasury = price > 0;   // 只标记新交易，历史买地不补记
       if (freeFirst) me.freeUsed = true;
       world.setParcelOwner(db.world, ai, me.id);
       spot.size = n;
@@ -1903,7 +1908,7 @@ function api(req, res, url) {
       spot.crop = String(body.crop);
       spot.plantedAt = Date.now();
       spot.readyAt = spot.plantedAt + c.grow;
-      delete spot.fert;
+      delete spot.fert; delete spot.order; delete spot.orderLeft; delete spot.orderGrowing;
       save();
       return json(res, 200, {
         ok: true, msg: '种下了' + c.name, town: worldPayload(me), state: statePayload(me)
@@ -1930,7 +1935,7 @@ function api(req, res, url) {
         const seed = Math.round(c.seed * (spot.size || 1) * Econ.cpi());
         if ((me.gold || 0) < seed) { poor++; return; }
         me.gold -= seed; cost += seed; cells += spot.size || 1; n++; room--;
-        spot.crop = String(body.crop); spot.plantedAt = now; spot.readyAt = now + c.grow; delete spot.fert; delete spot.order;
+        spot.crop = String(body.crop); spot.plantedAt = now; spot.readyAt = now + c.grow; delete spot.fert; delete spot.order; delete spot.orderLeft; delete spot.orderGrowing;
       });
       if (!n) return json(res, 400, { error: poor ? '买不起种子' : '没有能种的空地' });
       G2.book(me, 'out', 'seed', cost, '种' + c.name + ' ' + n + ' 块 ' + cells + ' 格');
@@ -1960,6 +1965,7 @@ function api(req, res, url) {
         got[spot.crop] = (got[spot.crop] || 0) + g;
         delete spot.stolen; delete spot.stealers;
         spot.crop = null; spot.plantedAt = 0; spot.readyAt = 0; delete spot.fert;
+        G2.finishFarmRound(spot);
         n++;
       });
       if (!n) return json(res, 400, { error: '没有熟了的地' });
@@ -1990,6 +1996,7 @@ function api(req, res, url) {
       spot.plantedAt = 0;
       spot.readyAt = 0;
       delete spot.fert;
+      G2.finishFarmRound(spot);
       save();
       return json(res, 200, {
         ok: true, msg: '收到 ' + got + ' ' + G2.unitOf(ck) + c.name + seedMsg, town: worldPayload(me), state: statePayload(me)
@@ -2073,7 +2080,7 @@ function api(req, res, url) {
         const settled = G2.settlePendingTo(spot, me, '拆房');
         Biz.unshelf(spot, me);
         const back = Math.round((Biz.bldOf(spot).cost + ((Biz.useOf(spot) || {}).fit || 0)) * (spot.size || 1) * 0.3);   // 建筑加装修退三成
-        me.gold += back;
+        me.gold += back; G2.book(me, 'in', 'refund', back, '拆房退款');
         delete spot.stockUntil; delete spot.stockFrom; delete spot.bld; delete spot.shelf; delete spot.price2; delete spot.offers; delete spot.today; delete spot.look;
         Biz.invalidate();
         spot.kind = 'farm';
@@ -2090,7 +2097,11 @@ function api(req, res, url) {
       }
       if (spot.crop) return json(res, 400, { error: '先把地里的庄稼收了' });
       const back = Math.round((spot.price || 0) * 0.5);
-      me.gold += back;
+      if (spot.landTreasury && back > 0) {
+        if ((db.gov.treasury || 0) < back) return json(res, 400, { error: '财政余额不足，暂时不能退地' });
+        G2.ledger('land', -back, me.name + ' 退系统土地');
+      }
+      me.gold += back; G2.book(me, 'in', 'refund', back, '退地退款');
       G2.dropDeals(spot);
       world.clearParcel(db.world, world.index(spot.x, spot.y));
       townNote(me.name + ' 退了一块地' + (back ? '，拿回 ' + back + ' 金币' : ''));
@@ -2141,8 +2152,7 @@ function api(req, res, url) {
       const tx = G2.tax('market', r.gold * rate, me.name + ' 的出口税', me);
       const net = r.gold - tx;
       const u = G2.unitOf(crop);
-      addGold(me, net, me.name + ' 把 ' + r.n + ' ' + u + G2.itemName(crop) + '出口了 +' + net);
-      if (G2.book) G2.book(me, 'in', 'station', net, '出口' + G2.itemName(crop) + ' ' + r.n + ' ' + u);
+      addGold(me, net, me.name + ' 把 ' + r.n + ' ' + u + G2.itemName(crop) + '出口了 +' + net, 'station');
       save();
       return json(res, 200, {
         ok: true, msg: '出口了 ' + r.n + ' ' + u + '，均价 ' + r.unit + ' 一' + u + (r.n > 1 && r.first !== r.last ? '（头一' + u + ' ' + r.first + '，最后一' + u + ' ' + r.last + '）' : '') + '，到手 ' + net + '（税 ' + tx + '）', gain: net,
@@ -2176,6 +2186,21 @@ function api(req, res, url) {
       townNote(me.name + ' 在集市挂了 ' + qty + ' ' + G2.unitOf(crop) + c.name + '，单价 ' + price);
       save();
       return json(res, 200, { ok: true, msg: '已挂单', town: worldPayload(me), state: statePayload(me) });
+    });
+  }
+
+  // 批量撤单只处理当前用户仍持有的挂单；失效、重复 ID 不重复退货。
+  if (p === '/api/town/market/cancelMany' && method === 'POST') {
+    return withBody(req, res, (body) => {
+      if (!Array.isArray(body.ids) || !body.ids.length) return json(res, 400, { error: '请选择挂单' });
+      const ids = new Set(body.ids.filter((id) => typeof id === 'string'));
+      const orders = db.market.filter((o) => ids.has(o.id) && o.sellerId === me.id);
+      me.bag = me.bag || {};
+      orders.forEach((o) => { me.bag[o.crop] = (me.bag[o.crop] || 0) + o.qty; });
+      const removed = new Set(orders.map((o) => o.id));
+      db.market = db.market.filter((o) => !removed.has(o.id));
+      if (orders.length) save();
+      return json(res, 200, { ok: true, msg: '撤回了 ' + orders.length + ' 单', count: orders.length, town: worldPayload(me) });
     });
   }
 
@@ -3202,3 +3227,4 @@ setInterval(wdDailyCheck, 10 * 60 * 1000).unref();
 
 process.on('SIGTERM', () => { flush(); process.exit(0); });
 process.on('SIGINT', () => { flush(); process.exit(0); });
+

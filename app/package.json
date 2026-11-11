@@ -5,6 +5,7 @@
   "description": "小马顶点发型理发店 · 打卡与广场",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --test tests/*.test.js"
   }
 }

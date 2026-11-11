@@ -1399,6 +1399,7 @@
         building(B, c, bx);
         if (c.pending) S.markers.push({ x: bx.X, y: bx.top + 1.15, z: bx.Z, kind: 'coin' });
         if (c.ranch && c.ranch.readyAt && c.ranch.readyAt <= now && mine) S.markers.push({ x: bx.X, y: bx.top + 0.8, z: bx.Z });
+        if (mine && c.shop === 'workshop' && (c.work || []).some(function (j) { return j.readyAt <= now; })) S.markers.push({ x: bx.X, y: bx.top + 0.8, z: bx.Z });
       }
       if (c.forSale) {
         var fs2 = bpt(bx, 1, 0, 0.2), ff = { x: fs2[0], y: bx.top, z: fs2[1], r: -bx.ang };
@@ -1744,7 +1745,7 @@
   }
 
   var _p = new T.Vector3();
-  // 文字排位：先放重要的，后面的和已放好的重叠就先藏起来（每帧算一次，几十个标签很快）
+  // 文字排位：先放重要的，后面的和已放好的重叠就先藏起来
   var PRIO = { lm: 0, pin: 1, home: 1, place: 2, road: 3, river: 4, prov: 5 };
   function prioOf(l) {
     if (l.prio != null) return l.prio;
@@ -1754,6 +1755,9 @@
     return best;
   }
   function placeLabels() {
+    // 地名只随镜头、窗口和地块变化重排，水面等动画继续正常播放。
+    if (!S.dirty) return;
+    S.dirty = false;
     var all = S.labels.concat(S.homeLabels);
     all.sort(function (a, b) { return prioOf(a) - prioOf(b); });
     var zoom = 18 / S.dist;
@@ -2269,7 +2273,7 @@
         var pc = 1 - left / p.grow;
         st = left <= 0 ? 3 : (pc > .6 ? 2 : (pc > .25 ? 1 : 0));
       }
-      s.push(p.x + ',' + p.y + ',' + p.owner + ',' + (p.kind || '') + ',' + (p.shop || p.crop || '') + ',' + (p.home ? 1 : 0) + ',' + st + ',' + (p.title || '') + ',' + (p.pending ? 1 : 0) + ',' + (p.forSale ? 1 : 0) + ',' + (p.bld || '') + ',' + (p.look || 0) + ',' + (p.shelfN ? 1 : 0));
+      s.push(p.x + ',' + p.y + ',' + p.owner + ',' + (p.kind || '') + ',' + (p.shop || p.crop || '') + ',' + (p.home ? 1 : 0) + ',' + st + ',' + (p.title || '') + ',' + (p.pending ? 1 : 0) + ',' + (p.forSale ? 1 : 0) + ',' + (p.bld || '') + ',' + (p.look || 0) + ',' + (p.shelfN ? 1 : 0) + ',' + ((p.work || []).some(function (j) { return j.readyAt <= (d.now || Date.now()); }) ? 1 : 0) + ',' + (p.ranch && p.ranch.readyAt ? (p.ranch.readyAt <= (d.now || Date.now()) ? 2 : 1) : 0));
     });
     return s.join('|');
   }

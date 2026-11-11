@@ -146,18 +146,26 @@ module.exports = function (D) {
     d.estate = (d.estate || []).filter(conv);
     (d.takeovers || []).forEach((t) => {
       if (t.state === 'open' && !conv(t)) {
-        t.state = 'void';
-        const u = (d.users || []).find((x) => x.id === t.by);
-        if (u) u.gold = (u.gold || 0) + (t.offer || 0);
-        if (t.defend && !t.defend.cid) { const o = (d.users || []).find((x) => x.id === t.defend.by); if (o) o.gold = (o.gold || 0) + t.defend.amount; }
+        voidTk(t, 'void', d);
       } else if (t.state !== 'open') conv(t);
     });
     (d.reports || []).forEach((r) => { conv(r); });
   }
 
   /* ---------------- 金库 ---------------- */
-  function ledger(kind, amount, text) {
-    const g = db().gov;
+  // 日合计独立保存，明细截断不影响总额；旧记录不全时明确标记。
+  function fiscalDay(now, g = db().gov) {
+    const d = D.dateKey(now);
+    if (!g.ledgerDay || g.ledgerDay.d !== d) {
+      const rows = (g.ledger || []).filter((x) => D.dateKey(x.at) === d);
+      g.ledgerDay = { d, n: rows.length, in: 0, out: 0, partial: rows.length >= LEDGER_MAX };
+      rows.forEach((x) => { if (x.amount >= 0) g.ledgerDay.in += x.amount; else g.ledgerDay.out -= x.amount; });
+    }
+    return g.ledgerDay;
+  }
+  function ledger(kind, amount, text, g = db().gov) {
+    const now = Date.now(), day = fiscalDay(now, g), n = Math.round(amount);
+    day.n++; if (n >= 0) day.in += n; else day.out -= n;
     g.treasury = Math.max(0, Math.round((g.treasury || 0) + amount));
     g.ledger.unshift({ at: Date.now(), kind: kind, amount: Math.round(amount), text: String(text).slice(0, 80) });
     if (g.ledger.length > LEDGER_MAX) g.ledger.length = LEDGER_MAX;
@@ -197,12 +205,12 @@ module.exports = function (D) {
   // 罚款先扣身上的，不够再扣钱庄存款（存钱躲不了罚款）；两边都没有就罚到 0 为止
   function fine(u, amount, reason, by, quiet) {
     const want = Math.max(0, Math.round(amount));
-    const cash = Math.min(u.gold || 0, want);
-    const bank = Math.min(u.bank || 0, want - cash);
+    const cash = Math.max(0, Math.min(u.gold || 0, want));
+    const bank = Math.max(0, Math.min(u.bank || 0, want - cash));
     u.gold = (u.gold || 0) - cash;
     u.bank = (u.bank || 0) - bank;
     const f = cash + bank;
-    if (f) ledger('fine', f, u.name + ' 罚款：' + reason);
+    if (f) { ledger('fine', f, u.name + ' 罚款：' + reason); book(u, 'out', 'fine', f, reason); }
     if (!quiet) notice('执法公示', u.name + ' 罚款 ' + f + (bank ? '（其中存款扣 ' + bank + '）' : '') + (f < want ? '，钱不够，应罚 ' + want : '') + '：' + reason, by, false);
     return f;
   }
@@ -248,12 +256,28 @@ module.exports = function (D) {
   function settlePendingTo(spot, owner, why) { return D.Biz().collect(owner, spot, ' ' + why + '前结清的营业税'); }
   // 整块地过户：先把铺子的账结给原主、作坊的活还给原主。
   // price 只记地价部分（退地按它退一半），整笔成交价另记 paid，估值不受成交价影响
-  function transfer(spot, toId, price) {
+  function transfer(spot, toId, price, taxPaid = 0) {
     const from = userOf(spot.owner);
     settlePendingTo(spot, from, '过户');
+    if (from) {
+      from.gold = (from.gold || 0) + price - taxPaid;
+      book(from, 'in', 'land', price - taxPaid, taxPaid ? '卖地成交' : '地产成交');
+    }
     returnWork(spot, from);
     D.Biz().unshelf(spot, from);                       // 货架上的货归原主
     D.Biz().payPartnersOnSale(spot, price, from);      // 合伙人按股分卖价
+    if (spot.pending < 0) {
+      // 过户前结清旧账。沿用整金币扣费，余额不足的部分记在原主身上。
+      const due = Math.floor(-spot.pending);
+      if (from && due > 0) {
+        const fromCash = Math.min(due, Math.max(0, from.gold || 0));
+        const fromBank = Math.min(due - fromCash, Math.max(0, from.bank || 0));
+        if (fromBank > 0) from.bank -= fromBank;
+        from.gold = (from.gold || 0) - (due - fromBank);
+        book(from, 'out', 'upkeep', due, '过户结清旧开支');
+      }
+      spot.pending = 0;
+    }
     delete spot.offers;
     W.setParcelOwner(db().world, aIdx(spot), toId);
     spot.price = Math.min(Math.round(price), landPrice(spot));
@@ -268,17 +292,20 @@ module.exports = function (D) {
     D.Biz().invalidate();
   }
   // 收购作废：买家的出价、守地冻结的钱原数退回（服务费不退）
-  function voidTk(t, state) {
-    const b = userOf(t.by); if (b) b.gold = (b.gold || 0) + t.offer;
-    unfreeze(t);
+  function voidTk(t, state, d = db()) {
+    if (t.state !== 'open') return;
+    const b = (d.users || []).find((u) => u.id === t.by);
+    if (b) { b.gold = (b.gold || 0) + t.offer; book(b, 'in', 'unfreeze', t.offer, '收购款退回'); }
+    unfreeze(t, d);
     t.state = state || 'void';
   }
   // 冻结守地的钱：先用身上的，不够再动存款
   function freeze(u, cost, useBank) {
-    const cash = Math.min(u.gold || 0, cost), rest = cost - cash;
+    const cash = Math.max(0, Math.min(u.gold || 0, cost)), rest = cost - cash;
     if (rest > 0 && (!useBank || (u.bank || 0) < rest)) return false;
     u.gold = (u.gold || 0) - cash;
     if (rest > 0) u.bank -= rest;
+    book(u, 'out', 'freeze', cost, '守地冻结');
     return true;
   }
   function autoDefend(t, owner) {
@@ -290,16 +317,37 @@ module.exports = function (D) {
     t.defend = { by: owner.id, amount: cost, at: Date.now(), auto: true };
     return true;
   }
-  function unfreeze(t) {
+  function unfreeze(t, d = db()) {
     const f = t.defend;
     if (!f) return;
-    if (f.cid) { const c = db().chambers.find((x) => x.id === f.cid); if (c) c.fund = (c.fund || 0) + f.amount; }
-    else { const o = userOf(f.by); if (o) o.gold = (o.gold || 0) + f.amount; }
+    if (f.cid) {
+      const c = (d.chambers || []).find((x) => x.id === f.cid);
+      if (c) {
+        c.fund = (c.fund || 0) + f.amount;
+        const owner = (d.users || []).find((u) => u.id === t.owner);
+        clog(c, '守地解冻' + (owner ? ' · ' + owner.name : ''), f.amount);
+      } else {
+        // 最后一位会员被清档时，商会仍可能替已退会的人守地。
+        // 等收购结算后再按解散规则归入金库，期间继续守地。
+        ledger('fee', f.amount, '已解散商会的守地冻结款归公', d.gov);
+      }
+    } else {
+      const owner = (d.users || []).find((u) => u.id === f.by);
+      if (owner) {
+        owner.gold = (owner.gold || 0) + f.amount;
+        book(owner, 'in', 'unfreeze', f.amount, '守地解冻');
+      }
+    }
     t.defend = null;
   }
 
   function plantOn(q, crop, now) {
     q.crop = crop; q.plantedAt = now; q.readyAt = now + D.CROPS[crop].grow; delete q.fert;
+  }
+  function finishFarmRound(q) {
+    if (!q.orderGrowing) return;
+    delete q.orderGrowing;
+    if (!(q.orderLeft > 0)) { delete q.order; delete q.orderLeft; }
   }
   // 收一块地的菜（大田 +25%；偶尔捡到罂粟种子），进 who 的仓库
   function harvestOne(who, q) {
@@ -309,6 +357,7 @@ module.exports = function (D) {
     who.bag = who.bag || {};
     who.bag[q.crop] = (who.bag[q.crop] || 0) + got;
     q.crop = null; q.plantedAt = 0; q.readyAt = 0; delete q.fert;
+    finishFarmRound(q);
     return got;
   }
   // 收一家铺子的账（交 10% 税、分给合伙人），进 who 的金币
@@ -361,13 +410,12 @@ module.exports = function (D) {
         // 守住了：双方冻结的钱原数退回，服务费里 3% 补偿地主，地保护 24 小时
         voidTk(t, 'defended');
         const comp = Math.round(t.offer * TAKEOVER.feeToOwner);
-        if (comp && (t.fee || 0) >= comp) { owner.gold = (owner.gold || 0) + comp; ledger('fee', -comp, '收购没成，服务费补偿 ' + owner.name); }
+        if (comp && (t.fee || 0) >= comp) { owner.gold = (owner.gold || 0) + comp; book(owner, 'in', 'compensation', comp, '守地补偿'); ledger('fee', -comp, '收购没成，服务费补偿 ' + owner.name); }
         spot.protectUntil = now + TAKEOVER.protect;
         D.townNote(owner.name + ' 守住了自己的地，' + buyer.name + ' 的收购没成');
         changed = true; return;
       }
       // 没守：过户，原地主拿全部出价（服务费买家发起时已经交过）
-      owner.gold = (owner.gold || 0) + t.offer;
       t.state = 'done';
       transfer(spot, buyer.id, t.offer);
       D.townNote(buyer.name + ' 强制收购了 ' + owner.name + ' 的地，付 ' + t.offer);
@@ -395,7 +443,7 @@ module.exports = function (D) {
     const want = Math.floor(acc + 1e-9);
     const pay = Math.min(want, db().gov.treasury || 0);
     u.bankCarry = Math.round((acc - want) * 1e6) / 1e6; if (!u.bankCarry) delete u.bankCarry;
-    if (pay > 0) { u.bank += pay; ledger('interest', -pay, u.name + ' 的存款利息'); }
+    if (pay > 0) { u.bank += pay; book(u, 'in', 'interest', pay, '存款利息'); ledger('interest', -pay, u.name + ' 的存款利息'); }
     return true;
   }
 
@@ -420,6 +468,7 @@ module.exports = function (D) {
     leaveChamber(u, true);
     u.bank = 0;
     u.staff = [];
+    delete u.pigFeed;
     (d.contracts || []).forEach((c) => {
       if (c.state === 'done') return;
       if (c.buyer === u.id) { c.escrow = 0; c.state = 'done'; c.endWhy = '买家破产'; }
@@ -446,6 +495,9 @@ module.exports = function (D) {
   }
   function chamberOf(u) { return u && u.chamber ? db().chambers.find((c) => c.id === u.chamber) : null; }
   function shopsOf(u) { return W.plotsOf(db().world, u.id).filter((p) => D.Biz().isComm(p)); }
+  function chamberHasFrozenFunds(c) {
+    return db().takeovers.some((t) => t.state === 'open' && t.defend && t.defend.cid === c.id);
+  }
   function leaveChamber(u, quiet) {
     const c = chamberOf(u);
     delete u.chamber;
@@ -482,7 +534,7 @@ module.exports = function (D) {
     // 同一类、同一备注、两小时内的零碎账（比如铺子开支每几分钟扣一点）合成一笔，记上次数
     const nt = note ? String(note).slice(0, 40) : '', now = Date.now();
     let same = null;
-    for (let i = u.bookLog.length - 1; i >= Math.max(0, u.bookLog.length - 12); i--) { const x = u.bookLog[i]; if (x.dir === dir && x.cat === cat && (x.note || '') === nt && now - x.at < 2 * 3600000) { same = i; break; } }
+    for (let i = u.bookLog.length - 1; i >= Math.max(0, u.bookLog.length - 12); i--) { const x = u.bookLog[i]; if (x.dir === dir && x.cat === cat && (x.note || '') === nt && D.dateKey(x.at) === dk && now - x.at < 2 * 3600000) { same = i; break; } }
     if (same != null) { const x = u.bookLog.splice(same, 1)[0]; x.n += n; x.c = (x.c || 1) + 1; x.at = now; u.bookLog.push(x); }
     else u.bookLog.push({ id: now.toString(36) + Math.random().toString(36).slice(2, 6), at: now, dir: dir, cat: cat, n: n, note: nt });
     if (u.bookLog.length > 80) u.bookLog.splice(0, u.bookLog.length - 80);
@@ -499,10 +551,16 @@ module.exports = function (D) {
   /* ---------------- 给前端的数据 ---------------- */
   function payload(me) {
     const d = db(), now = Date.now(), admin = !!(me && me.isAdmin);
+    const dk = D.dateKey(now);
+    // 今日流水：统计口径用全量，列表只发最近 40 笔防止 payload 过大
+    const todayLed = d.gov.ledger.filter((x) => D.dateKey(x.at) === dk);
+    const day = fiscalDay(now);
     const out = {
       treasury: d.gov.treasury || 0,
       notices: d.notices.slice(0, 30),
-      ledger: d.gov.ledger.slice(0, 40),
+      ledger: todayLed.slice(0, 40),
+      ledgerToday: { n: day.n, in: day.in, out: day.out },
+      ledgerDate: dk, ledgerPartial: !!day.partial,
       tax: TAX, fertPrice: fertPrice(), cpi: cpi(),
       river: d.river && d.river.d === D.dateKey(Date.now()) ? d.river.n : 0,
       blackLeft: CONTRA.nightCap - (d.black && d.black.k === nightKey(Date.now()) ? d.black.n : 0),
@@ -533,11 +591,14 @@ module.exports = function (D) {
       })
     };
     if (me) {
+      const yesterday = D.dateKey(now - DAY);
+      const prevBook = [me.book, me.bookPrev].find((b) => b && b.d === yesterday);
       out.me = {
         bank: me.bank || 0, freeUsed: !!me.freeUsed, chamber: me.chamber || null,
         autoDefend: me.autoDefend || null, trip: me.trip ? { back: me.trip.back } : null, tripLast: me.tripLast || null,
         bookLog: (me.bookLog || []).slice(-80), expUsed: D.Econ && D.Econ().guardMap ? D.Econ().guardMap(me.id) : {},
-        book: me.book && me.book.d === D.dateKey(Date.now()) ? me.book : null, bookPrev: me.book && me.book.d !== D.dateKey(Date.now()) ? me.book : (me.bookPrev || null),
+        expCarry: me.expCarry || 0, marketTaxCarry: (me.taxCarry || {}).market || 0,
+        book: me.book && me.book.d === dk ? me.book : null, bookPrev: prevBook || null,
         today: (function () { const dd = me.daily && me.daily.d === D.dateKey(Date.now()) ? me.daily : {}; return { steal: dd.steal || 0, trips: dd.trips || 0 }; })(),
         detainedUntil: detained(me) ? me.detainedUntil : 0, detainReason: detained(me) ? me.detainReason : '',
         shops: shopsOf(me).length
@@ -591,7 +652,7 @@ module.exports = function (D) {
   function route(req, res, p, method, me) {
     if (!p.startsWith('/api/g2/')) return false;
     const J = D.json, now = Date.now();
-    const ok = (msg, extra) => J(res, 200, Object.assign({ ok: true, msg: msg, town: D.worldPayload(me), state: D.statePayload(me) }, extra || {}));
+    const ok = (msg, extra) => J(res, 200, Object.assign({ ok: true, msg: msg, town: D.worldPayload(me), state: req.headers && req.headers['x-town-only'] === '1' ? undefined : D.statePayload(me) }, extra || {}));
     const bad = (msg, code) => J(res, code || 400, { error: msg });
     const body = (fn) => D.withBody(req, res, (b) => { try { fn(b || {}); } catch (e) { console.error(e); bad('出错了，再试一次', 500); } });
     const admin = () => me.isAdmin;
@@ -711,11 +772,11 @@ module.exports = function (D) {
       me.smokesAt = now;
       if (Math.random() < CONTRA.catch) {
         punishSmokes(me, null, '码头稽查当场抓获');
-        D.save(); return J(res, 200, { ok: false, caught: true, msg: '撞上烟草稽查！私烟没收，罚款加拘留', town: D.worldPayload(me), state: D.statePayload(me) });
+        D.save(); return J(res, 200, { ok: false, caught: true, msg: '撞上烟草稽查！私烟没收，罚款加拘留', town: D.worldPayload(me), state: req.headers && req.headers['x-town-only'] === '1' ? undefined : D.statePayload(me) });
       }
       const unit = Math.round(CONTRA.price * (0.85 + Math.random() * 0.3));
       me.bag.smokes -= qty; if (!me.bag.smokes) delete me.bag.smokes;
-      me.gold = (me.gold || 0) + unit * qty;
+      me.gold = (me.gold || 0) + unit * qty; book(me, 'in', 'market', unit * qty, '黑市卖货');
       bm.n += qty;
       D.save(); ok('黑市收了 ' + qty + ' 包，' + unit + ' 一包，到手 ' + unit * qty);
     });
@@ -759,8 +820,7 @@ module.exports = function (D) {
       if ((me.gold || 0) < e.price) return bad('金币不够，还差 ' + (e.price - (me.gold || 0)));
       me.gold -= e.price; book(me, 'out', 'land', e.price);
       const t = tax('estate', e.price * TAX.estate, '地产成交税', seller);
-      seller.gold = (seller.gold || 0) + e.price - t; book(seller, 'in', 'land', e.price - t);
-      transfer(spot, me.id, e.price);
+      transfer(spot, me.id, e.price, t);
       D.townNote(me.name + ' 买下了 ' + seller.name + ' 的地，' + e.price + ' 金币');
       D.save(); return ok('买下了');
     }
@@ -792,12 +852,13 @@ module.exports = function (D) {
         if ((me.gold || 0) < offer + fee) return bad('加价到 ' + offer + ' 冻结，另交服务费 ' + fee + '，钱不够');
         const prev = userOf(cur.by), owner = userOf(cur.owner);
         if (prev) {
-          prev.gold = (prev.gold || 0) + cur.offer;
-          if (cur.fee) { prev.gold += cur.fee; ledger('fee', -cur.fee, prev.name + ' 收购被加价，服务费退回'); }
+          prev.gold = (prev.gold || 0) + cur.offer; book(prev, 'in', 'unfreeze', cur.offer, '竞价款退回');
+          if (cur.fee) { prev.gold += cur.fee; book(prev, 'in', 'fee', cur.fee, '收购手续费退回'); ledger('fee', -cur.fee, prev.name + ' 收购被加价，服务费退回'); }
         }
         const wasDef = !!cur.defend;
         unfreeze(cur);
         me.gold -= offer + fee;
+        book(me, 'out', 'freeze', offer, '收购冻结'); book(me, 'out', 'fee', fee, '收购手续费');
         ledger('fee', fee, me.name + ' 收购加价的服务费');
         cur.by = me.id; cur.offer = offer; cur.fee = fee; cur.bids = (cur.bids || 1) + 1;
         cur.endsAt = Math.max(cur.endsAt, now + TAKEOVER.extend);
@@ -811,6 +872,7 @@ module.exports = function (D) {
       const fee = Math.round(offer * TAKEOVER.fee);
       if ((me.gold || 0) < offer + fee) return bad('出价 ' + offer + ' 冻结，另交服务费 ' + fee + '，钱不够');
       me.gold -= offer + fee;
+      book(me, 'out', 'freeze', offer, '收购冻结'); book(me, 'out', 'fee', fee, '收购手续费');
       ledger('fee', fee, me.name + ' 发起收购的服务费');
       const owner = userOf(spot.owner);
       // 7 天内这块地被收的次数决定守地要冻结多少
@@ -849,11 +911,10 @@ module.exports = function (D) {
       if (t.owner !== me.id) return bad('这不是你的地', 403);
       if (m[2] === 'accept') {
         unfreeze(t);
-        me.gold = (me.gold || 0) + t.offer;
         t.state = 'done';
         transfer(spot, buyer.id, t.offer);
         D.townNote(me.name + ' 把地卖给了 ' + buyer.name + '，' + t.offer);
-        D.save(); return ok('成交，到手 ' + t.offer);
+        D.save(); return ok('成交，卖价 ' + t.offer);
       }
       // 守地：按阶梯冻结出价的 20%/35%/50%，到期原数退回；身上不够可以动存款
       if (t.defend) return bad('已经在守了');
@@ -1005,7 +1066,7 @@ module.exports = function (D) {
       D.save(); ok('收到 ' + done.map((j) => (j.out || j.qty) + ' ' + unitOf(j.recipe) + GOODS[j.recipe].name).join('、'));
     });
 
-    /* ---- 作坊批量：选几座一起开工 / 收货；只选一座不用伙计，多座要店伙计（每个管 3 座） ---- */
+    /* ---- 作坊批量：选几座一起开工 / 收货；只选一座不用伙计，多座要店伙计（每格店面一个） ---- */
     if ((p === '/api/g2/workshop/startMany' || p === '/api/g2/workshop/collectMany') && method === 'POST') return body((b) => {
       const list = [], seen = new Set();
       (Array.isArray(b.plots) ? b.plots : []).slice(0, 100).forEach((xy) => {
@@ -1015,9 +1076,15 @@ module.exports = function (D) {
       });
       if (!list.length) return bad('没选作坊');
       let room = D.Biz().batchCap(me, 'shop');
-      if (list.length === 1) room = Math.max(room, 1);
-      if (!room) return bad('几座一起管要雇店伙计（每个管 3 座）；也可以一座座点进去');
-      const over = Math.max(0, list.length - room), use = list.slice(0, room), tail = over ? '（店伙计管不过来，' + over + ' 座没动）' : '';
+      if (list.length === 1) room = Math.max(room, list[0].size || 1);
+      if (!room) return bad('几座一起管要雇店伙计（每格店面一个）；也可以一座座点进去');
+      const use = []; let over = 0, capLeft = room;
+      list.forEach((s) => {
+        const need = s.size || 1;
+        if (need > capLeft) { over++; return; }
+        capLeft -= need; use.push(s);
+      });
+      const tail = over ? '（工人不足，' + over + ' 座没动）' : '';
       me.bag = me.bag || {};
       if (p === '/api/g2/workshop/collectMany') {
         const got = {};
@@ -1115,8 +1182,8 @@ module.exports = function (D) {
         if (!net && !put) return bad('没货可补，也没进账');
         msg = '帮 ' + boss.name + (put ? ' 上架 ' + put + ' 个' : '') + (net ? (put ? '，' : ' ') + '收了 ' + net + ' 金币' : '');
       }
-      boss.gold -= j.wage;
-      me.gold = (me.gold || 0) + j.wage;
+      boss.gold -= j.wage; book(boss, 'out', 'wage', j.wage, '街坊帮工');
+      me.gold = (me.gold || 0) + j.wage; book(me, 'in', 'wage', j.wage, '帮工报酬');
       j.done = (j.done || 0) + 1;
       D.save(); ok(msg + '，工钱 +' + j.wage);
     });
@@ -1132,7 +1199,7 @@ module.exports = function (D) {
         if (!name) return bad('起个名字');
         if (db().chambers.some((x) => x.name === name)) return bad('这个名字有人用了');
         if ((me.gold || 0) < CHAMBER.fee) return bad('建会费 ' + CHAMBER.fee);
-        me.gold -= CHAMBER.fee;
+        me.gold -= CHAMBER.fee; book(me, 'out', 'fee', CHAMBER.fee, '建会费');
         ledger('fee', CHAMBER.fee, '「' + name + '」建会费');
         const nc = { id: D.uid('c_'), name: name, leader: me.id, members: [me.id], invites: [], fund: 0, at: now };
         db().chambers.push(nc);
@@ -1150,11 +1217,14 @@ module.exports = function (D) {
         D.save(); return ok('加入了');
       }
       if (!c) return bad('你不在商会里');
-      if (op === 'leave') { leaveChamber(me); D.save(); return ok('退出了'); }
+      if (op === 'leave') {
+        if (c.members.length === 1 && chamberHasFrozenFunds(c)) return bad('还有守地公款冻结，解冻后才能退出');
+        leaveChamber(me); D.save(); return ok('退出了');
+      }
       if (op === 'donate') {
         const a = Math.floor(Number(b.amount) || 0);
         if (a < 1 || (me.gold || 0) < a) return bad('金额不对');
-        me.gold -= a; c.fund = (c.fund || 0) + a;
+        me.gold -= a; book(me, 'out', 'chamber', a, '商会捐款'); c.fund = (c.fund || 0) + a;
         clog(c, me.name + ' 捐了 ' + a, a);
         D.save(); return ok('捐了 ' + a);
       }
@@ -1176,7 +1246,7 @@ module.exports = function (D) {
         if (!to || to.chamber !== c.id) return bad('只能发给会员');
         if (to.id === me.id) return bad('会长不能给自己发公款');
         if (a < 1 || a > (c.fund || 0)) return bad('公款不够');
-        c.fund -= a; to.gold = (to.gold || 0) + a;
+        c.fund -= a; to.gold = (to.gold || 0) + a; book(to, 'in', 'chamber', a, '商会拨款');
         clog(c, '会长发给 ' + to.name + ' ' + a, -a);
         D.save(); return ok('发给 ' + to.name + ' ' + a);
       }
@@ -1207,10 +1277,11 @@ module.exports = function (D) {
       }
       // 解散：公款按人头平分给会员（会长不能独吞）
       if (op === 'disband') {
+        if (chamberHasFrozenFunds(c)) return bad('还有守地公款冻结，解冻后才能解散');
         const ms = c.members.map(userOf).filter(Boolean);
         const each = ms.length ? Math.floor((c.fund || 0) / ms.length) : 0;
         const rest = (c.fund || 0) - each * ms.length;
-        ms.forEach((u) => { delete u.chamber; u.gold = (u.gold || 0) + each; });
+        ms.forEach((u) => { delete u.chamber; u.gold = (u.gold || 0) + each; book(u, 'in', 'chamber', each, '商会解散分款'); });
         if (rest > 0) ledger('fee', rest, c.name + ' 解散，零头归公');
         db().chambers = db().chambers.filter((x) => x !== c);
         D.townNote('商会「' + c.name + '」解散了' + (each ? '，公款每人分 ' + each : ''));
@@ -1225,7 +1296,8 @@ module.exports = function (D) {
   return {
     TAX, GOODS, RECIPES, OTHER, POPPY, tradeRate, FARM_ITEMS,
     book, unitOf, migrate, tick, gate, payload, plotExtra, route, onReset, dropDeals, bankInterest, ledger, tax, settlePendingTo,
-    itemName, sellable, tradable, detained, notice, remap, openTakeover, returnWork, harvestOne, plantOn, valueOf,
+    itemName, sellable, tradable, detained, notice, remap, openTakeover, returnWork, harvestOne, finishFarmRound, plantOn, valueOf,
     fertPrice: fertPrice, cpi: cpi, STEAL, FISHING, CONTRA, TAKEOVER
   };
 };
+

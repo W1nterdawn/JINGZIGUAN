@@ -300,7 +300,7 @@ function riverRow() { return H + 10; }
 // 把一格恢复成没人要的空地
 function clearPlot(p) {
   p.owner = null; p.kind = null; p.crop = null;
-  p.plantedAt = 0; p.readyAt = 0; p.price = 0; p.boughtAt = 0;
+  p.plantedAt = 0; p.readyAt = 0; p.price = 0; p.boughtAt = 0; delete p.landTreasury;
   delete p.shopType; delete p.builtAt; delete p.lastSettle; delete p.pending; delete p.starter; delete p.title;
 }
 
@@ -811,3 +811,4 @@ module.exports = {
   setLandIndex, landIndex, cellIndex, PARCEL_DISCOUNT, buildParcels, parcelCells, anchorIndex, anchorAt, parcelBox, parcelPrice, setParcelOwner, clearParcel, frontOf, roadName, landmarkAt, landmarkList, clearPlot, blankPlots, index, plotAt, plotsOf, findFreeSpot,
   grantStarterPlot, initWorld, settleHunger, plotView
 };
+
