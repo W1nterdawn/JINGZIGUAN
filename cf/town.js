@@ -43,8 +43,9 @@ export class Town extends DurableObject {
         globalThis[k] = w;
       }
       const clr = { clearInterval: globalThis.clearInterval, clearTimeout: globalThis.clearTimeout };
-      globalThis.clearInterval = function (t) { return clr.clearInterval(t && t.id != null ? t.id : t); };
-      globalThis.clearTimeout = function (t) { return clr.clearTimeout(t && t.id != null ? t.id : t); };
+      // 原生 clearTimeout/clearInterval 必须以 globalThis 调用，否则 Workers 报 Illegal invocation
+      globalThis.clearInterval = function (t) { return clr.clearInterval.call(globalThis, t && t.id != null ? t.id : t); };
+      globalThis.clearTimeout = function (t) { return clr.clearTimeout.call(globalThis, t && t.id != null ? t.id : t); };
       require('../app/server.js');
       http.__started();
       // 后台时钟：保证一直有一个 5 分钟后的唤醒
