@@ -38,11 +38,11 @@ module.exports = function (D) {
       });
     } catch (e) {
       console.log('[opcpay] fetch ' + path + ' 失败：' + (e && e.name) + ' ' + (e && e.message));
-      const err = new Error('支付服务暂时连不上'); err.network = true; err.retryable = true; throw err;
+      const err = new Error('支付服务暂不可用，请稍后重试'); err.network = true; err.retryable = true; throw err;
     }
-    if (r.status >= 300 && r.status < 400) { const err = new Error('支付服务返回了跳转，已拒绝'); err.status = r.status; err.retryable = false; throw err; }
+    if (r.status >= 300 && r.status < 400) { const err = new Error('支付服务响应异常'); err.status = r.status; err.retryable = false; throw err; }
     try { j = await r.json(); if (!j || typeof j !== 'object' || Array.isArray(j)) throw 0; }
-    catch (e) { const err = new Error('支付服务返回异常'); err.status = r.status; err.retryable = r.status === 429 || r.status >= 500; throw err; }
+    catch (e) { const err = new Error('支付服务响应异常'); err.status = r.status; err.retryable = r.status === 429 || r.status >= 500; throw err; }
     if (!r.ok) {
       const err = new Error(j.error || '支付服务请求失败'); err.status = r.status; err.code = j.error_code;
       err.retryable = j.retryable === true || r.status === 429 || r.status >= 500; err.requestId = r.headers.get('x-request-id'); throw err;
@@ -97,7 +97,7 @@ module.exports = function (D) {
   // 确认扣减后加金币；和标记完成在同一步，一起写盘
   function deliver(r) {
     const u = userOf(r.uid);
-    if (!u) { r.st = 'paid'; r.last = '账号不在了，金币待发'; return false; }
+    if (!u) { r.st = 'paid'; r.last = '账号不存在，待处理'; return false; }
     u.gold = (u.gold || 0) + r.amount;
     if (D.book) D.book(u, 'in', 'topup', r.amount, '支付宝积分换金币');
     r.st = 'done'; r.doneAt = Date.now(); delete r.last;
@@ -107,9 +107,9 @@ module.exports = function (D) {
     const ok = res.status === 'SUCCEEDED' && res.confirmed === true && res.idempotency_key === r.k
       && Number(res.consumed) === r.amount && (!res.quota_unit || res.quota_unit === 'POINT');
     if (ok) { r.orderId = res.consume_order_id || ''; deliver(r); return 'done'; }
-    if (res.status === 'SUCCEEDED' && res.confirmed === true) { r.last = '核销结果和这笔对不上，等人工核对'; r.mismatch = { consumed: res.consumed, unit: res.quota_unit, key: res.idempotency_key }; return 'pending'; }
-    if (res.status === 'FAILED') { r.st = 'failed'; r.last = res.message || '支付宝没扣成（积分不够或其他原因）'; r.doneAt = Date.now(); return 'failed'; }
-    r.last = res.message || '支付宝还在确认';
+    if (res.status === 'SUCCEEDED' && res.confirmed === true) { r.last = '核销结果不一致，待人工核对'; r.mismatch = { consumed: res.consumed, unit: res.quota_unit, key: res.idempotency_key }; return 'pending'; }
+    if (res.status === 'FAILED') { r.st = 'failed'; r.last = res.message || '积分不足或扣减失败'; r.doneAt = Date.now(); return 'failed'; }
+    r.last = res.message || '确认中';
     return 'pending';
   }
   async function settle(r) {
@@ -128,7 +128,7 @@ module.exports = function (D) {
     } catch (e) {
       // 参数被拒（400）：请求没被受理、没扣；其余（超时、5xx、409 冲突）留着等下次查
       if (e.status === 400) { r.st = 'failed'; r.last = e.message; r.doneAt = Date.now(); }
-      else r.last = e.network ? '网络超时，正在确认' : (e.message || '正在确认');
+      else r.last = e.network ? '网络超时，确认中' : (e.message || '确认中');
       console.log('[opcpay] ' + r.k + ' ' + (e.status || '') + ' ' + (e.code || '') + ' ' + (e.requestId || ''));
     } finally {
       busy.delete(r.k);
@@ -149,8 +149,8 @@ module.exports = function (D) {
   /* ---------------- 路由 ---------------- */
   function route(req, res, p, method, me) {
     const json = D.json;
-    const fail = (e) => { console.log('[opcpay] ' + (e && e.message)); json(res, e && e.status === 400 ? 400 : 502, { error: (e && e.message) || '支付服务暂时不可用，稍后再试' }); };
-    if (!enabled()) return json(res, 404, { error: '充值还没开通' });
+    const fail = (e) => { console.log('[opcpay] ' + (e && e.message)); json(res, e && e.status === 400 ? 400 : 502, { error: (e && e.message) || '支付服务暂不可用，请稍后重试' }); };
+    if (!enabled()) return json(res, 404, { error: '充值暂未开通' });
 
     // 充值页：套餐、支付宝积分余额、还没确认的兑换
     if (p === '/api/pay/info' && method === 'GET') {
@@ -174,28 +174,33 @@ module.exports = function (D) {
       (async () => {
         const prod = await product();
         const opt = prod.options.find((o) => o.sku === String(b.sku || ''));
-        if (!opt) { const fresh = await product(true); if (!fresh.options.some((o) => o.sku === String(b.sku || ''))) return json(res, 400, { error: '这个套餐没有了，刷新一下' }); }
+        if (!opt) { const fresh = await product(true); if (!fresh.options.some((o) => o.sku === String(b.sku || ''))) return json(res, 400, { error: '套餐已更新，请刷新后重试' }); }
         const origin = D.origin ? D.origin() : '';
         const cb = /^https:\/\//.test(origin) ? origin + '/?pay=back' : '';
         const s = store(), now = Date.now();
         // 同一个人、同一套餐，30 分钟内没过期的入口直接复用；上次没拿到结果的用原编号原参数再要一次
         let x = s.buys.slice().reverse().find((q) => q.uid === me.id && q.sku === b.sku && q.cb === cb && now - q.at < 30 * 60000 && q.status !== 'FAILED' && !(q.exp && bj(q.exp) && bj(q.exp) < now + 60000));
-        if (x && x.status === 'READY' && x.url) return json(res, 200, { ok: true, url: x.url });
+        const outOf = (q) => ({ ok: true, url: q.url, qr: q.qr || '', exp: q.exp || '', price: (prod.options.find((o) => o.sku === q.sku) || {}).price || '', qty: (prod.options.find((o) => o.sku === q.sku) || {}).qty || 0 });
+        if (x && x.status === 'READY' && x.url && x.qr !== undefined) return json(res, 200, outOf(x));
         if (!x) { x = { k: newKey('pb_', me.id), uid: me.id, sku: String(b.sku), cb: cb, at: now, status: 'NEW' }; s.buys.push(x); trim(); persistNow(); }
         let r;
         try { r = await api.purchase(x); }
         catch (e) { x.status = 'UNKNOWN'; persistNow(); throw e; }
         x.status = r.status || 'UNKNOWN';
-        if (r.status === 'READY' && r.purchase_url) { x.url = r.purchase_url; x.exp = r.expire_time || ''; persistNow(); return json(res, 200, { ok: true, url: x.url }); }
+        if (r.status === 'READY' && r.purchase_url) {
+          x.url = r.purchase_url; x.exp = r.expire_time || '';
+          x.qr = /^https:\/\//.test(r.purchase_qr_code || '') ? r.purchase_qr_code : '';
+          persistNow(); return json(res, 200, outOf(x));
+        }
         persistNow();
-        json(res, 502, { error: r.message || (r.status === 'FAILED' ? '没能生成购买入口' : '支付宝还没返回购买入口，再点一次试试') });
+        json(res, 502, { error: r.message || '未获取到支付链接，请重试' });
       })().catch(fail);
     });
 
     // 积分换金币。op 是前端这一次操作的随机号：网络重试用同一个 op，不会扣两次
     if (p === '/api/pay/redeem' && method === 'POST') return D.withBody(req, res, (b) => {
       const op = String(b.op || '');
-      if (!/^[A-Za-z0-9_-]{8,40}$/.test(op)) return json(res, 400, { error: '请求不对，刷新一下' });
+      if (!/^[A-Za-z0-9_-]{8,40}$/.test(op)) return json(res, 400, { error: '请求无效，请刷新后重试' });
       const s = store();
       let r = s.redeems.find((q) => q.uid === me.id && q.op === op);
       if (!r) {
@@ -203,8 +208,8 @@ module.exports = function (D) {
         if (open) r = open;   // 上一笔还没确认：先把它办完，不开新的
         else {
           const amount = Math.floor(Number(b.amount));
-          if (!(amount >= 1 && amount <= MAX_AMOUNT) || amount !== Number(b.amount)) return json(res, 400, { error: '数量要是 1 以上的整数' });
-          r = { k: newKey('rd_', me.id), uid: me.id, op: op, amount: amount, reason: '荆紫关小镇：积分换 ' + amount + ' 金币', at: Date.now(), st: 'pending', tries: 0 };
+          if (!(amount >= 1 && amount <= MAX_AMOUNT) || amount !== Number(b.amount)) return json(res, 400, { error: '兑换数量须为正整数' });
+          r = { k: newKey('rd_', me.id), uid: me.id, op: op, amount: amount, reason: '兑换 ' + amount + ' 金币', at: Date.now(), st: 'pending', tries: 0 };
           s.redeems.push(r); trim();
           persistNow();   // 先写盘再调接口
         }
@@ -213,9 +218,9 @@ module.exports = function (D) {
         const st = await settle(r);
         const u = userOf(me.id);
         const out = { ok: st === 'done', st: st, amount: r.amount, gold: Math.floor((u && u.gold) || 0), same: r.op === op };
-        if (st === 'done') { out.msg = (r.op === op ? '' : '上一笔兑换确认了：') + '到账 ' + r.amount + ' 金币'; if (D.worldPayload && u) out.town = D.worldPayload(u); }
-        else if (st === 'failed') out.error = r.last || '没扣成';
-        else out.msg = (r.op === op ? '' : '上一笔兑换还在确认：') + (r.last || '支付宝正在确认') + '，确认后自动到账';
+        if (st === 'done') { out.msg = (r.op === op ? '' : '上一笔兑换已确认，') + '已到账 ' + r.amount + ' 金币'; if (D.worldPayload && u) out.town = D.worldPayload(u); }
+        else if (st === 'failed') out.error = '兑换失败：' + (r.last || '积分未扣减');
+        else out.msg = (r.op === op ? '' : '上一笔兑换') + '确认中，确认后自动到账';
         json(res, st === 'failed' ? 400 : 200, out);
       })().catch(fail);
     });

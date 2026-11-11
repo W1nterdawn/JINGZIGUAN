@@ -565,72 +565,107 @@
   }
 
   /* ================= 充值：支付宝买积分，1 积分 = 1 金币 ================= */
-  // 付没付以支付宝积分余额为准；页面跳回、点了购买都不算到账
-  var PAY = { op: '' };
+  // 是否到账只看支付宝积分余额；跳回页面、点了购买都不算
+  var PAY = { op: '', poll: 0 };
+  var PAY_H = function () { return '<h3 class="pay-h">' + K.ic('pay') + ' 充值</h3>'; };
+  var PAY_BY = '<p class="pay-by">' + K.ic('pay') + '<span>一人付 · 支付宝</span></p>';
+  var isPhone = function () { return /Android|iPhone|iPad|iPod|HarmonyOS|Mobile/i.test(navigator.userAgent || ''); };
   function payOp() {
-    // 一次兑换操作一个随机号：网络重试沿用，成功或失败后换新
+    // 一次兑换一个随机号：网络重试沿用，有结果后换新
     if (!PAY.op) { try { PAY.op = sessionStorage.getItem('payOp') || ''; } catch (e) {} }
     if (!PAY.op) { PAY.op = 'op' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); try { sessionStorage.setItem('payOp', PAY.op); } catch (e) {} }
     return PAY.op;
   }
   function payOpDone() { PAY.op = ''; try { sessionStorage.removeItem('payOp'); } catch (e) {} }
+  function payStop() { if (PAY.poll) { clearTimeout(PAY.poll); PAY.poll = 0; } }
   function openPay() {
-    UI.open('<h3 class="pay-h">' + K.ic('pay') + ' 充值</h3><p class="sub">正在查支付宝积分余额…</p><button class="ghost" data-close>关闭</button>');
+    payStop();
+    UI.open(PAY_H() + '<p class="sub">加载中…</p><button class="ghost" data-close>关闭</button>');
     UI.api('/api/pay/info').then(function (r) { if (UI.sheet()) payPanel(r); }).catch(function (e) {
-      UI.open('<h3 class="pay-h">' + K.ic('pay') + ' 充值</h3><p class="sub warn">' + esc(e.message || '支付服务暂时连不上') + '</p><button class="pri" id="pyRe">再试一次</button><button class="ghost" data-close>关闭</button>');
+      UI.open(PAY_H() + '<p class="sub warn">' + esc(e.message || '支付服务暂不可用') + '</p><button class="pri" id="pyRe">重试</button><button class="ghost" data-close>关闭</button>');
       bind('pyRe', openPay);
     });
   }
   function payPanel(r) {
     var P = r.product || {}, opts = P.options || [], bal = r.balance || 0, pend = (r.pending || [])[0];
-    var html = '<h3 class="pay-h">' + K.ic('pay') + ' 充值</h3>'
-      + '<div class="bz-stats"><div><em>支付宝积分</em><b>' + gold(bal) + '</b></div><div><em>身上金币</em><b>' + gold(r.gold || 0) + '</b></div><div><em>积分换金币</em><b>1 : 1</b></div></div>';
-    if (pend) html += '<div class="bz-trade hot"><i></i><b>' + gold(pend.amount) + ' 积分正在兑换</b><span>' + esc(pend.msg || '支付宝正在确认') + '，确认后自动到账</span></div>'
-      + '<button class="pri" id="pyChk">查一下到账没有</button>';
-    else if (bal > 0) html += '<label class="fl">换多少金币（最多 ' + gold(bal) + '）</label>'
+    var html = PAY_H()
+      + '<div class="bz-stats"><div><em>积分余额</em><b>' + gold(bal) + '</b></div><div><em>金币</em><b>' + gold(r.gold || 0) + '</b></div><div><em>兑换比例</em><b>1 : 1</b></div></div>';
+    if (pend) html += '<div class="bz-trade hot"><i></i><b>' + gold(pend.amount) + ' 积分兑换确认中</b><span>确认后自动到账</span></div>'
+      + '<button class="pri" id="pyChk">刷新</button>';
+    else if (bal > 0) html += '<label class="fl">兑换数量</label>'
       + '<div class="t2-two"><input class="fi" id="pyN" type="number" min="1" max="' + bal + '" value="' + bal + '" inputmode="numeric"><button class="ghost" id="pyAll">全部</button></div>'
-      + '<button class="pri" id="pyGo">换成金币</button>';
-    else html += '<p class="sub">积分用完了，买一份再来换。</p>';
-    html += '<h4 class="pay-s">买积分</h4>' + (opts.length ? '<div class="t2-list">' + opts.map(function (o) {
-      return '<div class="t2-row">' + K.ic('pay') + '<span>' + esc(o.name || (o.qty + ' 积分')) + '<em>' + gold(o.qty) + ' 积分 · 到手 ' + gold(o.qty) + ' 金币</em></span>'
+      + '<button class="pri" id="pyGo">兑换金币</button>';
+    html += '<h4 class="pay-s">购买积分</h4>' + (opts.length ? '<div class="t2-list">' + opts.map(function (o) {
+      return '<div class="t2-row">' + K.ic('pay') + '<span>' + gold(o.qty) + ' 积分<em>可兑换 ' + gold(o.qty) + ' 金币</em></span>'
         + '<button class="t2-btn pay-buy" data-sku="' + esc(o.sku) + '">¥' + esc(o.price) + '</button></div>';
-    }).join('') + '</div>' : '<p class="sub">暂时没有可买的套餐</p>')
-      + '<p class="sub">点了会跳到支付宝付款。付完回来这里看积分余额：跳回页面不代表付款成功，以余额为准；积分不会自动变金币，要在这里换。</p>';
+    }).join('') + '</div>' : '<p class="sub">暂无可购买的套餐</p>')
+      + '<p class="sub">支付完成后以积分余额为准，积分需手动兑换为金币。</p>';
     var rec = r.recent || [];
-    if (rec.length) html += '<h4 class="pay-s">最近兑换</h4><div class="t2-list">' + rec.map(function (x) {
-      return '<div class="t2-row"><span>' + (x.st === 'done' ? '到账 ' + gold(x.amount) + ' 金币' : '没换成 ' + gold(x.amount)) + '<em>' + hm(x.at) + (x.st !== 'done' && x.msg ? ' · ' + esc(x.msg) : '') + '</em></span></div>';
+    if (rec.length) html += '<h4 class="pay-s">兑换记录</h4><div class="t2-list">' + rec.map(function (x) {
+      return '<div class="t2-row"><span>' + (x.st === 'done' ? '+' + gold(x.amount) + ' 金币' : gold(x.amount) + ' 积分 · 失败') + '<em>' + hm(x.at) + (x.st !== 'done' && x.msg ? ' · ' + esc(x.msg) : '') + '</em></span></div>';
     }).join('') + '</div>';
-    html += '<p class="pay-by">' + K.ic('pay') + '<span>由支付宝管理积分 · 一人付</span></p><button class="ghost" data-close>关闭</button>';
+    html += PAY_BY + '<button class="ghost" data-close>关闭</button>';
     UI.open(html);
     bind('pyChk', openPay);
     bind('pyAll', function () { var n = $('pyN'); if (n) n.value = bal; });
     bind('pyGo', function () {
       var n = Math.floor(Number(($('pyN') || {}).value) || 0);
-      if (!(n >= 1 && n <= bal)) return UI.toast('填 1 到 ' + bal + ' 之间的整数');
-      if (!confirm('用 ' + n + ' 积分换 ' + n + ' 金币？换了不能退回。')) return;
-      var b = $('pyGo'); if (b) { b.disabled = true; b.textContent = '正在兑换…'; }
+      if (!(n >= 1 && n <= bal)) return UI.toast('请输入 1–' + bal + ' 之间的整数');
+      if (!confirm('兑换 ' + n + ' 积分为 ' + n + ' 金币？兑换后不可撤销。')) return;
+      var b = $('pyGo'); if (b) { b.disabled = true; b.textContent = '兑换中…'; }
       UI.api('/api/pay/redeem', { amount: n, op: payOp() }, 'POST').then(function (x) {
         if (x.st === 'done' && x.same !== false) payOpDone();
         if (x.msg) UI.toast(x.msg);
         if (x.town) UI.render(x.town);
         openPay();
       }).catch(function (e) {
-        // 明确没扣成才换新号；网络不通保留原号，再点就是重试同一笔
+        // 明确失败才换新号；网络中断保留原号，再点即重试同一笔
         if (e && e.status === 400) payOpDone();
-        UI.toast(e.message || '没换成');
+        UI.toast(e.message || '兑换失败');
         openPay();
       });
     });
-    UI.sheet().querySelectorAll('.pay-buy').forEach(function (b) {
-      b.addEventListener('click', function () {
-        b.disabled = true; b.textContent = '去支付宝…';
-        UI.api('/api/pay/buy', { sku: b.getAttribute('data-sku') }, 'POST').then(function (x) {
-          if (x.url) location.href = x.url; else { b.disabled = false; UI.toast('没拿到购买入口，再点一次'); }
-        }).catch(function (e) { b.disabled = false; b.textContent = '重试'; UI.toast(e.message); });
+    UI.sheet().querySelectorAll('.pay-buy').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        btn.disabled = true; btn.textContent = '请稍候…';
+        UI.api('/api/pay/buy', { sku: btn.getAttribute('data-sku') }, 'POST').then(function (x) {
+          if (!x.url && !x.qr) { btn.disabled = false; btn.textContent = '重试'; return UI.toast('未获取到支付链接，请重试'); }
+          payQR(x, bal);
+        }).catch(function (e) { btn.disabled = false; btn.textContent = '重试'; UI.toast(e.message); });
       });
     });
   }
-  // 从支付宝付完跳回来（?pay=back）：打开充值页查余额，不当作付款成功
+  // 支付页：电脑显示二维码用手机支付宝扫；手机直接唤起支付宝，二维码兜底。开着时自动查余额
+  function payQR(x, bal0) {
+    var phone = isPhone();
+    var exp = String(x.exp || '').slice(11, 16);
+    var html = '<h3 class="pay-h">' + K.ic('pay') + ' 支付宝支付</h3>'
+      + '<div class="pay-amt"><b>¥' + esc(x.price || '') + '</b><span>' + gold(x.qty || 0) + ' 积分</span></div>'
+      + (x.qr ? '<div class="pay-qr"><img src="' + esc(x.qr) + '" alt="支付宝付款码" referrerpolicy="no-referrer"></div><p class="sub pay-c">' + (phone ? '也可用另一台设备的支付宝扫码' : '请使用手机支付宝扫码支付') + (exp ? ' · ' + exp + ' 前有效' : '') + '</p>' : '')
+      + (phone && x.url ? '<button class="pri" id="pyApp">打开支付宝</button>' : '')
+      + '<p class="sub pay-c" id="pyWait">支付完成后自动到账积分</p>'
+      + '<button class="' + (phone && x.url ? 'ghost' : 'pri') + '" id="pyDone">我已支付</button><button class="ghost" id="pyBack">返回</button>' + PAY_BY;
+    UI.open(html);
+    var open = function () { if (x.url) location.href = x.url; };
+    bind('pyApp', open);
+    if (phone && x.url) open();
+    bind('pyDone', openPay);
+    bind('pyBack', openPay);
+    // 每 4 秒查一次余额，最多 10 分钟；面板关掉就停
+    var t0 = Date.now();
+    (function tick() {
+      payStop();
+      PAY.poll = setTimeout(function () {
+        if (!$('pyWait') || Date.now() - t0 > 600000) return payStop();
+        UI.api('/api/pay/info').then(function (r) {
+          if (!$('pyWait')) return;
+          if ((r.balance || 0) > bal0) { UI.toast('积分已到账'); payPanel(r); return; }
+          tick();
+        }).catch(function () { tick(); });
+      }, 4000);
+    })();
+  }
+  // 从支付宝跳回（?pay=back）：打开充值页查余额，不视为支付成功
   (function () {
     if (!/[?&]pay=back\b/.test(location.search)) return;
     try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) {}
