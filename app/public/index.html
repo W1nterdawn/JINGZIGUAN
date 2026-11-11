@@ -1703,7 +1703,8 @@
   .chip.login{display:none;cursor:pointer;border:0;font:inherit;gap:6px;background:#c2563a;color:#fff}
   .chip.login b{color:#fff}
   body.guest .chip.login{display:inline-flex}
-  body.guest #hudGold,body.guest #hudFood,body.guest #mtHome{display:none}
+  body.guest #hudGold,body.guest #hudFood,body.guest #mtHome,body.guest #mtPay{display:none}
+  .map-tools button[hidden]{display:none}
   .auth-town{display:none;margin:18px auto 0;align-items:center;gap:8px;border:0;background:none;color:#8a6a3a;font:inherit;font-size:14px;cursor:pointer;padding:8px 12px;border-radius:999px}
   .auth-town:hover{background:rgba(138,106,58,.08)}
   body.guest .auth-town{display:flex}
@@ -1870,6 +1871,7 @@
             <button id="mtGo" aria-label="去哪儿"><span class="ti sm" data-icon="compass"></span></button>
             <button id="mtView" aria-label="换视角"><span class="ti sm" data-icon="view"></span></button>
             <button id="mtMusic" aria-label="背景音乐"><span class="ti sm" data-icon="music"></span></button>
+            <button id="mtPay" aria-label="充值" title="充值" hidden><span class="ti sm" data-icon="pay"></span></button>
           </div>
           <div class="go-list" id="goList" hidden></div>
           <div class="tile-card" id="tileCard" role="dialog" aria-live="polite"></div>
@@ -2855,6 +2857,8 @@
 
   function renderTownHead(d) {
     var s = d.stats || {};
+    // 充值按钮（音乐下面）：登录且服务端开通了一人付才显示
+    var pb = $('mtPay'); if (pb) pb.hidden = !(state && d.g2 && d.g2.payOn);
     var h = Math.max(0, Math.min(100, Math.round(s.hunger || 0)));
     var chip = $('hudFood');
     if (chip) {
@@ -4879,6 +4883,10 @@
   $('hdrGold').addEventListener('click', function () { switchView('town'); });
   document.querySelectorAll('[data-icon]').forEach(function (el) {
     if (window.TownIcon) el.innerHTML = TownIcon(el.getAttribute('data-icon'));
+  });
+  $('mtPay').addEventListener('click', function () {
+    if (!state) return askLogin('town', '登录后充值');
+    if (window.TownEcon && TownEcon.pay) TownEcon.pay();
   });
   $('mtMusic').addEventListener('click', function () {
     if (!window.TownMusic || !TownMusic.supported) return toast('这台设备放不了音乐');
