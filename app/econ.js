@@ -757,13 +757,25 @@ module.exports = function (D) {
   const attrCache = { at: 0, n: -1, m: new Map() };
   function attractEst(q, all) {
     const now = Date.now();
-    if (now - attrCache.at > 30000 || attrCache.n !== all.length) { attrCache.at = now; attrCache.n = all.length; attrCache.m = new Map(); }
+    if (now - attrCache.at > 30000 || attrCache.n !== all.length) { attrCache.at = now; attrCache.n = all.length; attrCache.m = new Map(); attrCache.est = new Map(); }
     let v = attrCache.m.get(q);
     if (v === undefined) { v = attract(q, all); attrCache.m.set(q, v); }
     return v;
   }
   // 这家店一天大概能卖多少（满货，按现在的人口和行情）
+  // 估算结果也跟着上面的缓存走：自己的用途、格数、建筑、定价、有没有货、店主任何一样变了就重算；同行的变化最多晚 30 秒
   function estimate(p) {
+    const all0 = shops();
+    if (all0.indexOf(p) < 0) return estimateRaw(p);
+    attractEst(p, all0);   // 顺带让缓存按时间/铺子数过期
+    const key = [p.shopType, p.size || 1, p.bld || '', markup(p), stocked(p) ? 1 : 0, p.owner, state().N, state().T].join('|');
+    const c = attrCache.est && attrCache.est.get(p);
+    if (c && c.key === key) return Object.assign({}, c.val);
+    const val = estimateRaw(p);
+    if (val && attrCache.est) attrCache.est.set(p, { key: key, val: val });
+    return val ? Object.assign({}, val) : val;
+  }
+  function estimateRaw(p) {
     const e = state(), u = B().useOf(p);
     if (!u) return null;
     const pool = Object.keys(POOLS).map((k) => POOLS[k]).find((q) => q.use === p.shopType);

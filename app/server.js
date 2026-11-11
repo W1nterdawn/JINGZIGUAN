@@ -999,14 +999,22 @@ function townAsset(u) {
   return v;
 }
 
+// 排行榜里「每天大概赚多少」是估算，算一次要扫全部铺子：缓存 30 秒（金币、身家照常实时）
+const rankDaily = { at: 0, m: new Map() };
 function townRank() {
+  const now = Date.now();
+  if (now - rankDaily.at > 30000) { rankDaily.at = now; rankDaily.m = new Map(); }
   return db.users
     .map(function (u) {
       const mine = world.plotsOf(db.world, u.id);
-      let daily = 0;
-      mine.forEach(function (p) {
-        if (p.kind === 'shop') daily += Math.max(0, Biz.estDaily(p));
-      });
+      let daily = rankDaily.m.get(u.id);
+      if (daily === undefined) {
+        daily = 0;
+        mine.forEach(function (p) {
+          if (p.kind === 'shop') daily += Math.max(0, Biz.estDaily(p));
+        });
+        rankDaily.m.set(u.id, daily);
+      }
       return {
         id: u.id, name: u.name, fg: u.fg,
         gold: u.gold || 0,
@@ -1051,8 +1059,8 @@ function guestWorldPayload() {
       v.ownerFg = '#9a8f7d';
       delete v.pending;
       delete v.price;
-      delete v.boughtAt;
     }
+    delete v.boughtAt; delete v.builtAt; delete v.starter; delete v.plantedAt;
     return v;
   });
   return {
@@ -1110,6 +1118,8 @@ function worldPayload(me) {
     }
   });
   Object.keys(homes).forEach(function (k) { plots[homes[k].i].home = true; });
+  // 前端用不到的字段不发（每块地都带，约占压缩后体积的五分之一）；builtAt 上面算住处还要用，所以放到最后删
+  plots.forEach(function (v) { if (v) { delete v.boughtAt; delete v.builtAt; delete v.starter; delete v.plantedAt; } });
 
   let daily = 0;
   let pending = 0;
