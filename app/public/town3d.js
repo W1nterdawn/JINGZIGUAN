@@ -1368,6 +1368,7 @@
   }
 
   function buildPlots() {
+    S.winLights = [];
     var B = new Batch();
     var now = Date.now() - (S.skew || 0);
     S.markers = [];
@@ -1519,6 +1520,11 @@
     var f = { x: bx.X, y: bx.top + 0.02, z: bx.Z, r: r - (bx.ang || 0), sx: side ? bx.ph : bx.pw, sz: side ? bx.pw : bx.ph };
     var sc = lookOf(c);
     var stocked = (c.shelfN || 0) > 0;
+    // 夜里窗户透出的灯光：正面左右各一点（养殖场、鱼塘不亮）
+    if (!{ coop: 1, pigpen: 1, pond: 1 }[c.shop]) [-0.2, 0.2].forEach(function (lx) {
+      var wx = lx * (f.sx || 1), wz = 0.34 * (f.sz || 1);
+      (S.winLights || (S.winLights = [])).push([f.x + Math.cos(f.r) * wx + Math.sin(f.r) * wz, f.y + 0.13, f.z - Math.sin(f.r) * wx + Math.cos(f.r) * wz]);
+    });
     box(B, f, 0, 0, 0, 0.88, 0.02, 0.88, 0xd9ccb0);
     if (c.shop === 'yard' || c.shop === 'inn') {
       // 四合院 / 民宿：正房 + 两厢 + 倒座，中间天井一棵树；民宿门口挂灯笼、招牌
@@ -1680,7 +1686,7 @@
   function homeLabel(c, X, gy, Z) {
     // 起了名就显示名字，没起名的家显示「某某家」
     var text = c.title || (String(c.ownerName || '').slice(0, 4) + '家');
-    var l = addLabel(text, X, gy + (c.kind === 'shop' ? 0.85 : 0.45), Z, 'home' + (c.home ? '' : ' named'), c.home ? 0 : 0.85);
+    var l = addLabel(text, X, gy + (c.kind === 'shop' ? 0.85 : 0.45), Z, 'home' + (c.home ? '' : ' named'), c.owner === S.me && c.home ? 0 : (c.home ? 1.05 : 1.25));
     l.el.style.background = c.ownerFg || '#888';
     S.labels.pop();
     S.homeLabels.push(l);
@@ -2087,15 +2093,15 @@
   var SKY = [
     // 时刻, 太阳色, 太阳强度, 天光强度, 雾色, 天空上, 天空下, 灯笼亮度
     // 时刻, 太阳色, 太阳强度, 天光强度, 雾色, 天空上, 天空下, 灯笼亮度, 天光色, 地面反光色
-    [0, 0x7f93d0, 0.22, 0.38, 0x1f2a44, '#141d33', '#2e3a55', 1, 0x5a6ea8, 0x1e2233],
-    [5, 0xb7a6d8, 0.4, 0.55, 0x6f7898, '#5f6e98', '#c0a8ac', 0.75, 0x9a9fc8, 0x4a4652],
+    [0, 0x8fa3e0, 0.36, 0.66, 0x27334f, '#161f38', '#333f5c', 1, 0x7f93cc, 0x343a50],
+    [5, 0xb7a6d8, 0.48, 0.7, 0x6f7898, '#5f6e98', '#c0a8ac', 0.75, 0x9a9fc8, 0x4a4652],
     [6.5, 0xffc9a0, 0.95, 0.9, 0xe9d6c6, '#f3d9c4', '#efe4cf', 0.1, 0xffe8d0, 0x9a8c74],
     [9, 0xfff0d6, 1.35, 1.1, 0xdde5dc, '#dfe8e4', '#e9e2cc', 0, 0xfff6e2, 0xa89c7e],
     [16, 0xfff0d6, 1.3, 1.05, 0xdde5dc, '#dfe8e4', '#e9e2cc', 0, 0xfff6e2, 0xa89c7e],
     [18, 0xffa868, 1.05, 0.8, 0xe8c4a0, '#f0b98e', '#e8d2b2', 0.35, 0xffd2a8, 0x8a6c50],
-    [19.5, 0xa88ac0, 0.42, 0.5, 0x5a5878, '#4d5078', '#9a8290', 0.9, 0x8a86b8, 0x3a3444],
-    [21, 0x7f93d0, 0.24, 0.4, 0x1f2a44, '#141d33', '#2e3a55', 1, 0x5a6ea8, 0x1e2233],
-    [24, 0x7f93d0, 0.22, 0.38, 0x1f2a44, '#141d33', '#2e3a55', 1, 0x5a6ea8, 0x1e2233]
+    [19.5, 0xa88ac0, 0.48, 0.68, 0x5a5878, '#4d5078', '#9a8290', 0.9, 0x9a96c8, 0x443e50],
+    [21, 0x8fa3e0, 0.36, 0.66, 0x27334f, '#161f38', '#333f5c', 1, 0x7f93cc, 0x343a50],
+    [24, 0x8fa3e0, 0.36, 0.66, 0x27334f, '#161f38', '#333f5c', 1, 0x7f93cc, 0x343a50]
   ];
   var _c1 = new T.Color(), _c2 = new T.Color();
   function lerpHex(a, b, u) { return _c1.setHex(a).lerp(_c2.setHex(b), u).getHex(); }
@@ -2118,14 +2124,16 @@
     S.el.style.setProperty('--sky-bot', lerpCss(a[6], b[6], u));
     var glow = a[7] + (b[7] - a[7]) * u;
     if (S.glow) { S.glow.material.opacity = glow; S.glow.visible = glow > 0.02; }
+    if (S.winGlow) { S.winGlow.material.opacity = glow * 0.9; S.winGlow.visible = glow > 0.02; }
     S.el.classList.toggle('night', glow > 0.6);
     if (S.birds) S.birds.visible = glow < 0.3;
     S.dirty = true;
   }
 
   // 灯笼光晕：一张径向渐变贴图，叠加混合，夜里才看得见
-  function buildGlow() {
-    if (!S.lamps || !S.lamps.length) return null;
+  function buildGlow(list, size) {
+    list = list || S.lamps; size = size || 1.3;
+    if (!list || !list.length) return null;
     var cv = document.createElement('canvas');
     cv.width = cv.height = 64;
     var g = cv.getContext('2d');
@@ -2135,14 +2143,22 @@
     gr.addColorStop(1, 'rgba(255,140,60,0)');
     g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
     var tex = new T.CanvasTexture(cv);
-    var pos = new Float32Array(S.lamps.length * 3);
-    S.lamps.forEach(function (l, i) { pos[i * 3] = l[0]; pos[i * 3 + 1] = l[1]; pos[i * 3 + 2] = l[2]; });
+    var pos = new Float32Array(list.length * 3);
+    list.forEach(function (l, i) { pos[i * 3] = l[0]; pos[i * 3 + 1] = l[1]; pos[i * 3 + 2] = l[2]; });
     var geo = new T.BufferGeometry();
     geo.setAttribute('position', new T.BufferAttribute(pos, 3));
-    var mat = new T.PointsMaterial({ size: 1.3, map: tex, transparent: true, depthWrite: false, blending: T.AdditiveBlending, opacity: 0 });
+    var mat = new T.PointsMaterial({ size: size, map: tex, transparent: true, depthWrite: false, blending: T.AdditiveBlending, opacity: 0 });
     var pts = new T.Points(geo, mat);
     pts.visible = false;
     return pts;
+  }
+
+  // 房子的窗灯：地块每次重建后跟着重建
+  function rebuildWinGlow() {
+    if (!S.scene) return;
+    if (S.winGlow) { S.scene.remove(S.winGlow); S.winGlow.geometry.dispose(); S.winGlow.material.dispose(); S.winGlow = null; }
+    S.winGlow = buildGlow(S.winLights, 0.75);
+    if (S.winGlow) { S.scene.add(S.winGlow); if (S.glow) { S.winGlow.material.opacity = S.glow.material.opacity * 0.9; S.winGlow.visible = S.glow.visible; } }
   }
 
   // 白天几只鸟在镇子上空绕圈
@@ -2373,6 +2389,7 @@
         if (S.plotMesh) { S.scene.remove(S.plotMesh); S.plotMesh.geometry.dispose(); }
         S.plotMesh = buildPlots();
         S.scene.add(S.plotMesh);
+        rebuildWinGlow();
         buildMarkers();
       }
       S.dirty = true;

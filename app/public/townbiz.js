@@ -114,11 +114,11 @@
     var title = p.title || U.name || p.name;
     var html = '<div class="bz-head">' + K.ic(USE_ICON[p.shop] || 'home', 'xl') + '<div><b>' + esc(title) + '</b><span>' + esc(B.name || '') + ' · ' + esc(U.name || '') + ' · ' + (p.n || 1) + ' 格 · ' + esc(UI.place(p)) + '</span></div>'
       + '<button class="bz-pen" id="bzRen" aria-label="改名">' + K.ic('rename') + '</button>' + (U.res ? '' : '<button class="t2-q bz-q" data-help aria-label="说明">?</button>') + '</div>'
-      + (U.res ? '' : '<div class="t2-help" hidden>满货进账：货架满时一天大约净赚多少，已扣税和开支。<br>毛利：货要是按行情价买进来，还剩多少。<br>地段越好、越临大街，客人越多；街上热度每天会变。</div>');
+      + (U.res ? '' : '<div class="t2-help" hidden>满货进账：货架满时的日净收入，已扣税和开支。<br>毛利：按行情价进货后的剩余。<br>地段好、临街，客人多；热度每天变化。</div>');
     if (U.res) {
       var bz = BZ().me || {};
       html += '<div class="bz-stats"><div><em>住得下</em><b>' + Math.floor((p.n || 1) * (U.lodge || 1)) + ' 个伙计</b></div><div><em>全家住处</em><b>' + (bz.lodging || 0) + '</b></div><div><em>已雇</em><b>' + ((bz.staff || []).length) + '</b></div></div>'
-        + '<p class="sub">住宅不产金币，但伙计要住在这里；住宅不能被强制收购。' + (p.shop === 'yard' ? '会长的四合院能做商会会馆。' : '') + '</p>'
+        + '<p class="sub">住伙计，不产金币，不能被强制收购。' + (p.shop === 'yard' ? '会长的四合院能做商会会馆。' : '') + '</p>'
         + '<button class="pri" id="bzStaff">' + K.ic('user') + ' 管理伙计</button>';
     } else {
       var tr = TRADE[p.trade] || TRADE.ok, dm = p.demand || {};
@@ -181,9 +181,9 @@
       if (SPB.key !== key || SP.page !== 'plan') SPB = { key: key, mode: bp ? 'list' : 'auto', items: Object.assign({}, (bp || {}).items || {}), market: bp && bp.market != null ? bp.market : 100, imp: !!(bp && bp.import), price: (bp && bp.price) || 'fixed', also: {} };
       var EI = ((D().econ || {}).items) || {}, sellsL = U.sells || [];
       var sameShops = (D().plots || []).filter(function (q) { return q.owner === me() && q.anchor !== false && q.shop === p.shop && !(q.x === at.x && q.y === at.y); });
-      var bpHTML = (hasHand ? '' : '<div class="bk-warn">' + K.ic('user') + '<span><b>还没有店伙计</b>雇了店伙计才会照计划补货<button class="t2-link" id="bpHire">去雇</button></span></div>')
+      var bpHTML = (hasHand ? '' : '<div class="bk-warn">' + K.ic('user') + '<span><b>还没有店伙计</b>需店伙计执行补货计划<button class="t2-link" id="bpHire">去雇</button></span></div>')
         + '<div class="bz-seg t2-seg"><button data-bpm="auto" class="' + (SPB.mode === 'auto' ? 'on' : '') + '"><b>不设计划</b></button><button data-bpm="list" class="' + (SPB.mode === 'list' ? 'on' : '') + '"><b>按货单</b></button></div>';
-      if (SPB.mode === 'auto') bpHTML += '<p class="t2-note">不设计划时伙计不会自动补货，货架由你自己上。</p>';
+      if (SPB.mode === 'auto') bpHTML += '<p class="t2-note">未设计划时需手动上架。</p>';
       else {
         bpHTML += '<div class="t2-sec"><b>每样保持几' + '份</b></div><div class="t2-rows">' + sellsL.map(function (k) {
           var n = SPB.items[k] || 0, it = EI[k] || {};
@@ -314,7 +314,7 @@
     var quick = [10, 50].filter(function (v) { return v < max; });
     UI.open('<h3>' + K.ic(k) + ' ' + (on ? '上架' : '下架') + esc(itemName(k)) + (on ? ' · ' + esc(p.title || p.name) : '') + '</h3>'
       + (note ? '<p class="t2-note">' + esc(note) + '</p>' : '')
-      + '<p class="sub">' + (on ? '仓库有 ' + have + ' ' + u + '，货架还能放 ' + room + ' ' + u + '。生鲜在货架上每天坏 3%，在仓库每天坏 1%，卖得完的量再上架' : '货架上有 ' + have + ' ' + u + '，下架的回到仓库') + '</p>'
+      + '<p class="sub">' + (on ? '仓库有 ' + have + ' ' + u + '，货架还能放 ' + room + ' ' + u + '。生鲜损耗：货架每天 3%，仓库 1%' : '货架上有 ' + have + ' ' + u + '，下架的回到仓库') + '</p>'
       + '<label class="fl">' + (on ? '上架' : '下架') + '几' + u + '</label>'
       + '<div class="t2-two"><input class="fi" id="sqN" type="number" min="1" max="' + max + '" value="' + Math.min(max, on ? 10 : max) + '" inputmode="numeric"><button class="ghost" id="sqMax">' + (on ? '放满 ' + max : '全下') + '</button></div>'
       + (quick.length ? '<div class="gr-amts sq-quick">' + quick.map(function (v) { return '<button data-q="' + v + '">' + v + ' ' + u + '</button>'; }).join('') + '</div>' : '')
@@ -363,7 +363,7 @@
         rows.push([bk, uk, Math.round(fee)]);
       });
     });
-    UI.open('<h3>' + K.ic('build') + ' 改造</h3><p class="sub">同一种房子只付装修；换建筑时旧房子抵一半。卖不了的货退回仓库</p><div class="t2-menu">' + rows.map(function (r) {
+    UI.open('<h3>' + K.ic('build') + ' 改造</h3><p class="sub">同类建筑只付装修；换建筑旧房抵一半。不能卖的货退回仓库。</p><div class="t2-menu">' + rows.map(function (r) {
       return '<button data-c="' + r[0] + ':' + r[1] + '">' + K.ic(USE_ICON[r[1]]) + '<b>' + B[r[0]].name + ' · ' + U[r[1]].name + '<i>' + esc(useDesc(r[1])) + '</i></b><span>' + gold(r[2]) + '</span></button>';
     }).join('') + '</div><button class="ghost" data-close>取消</button>');
     UI.sheet().querySelectorAll('[data-c]').forEach(function (b) {
@@ -379,7 +379,7 @@
   }
   function openPartner(p) {
     var at = xy(p), us = UI.users().filter(function (u) { return u.id !== me(); });
-    UI.open('<h3>' + K.ic('transfer') + ' 请人入伙</h3><p class="sub">对方付入伙价给你（交 5% 税），以后收账按股分钱；铺子卖掉时按股分卖价。合伙人加起来最多 49%</p>'
+    UI.open('<h3>' + K.ic('transfer') + ' 请人入伙</h3><p class="sub">对方付入伙价（税 5%），之后收账和卖铺按股分。合伙人合计最多 49%。</p>'
       + '<label class="fl">请谁</label><select class="fi" id="ptU">' + us.map(function (u) { return '<option value="' + u.id + '">' + esc(u.name) + '</option>'; }).join('') + '</select>'
       + '<label class="fl">股份</label><div class="bz-seg" id="ptP">' + [10, 20, 30, 49].map(function (v, i) { return '<button data-v="' + v + '" class="' + (i === 1 ? 'on' : '') + '"><b>' + v + '%</b></button>'; }).join('') + '</div>'
       + '<label class="fl">入伙价</label><input class="fi" id="ptM" type="number" min="1" inputmode="numeric" placeholder="对方要付多少">'

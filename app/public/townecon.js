@@ -65,7 +65,7 @@
         + '<div>' + K.ic('coin') + '<span><em>物价指数</em><b>×' + (e.cpi || 1).toFixed(3) + '</b></span></div>'
         + '<div>' + K.ic('buy') + '<span><em>地价</em><b>×' + (e.land || 1).toFixed(2) + '</b></span></div>'
         + '<div>' + K.ic('collect') + '<span><em>全镇的钱</em><b>' + gold(e.money || 0) + '</b></span></div></div>'
-        + '<p class="sub">小镇吃得饱、买得到，人口每天最多涨 3%，住处（瓦房、院落）越多上限越高；人多了地价跟着涨。全镇的钱越多物价越高（开平方，每天最多涨 0.3%），种子、房子、工钱、开支、商品基准价都跟着走</p>');
+        + '<p class="sub">供应充足时人口每天最多涨 3%，住宅越多上限越高；人口带动地价。全镇货币越多物价越高，每天最多涨 0.3%。</p>');
     GROUPS.forEach(function (g) {
       var ks = g[1].filter(function (k) { return I[k]; });
       if (!ks.length) return;
@@ -86,7 +86,7 @@
       + [['cafe', '喝咖啡', 'cafe'], ['flower', '买花', 'flower']].map(function (t) {
         var v = ta[t[0]] || 1;
         return '<div>' + K.ic(t[2]) + '<span><b>' + t[1] + '</b><em>' + (v > 1.005 ? '比开镇时多 ' + Math.round((v - 1) * 100) + '%' : '刚起步') + '</em></span></div>';
-      }).join('') + '</div><p class="sub">小镇越热闹，越常有人把咖啡馆、花会传出去，喝咖啡、买花的人一点点变多</p></div>';
+      }).join('') + '</div><p class="sub">小镇越热闹，咖啡和鲜花的需求越高。</p></div>';
     if (ds.length) html += '<div class="ec-grp"><h4>街上热度</h4><div class="ec-rows">' + ds.map(function (d) {
       var v = H[d], pct = Math.max(4, Math.min(100, Math.round((v - 0.75) / 0.6 * 100)));
       return '<div class="ec-row"><span class="ec-n"><b>' + esc(d) + '</b><em>' + (v > 1.02 ? '热闹' : v < 0.98 ? '冷清' : '平常') + '</em></span><span class="ec-bar heat"><i style="width:' + pct + '%"></i><b style="left:' + Math.round(0.25 / 0.6 * 100) + '%"></b></span><span class="ec-p"><b>×' + v.toFixed(2) + '</b></span></div>';
@@ -136,7 +136,7 @@
       + '<p class="bd-net">外循环净流入 <b class="' + (outerIn - (f.sink || 0) >= 0 ? 'in' : 'out') + '">' + (outerIn - (f.sink || 0) >= 0 ? '+' : '−') + gold(Math.abs(Math.round(outerIn - (f.sink || 0)))) + '</b>，小镇今天' + (outerIn >= (f.sink || 0) ? '变富' : '在出血') + '</p></div>';
     // 风尚
     var ta = e.taste || {};
-    html += '<details class="sm-item"><summary>' + K.ic('cafe') + '<span><b>风尚</b><em>喝咖啡 ' + pct(((ta.cafe || 1) - 1) * 100) + ' · 买花 ' + pct(((ta.flower || 1) - 1) * 100) + '</em></span><i class="sm-arr"></i></summary><p class="sub" style="padding:0 12px 10px">随机事件「网红打卡」「花会」让这两样消费长期变多，上限随人口涨</p></details>';
+    html += '<details class="sm-item"><summary>' + K.ic('cafe') + '<span><b>风尚</b><em>喝咖啡 ' + pct(((ta.cafe || 1) - 1) * 100) + ' · 买花 ' + pct(((ta.flower || 1) - 1) * 100) + '</em></span><i class="sm-arr"></i></summary><p class="sub" style="padding:0 12px 10px">随机事件会推高这两类消费，上限随人口增长</p></details>';
     return html;
   }
   // 商品：一行一样，点开看细节
@@ -174,7 +174,7 @@
   function boardArea(e) {
     var Hh = e.heat || {}, ds = Object.keys(Hh).sort(function (a, b) { return Hh[b] - Hh[a]; });
     if (!ds.length) return K.empty('街区热度明天出来', '每天换天时更新一次');
-    return '<p class="sub">热度影响这条街铺子的客流；每天随机走，事件推一把</p><div class="ec-rows">' + ds.map(function (d) {
+    return '<p class="sub">热度影响整条街的客流，每天波动</p><div class="ec-rows">' + ds.map(function (d) {
       var v = Hh[d], w = Math.max(4, Math.min(100, Math.round((v - 0.75) / 0.6 * 100)));
       return '<div class="ec-row"><span class="ec-n"><b>' + esc(d) + '</b><em>' + (v > 1.02 ? '热闹' : v < 0.98 ? '冷清' : '平常') + '</em></span><span class="ec-bar heat"><i style="width:' + w + '%"></i><b style="left:42%"></b></span><span class="ec-p"><b>×' + v.toFixed(2) + '</b></span></div>';
     }).join('') + '</div>';
@@ -294,7 +294,7 @@
   }
   function steal(p) {
     var at = xy(p);
-    if (!confirm('顺手摘' + p.ownerName + '家的' + (p.name || '菜') + '？\n熟透一小时没收的菜能摘一成，镇上会知道是你摘的。')) return;
+    if (!confirm('顺手摘' + p.ownerName + '家的' + (p.name || '菜') + '？\n可摘一成，会公示。')) return;
     call('/api/g2/steal', at);
   }
   function scarecrow(p) {
@@ -307,7 +307,7 @@
   function openDock() {
     var F = G().fishing || {}, M = G().me || {}, C = G().contra || {}, h = bjHour(), night = h >= (C.from || 20) || h < (C.to || 5);
     var bag = D().bag || {}, trips = (M.today || {}).trips || 0, river = G().river || 0;
-    var html = '<h3>' + K.ic('dock') + ' 码头</h3><p class="sub">丹江边上的老码头：白天租船下江打鱼，晚上 ' + (C.from || 20) + ' 点以后有人收私烟</p>';
+    var html = '<h3>' + K.ic('dock') + ' 码头</h3><p class="sub">白天租船打鱼，晚上 ' + (C.from || 20) + ' 点以后有人收私烟</p>';
     // 打鱼
     var boat;
     if (M.trip) boat = '<div class="ec-ranch grow"><div class="ec-r-ico">' + K.ic('boat', 'xl') + '</div><div><b>船在江上，' + left(M.trip.back) + '后回来</b><span>回来自动把鱼放进仓库</span></div></div>';
@@ -319,7 +319,7 @@
     html += '<div class="ec-black' + (night ? ' on' : '') + '">' + K.ic('moon') + '<div><b>' + (night ? '夜市开着' : '夜市还没开') + '</b><span>'
       + (night ? '私烟约 ' + gold(C.price || 600) + ' 一包，今晚还收 ' + Math.max(0, G().blackLeft == null ? (C.nightCap || 30) : G().blackLeft) + ' 包 · 每次有 ' + Math.round((C.catch || 0.08) * 100) + '% 被当场抓' : '晚上 ' + (C.from || 20) + ' 点到早上 ' + (C.to || 5) + ' 点') + '</span></div></div>';
     if (night && bag.smokes) html += '<div class="t2-two"><input class="fi" id="dkN" type="number" min="1" max="' + bag.smokes + '" value="' + bag.smokes + '" inputmode="numeric"><button class="ghost danger" id="dkBlack">偷偷卖掉</button></div>'
-      + '<p class="sub warn">违法：被稽查抓到，没收、罚 30%（至少 500）、拘留 ' + (C.hours || 4) + ' 小时、作坊查封</p>';
+      + '<p class="sub warn">违法：被查到没收、罚 30%（至少 500）、拘留 ' + (C.hours || 4) + ' 小时、作坊查封</p>';
     html += '<button class="ghost" data-close>关闭</button>';
     UI.open(html);
     bind('dkFish', function () { call('/api/g2/fish', {}).then(function () { setTimeout(openDock, 0); }); });
@@ -329,7 +329,7 @@
   /* ================= 自动守地 ================= */
   function openAutoDefend() {
     var A = (G().me || {}).autoDefend || {}, R = G().takeoverRule || {};
-    var html = '<h3>' + K.ic('lock') + ' 自动守地</h3><p class="sub">有人强制收购你的地，钱够就自动冻结守住，不用守着手机。冻结的钱不花，到期原数退回；守住了还能拿到出价 ' + Math.round((R.feeToOwner || 0.03) * 100) + '% 的补偿</p>'
+    var html = '<h3>' + K.ic('lock') + ' 自动守地</h3><p class="sub">被收购时自动冻结资金守地，到期原数退回，另得出价 ' + Math.round((R.feeToOwner || 0.03) * 100) + '% 的补偿</p>'
       + '<label class="t2-sw"><span><b>开启</b><em>冻结比例按 7 天内被收的次数：' + (R.ladder || [0.2, 0.35, 0.5]).map(function (x) { return Math.round(x * 100) + '%'; }).join(' → ') + '</em></span><input type="checkbox" id="adOn"' + (A.on ? ' checked' : '') + '><i></i></label>'
       + '<label class="fl">一次最多冻结</label><input class="fi" id="adMax" type="number" min="0" value="' + (A.max || 5000) + '" inputmode="numeric">'
       + '<label class="t2-sw"><span><b>身上不够动用存款</b><em>钱庄的钱也拿来冻结</em></span><input type="checkbox" id="adBank"' + (A.bank ? ' checked' : '') + '><i></i></label>'
@@ -355,7 +355,7 @@
     }
     function draw() {
       var n = Object.keys(sel).length, ks = sellsOf(), bag = D().bag || {}, I = E().items || {};
-      var html = '<h3>' + K.ic('scroll') + ' 经营计划</h3><p class="sub">给铺子定货单、补货和定价，店伙计照着办。每格店面一个店伙计；没雇的话，计划先存着。</p>'
+      var html = '<h3>' + K.ic('scroll') + ' 经营计划</h3><p class="sub">设定货单、补货和定价，由店伙计执行。每格店面需一名店伙计。</p>'
         + '<div class="t2-sec"><b>铺子 · 选了 ' + n + ' 家</b><button class="t2-link" id="bpAll">全选</button></div>'
         + '<div class="ec-plots">' + shops.map(function (p) {
           var k = p.x + ',' + p.y, on = !!sel[k];
@@ -398,7 +398,7 @@
         if (!Object.keys(items).length) return UI.toast('货单是空的：至少给一样定个数');
         UI.close(); call('/api/biz/bplan', { plots: plots(), plan: { items: items, market: st.market, import: false, price: st.price } });
       });
-      bind('bpOff', function () { if (!confirm('取消选中铺子的经营计划？伙计会改回「仓库有啥摆啥」。')) return; UI.close(); call('/api/biz/bplan', { plots: plots(), plan: null }); });
+      bind('bpOff', function () { if (!confirm('取消所选铺子的经营计划？')) return; UI.close(); call('/api/biz/bplan', { plots: plots(), plan: null }); });
     }
     draw();
   }
@@ -423,11 +423,11 @@
   /* ================= 仓库余货出口 ================= */
   function openSellPlan() {
     var sp = (((D().biz || {}).me || {}).sellPlan) || { on: false, keepDays: 2, minPct: 50 };
-    var html = '<h3>' + K.ic('sell') + ' 余货出口</h3><p class="sub">农工每小时检查余货。按实际出口报价逐批判断，含个人加价，税前单价低于设定比例就停。</p>'
+    var html = '<h3>' + K.ic('sell') + ' 余货出口</h3><p class="sub">农工每小时出口余货；单价低于设定比例时停止。</p>'
       + '<label class="t2-sw"><span><b>开启</b><em>要雇了农工才会执行</em></span><input type="checkbox" id="spOn"' + (sp.on ? ' checked' : '') + '><i></i></label>'
       + '<label class="fl">每样留够全镇几天的量</label><div class="gr-amts" id="spDays">' + [1, 2, 3, 5, 7].map(function (v) { return '<button data-d="' + v + '" class="' + ((sp.keepDays == null ? 2 : sp.keepDays) === v ? 'on' : '') + '">' + v + ' 天</button>'; }).join('') + '</div>'
       + '<label class="fl">出口价不低于行情的</label><div class="gr-amts" id="spPct">' + [30, 40, 50, 60, 70].map(function (v) { return '<button data-p="' + v + '" class="' + ((sp.minPct || 50) === v ? 'on' : '') + '">' + v + '%</button>'; }).join('') + '</div>'
-      + '<p class="sub">比例越高卖得越少、价越好；过剩的东西出口价低，可能一样也卖不出去</p>'
+      + '<p class="sub">比例越高，卖得越少、价越好。</p>'
       + '<button class="pri" id="spGo">保存</button><button class="ghost" data-close>取消</button>';
     UI.open(html);
     var days = sp.keepDays == null ? 2 : sp.keepDays, pct = sp.minPct || 50;
@@ -462,7 +462,7 @@
     });
     var ks = Object.keys(by).sort(function (a, b) { return itemName(a).localeCompare(itemName(b), 'zh'); });
     if (!ks.length) return K.empty('别人的货架都空着', '有人上架了这里就看得到');
-    return '<p class="sub">别人铺子货架上的货，按铺子定价整批买；钱进店主的账</p><div class="sm-list">' + ks.map(function (k) {
+    return '<p class="sub">按店主定价整批购买</p><div class="sm-list">' + ks.map(function (k) {
       var L = by[k].sort(function (a, b) { return a.unit - b.unit; }), P = price(k), low = L[0].unit, tot = L.reduce(function (a, x) { return a + x.n; }, 0);
       return '<details class="sm-item"><summary>' + K.ic(k) + '<span><b>' + esc(itemName(k)) + '</b><em>' + L.length + ' 家 · 共 ' + tot + ' ' + bu(k) + '</em></span><span class="sm-px"><b>' + gold(low) + '</b><em>最低 · 行情 ' + gold(P) + '</em></span><i class="sm-arr"></i></summary>'
         + '<div class="sm-shops">' + L.map(function (x) {

@@ -211,7 +211,7 @@
     var C = cfg(), R = C.recipes || {}, G = C.goods || {}, bag = UI.data().bag || {}, x = p.ax != null ? p.ax : p.x, y = p.ay != null ? p.ay : p.y;
     var work = p.work || [], ready = work.filter(function (j) { return j.readyAt <= Date.now(); });
     var BU = function (k) { return window.TownEcon ? TownEcon.bu(k) : '个'; };
-    var html = '<h3>作坊</h3><p class="sub">' + (p.n || 1) + ' 个位子，一个位子一次做一批，一次下单自动分到空位子 · 做好的可以上架、签合同，出口交 6% 税</p>';
+    var html = '<h3>作坊</h3><p class="sub">' + (p.n || 1) + ' 个位子 · 一位一批 · 自动分到空位</p>';
     if (work.length) html += '<div class="t2-list">' + work.map(function (j) {
       return '<div class="t2-row tight">' + ic(j.recipe) + '<span><b>' + esc(G[j.recipe].name) + ' ' + (j.out || j.qty) + ' ' + BU(j.recipe) + '</b><em>' + j.qty + ' 批</em></span><b>' + (j.readyAt <= Date.now() ? '好了' : left(j.readyAt)) + '</b></div>';
     }).join('') + '</div>';
@@ -239,7 +239,7 @@
     UI.sheet().querySelectorAll('[data-r]').forEach(function (b) {
       b.addEventListener('click', function () {
         var k = b.getAttribute('data-r'), inp = R[k].in, max = 200;
-        if (R[k].illegal && !confirm('卷私烟是违法的：在码头卖可能被稽查当场抓到，没收、罚款、拘留 4 小时，作坊查封一天。还做吗？')) return;
+        if (R[k].illegal && !confirm('私烟违法：被查到会没收、罚款、拘留 4 小时、作坊查封一天。继续？')) return;
         Object.keys(inp).forEach(function (i) { max = Math.min(max, Math.floor((bag[i] || 0) / inp[i])); });
         if (max < 1) return UI.toast('原料不够');
         var n = Number(prompt('做几批？（原料够做 ' + max + ' 批，一批出 ' + (R[k].out || 1) + ' ' + BU(k) + '，自动分到 ' + (p.n || 1) + ' 个位子上）', String(max))) || 0;
@@ -455,7 +455,7 @@
       + '<label class="fl">金额（身上 ' + gold(d.gold || 0) + '）</label><div class="t2-two"><input class="fi" id="bkA" type="number" min="1" inputmode="numeric">'
       + '<button class="ghost" id="bkAll">全存</button><button class="ghost" id="bkAllOut">全取</button></div>'
       + '<div class="t2-two"><button class="pri" id="bkIn">存入</button><button class="ghost" id="bkOut">取出</button></div>'
-      + fold('b-rule', 'guide', '规矩', '', '<div class="t2-list"><div class="t2-row"><span>金库没钱就没有利息</span></div><div class="t2-row"><span>罚款身上不够，会从存款里扣</span></div><div class="t2-row"><span>饿死时存款和家产一起没</span></div></div>', false);
+      + fold('b-rule', 'guide', '规矩', '', '<div class="t2-list"><div class="t2-row"><span>利息由金库支付，金库空则停付</span></div><div class="t2-row"><span>罚款不足时扣存款</span></div><div class="t2-row"><span>饿死后存款和家产清零</span></div></div>', false);
     $('bkIn').addEventListener('click', function () { var n = num('bkA'); if (n) act('/api/g2/bank', { op: 'in', amount: n }, 'POST'); });
     $('bkOut').addEventListener('click', function () { var n = num('bkA'); if (n) act('/api/g2/bank', { op: 'out', amount: n }, 'POST'); });
     $('bkAll').addEventListener('click', function () { if (d.gold) act('/api/g2/bank', { op: 'in', amount: d.gold }, 'POST'); });
@@ -705,11 +705,11 @@
   var MPAGE = { farm: ['field', '田地'], shops: ['grocery', '铺子'], sprice: ['coin', '定价'], wrec: ['workshop', '开工'], pens: ['coop', '养殖'], work: ['workshop', '作坊'], homes: ['home', '住宅'],
     overview: ['user', '家底详情'], land: ['field', '我的地'], buildings: ['home', '我的房'], bag: ['barn', '粮仓'], staff: ['user', '伙计'], book: ['scroll', '账本'], money: ['collect', '钱庄 · 转账'] };
   var MHELP = {
-    farm: '自己种：马上下种，花自己的钱。<br>交给农工：选作物和轮数。空地可立即下种，已有作物收完再种。每个农工最多管 8 块。<br>9 格以上的大田多收 25%。',
-    shops: '货架有货才有客人。地段好、同行少、定价低，客人就多。货架空着也要付开支。<br>补货在每家铺子里设经营计划，雇了店伙计就会照着补；也能单家点进去手动上架。',
-    bag: '每天自动从粮仓吃饭，先吃最便宜的。生鲜每天损耗 1%。',
-    item: '上自家铺子：按行情加价零卖，最赚，要等客人。<br>挂集市：卖给街坊，自己定价。<br>出口：马上到手，但一次卖得越多越便宜，几天后价格回来。',
-    staff: '农工：按你交代的种植计划种地、把多余的货出口。店伙计：按经营计划补货上架、照作坊计划开工。种植计划成熟自动收，完成轮次就停；其他收菜、施肥、喂、收账要你亲手来。工钱每天从身上扣。',
+    farm: '自己种：立即下种。<br>交给农工：选作物和轮数，每人管 8 块。<br>9 格以上的大田多收 25%。',
+    shops: '有货才有客人；地段好、同行少、定价低，客人多。空架也付开支。<br>设了经营计划，店伙计会自动补货。',
+    bag: '每天自动吃粮，先吃便宜的。生鲜每天损耗 1%。',
+    item: '上铺子：零卖最赚，要等客人。<br>挂集市：自己定价卖给街坊。<br>出口：立即到手，量大价低。',
+    staff: '农工：按种植计划种收，出口余货。<br>店伙计：按经营计划补货、开工。<br>其他收菜、施肥、喂养、收账需手动。工钱按天扣。',
     book: '只记金币进出。删明细不影响合计。',
     money: '存款日息 0.1%，由镇政府金库支付。'
   };
@@ -846,7 +846,7 @@
     // 养殖、作坊、铺子：和田地一样——上面分栏，勾选，底部操作条；只选一个不用伙计，多选按伙计数封顶
     var sealedWork = res.filter(function (p) { return p.sealedUntil > nowT; });
     var IND = {
-      pens: { title: '养殖', cap: farmCap, unit: '座', role: '农工', collect: ['ready', 'rcollect', 'harvest', '收获'], help: '鸡舍喂玉米，鱼塘用白萝卜做青料，还要鱼苗。批量可选优先用的猪饲料，不够就换仓库里够喂一座的饲料。优先用余料，缺料跳过，不自动购买。<br>单座不用伙计，多选每个农工最多管 8 座。',
+      pens: { title: '养殖', cap: farmCap, unit: '座', role: '农工', collect: ['ready', 'rcollect', 'harvest', '收获'], help: '鸡舍喂玉米；鱼塘用萝卜和鱼苗；猪圈可选饲料。缺料跳过，不自动购买。<br>单座不用伙计，批量每个农工管 8 座。',
         tabs: [['ready', '待收', status.penReady, 1], ['grow', '在长', pens.filter(function (p) { return p.ranch.readyAt > nowT; }), 0], ['idle', '空着', status.penIdle, 1]],
         row: function (p) {
           var r = p.ranch, feed = r.feedItem || 'corn';
@@ -856,13 +856,13 @@
         },
         bar: function (t, n) { return t === 'ready' ? '<button class="pri" data-iact="rcollect"' + (n ? '' : ' disabled') + '>' + ic('harvest') + '收' + (n ? ' ' + n + ' 座' : '') + '</button>' : '<button class="pri" data-iact="rfeed"' + (n ? '' : ' disabled') + '>' + ic('corn') + '喂' + (n ? ' ' + n + ' 座' : '') + '</button>'; },
         note: '选好养殖场即可喂，也可以指定猪优先吃什么' },
-      work: { title: '作坊', cap: shopCap, unit: '座', role: '店伙计', weighted: true, collect: ['done', 'wcollect', 'harvest', '收货'], help: '一个位子一次做一批。只选一座不用伙计；多选要雇店伙计，每格店面一个伙计。<br>点「›」进作坊看在做的活、设生产计划。',
+      work: { title: '作坊', cap: shopCap, unit: '座', role: '店伙计', weighted: true, collect: ['done', 'wcollect', 'harvest', '收货'], help: '一位一批。单座不用伙计，批量需店伙计。<br>点「›」进作坊设生产计划。',
         tabs: [['done', '待收', status.workReady, 1], ['idle', '有空位', status.workIdle, 1], ['busy', '在做', res.filter(function (p) { return !(p.sealedUntil > nowT) && (p.work || []).some(function (j) { return j.readyAt > nowT; }); }), 0]]
           .concat(sealedWork.length ? [['sealed', '查封', sealedWork, 0]] : []),
         row: function (p) { var w = p.work || [], dn = w.filter(function (j) { return j.readyAt <= nowT; }), nx = w.filter(function (j) { return j.readyAt > nowT; }).sort(function (a, b) { return a.readyAt - b.readyAt; })[0];
           return ['workshop', p.title || p.name, p.sealedUntil > nowT ? '查封中 · 剩 ' + left(p.sealedUntil) : (p.n || 1) + ' 个位子' + (dn.length ? ' · <i>' + dn.length + ' 单待收</i>' : '') + (nx ? ' · ' + itemName(nx.recipe) + ' ' + UI.span(nx.readyAt - nowT) + '后好' : '') + (workshopFree(p) ? ' · 空 ' + workshopFree(p) + ' 个' : '')]; },
         bar: function (t, n) { return t === 'done' ? '<button class="pri" data-iact="wcollect"' + (n ? '' : ' disabled') + '>' + ic('harvest') + '收货' + (n ? ' · ' + n + ' 座' : '') + '</button>' : '<button class="pri" data-iact="wstart"' + (n ? '' : ' disabled') + '>' + ic('workshop') + '开工' + (n ? ' · ' + n + ' 座' : '') + '</button>'; } },
-      shops: { title: '铺子', cap: shopCap, unit: '家', role: '店伙计', weighted: true, collect: ['pend', 'scollect', 'collect', '收账'], help: MHELP.shops + '<br>只选一家不用伙计；多选要雇店伙计，每格店面一个伙计。点「›」进铺子。',
+      shops: { title: '铺子', cap: shopCap, unit: '家', role: '店伙计', weighted: true, collect: ['pend', 'scollect', 'collect', '收账'], help: MHELP.shops + '<br>单家不用伙计，批量需店伙计。点「›」进铺子。',
         tabs: [['pend', '待收账', status.shopReady, 1], ['empty', '货架空', idleShops, 1], ['all', '全部', biz, 1]],
         row: function (p) { var lv = ((BZ.prices || []).find(function (l) { return l.k === p.priceLv; }) || {}).name || '', pending = Math.floor(p.pending || 0); return [p.shop || 'grocery', p.title || p.name, (p.shop === 'depot' ? '货栈 · 固定批发价 · ' : '') + shelfStatus(p) + (lv ? ' · ' + lv : '') + (pending > 0 ? ' · <i>待收 ' + gold(pending) + '</i>' : '')]; },
         bar: function (t, n) { return (t === 'pend' ? '<button class="pri" data-iact="scollect"' + (n ? '' : ' disabled') + '>' + ic('collect') + '收账' + (n ? ' · ' + n + ' 家' : '') + '</button>' : '<button class="pri" data-iact="sfill"' + (n ? '' : ' disabled') + '>' + ic('barn') + '从仓库补满</button>')
@@ -898,7 +898,7 @@
         if (!pigFeed) pigFeed = pigKeys.find(function (k) { return pigs.some(function (p) { return (p.ranch.feedOptions || []).some(function (q) { return q.item === k && !q.missing; }); }); }) || 'tomato';
         h += '<div class="t2-sec t2-feed-head"><b>猪优先吃什么</b><em>余料先用</em></div><div class="t2-feed-grid" role="group" aria-label="猪饲料">'
           + pigKeys.map(function (k) { return '<button type="button" data-pig-feed="' + k + '" class="' + (pigFeed === k ? 'on' : '') + '" aria-pressed="' + (pigFeed === k) + '"><b>' + ic(k) + esc(itemName(k)) + '</b><small>仓库 ' + gold((d.bag || {})[k] || 0) + (k === 'melon' ? ' 车' : ' 筐') + '</small></button>'; }).join('') + '</div>'
-          + '<p class="t2-note t2-feed-note">首选不够就换其他库存饲料。鸡吃玉米，鱼用白萝卜。</p>';
+          + '<p class="t2-note t2-feed-note">首选不足时换其他库存饲料。</p>';
       }
       if (pick) h += '<div class="t2-bar">' + C.bar(cur, MP.collecting && cur === C.collect[0] ? 0 : selL.length) + '</div>';
       return h;
@@ -982,9 +982,9 @@
       var cmode = MP.cmode || 'me', chosen = (MP.cplots || []).map(function (k) { var a = k.split(','); return UI.plotAt(+a[0], +a[1]); }).filter(Boolean);
       var cc = cells(chosen), I0 = ((d.econ || {}).items) || {}, CR = ((d.cfg || {}).crops) || {};
       var handsN = staff.filter(function (x) { return x.role === 'farm'; }).length;
-      html += navHead('种什么', 'farm', '每格大约赚多少：卖价减种子钱。<br>过剩的按出口价算，不过剩的按行情价算。')
+      html += navHead('种什么', 'farm', '每格收益 = 卖价 − 种子钱。过剩的按出口价算。')
         + '<p class="t2-note">' + (cmode === 'me' ? '自己种 ' + chosen.length + ' 块 · ' + cc + ' 格，马上下种' : '交给农工 ' + chosen.length + ' 块（' + handsN + ' 个农工，最多管 ' + handsN * 8 + ' 块）') + '</p>'
-        + (cmode !== 'me' ? '<div class="bz-seg t2-seg">' + [1, 3, 5, 10].map(function (n) { return '<button data-rounds="' + n + '" class="' + ((MP.rounds || 1) === n ? 'on' : '') + '"><b>' + n + ' 轮</b></button>'; }).join('') + '</div><p class="t2-note">一轮＝种下并收获。成熟自动收，完成停止；种子逐轮扣费，缺钱暂停。已有庄稼先收再开始。</p>' : '')
+        + (cmode !== 'me' ? '<div class="bz-seg t2-seg">' + [1, 3, 5, 10].map(function (n) { return '<button data-rounds="' + n + '" class="' + ((MP.rounds || 1) === n ? 'on' : '') + '"><b>' + n + ' 轮</b></button>'; }).join('') + '</div><p class="t2-note">一轮 = 种一次收一次。种子逐轮扣，缺钱暂停。</p>' : '')
         + '<div class="t2-rows">' + Object.keys(CR).filter(function (k) { return !CR[k].hidden; }).map(function (k) {
           // 过剩的东西按出口价算（卖不到行情价）；不过剩的按行情价
           var it = I0[k] || {}, seed = it.seed || CR[k].seed || 0, P = it.P || CR[k].sell || 0;
@@ -1034,7 +1034,7 @@
         + (it.canSell ? '<button data-ia="sell"' + (it.n ? '' : ' disabled') + '>' + ic('sell') + '出口</button>' : '')
         + (it.canEat ? '<button data-ia="eat"' + (it.full ? ' disabled' : '') + '>' + ic('eat') + (it.full ? '吃饱了' : '吃一份') + '</button>' : '')
         + '</div>'
-        + (it.outlet ? '<p class="t2-note">' + (it.outlet.full ? '能卖这样东西的铺子货架都满了，等卖掉一些或者下架别的货再上' : '上到「' + esc(it.outlet.name) + '」：有空位里卖得最好的，还能放 ' + it.outlet.room + ' ' + it.unit + (it.outlet.open > 1 ? '；另有 ' + (it.outlet.open - 1) + ' 家也有空位' : '')) + '</p>' : '')
+        + (it.outlet ? '<p class="t2-note">' + (it.outlet.full ? '相关铺子货架已满' : '上到「' + esc(it.outlet.name) + '」：有空位里卖得最好的，还能放 ' + it.outlet.room + ' ' + it.unit + (it.outlet.open > 1 ? '；另有 ' + (it.outlet.open - 1) + ' 家也有空位' : '')) + '</p>' : '')
         + ((shelfAt[it.k] || []).length ? '<div class="t2-sec"><b>货架上 ' + shelfN(it.k) + ' ' + it.unit + '</b>' + ((shelfAt[it.k] || []).length > 1 && shopCap ? '<button class="t2-link" data-offall="' + it.k + '">全部下架</button>' : '') + '</div><div class="t2-rows">'
           + shelfAt[it.k].map(function (p) {
             return '<div class="t2-line t2-step-row">' + ic(p.shop || 'grocery') + '<span class="t2-row-m"><b>' + esc(p.title || p.name) + '</b><em>' + esc(UI.place(p)) + '</em></span><span class="t2-row-q">' + Math.floor(p.shelf[it.k]) + ' ' + it.unit + '</span><button class="t2-btn ghost" data-off1="' + p.x + ',' + p.y + '">下架</button></div>';

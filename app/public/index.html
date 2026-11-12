@@ -2189,7 +2189,7 @@
         '<label class="field"><span>用户名</span><input id="lgUser" autocomplete="username" placeholder="输入用户名"></label>'
         + '<label class="field"><span>密码</span><input id="lgPass" type="password" autocomplete="current-password" placeholder="输入密码"></label>'
         + '<button class="primary" id="lgBtn">登录</button>';
-      $('authNote').innerHTML = first ? '这是第一次使用，请先到「注册」创建账号<br>第一个注册的账号将成为管理员' : '';
+      $('authNote').innerHTML = first ? '首次使用请先注册，第一个账号为管理员' : '';
       $('lgBtn').addEventListener('click', doLogin);
       $('lgPass').addEventListener('keydown', function (e) { if (e.key === 'Enter') doLogin(); });
       $('lgUser').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('lgPass').focus(); });
@@ -3051,7 +3051,7 @@
         + (canSell ? '<button data-sell="' + k + '" title="出口">' + tagHTML('sell', 'sm') + (st && st.station ? expShow(k) : base) + '</button>' : '')
         + (canList ? '<button class="pri" data-list="' + k + '">' + tagHTML('market', 'sm') + '挂单</button>' : '')
         + '</div></div>';
-    }).join('') + '</div><p class="sub" style="margin:8px 2px 0;font-size:12px">按钮显示首批出口预估单价（税前）。批量出口按所选数量逐批计价。</p>';
+    }).join('') + '</div><p class="sub" style="margin:8px 2px 0;font-size:12px">显示首批出口预估单价（税前），批量逐批计价。</p>';
   }
 
   // 我的家底：现金、地、房、存粮各占多少，一根横条看比例
@@ -3919,7 +3919,7 @@
     var have = (townData.bag || {})[k] || 0;
     var bonusLeft = exportBonusLeft(k, st, (townData.g2 || {}).me);
     var html = '<h3>' + tagHTML(k, 'sm') + ' 出口' + esc(c.name) + '</h3>'
-      + '<p class="sub">全镇用同一出口价，随全镇出口量缓慢下降，有保底。</p>'
+      + '<p class="sub">全镇统一出口价，量大价低，有保底。</p>'
       + '<p class="sub keep">镇内行情 ' + (st.P || 0) + ' / ' + u + ' · 出口税 ' + Math.round(rate * 100) + '%</p>'
       + (st.expBonusN ? '<div class="kv"><span>今日加价额度</span><b>' + (bonusLeft ? '剩 ' + bonusLeft + ' ' + u + ' · +' + Math.round(st.expBonusRate * 100) + '%' : '已用完') + '</b></div>' : '')
       + (st.glut ? '<p class="sub warn">' + esc(c.name) + '全镇存货够卖 ' + st.days + ' 天，已经过剩：出口价会一路往下走</p>' : '')
@@ -3943,7 +3943,7 @@
       var r = expQuote(k, q), tx = r.tax;
       $('sqF').textContent = q ? r.first : '—'; $('sqL').textContent = q ? r.last : '—'; $('sqA').textContent = q ? Math.round(r.gold / q) : '—';
       $('sqGet').textContent = fmtGold(r.net) + ' 金币' + (tx ? '（税 ' + tx + '）' : '');
-      $('sqTip').textContent = q && r.last < r.first * 0.6 ? '一次卖这么多，后面几' + u + '收价跌得厉害；分几天卖、挂集市、上自己铺子更划算' : '';
+      $('sqTip').textContent = q && r.last < r.first * 0.6 ? '一次卖这么多，后面几' + u + '价格下跌明显，建议分批或改走集市、铺子' : '';
     }
     $('sq').addEventListener('input', upd);
     $('sqAll').addEventListener('click', function () { $('sq').value = have; upd(); });
@@ -3984,7 +3984,7 @@
     var html = '<h3>' + tagHTML(m.crop, 'sm') + ' 买' + esc(m.name) + '</h3>'
       + '<p class="sub">' + esc(m.seller) + ' 的货，一' + u + ' ' + m.price + ' 金币，还有 ' + m.qty + ' ' + u + '</p>'
       + (vs ? '<div class="buy-vs ' + vs.cls + '"><b>' + vs.text + '</b><span>行情 ' + vs.P + ' · 进口 ' + (st.imp || '—') + ' · 出口 ' + (st.station ? expShow(m.crop) : '—') + '</span></div>' : '')
-      + (out ? '<div class="kv"><span>上「' + esc(out.name) + '」一' + u + '约卖</span><b>' + fmtGold(out.net) + '（扣税）</b></div>' + (out.full ? '<p class="sub warn">能卖这样东西的铺子货架都满了，买回来先放仓库</p>' : '') : '<p class="sub">你还没有能卖这样东西的铺子，可以留着自己吃、加工，或者转手挂集市</p>')
+      + (out ? '<div class="kv"><span>上「' + esc(out.name) + '」一' + u + '约卖</span><b>' + fmtGold(out.net) + '（扣税）</b></div>' + (out.full ? '<p class="sub warn">相关铺子货架已满，买入后先进仓库</p>' : '') : '<p class="sub">暂无可上架的铺子，可自用、加工或挂集市</p>')
       + '<label class="fl">买几' + u + '（最多 ' + m.qty + '）</label>'
       + '<div class="t2-two"><input class="fi" id="bq" type="number" min="1" max="' + m.qty + '" value="1" inputmode="numeric"><button class="ghost" id="bqAll">全买</button></div>'
       + '<div class="kv"><span>合计</span><b id="costLine"></b></div>'
