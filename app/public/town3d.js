@@ -1684,9 +1684,8 @@
       var ph2 = mine ? 0.15 : 0.11;
       // 盖了房子的临街地块，门面那边敞开
       var fe0 = built ? frontEdge(bx) : null;
-      // 盖了房子的地：不立篱笆桩和旗子，街面整齐；只沿地界压一道石条（自己的是主人色）
-      if (built) fenceRing(B, bx, mine ? col : 0xb5ab95, 0, bx.top, fe0 ? fe0.k : -1, true);
-      else fenceRing(B, bx, col, ph2, bx.top, -1);
+      // 盖了房子的地：不画地界线、不立篱笆（地界是斜的，房子是按街道定线摆正的，画出来反而显乱）
+      if (!built) fenceRing(B, bx, col, ph2, bx.top, -1);
       // 主人旗：田和空地上插；房子上只有自己的插一面小旗（背街的角）
       var BACK = [[0, 1], [0, 0], [1, 0], [1, 1]], bc = fe0 ? BACK[fe0.k] : [0, 0];
       if (!built || mine) {
@@ -1736,11 +1735,11 @@
     var nr = nearestRoad((bx.q[fe.k][0] + bx.q[(fe.k + 1) % 4][0]) / 2, (bx.q[fe.k][1] + bx.q[(fe.k + 1) % 4][1]) / 2);
     if (nr && nr.rd.kind !== 'old' && !inCore(bx.ax, bx.ay)) return farmHouse(B, bx, fe, nr.rd.kind === 'vmain' ? 0.6 : 0.4) && (S.vacant[bx.ax + ',' + bx.ay] = 'farm');
     if (!nr || nr.rd.kind !== 'old') return false;
-    var sf = streetFrame(bx, fe, 0.04);
+    var sf = frameFor(bx, fe, 0.04);
     if (!sf) return false;
     S.vacant[bx.ax + ',' + bx.ay] = 'shop';
     streetApron(B, bx, sf);
-    var nw = Math.max(1, Math.round(sf.w)), ux = sf.w / nw, dep = Math.min(sf.d, 0.95);
+    var nw = Math.max(1, Math.round(sf.w)), ux = sf.w / nw, dep = Math.min(sf.d, UNIT_D);
     var ca = Math.cos(sf.r), sa = Math.sin(sf.r), z0 = sf.d / 2 - dep / 2;   // 贴街放，后面留空地
     for (var i = 0; i < nw; i++) {
       var lx = -sf.w / 2 + ux * (i + 0.5);
@@ -1763,7 +1762,7 @@
   }
   function farmHouse(B, bx, fe, dens) {
     if (hash(bx.ax * 1.7, bx.ay * 2.9) > dens) return false;
-    var sf = streetFrame(bx, fe, 0.08);
+    var sf = frameFor(bx, fe, 0.08, { walk: 0.16, maxD: UNIT_D });
     if (!sf) return false;
     var dep = Math.min(sf.d, 0.95), z0 = sf.d / 2 - dep / 2 - 0.04, ca = Math.cos(sf.r), sa = Math.sin(sf.r);
     var f = { x: sf.x + sa * z0, y: bx.top + 0.02, z: sf.z + ca * z0, r: sf.r, sx: Math.min(sf.w, 1), sz: dep };
@@ -1911,6 +1910,94 @@
   }
   // 朝向跟路走：正面垂直于最近那段路的走向（不是地块边，地块边可能歪）；
   // 再在地块（变形后的四边形）里找这个朝向下能放下的最大矩形，越贴街越好
+  /* ---------------- 临街带：街道定线 ----------------
+   * 每条路两侧有一条统一的门脸线（路边 + 人行道宽）。临街地块按两个前角在路上的「里程」切这条带：
+   * 相邻两家共用前角 → 里程相同 → 门脸首尾相接、在一条线上；进深统一，后墙也齐。弯路跟着弯。
+   */
+  var WALK = { old: 0.04, main: 0.14, vmain: 0.1, lane: 0.07, track: 0.07 };   // 人行道（门脸离路边）
+  function roadLen(rd) {
+    if (rd._cum) return rd._cum;
+    var c = [0];
+    for (var i = 1; i < rd.pts.length; i++) c.push(c[i - 1] + Math.hypot(rd.pts[i][0] - rd.pts[i - 1][0], rd.pts[i][1] - rd.pts[i - 1][1]));
+    return (rd._cum = c);
+  }
+  // 点在路上的里程、在哪一侧（+1 左 -1 右）、离中线多远
+  function projS(rd, p) {
+    var cum = roadLen(rd), best = null;
+    for (var i = 1; i < rd.pts.length; i++) {
+      var a = rd.pts[i - 1], b = rd.pts[i], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1e-9;
+      var t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2));
+      var fx = a[0] + dx * t, fy = a[1] + dy * t, d = Math.hypot(p[0] - fx, p[1] - fy);
+      if (!best || d < best.d) best = { d: d, s: cum[i - 1] + Math.sqrt(L2) * t, side: (dx * (p[1] - a[1]) - dy * (p[0] - a[0])) >= 0 ? 1 : -1, end: (i === 1 && t === 0) || (i === rd.pts.length - 1 && t === 1) };
+    }
+    return best;
+  }
+  // 里程 s 处的点和走向
+  function atS(rd, s) {
+    var cum = roadLen(rd), n = rd.pts.length;
+    for (var i = 1; i < n; i++) if (cum[i] >= s || i === n - 1) {
+      var a = rd.pts[i - 1], b = rd.pts[i], L = cum[i] - cum[i - 1] || 1e-9, t = Math.max(0, Math.min(1, (s - cum[i - 1]) / L));
+      return { p: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], t: [(b[0] - a[0]) / L, (b[1] - a[1]) / L] };
+    }
+    return { p: rd.pts[0], t: [1, 0] };
+  }
+  var UNIT_D = 0.82;      // 一进门面的标准进深
+  function stripFrame(bx, fe, opt) {
+    opt = opt || {};
+    var q = bx.q, a = q[fe.k], b = q[(fe.k + 1) % 4], m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    var nr = nearestRoad(m[0], m[1]);
+    if (!nr || nr.d > 2.6) return null;
+    var rd = nr.rd, pa = projS(rd, a), pb = projS(rd, b);
+    if (!pa || !pb || pa.side !== pb.side || pa.end || pb.end || Math.abs(pa.s - pb.s) < 0.35) return null;
+    if (pa.s > pb.s) { var tmp = pa; pa = pb; pb = tmp; }
+    var off = rd.w / 2 + (opt.walk != null ? opt.walk : (WALK[rd.kind] || 0.08)), side = pa.side;
+    var A = atS(rd, pa.s), Bp = atS(rd, pb.s);
+    var nA = [-A.t[1] * side, A.t[0] * side], nB = [-Bp.t[1] * side, Bp.t[0] * side];
+    var PA = [A.p[0] + nA[0] * off, A.p[1] + nA[1] * off], PB = [Bp.p[0] + nB[0] * off, Bp.p[1] + nB[1] * off];
+    var EA = [A.p[0] + nA[0] * (rd.w / 2 + 0.005), A.p[1] + nA[1] * (rd.w / 2 + 0.005)], EB = [Bp.p[0] + nB[0] * (rd.w / 2 + 0.005), Bp.p[1] + nB[1] * (rd.w / 2 + 0.005)];
+    var X = [PB[0] - PA[0], PB[1] - PA[1]], len = Math.hypot(X[0], X[1]);
+    if (len < 0.35) return null;
+    X = [X[0] / len, X[1] / len];
+    var F = [-X[1], X[0]], O = [(PA[0] + PB[0]) / 2, (PA[1] + PB[1]) / 2];
+    if ((EA[0] + EB[0]) / 2 * F[0] + (EA[1] + EB[1]) / 2 * F[1] < O[0] * F[0] + O[1] * F[1]) F = [-F[0], -F[1]];   // F 朝路
+    var r = Math.atan2(F[0], F[1]);
+    // X 要和模型的 +x（cos r, -sin r）同向，不然左右反了
+    if (X[0] * Math.cos(r) - X[1] * Math.sin(r) < 0) { X = [-X[0], -X[1]]; var t2 = PA; PA = PB; PB = t2; t2 = EA; EA = EB; EB = t2; }
+    // 地块在本地坐标里：门脸线 z=0，往里是负
+    var L = q.map(function (p) { var dx = p[0] - O[0], dy = p[1] - O[1]; return [dx * X[0] + dy * X[1], dx * F[0] + dy * F[1]]; });
+    var zBack = function (x) {
+      var lo = 1e9;
+      for (var k = 0; k < 4; k++) {
+        var p1 = L[k], p2 = L[(k + 1) % 4], dx = p2[0] - p1[0];
+        if (Math.abs(dx) < 1e-9) continue;
+        var u = (x - p1[0]) / dx;
+        if (u < -1e-6 || u > 1 + 1e-6) continue;
+        lo = Math.min(lo, p1[1] + (p2[1] - p1[1]) * u);
+      }
+      return lo;
+    };
+    var hw = len / 2, gap = opt.gap != null ? opt.gap : 0.012, xs = [-hw * 0.35, 0, hw * 0.35], avail = 1e9;   // 量中间这段：地界是斜的，两头量会偏浅
+    xs.forEach(function (x) { var z = zBack(x); if (z < 1e8) avail = Math.min(avail, -z); });
+    if (avail > 1e8) return null;
+    avail -= 0.04;
+    // 进深取标准值：一进 0.82；地够深就两进（前店后院）。同一排的后墙也就齐了
+    var depth = avail >= UNIT_D * 2 + 0.1 ? Math.min(avail, UNIT_D * 2 + 0.1) : avail >= UNIT_D ? UNIT_D : avail;
+    if (opt.maxD) depth = Math.min(depth, opt.maxD);
+    if (depth < 0.42) return null;
+    var w = len - gap * 2;
+    var G = function (u, v) { return [O[0] + X[0] * u + F[0] * v, O[1] + X[1] * u + F[1] * v]; };
+    // 路口：别的路从侧面穿过来就退回老办法
+    var hit = false;
+    [[-w / 2, -depth], [w / 2, -depth], [-w / 2, -depth / 2], [w / 2, -depth / 2], [0, -depth], [-w / 2, -0.02], [w / 2, -0.02]].forEach(function (uv) { if (roadGap(G(uv[0], uv[1])) < 0.02) hit = true; });
+    if (hit) return null;
+    var toW = function (u, v) { var g = G(u, v); return [g[0] - S.W / 2, g[1] - S.H / 2]; };
+    var c0 = toW(0, -depth / 2);
+    return { x: c0[0], z: c0[1], r: r, w: w, d: depth, strip: true, kind: rd.kind,
+      apron: [[PA[0] - S.W / 2, PA[1] - S.H / 2], [PB[0] - S.W / 2, PB[1] - S.H / 2], [EB[0] - S.W / 2, EB[1] - S.H / 2], [EA[0] - S.W / 2, EA[1] - S.H / 2]],
+      tan: X, nrm: F, len: len, toW: toW };
+  }
+  // 先按临街带定线，不行（路口、路头、地太浅）再用按地块找矩形的老办法
+  function frameFor(bx, fe, setback, opt) { return (!fe.inner && stripFrame(bx, fe, opt)) || streetFrame(bx, fe, setback); }
   function streetFrame(bx, fe, setback) {
     var q = bx.q, a = q[fe.k], b = q[(fe.k + 1) % 4];
     var cx = (q[0][0] + q[1][0] + q[2][0] + q[3][0]) / 4, cy = (q[0][1] + q[1][1] + q[2][1] + q[3][1]) / 4;
@@ -2006,7 +2093,7 @@
       tan: X, nrm: F, len: best.hi - best.lo, zf: best.z1, lo: best.lo, hi: best.hi, toW: toW };
   }
   function building(B, c, bx) {
-    var fe = frontEdge(bx), sf = fe && streetFrame(bx, fe, 0.03), f, nw, nd;
+    var fe = frontEdge(bx), sf = fe && frameFor(bx, fe, 0.03), f, nw, nd;
     var fi = !sf && towardRoad(bx), si = fi && streetFrame(bx, fi, 0.06);
     if (si) {
       f = { x: si.x, y: bx.top + 0.02, z: si.z, r: si.r, sx: si.w, sz: si.d };
@@ -2983,7 +3070,7 @@
     var c = cell(x, y) || {}, key = (c.ax != null ? c.ax : x) + ',' + (c.ay != null ? c.ay : y);
     var fr = S.bframes && S.bframes[key], bx = pbox(c.pw ? c : { x: x, y: y });
     if (!fr) {
-      var fe = frontEdge(bx) || towardRoad(bx), sf = fe && streetFrame(bx, fe, 0.03);
+      var fe = frontEdge(bx) || towardRoad(bx), sf = fe && frameFor(bx, fe, 0.03);
       fr = sf ? { x: sf.x, y: bx.top, z: sf.z, r: sf.r, w: sf.w, d: sf.d } : { x: bx.X, y: bx.top, z: bx.Z, r: 0, w: bx.pw, d: bx.ph };
     }
     var size = Math.max(fr.w || 1, fr.d || 1, 0.9), dist = size * 1.25 + 1.0, pitch = opt.pitch || 0.55, yaw = fr.r + (opt.yaw == null ? 0.5 : opt.yaw);
