@@ -3608,7 +3608,7 @@
       var p = o.p;
       ico = p.shop || p.crop || (p.terrain === 'hill' ? 'hill' : (p.owner ? 'soil' : (p.terrain === 'field' ? 'field' : 'lot')));
       if (!p.owner) {
-        var free = (s.plots || 0) === 0 && (p.n || 1) === 1;
+        var free = !(((townData.g2 || {}).me || {}).freeUsed) && (s.plots || 0) === 0 && (p.n || 1) === 1;
         var full = (s.plots || 0) >= (s.limit || 8);
         title = placeText(p) + (sizeText(p) ? ' · ' + sizeText(p) + ' 大块' : ' · 空地');
         sub = full ? '地满 ' + (s.limit || 8) + ' 块了' : (free ? '第一块免费' : fmtGold(p.price) + ' 金币') + (p.shopRate > 1 ? ' · 开铺子 ×' + p.shopRate : '');

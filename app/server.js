@@ -121,6 +121,12 @@ const Pay = require('./pay.js')({
   book: (u, d, c, n, t) => G2.book(u, d, c, n, t), origin: () => SITE_ORIGIN, worldPayload: (me) => worldPayload(me)
 });
 globalThis.__salonPayRecover = function () { return Pay.recover(); };
+// 地标互动：祈福、看诊、捐资、打零工、留言墙、界碑打卡。见 landmark.js
+const Lm = require('./landmark.js')({
+  getDb: () => db, save: () => save(), json: (a, b, c) => json(a, b, c), withBody: (a, b, c) => withBody(a, b, c), clean: (a, b) => clean(a, b),
+  book: (u, d, c, n, t) => G2.book(u, d, c, n, t), ledger: (k, n, t) => G2.ledger(k, n, t), treasury: () => (db.gov && db.gov.treasury) || 0,
+  dateKey: (t) => dateKey(t), worldPayload: (me) => worldPayload(me)
+});
 
 // 测试用：把生长时间整体缩放（生产不设这个变量，等于 1）
 (function () {
@@ -1240,6 +1246,7 @@ function worldPayload(me) {
     log: db.townLog.slice(0, 40),
     g2: G2.payload(me),
     biz: Biz.payload(me),
+    lm: Lm.payload(me),
     econ: Econ.board(),
     cfg: townCfg(),
     now: now
@@ -1463,6 +1470,7 @@ function api(req, res, url) {
   if (blocked) return json(res, 403, { error: blocked });
   if (p.startsWith('/api/g2/')) return G2.route(req, res, p, method, me);
   if (p.startsWith('/api/pay/')) return Pay.route(req, res, p, method, me);
+  if (p.startsWith('/api/lm/')) return Lm.route(req, res, p, method, me);
   if (p.startsWith('/api/biz/')) return Biz.route(req, res, p, method, me);
 
   if (method === 'GET' && p === '/api/state') {
@@ -2595,7 +2603,7 @@ function api(req, res, url) {
       if (u.isAdmin && db.users.filter((x) => x.isAdmin && x.claimed).length <= 1) {
         return json(res, 400, { error: '至少要保留一个管理员' });
       }
-      G2.onReset(u, true);
+      G2.onReset(u, true); Lm.onDelete(u.id);
       dropAvatar(u.id);
       dropImage(COVER_DIR, u.id);
       db.users = db.users.filter((x) => x.id !== u.id);

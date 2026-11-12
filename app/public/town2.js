@@ -68,6 +68,14 @@
     if (!o.p && o.lm) {
       if (o.lm.id === 'gov') { acts.push(['镇务', 'gov', false, false, 'go']); return { sub: '财政 · 钱庄 · 商会' }; }
       if (o.lm.id === 'market' && UI.state()) acts.push(['行情', 'board', false, true]);
+      // 地标互动：每个地标一件事
+      var L = lm(), id = o.lm.id, R = L.rule || {};
+      if (id === 'chenghuang') { acts.push([L.pray ? '已祈福' : '祈福', 'lm-pray', !!L.pray, false, 'go']); return { sub: '每天一次 · 香火 ' + ((R.pray || {}).cost || 20) }; }
+      if (id === 'clinic') { acts.push(['看诊', 'lm-clinic', false, false, 'go']); return { sub: '花钱补满饱食' }; }
+      if (id === 'school') { acts.push(['捐资', 'lm-school', false, false, 'go']); return { sub: L.donated ? '已捐 ' + gold(L.donated) : '捐资助学 · 功德榜' }; }
+      if (id === 'station') { var wl = ((R.work || {}).perDay || 3) - (L.work || 0); acts.push([wl > 0 ? '打零工' : '明天再来', 'lm-work', wl <= 0, false, 'go']); return { sub: '每趟 +' + ((R.work || {}).pay || 25) + ' · 今天还剩 ' + Math.max(0, wl) + ' 趟' }; }
+      if (id === 'sanshengbei') { acts.push([L.sign ? '已打卡' : '打卡', 'lm-sign', !!L.sign, false, 'go']); return { sub: L.signDays ? '已打卡 ' + L.signDays + ' 天' : '豫 · 鄂 · 陕三省交界' }; }
+      if (HALLS[id]) { acts.push(['留言墙', 'lm-board', false, false, 'go']); return { sub: '看看街坊写了什么' }; }
       return null;
     }
     var p = o.p;
@@ -130,6 +138,12 @@
     var p = o.p;
     switch (a) {
       case 'gov': UI.hide(); UI.pane('gov'); return true;
+      case 'lm-pray': if (needLogin()) return true; if (confirm('上香祈福？香火 ' + (((lm().rule || {}).pray || {}).cost || 20) + ' 金币。')) act('/api/lm/pray', {}, 'POST'); return true;
+      case 'lm-work': if (needLogin()) return true; act('/api/lm/work', {}, 'POST'); return true;
+      case 'lm-sign': if (needLogin()) return true; act('/api/lm/sign', {}, 'POST'); return true;
+      case 'lm-clinic': if (needLogin()) return true; openClinic(); return true;
+      case 'lm-school': if (needLogin()) return true; openSchool(); return true;
+      case 'lm-board': if (needLogin()) return true; openBoard2(o.lm); return true;
       case 'more': openMore(p); return true;
       case 'tk-respond': openRespond(p); return true;
       case 'dock': if (window.TownEcon) { TownEcon.dock(); return true; } return false;
@@ -293,6 +307,56 @@
   }
 
   /* ================= 公告 + 指南 ================= */
+  /* ================= 地标互动 ================= */
+  var HALLS = { shanshan: 1, yuwang: 1, wanshou: 1, pinglang: 1, henan: 1 };
+  function lm() { var d = UI.data(); return (d && d.lm) || {}; }
+  function needLogin() { if (UI.state()) return false; UI.login('town', '登录后参与'); return true; }
+  function openClinic() {
+    var d = UI.data(), h = Math.round((d.stats || {}).hunger == null ? 100 : d.stats.hunger), R = (lm().rule || {}).clinic || {};
+    var cost = Math.max(R.min || 10, (100 - h) * (R.per || 2));
+    UI.open('<h3>' + ic('clinic') + ' 卫生院</h3><div class="bz-stats"><div><em>饱食</em><b>' + h + '</b></div><div><em>诊费</em><b>' + (h >= 100 ? '—' : gold(cost)) + '</b></div></div>'
+      + (h >= 100 ? '<p class="sub">身体很好，不用看。</p>' : '<button class="pri" id="lmCl">看诊，饱食回满</button>') + '<button class="ghost" data-close>关闭</button>');
+    var b = $('lmCl'); if (b) b.addEventListener('click', function () { UI.close(); act('/api/lm/clinic', {}, 'POST'); });
+  }
+  function openSchool() {
+    UI.open('<h3>' + ic('school') + ' 第一小学</h3><p class="sub">加载中…</p><button class="ghost" data-close>关闭</button>');
+    UI.api('/api/lm/donors').then(function (r) {
+      if (!UI.sheet()) return;
+      var top = r.top || [];
+      UI.open('<h3>' + ic('school') + ' 捐资助学</h3><div class="bz-stats"><div><em>我已捐</em><b>' + gold(r.mine || 0) + '</b></div><div><em>身上金币</em><b>' + gold(UI.data().gold || 0) + '</b></div></div>'
+        + '<div class="t2-two"><input class="fi" id="lmDn" type="number" min="10" inputmode="numeric" placeholder="捐多少"><button class="pri" id="lmDg">捐</button></div>'
+        + '<h4 class="pay-s">功德榜</h4>' + (top.length ? '<div class="t2-list">' + top.map(function (x, i) {
+          return '<div class="t2-row"><span><b>' + (i + 1) + '. ' + esc(x.name) + (x.me ? '（我）' : '') + '</b></span><b>' + gold(x.total) + '</b></div>';
+        }).join('') + '</div>' : empty('还没有人捐')) + '<button class="ghost" data-close>关闭</button>');
+      $('lmDg').addEventListener('click', function () {
+        var n = Math.floor(Number($('lmDn').value) || 0);
+        if (n < 10) return UI.toast('至少捐 10');
+        if (!confirm('捐 ' + n + ' 金币？')) return;
+        act('/api/lm/donate', { amount: n }, 'POST').then(function () { openSchool(); });
+      });
+    }).catch(function (e) { UI.toast(e.message); });
+  }
+  // 会馆留言墙
+  function openBoard2(l) {
+    var head = '<h3>' + ic('hall') + ' ' + esc(l.name) + ' · 留言墙</h3>';
+    UI.open(head + '<p class="sub">加载中…</p><button class="ghost" data-close>关闭</button>');
+    UI.api('/api/lm/board?id=' + encodeURIComponent(l.id)).then(function (r) {
+      if (!UI.sheet()) return;
+      var list = r.list || [];
+      UI.open(head + (r.wrote ? '<p class="sub">今天已留言</p>' : '<div class="t2-two"><input class="fi" id="lmBt" maxlength="40" placeholder="写一句，40 字内"><button class="pri" id="lmBg">留言</button></div>')
+        + (list.length ? '<div class="t2-list">' + list.map(function (n) {
+          return '<div class="t2-row"><span><b>' + esc(n.text) + '</b><em>' + esc(n.name) + ' · ' + hm(n.at) + '</em></span>' + (n.mine || r.admin ? '<button class="t2-btn ghost" data-bd="' + n.id + '">删</button>' : '') + '</div>';
+        }).join('') + '</div>' : empty('还没有留言')) + '<button class="ghost" data-close>关闭</button>');
+      var g = $('lmBg');
+      if (g) g.addEventListener('click', function () {
+        var t = String($('lmBt').value || '').trim(); if (!t) return UI.toast('写点什么');
+        UI.api('/api/lm/board', { id: l.id, text: t }, 'POST').then(function (x) { if (x.msg) UI.toast(x.msg); openBoard2(l); }).catch(function (e) { UI.toast(e.message); });
+      });
+      UI.sheet().querySelectorAll('[data-bd]').forEach(function (b) { b.addEventListener('click', function () {
+        UI.api('/api/lm/board', { id: l.id, del: b.getAttribute('data-bd') }, 'POST').then(function () { openBoard2(l); }).catch(function (e) { UI.toast(e.message); });
+      }); });
+    }).catch(function (e) { UI.toast(e.message); });
+  }
   // 公告和指南一页：公告在上，怎么玩精简成几行，规则按类收起来
   function guidePane(d, orig) {
     var pane = $('pane-guide');
@@ -341,6 +405,7 @@
       ['workshop', '加工养殖', '作坊榨汁、做酱、腌腊；鸡舍、猪圈、鱼塘喂饲料出蛋肉鱼。'],
       ['flag', '地产', '可挂牌卖地。出估值 1.5 倍可强制收购（住宅除外），可竞价；地主冻结一部分出价就能守住。'],
       ['hall', '商会钱庄', '3 家铺子能建商会，会员客流加成、合同免税。钱庄存款有日息。'],
+      ['hall', '地标', '城隍庙祈福、卫生院看诊、小学捐资、车站打零工、会馆留言、界碑打卡，点地标进去。'],
       ['steal', '其他', '熟透一小时没收的菜会被摘走一成，立稻草人可防。码头白天打鱼、晚上有夜市。']
     ];
     return fold('g-start', 'guide', '怎么玩', '5 步上手', '<div class="t2-list">' + start.map(row).join('') + '</div>', !!open)
