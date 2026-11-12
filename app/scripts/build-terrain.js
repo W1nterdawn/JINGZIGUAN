@@ -14,7 +14,7 @@ const path = require('path');
 const Z = 13;                   // 13 级瓦片约 15 米一像素，够 50 米一格用
 const PAD = 70;                 // 地图外每边多少格（3.5 公里）
 // 和 scripts/gen-map.py 同一套坐标：地图左上角经纬度 + 每格跨度（50 米）
-const GEO = { lon0: 110.984, lat0: 33.259, dlon: 0.00054, dlat: 0.00045, w: 76, h: 56, cellM: 50 };
+const GEO = { lon0: 110.984, lat0: 33.259, dlon: 0.00054, dlat: 0.00045, w: 76, h: 80, cellM: 50 };
 
 function get(url) {
   return new Promise(function (ok, bad) {

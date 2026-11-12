@@ -19,7 +19,7 @@
     wall: 0xf3ecdc, wallWarm: 0xeadcc0, plaster: 0xe6dccb,
     tile: 0x606b74, tileDark: 0x4a545d, ridge: 0x343c44,
     wood: 0x8a5a3b, woodLight: 0xb48a5e, red: 0xb5432c, redDark: 0x8f3322,
-    gold: 0xd9a944, leaf: 0x6f9a57, leaf2: 0x87ad62, leaf3: 0x5d8a4e, pine: 0x4f7a55,
+    gold: 0xd9a944, glazeG: 0x3f8466, glazeY: 0xd1a23e, glazeB: 0x3d6f8f, leaf: 0x6f9a57, leaf2: 0x87ad62, leaf3: 0x5d8a4e, pine: 0x4f7a55,
     trunk: 0x7a5a3e, hill: 0xa9b787, hill2: 0x93a676, hill3: 0x7f9468, rock: 0xa49d8c,
     cloth: [0xc95a46, 0xd39a3a, 0x5f8f6a, 0x4f7aa0, 0xb56582]
   };
@@ -124,11 +124,34 @@
   }
   // 屋脊横跨 X 轴（面朝 +Z 时屋脊和街平行）
   function roof(B, f, x, y, z, w, d, rise, color, lift) {
-    B.add(roofGeo(d, w, rise, lift == null ? rise * 0.35 : lift), mat(f, x, y, z, Math.PI / 2), color);
-    box(B, f, x, y + rise - 0.02, z, w * 0.98, 0.05, 0.06, P.ridge);
-    // 两端鸱吻
-    box(B, f, x - w * 0.49, y + rise - 0.02, z, 0.05, 0.1, 0.07, P.ridge);
-    box(B, f, x + w * 0.49, y + rise - 0.02, z, 0.05, 0.1, 0.07, P.ridge);
+    var lf = lift == null ? rise * 0.35 : lift;
+    B.add(roofGeo(d, w, rise, lf), mat(f, x, y, z, Math.PI / 2), color);
+    var rc = tint(color, 0.62), eh = Math.min(0.1, w * 0.14);
+    box(B, f, x, y + rise - 0.02, z, w * 0.98, 0.045, 0.05, rc);
+    // 两端鸱吻（小屋顶按比例缩小，免得像竖着的刺）
+    box(B, f, x - w * 0.49, y + rise - 0.02, z, 0.045, eh, 0.06, rc);
+    box(B, f, x + w * 0.49, y + rise - 0.02, z, 0.045, eh, 0.06, rc);
+    // 檐角：小块翘起的瓦头，朝外斜伸（大屋顶才有）
+    if (lf > 0.04 && w > 0.5) [-1, 1].forEach(function (sx) { [-1, 1].forEach(function (sz) {
+      box(B, f, x + sx * (w * 0.5 + 0.015), y + lf - 0.045, z + sz * (d * 0.5 + 0.015), 0.05, 0.022, 0.05, rc, sx * sz * 0.785);
+    }); });
+  }
+
+  // 颜色微调：同一种房子每家瓦色、墙色略有深浅，整片街不再一个色
+  function tint(color, k) {
+    var r = (color >> 16) & 255, g = (color >> 8) & 255, b = color & 255;
+    return (Math.max(0, Math.min(255, Math.round(r * k))) << 16) | (Math.max(0, Math.min(255, Math.round(g * k))) << 8) | Math.max(0, Math.min(255, Math.round(b * k)));
+  }
+  // 马头墙：山墙高出屋面，一级一级往中间升，每级盖青瓦、两头翘起「马头」
+  function horseWall(B, f, x, z, d, h, steps) {
+    steps = steps || 2;
+    box(B, f, x, 0, z, 0.045, h, d + 0.04, P.plaster);
+    for (var k = 0; k < steps; k++) {
+      var dd = (d + 0.04) * (1 - k * 0.32), top = h + 0.07 * (k + 1);
+      box(B, f, x, h + 0.07 * k, z, 0.045, 0.07, dd, P.plaster);
+      box(B, f, x, top, z, 0.07, 0.025, dd + 0.02, P.tileDark);
+      [-1, 1].forEach(function (e) { box(B, f, x, top + 0.012, z + e * (dd / 2 + 0.01), 0.07, 0.03, 0.04, P.ridge); });
+    }
   }
 
   var VZ = 1.0;   // 真实高程的倍数（一格 50 米，按真实比例山已经够高）
@@ -263,6 +286,7 @@
     (S.data.cfg.landmarks || []).forEach(function (lm) { landmark(B, lm); });
     buildRoads(B);
     gates(B);
+    riverside(B);
     // 有真实地形就用真实地形做背景，没有就用程序生成的山
     if (!window.JZG_TERRAIN) outskirts(B);
   }
@@ -883,6 +907,21 @@
         strip(B, P2, w, lift, function (i, a) { return a.wet ? P.stone : (i % 6 < 3 ? P.concrete : P.concrete2); }, 0);
         strip(B, P2, 0.03, lift + 0.006, function (i, a) { return a.wet || edgeIn(i, -w / 2 + 0.06) ? null : 0xf2eee4; }, -w / 2 + 0.06);
         strip(B, P2, 0.03, lift + 0.006, function (i, a) { return a.wet || edgeIn(i, w / 2 - 0.06) ? null : 0xf2eee4; }, w / 2 - 0.06);
+        // 中心黄虚线（路口里不画）
+        strip(B, P2, 0.025, lift + 0.007, function (i, a) { return a.wet || inJ[i] || inJ[i + 1] || i % 3 === 2 ? null : 0xe0b53a; }, 0);
+        // 路灯：沿路两侧交替，立在路肩上（路面以内，不占地块）
+        for (var li = 3; li < P2.length; li += 9) {
+          var lp = P2[li];
+          if (lp.wet || inJ[li]) continue;
+          var ls = (Math.floor(li / 9) % 2) ? 1 : -1, off = w / 2 - 0.035;
+          var lx2 = lp.x + lp.nx * ls * off, ly2 = lp.y + lp.ny * ls * off;
+          if (onOther(ri, lx2, ly2, 0.08)) continue;
+          var gx = wx(lx2), gz = wz(ly2), gy = roadH(lx2, ly2) + lift;
+          cyl(B, null, gx, gy, gz, 0.012, 0.5, 0x6c7378, 5);
+          box(B, null, gx - lp.nx * ls * 0.05, gy + 0.49, gz - lp.ny * ls * 0.05, 0.11, 0.02, 0.03, 0x6c7378);
+          ball(B, null, gx - lp.nx * ls * 0.1, gy + 0.47, gz - lp.ny * ls * 0.1, 0.022, 0xfff1c8, 0.7);
+          (S.lamps || (S.lamps = [])).push([gx - lp.nx * ls * 0.1, gy + 0.46, gz - lp.ny * ls * 0.1]);
+        }
       }
       // 过江的那几段：栏杆和桥墩
       for (var k = 0; k < P2.length; k++) {
@@ -997,32 +1036,260 @@
   }
 
   // 会馆：台基、院墙、门楼、重檐大殿、红柱
+  /* ---------- 江岸：岸边一行垂柳，浅水里几丛芦苇 ---------- */
+  function riverside(B) {
+    var D4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    for (var y = 0; y < S.H; y++) for (var x = 0; x < S.W; x++) {
+      var t = terr(x, y);
+      if (t === 'water') {
+        D4.forEach(function (d, k) {
+          var n = terr(x + d[0], y + d[1]);
+          if (!n || n === 'water' || n === 'bridge') return;
+          // 芦苇：靠岸的浅水
+          if (hash(x * 3 + k, y) > 0.55) {
+            var rx = cellX(x) + d[0] * 0.36 + (hash(y, x + k) - 0.5) * 0.4 * Math.abs(d[1]);
+            var rz = cellZ(y) + d[1] * 0.36 + (hash(x + k, y) - 0.5) * 0.4 * Math.abs(d[0]);
+            for (var j = 0; j < 5; j++) cone(B, null, rx + (hash(j, x) - .5) * 0.12, -0.2, rz + (hash(y, j) - .5) * 0.12, 0.012, 0.26 + hash(j, y) * 0.12, j % 2 ? 0x8fa35a : 0xa6b46e, 4);
+          }
+        });
+      } else if (t === 'field' || t === 'lot' || t === 'hill') {
+        D4.forEach(function (d, k) {
+          if (terr(x + d[0], y + d[1]) !== 'water') return;
+          // 垂柳：种在地块和江水的交界上，不压到地里的房子
+          if (hash(x + k * 7, y * 3) > 0.45) tree(B, cellX(x) + d[0] * 0.5 + (hash(y, k) - .5) * 0.5 * Math.abs(d[1]), groundY(x, y) - 0.05, cellZ(y) + d[1] * 0.5 + (hash(k, x) - .5) * 0.5 * Math.abs(d[0]), 0.85 + hash(x, y) * 0.3, 'willow');
+        });
+      }
+    }
+  }
+
+  /* ---------- 动态：炊烟、行人 ---------- */
+  var SMOKE_N = 4;
+  function smokeTex() {
+    if (S.smokeTex) return S.smokeTex;
+    var cv = document.createElement('canvas'); cv.width = cv.height = 64;
+    var g = cv.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(255,255,255,0.9)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+    return (S.smokeTex = new T.CanvasTexture(cv));
+  }
+  function rebuildSmoke() {
+    if (!S.scene) return;
+    if (S.smoke) { S.scene.remove(S.smoke); S.smoke.geometry.dispose(); S.smoke.material.dispose(); S.smoke = null; }
+    var src = (S.chimneys || []).concat(S.staticSmoke || []), n = src.length / 3;
+    if (!n) return;
+    var pos = new Float32Array(n * SMOKE_N * 3), col = new Float32Array(n * SMOKE_N * 3);
+    var geo = new T.BufferGeometry();
+    geo.setAttribute('position', new T.BufferAttribute(pos, 3));
+    geo.setAttribute('color', new T.BufferAttribute(col, 3));
+    var m = new T.PointsMaterial({ size: 0.42, map: smokeTex(), transparent: true, depthWrite: false, opacity: 0.7, vertexColors: true });
+    if (S.smokeGlow != null) { m.opacity = 0.7 - S.smokeGlow * 0.5; m.color.setScalar(1 - S.smokeGlow * 0.6); }
+    S.smoke = new T.Points(geo, m);
+    S.smoke.userData.src = src;
+    S.smoke.frustumCulled = false;
+    S.scene.add(S.smoke);
+  }
+  function updateSmoke(t) {
+    var sm = S.smoke; if (!sm) return;
+    var src = sm.userData.src, pos = sm.geometry.attributes.position.array, col = sm.geometry.attributes.color.array, n = src.length / 3;
+    for (var i = 0; i < n; i++) {
+      var ph0 = ((i * 0.6180339) % 1);
+      for (var j = 0; j < SMOKE_N; j++) {
+        var u = (t * 0.18 + ph0 + j / SMOKE_N) % 1, k = (i * SMOKE_N + j) * 3;
+        pos[k] = src[i * 3] + u * 0.35 + Math.sin(t * 0.8 + i + u * 4) * 0.04;
+        pos[k + 1] = src[i * 3 + 1] + u * 0.9;
+        pos[k + 2] = src[i * 3 + 2] + u * 0.12;
+        var c = 0.5 + u * 0.42; col[k] = col[k + 1] = col[k + 2] = c;
+      }
+    }
+    sm.geometry.attributes.position.needsUpdate = true;
+    sm.geometry.attributes.color.needsUpdate = true;
+  }
+  // 行人：在路网上随机走，古街上人多
+  var WALK_COLORS = [0x3f5f8a, 0x7a3b2e, 0x4a6b4a, 0x5c4a3a, 0x8a6a3a, 0x2f3a4a, 0xa4523e, 0x6a5a7a];
+  function buildWalkers() {
+    var nodes = [], idx = {};
+    for (var y = 0; y < S.H; y++) for (var x = 0; x < S.W; x++) {
+      var t = terr(x, y);
+      if (t !== 'road' && t !== 'bridge') continue;
+      idx[x + ',' + y] = nodes.length;
+      nodes.push({ x: x, y: y, main: /^(北|中|南)街$/.test((cell(x, y) || {}).road || ''), nb: [] });
+    }
+    if (!nodes.length) return null;
+    nodes.forEach(function (n) { [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (d) { var j = idx[(n.x + d[0]) + ',' + (n.y + d[1])]; if (j != null) n.nb.push(j); }); });
+    var main = nodes.map(function (n, i) { return n.main ? i : -1; }).filter(function (i) { return i >= 0; });
+    var N = Math.min(110, Math.round(nodes.length * 0.28));
+    var body = new T.InstancedMesh(new T.CylinderGeometry(0.016, 0.022, 0.06, 6), new T.MeshLambertMaterial({ color: 0xffffff }), N);
+    var head = new T.InstancedMesh(new T.SphereGeometry(0.015, 6, 4), new T.MeshLambertMaterial({ color: 0xe8c9a6 }), N);
+    var c = new T.Color();
+    var W = [];
+    for (var i = 0; i < N; i++) {
+      // 六成的人在古街上
+      var a = (i % 5 < 3 && main.length) ? main[Math.floor(hash(i, 7) * main.length)] : Math.floor(hash(i, 3) * nodes.length);
+      var b = nodes[a].nb.length ? nodes[a].nb[Math.floor(hash(i, 11) * nodes[a].nb.length)] : a;
+      W.push({ a: a, b: b, u: hash(i, 5), sp: 0.25 + hash(i, 9) * 0.3, off: (hash(i, 13) - 0.5) * 0.5 });
+      body.setColorAt(i, c.setHex(WALK_COLORS[i % WALK_COLORS.length]));
+    }
+    body.instanceColor.needsUpdate = true;
+    var g = new T.Group(); g.add(body); g.add(head);
+    g.userData = { nodes: nodes, W: W, body: body, head: head };
+    body.frustumCulled = false; head.frustumCulled = false;
+    return g;
+  }
+  var _wm = new T.Matrix4();
+  function updateWalkers(dt) {
+    var g = S.walkers; if (!g) return;
+    // 拉远了看不清，不画
+    g.visible = S.dist < 30;
+    if (!g.visible) return;
+    var D = g.userData, nodes = D.nodes;
+    D.W.forEach(function (w, i) {
+      w.u += dt * w.sp;
+      if (w.u >= 1) {
+        w.u -= 1;
+        var prev = w.a; w.a = w.b;
+        var nb = nodes[w.a].nb.filter(function (j) { return j !== prev; });
+        // 古街上的人尽量留在古街
+        var mainNb = nb.filter(function (j) { return nodes[j].main; });
+        var pool = nodes[w.a].main && mainNb.length && Math.random() < 0.85 ? mainNb : nb;
+        w.b = pool.length ? pool[Math.floor(Math.random() * pool.length)] : prev;
+      }
+      var A = nodes[w.a], Bn = nodes[w.b];
+      var ax = cellX(A.x), az = cellZ(A.y), bx = cellX(Bn.x), bz = cellZ(Bn.y);
+      var dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz) || 1;
+      var px = ax + dx * w.u - dz / L * w.off * 0.5, pz = az + dz * w.u + dx / L * w.off * 0.5;
+      var py = groundY(A.x, A.y) + (groundY(Bn.x, Bn.y) - groundY(A.x, A.y)) * w.u + 0.035;
+      var bob = Math.abs(Math.sin((w.u + i) * 18)) * 0.006;
+      _wm.makeTranslation(px, py + 0.03 + bob, pz); D.body.setMatrixAt(i, _wm);
+      _wm.makeTranslation(px, py + 0.075 + bob, pz); D.head.setMatrixAt(i, _wm);
+    });
+    D.body.instanceMatrix.needsUpdate = true; D.head.instanceMatrix.needsUpdate = true;
+  }
+
+  /* ---------- 地标构件 ---------- */
+  // 戏楼：高台、四根红柱、重檐歇山，正面敞开
+  function stage(B, f, x, z, w, d, rc) {
+    box(B, f, x, 0, z, w, 0.18, d, P.stoneDark);
+    box(B, f, x, 0.18, z - d * 0.35, w * 0.96, 0.32, d * 0.25, P.redDark);
+    [-1, -0.33, 0.33, 1].forEach(function (k) { cyl(B, f, x + k * w * 0.44, 0.18, z + d * 0.38, 0.022, 0.32, P.red, 6); });
+    box(B, f, x, 0.46, z + d * 0.4, w * 0.92, 0.04, 0.03, P.gold);
+    roof(B, f, x, 0.5, z, w * 1.12, d * 1.15, 0.14, rc || P.tileDark, 0.08);
+    roof(B, f, x, 0.64, z, w * 0.7, d * 0.75, 0.12, rc || P.tile, 0.06);
+  }
+  // 牌坊：三间四柱，中间高
+  function paifang(B, f, x, z, w, h, color) {
+    var col = color || P.red;
+    [-0.5, -0.17, 0.17, 0.5].forEach(function (k) { box(B, f, x + k * w, 0, z, 0.06, Math.abs(k) > 0.3 ? h * 0.78 : h, 0.06, col); box(B, f, x + k * w, 0, z, 0.1, 0.08, 0.1, P.stone); });
+    box(B, f, x, h * 0.78, z, w * 1.04, 0.06, 0.07, P.redDark);
+    box(B, f, x, h * 0.86, z + 0.04, w * 0.3, 0.1, 0.01, P.gold);
+    roof(B, f, x, h, z, w * 0.42, 0.18, 0.1, P.tileDark, 0.06);
+    roof(B, f, x - w * 0.34, h * 0.78, z, w * 0.36, 0.16, 0.08, P.tileDark, 0.05);
+    roof(B, f, x + w * 0.34, h * 0.78, z, w * 0.36, 0.16, 0.08, P.tileDark, 0.05);
+  }
+  // 钟楼 / 鼓楼：方台上一座两层小阁
+  function bellTower(B, f, x, z, s, drum) {
+    box(B, f, x, 0, z, 0.18 * s, 0.18 * s, 0.18 * s, P.stone);
+    box(B, f, x, 0.18 * s, z, 0.13 * s, 0.14 * s, 0.13 * s, P.red);
+    if (drum) cyl(B, f, x, 0.21 * s, z + 0.04 * s, 0.035 * s, 0.05 * s, 0xb8432e, 8);
+    else ball(B, f, x, 0.25 * s, z, 0.03 * s, P.gold);
+    roof(B, f, x, 0.32 * s, z, 0.22 * s, 0.22 * s, 0.08 * s, P.glazeG, 0.04 * s);
+  }
+  // 六角亭
+  function pavilion(B, f, x, z, s) {
+    box(B, f, x, 0, z, 0.24 * s, 0.04, 0.24 * s, P.stone);
+    for (var i = 0; i < 6; i++) { var a = i * Math.PI / 3; cyl(B, f, x + Math.cos(a) * 0.1 * s, 0.04, z + Math.sin(a) * 0.1 * s, 0.012 * s, 0.2 * s, P.red, 5); }
+    cone(B, f, x, 0.04 + 0.2 * s, z, 0.17 * s, 0.13 * s, P.tileDark, 6);
+    ball(B, f, x, 0.04 + 0.34 * s, z, 0.018 * s, P.gold);
+  }
+  // 照壁
+  function screenWall(B, f, x, z, w) {
+    box(B, f, x, 0, z, w, 0.04, 0.08, P.stone);
+    box(B, f, x, 0.04, z, w * 0.94, 0.26, 0.05, P.red);
+    box(B, f, x, 0.1, z + 0.027, w * 0.4, 0.12, 0.005, P.gold);
+    roof(B, f, x, 0.3, z, w, 0.12, 0.06, P.tileDark, 0.04);
+  }
+  function incense(B, f, x, z) {
+    cyl(B, f, x, 0, z, 0.05, 0.03, P.stoneDark, 8);
+    cyl(B, f, x, 0.03, z, 0.045, 0.07, 0x6c5d4a, 8);
+    cyl(B, f, x, 0.1, z, 0.06, 0.015, 0x5a4a3a, 8);
+    cone(B, f, x, 0.115, z, 0.03, 0.05, 0x5a4a3a, 6);
+  }
+  function flagpole(B, f, x, z, color) {
+    cyl(B, f, x, 0, z, 0.012, 0.7, P.wood, 5);
+    box(B, f, x + 0.06, 0.52, z, 0.11, 0.14, 0.006, color || P.red);
+  }
+
+  // 会馆、庙：每座有自己的标志性建筑（按真实荆紫关古建群：山陕会馆的戏楼和钟鼓楼、平浪宫的多进院落、禹王宫的门楼、万寿宫的亭子、城隍庙的照壁）
   function guildHall(B, lm) {
     var r = faceOf(lm.x, lm.y, lm.w, lm.h);
     var f = { x: cellX(lm.x) + (lm.w - 1) / 2, y: groundY(lm.x, lm.y), z: cellZ(lm.y) + (lm.h - 1) / 2, r: r };
     var w = (r === 0 || r === Math.PI) ? lm.w : lm.h, d = (r === 0 || r === Math.PI) ? lm.h : lm.w;
-    box(B, f, 0, 0, 0, w - 0.06, 0.08, d - 0.06, P.stone);
-    // 院墙
-    box(B, f, 0, 0.08, -d / 2 + 0.1, w - 0.2, 0.28, 0.08, P.plaster);
-    box(B, f, -w / 2 + 0.1, 0.08, 0, 0.08, 0.28, d - 0.2, P.plaster);
-    box(B, f, w / 2 - 0.1, 0.08, 0, 0.08, 0.28, d - 0.2, P.plaster);
-    box(B, f, -w / 4 - 0.12, 0.08, d / 2 - 0.1, w / 2 - 0.3, 0.28, 0.08, P.plaster);
-    box(B, f, w / 4 + 0.12, 0.08, d / 2 - 0.1, w / 2 - 0.3, 0.28, 0.08, P.plaster);
-    box(B, f, 0, 0.36, -d / 2 + 0.1, w - 0.16, 0.04, 0.14, P.tile);
-    // 门楼
-    box(B, f, 0, 0.08, d / 2 - 0.1, 0.42, 0.42, 0.16, P.red);
-    roof(B, f, 0, 0.5, d / 2 - 0.1, 0.62, 0.34, 0.16, P.tileDark, 0.07);
-    // 大殿：高台、红柱、两重檐
-    var hz = -d * 0.12;
-    box(B, f, 0, 0.08, hz, w * 0.72, 0.12, d * 0.5, P.stoneDark);
-    box(B, f, 0, 0.2, hz - 0.04, w * 0.6, 0.5, d * 0.36, P.wallWarm);
-    for (var i = 0; i < 5; i++) cyl(B, f, -w * 0.28 + i * w * 0.14, 0.2, hz + d * 0.17, 0.028, 0.5, P.red, 6);
-    roof(B, f, 0, 0.7, hz, w * 0.8, d * 0.56, 0.22, P.tile, 0.14);
-    box(B, f, 0, 0.86, hz, w * 0.42, 0.16, d * 0.26, P.redDark);
-    roof(B, f, 0, 1.0, hz, w * 0.56, d * 0.38, 0.24, P.tileDark, 0.12);
-    // 院里的树和香炉
-    tree(B, f.x + Math.cos(r) * (-w * 0.3) + Math.sin(r) * (d * 0.28), f.y + 0.08, f.z - Math.sin(r) * (-w * 0.3) + Math.cos(r) * (d * 0.28), 0.8, 'round');
-    cyl(B, f, w * 0.22, 0.08, d * 0.25, 0.07, 0.14, 0x6c5d4a, 6);
+    var id = lm.id, temple = id === 'chenghuang';
+    var GL = { shanshan: P.glazeG, yuwang: P.glazeB, wanshou: P.glazeG, pinglang: P.glazeB, henan: P.glazeG, chenghuang: P.glazeY }[id] || P.tile;
+    var wallC = temple ? 0xb5503a : (id === 'shanshan' ? 0xd8b98a : id === 'pinglang' ? 0xe0cfa6 : P.plaster);
+    box(B, f, 0, 0, 0, w - 0.04, 0.08, d - 0.04, P.stone);
+    // 院墙（前墙中间留门）
+    box(B, f, 0, 0.08, -d / 2 + 0.06, w - 0.1, 0.26, 0.06, wallC);
+    box(B, f, -w / 2 + 0.06, 0.08, 0, 0.06, 0.26, d - 0.1, wallC);
+    box(B, f, w / 2 - 0.06, 0.08, 0, 0.06, 0.26, d - 0.1, wallC);
+    box(B, f, -w / 4 - 0.1, 0.08, d / 2 - 0.06, w / 2 - 0.26, 0.26, 0.06, wallC);
+    box(B, f, w / 4 + 0.1, 0.08, d / 2 - 0.06, w / 2 - 0.26, 0.26, 0.06, wallC);
+    [[0, -d / 2 + 0.06, w - 0.06, 0.1], [-w / 2 + 0.06, 0, 0.1, d - 0.06], [w / 2 - 0.06, 0, 0.1, d - 0.06]].forEach(function (q) { box(B, f, q[0], 0.34, q[1], q[2], 0.03, q[3], P.tileDark); });
+    // 大殿（各家都有）：高台、红柱、重檐
+    var hz = -d * 0.2, big = id === 'shanshan' || id === 'pinglang' || temple;
+    box(B, f, 0, 0.08, hz, w * 0.66, 0.1, d * 0.34, P.stoneDark);
+    box(B, f, 0, 0.18, hz - 0.02, w * 0.54, 0.34, d * 0.24, temple ? 0xc9523c : P.wallWarm);
+    for (var i = 0; i < 4; i++) cyl(B, f, -w * 0.21 + i * w * 0.14, 0.18, hz + d * 0.11, 0.018, 0.34, P.red, 6);
+    roof(B, f, 0, 0.52, hz, w * 0.7, d * 0.4, 0.17, GL, 0.1);
+    if (big) { box(B, f, 0, 0.64, hz, w * 0.36, 0.1, d * 0.18, P.redDark); roof(B, f, 0, 0.74, hz, w * 0.5, d * 0.28, 0.17, GL, 0.09); }
+    // 各家的标志
+    if (id === 'shanshan') {
+      // 山陕会馆：门外三间牌坊，院里戏楼对着大殿，两侧钟楼鼓楼
+      paifang(B, f, 0, d / 2 - 0.16, w * 0.46, 0.6, 0x9c3a26);
+      stage(B, f, 0, d * 0.2, w * 0.34, d * 0.2, GL);
+      bellTower(B, f, -w * 0.36, d * 0.08, 0.9, false);
+      bellTower(B, f, w * 0.36, d * 0.08, 0.9, true);
+    } else if (id === 'yuwang') {
+      // 禹王宫：两层门楼、院里戏楼
+      box(B, f, 0, 0.08, d / 2 - 0.08, 0.3, 0.3, 0.14, P.red);
+      box(B, f, 0, 0.38, d / 2 - 0.08, 0.24, 0.16, 0.12, P.redDark);
+      roof(B, f, 0, 0.38, d / 2 - 0.08, 0.42, 0.28, 0.1, GL, 0.08);
+      roof(B, f, 0, 0.54, d / 2 - 0.08, 0.32, 0.22, 0.12, GL, 0.08);
+      stage(B, f, 0, d * 0.12, w * 0.3, d * 0.16, GL);
+    } else if (id === 'wanshou') {
+      // 万寿宫：门楼、院中六角亭、两株古柏
+      box(B, f, 0, 0.08, d / 2 - 0.08, 0.32, 0.34, 0.14, P.red);
+      roof(B, f, 0, 0.42, d / 2 - 0.08, 0.48, 0.28, 0.14, GL, 0.08);
+      pavilion(B, f, 0, d * 0.14, 1);
+      tree(B, sub(f, -w * 0.3, d * 0.16).x, f.y + 0.08, sub(f, -w * 0.3, d * 0.16).z, 0.7, 'pine');
+      tree(B, sub(f, w * 0.3, d * 0.16).x, f.y + 0.08, sub(f, w * 0.3, d * 0.16).z, 0.7, 'pine');
+    } else if (id === 'pinglang') {
+      // 平浪宫：船帮会馆，三进院落一进比一进高，门口石狮、桅杆
+      box(B, f, 0, 0.08, d / 2 - 0.08, 0.3, 0.3, 0.14, P.red);
+      roof(B, f, 0, 0.38, d / 2 - 0.08, 0.46, 0.28, 0.13, GL, 0.08);
+      hall(B, f, 0, d * 0.14, w * 0.48, d * 0.14, 0.24, { y: 0.08, rise: 0.12, wall: P.wallWarm, roof: P.tile });
+      [-0.12, 0.12].forEach(function (px) { ball(B, f, px, 0.1, d / 2 - 0.12, 0.03, P.stoneDark, 1.2); });
+      cyl(B, f, w * 0.38, 0.08, d * 0.3, 0.012, 0.8, P.wood, 5);
+      box(B, f, w * 0.38, 0.64, d * 0.3, 0.02, 0.2, 0.12, 0xe8dcc0);
+    } else if (id === 'henan') {
+      // 河南会馆：门楼、小戏台
+      box(B, f, 0, 0.08, d / 2 - 0.08, 0.28, 0.3, 0.14, P.red);
+      roof(B, f, 0, 0.38, d / 2 - 0.08, 0.42, 0.26, 0.12, GL, 0.08);
+      stage(B, f, 0, d * 0.14, w * 0.26, d * 0.14, GL);
+    } else if (temple) {
+      // 城隍庙：门外照壁、两根旗杆，院里大香炉
+      box(B, f, 0, 0.08, d / 2 - 0.08, 0.3, 0.32, 0.14, P.redDark);
+      roof(B, f, 0, 0.4, d / 2 - 0.08, 0.46, 0.28, 0.13, GL, 0.08);
+      screenWall(B, f, 0, d * 0.26, w * 0.42);
+      flagpole(B, f, -w * 0.32, d * 0.3, 0xd8b23a);
+      flagpole(B, f, w * 0.32, d * 0.3, 0xd8b23a);
+      incense(B, f, 0, d * 0.1);
+      (S.staticSmoke || (S.staticSmoke = [])).push(sub(f, 0, d * 0.1).x, f.y + 0.2, sub(f, 0, d * 0.1).z);
+    } else {
+      box(B, f, 0, 0.08, d / 2 - 0.08, 0.3, 0.3, 0.14, P.red);
+      roof(B, f, 0, 0.38, d / 2 - 0.08, 0.44, 0.28, 0.13, P.tileDark, 0.08);
+    }
+    // 门口一对红灯笼
+    [-0.17, 0.17].forEach(function (px) { ball(B, f, px, 0.3, d / 2 - 0.04, 0.03, P.red, 1.3); (S.lamps || (S.lamps = [])).push([sub(f, px, d / 2 - 0.04).x, f.y + 0.3, sub(f, px, d / 2 - 0.04).z]); });
     return f;
   }
 
@@ -1368,7 +1635,7 @@
   }
 
   function buildPlots() {
-    S.winLights = [];
+    S.winLights = []; S.chimneys = [];
     var B = new Batch();
     var now = Date.now() - (S.skew || 0);
     S.markers = [];
@@ -1514,11 +1781,82 @@
     if (st === 3 && mark !== false) { var bx = pbox(c); S.markers.push({ x: bx.X, y: bx.top + 0.55, z: bx.Z }); }
   }
 
+  var ROW_SHOPS = { grocery: 1, diner: 1, cafe: 1, flower: 1, farmshop: 1, home: 1 };
+  // 地块沿路变形成斜四边形：算出中心对齐、跟着地块方向、完整放得进去的最大矩形，房子按它缩，压不到路
+  function fitOf(bx) {
+    var q = bx.q, ca = Math.cos(bx.ang || 0), sa = Math.sin(bx.ang || 0);
+    var cx = (q[0][0] + q[1][0] + q[2][0] + q[3][0]) / 4, cy = (q[0][1] + q[1][1] + q[2][1] + q[3][1]) / 4;
+    var L = q.map(function (p) { var dx = p[0] - cx, dy = p[1] - cy; return [dx * ca + dy * sa, -dx * sa + dy * ca]; });
+    var hx = Math.min(-L[0][0], -L[3][0], L[1][0], L[2][0]), hy = Math.min(-L[0][1], -L[1][1], L[2][1], L[3][1]);
+    var m = 0.03;   // 再留一点边
+    return { kx: Math.max(0.55, Math.min(1, (2 * hx - m) / bx.pw)), ky: Math.max(0.55, Math.min(1, (2 * hy - m) / bx.ph)) };
+  }
   function building(B, c, bx) {
     var r = faceOf(bx.ax, bx.ay, bx.pw, bx.ph);
     var side = Math.abs(Math.sin(r)) > 0.5;      // 朝东西：门面沿 z 方向
-    var f = { x: bx.X, y: bx.top + 0.02, z: bx.Z, r: r - (bx.ang || 0), sx: side ? bx.ph : bx.pw, sz: side ? bx.pw : bx.ph };
+    var fit = fitOf(bx);
+    var f = { x: bx.X, y: bx.top + 0.02, z: bx.Z, r: r - (bx.ang || 0), sx: side ? bx.ph * fit.ky : bx.pw * fit.kx, sz: side ? bx.pw * fit.kx : bx.ph * fit.ky };
+    var nw = Math.max(1, Math.round(side ? bx.ph : bx.pw)), nd = Math.max(1, Math.round(side ? bx.pw : bx.ph));
+    // 两格以上的铺子、民房：沿街一排门面（每格一间，真实大小），进深够就在后面加院子和住房
+    if (ROW_SHOPS[c.shop] && (nw >= 2 || nd >= 2) && c.bld !== 'tower') return rowBuilding(B, c, f, nw, nd);
+    unitBuilding(B, c, f);
+  }
+  // 局部坐标 → 子框（不缩放）
+  var sub = function (f, lx, lz, k) {
+    var ca = Math.cos(f.r), sa = Math.sin(f.r);
+    return { x: f.x + ca * lx + sa * lz, y: f.y, z: f.z - sa * lx + ca * lz, r: f.r, sx: k || 1, sz: k || 1 };
+  };
+  function rowBuilding(B, c, f, nw, nd) {
+    // 地基
+    box(B, f, 0, 0, 0, 0.94, 0.02, 0.94, 0xd9ccb0);
+    var ux = f.sx / nw, uz = f.sz / nd;            // 每间实际宽、深（地块被路削过会小于 1）
+    var sub0 = sub;
+    sub = function (fr, lx, lz) { var g = sub0(fr, lx * ux, lz * uz); g.sx = ux; g.sz = uz; return g; };
+    try { rowBody(B, c, f, nw, nd); } finally { sub = sub0; }
+  }
+  function rowBody(B, c, f, nw, nd) {
+    var front = (nd - 1) / 2;
+    for (var i = 0; i < nw; i++) {
+      var g = sub(f, -(nw - 1) / 2 + i, front);
+      // 同一家的门面：一间高一间矮，第二间起换个招牌色；民房一排就是一排瓦房
+      var cc = Object.assign({}, c, { _tall: c.shop !== 'home' && (i % 2 === 1 || nw === 1), _var: i });
+      unitBuilding(B, cc, g);
+      if (i > 0) horseWall(B, sub(f, -(nw - 1) / 2 + i - 0.5, front), 0, 0, 0.62, c.shop === 'home' ? 0.42 : 0.6, 2);
+    }
+    // 后院：铺地、一口井、两棵树；最后一排是住房（瓦房），中间隔着天井
+    for (var j = 1; j < nd; j++) {
+      var lz = front - j;
+      for (i = 0; i < nw; i++) {
+        var h = sub(f, -(nw - 1) / 2 + i, lz);
+        box(B, h, 0, 0, 0, 0.96, 0.02, 0.96, 0xcfc3a6);
+        if (j === nd - 1) {
+          hall(B, h, 0, -0.18, 0.86, 0.46, 0.34, { rise: 0.2, wall: tint(P.wall, 0.97 + hash(i, j) * 0.05), roof: tint(P.tile, 0.92 + hash(j, i) * 0.14) });
+          if (i === 0 || i === nw - 1) horseWall(B, h, (i === 0 ? -1 : 1) * 0.44, -0.18, 0.46, 0.34, 2);
+        } else {
+          if ((i + j) % 2 === 0) tree(B, h.x, h.y, h.z, 0.7, 'round');
+          else { cyl(B, h, 0, 0, 0, 0.09, 0.08, P.stone, 8); cyl(B, h, 0, 0.08, 0, 0.06, 0.005, 0x3d5f6a, 8); }
+        }
+      }
+    }
+    // 后院院墙：左右两侧和最后面（框是按格数缩放的，坐标用 0.5 表示边）
+    if (nd >= 2) {
+      var back = { x: f.x, y: f.y, z: f.z, r: f.r };
+      var ca = Math.cos(f.r), sa = Math.sin(f.r), depth = (nd - 1) * f.sz / nd;
+      [-1, 1].forEach(function (e) {
+        var lx = e * (f.sx / 2 - 0.03), lz = -f.sz / 2 + depth / 2;
+        box(B, { x: f.x + ca * lx + sa * lz, y: f.y, z: f.z - sa * lx + ca * lz, r: f.r }, 0, 0, 0, 0.04, 0.24, depth, P.plaster);
+      });
+      var bz = -f.sz / 2 + 0.03;
+      box(B, { x: f.x + sa * bz, y: f.y, z: f.z + ca * bz, r: f.r }, 0, 0, 0, f.sx - 0.04, 0.24, 0.04, P.plaster);
+      box(B, { x: f.x + sa * bz, y: f.y, z: f.z + ca * bz, r: f.r }, 0, 0.24, 0, f.sx, 0.025, 0.08, P.tileDark);
+    }
+  }
+  function unitBuilding(B, c, f) {
     var sc = lookOf(c);
+    // 每家的瓦色、墙色略有深浅
+    var hk = hash(Math.round(f.x * 7), Math.round(f.z * 7));
+    sc = Object.assign({}, sc, { roof: tint(sc.roof || P.tile, 0.9 + hk * 0.18), wall: tint(sc.wall || P.wall, 0.97 + hash(Math.round(f.z * 5), Math.round(f.x * 5)) * 0.05) });
+    if (c._var) sc.flag = P.cloth[(c._var + 1) % P.cloth.length];
     var stocked = (c.shelfN || 0) > 0;
     // 夜里窗户透出的灯光：正面左右各一点（养殖场、鱼塘不亮）
     if (!{ coop: 1, pigpen: 1, pond: 1 }[c.shop]) [-0.2, 0.2].forEach(function (lx) {
@@ -1546,7 +1884,10 @@
     if (c.shop === 'home') {
       // 瓦房：白墙青瓦，前有小院，屋后一根烟囱
       hall(B, f, 0, -0.08, 0.8, 0.5, 0.4, { rise: 0.24, wall: sc.wall, roof: sc.roof });
+      horseWall(B, f, -0.42, -0.08, 0.5, 0.4, 2);
+      horseWall(B, f, 0.42, -0.08, 0.5, 0.4, 2);
       box(B, f, 0.24, 0.5, -0.16, 0.08, 0.26, 0.08, P.stoneDark);
+      (S.chimneys || (S.chimneys = [])).push(sub(f, 0.24, -0.16).x, f.y + 0.78, sub(f, 0.24, -0.16).z);
       box(B, f, -0.4, 0, 0.3, 0.05, 0.18, 0.3, P.plaster);
       box(B, f, 0.4, 0, 0.3, 0.05, 0.18, 0.3, P.plaster);
       box(B, f, -0.26, 0, 0.43, 0.27, 0.18, 0.05, P.plaster);
@@ -1561,6 +1902,7 @@
       hall(B, f, 0, -0.06, 0.86, 0.6, 0.36, { wall: sc.wall, roof: sc.roof, rise: 0.16 });
       box(B, f, 0.28, 0.36, -0.2, 0.1, 0.5, 0.1, 0x8a5a3c);
       box(B, f, 0.28, 0.86, -0.2, 0.13, 0.04, 0.13, 0x5a4636);
+      (S.chimneys || (S.chimneys = [])).push(sub(f, 0.28 * (f.sx || 1), -0.2 * (f.sz || 1)).x, f.y + 0.92, sub(f, 0.28 * (f.sx || 1), -0.2 * (f.sz || 1)).z);
       [-0.28, -0.14].forEach(function (px) { ball(B, f, px, 0.05, 0.34, 0.07, 0xd8c39a, 0.8); });
       cyl(B, f, 0.2, 0, 0.34, 0.06, 0.13, P.wood, 8);
       return;
@@ -1633,7 +1975,7 @@
       box(B, f, 0.3, 0.03, 0.12, 0.14, 0.03, 0.22, P.wood);
       return;
     }
-    var tower = c.bld === 'tower';
+    var tower = c.bld === 'tower' || c._tall;
     if (tower) {
       // 商楼：两层，下层敞开的柜台，上层一圈木栏杆的外廊，屋檐两重
       hall(B, f, 0, -0.06, 0.86, 0.6, 0.3, { wall: sc.wall, roof: sc.roof, rise: 0.08, lift: 0.05 });
@@ -1644,6 +1986,8 @@
       [-0.24, 0, 0.24].forEach(function (px) { box(B, f, px, 0.44, 0.2, 0.12, 0.13, 0.015, 0x5b4a3a); });
       roof(B, f, 0, 0.64, -0.06, 0.94, 0.66, 0.24, sc.roof, 0.11);
       box(B, f, 0, 0.0, 0.27, 0.66, 0.12, 0.08, P.woodLight);
+      // 上层木格窗
+      [-0.24, 0, 0.24].forEach(function (px) { for (var gx = -1; gx <= 1; gx++) box(B, f, px + gx * 0.035, 0.45, 0.209, 0.006, 0.11, 0.005, P.woodLight); });
       // 竖招牌
       box(B, f, -0.44, 0.2, 0.3, 0.06, 0.4, 0.02, 0x3b2a1e);
       box(B, f, -0.44, 0.22, 0.31, 0.04, 0.34, 0.01, sc.flag || P.red);
@@ -1657,6 +2001,11 @@
       box(B, f, 0, 0.0, 0.25, 0.6, 0.12, 0.08, P.woodLight);
       cyl(B, f, -0.38, 0, 0.32, 0.016, 0.8, P.wood, 4);
       box(B, f, -0.3, 0.5, 0.32, 0.14, 0.3, 0.016, sc.flag || P.red);
+      // 门头匾额、两侧马头墙
+      box(B, f, 0, 0.27, 0.205, 0.36, 0.06, 0.02, 0x3b2a1e);
+      box(B, f, 0, 0.278, 0.214, 0.3, 0.04, 0.008, P.gold);
+      horseWall(B, f, -0.43, -0.08, 0.56, 0.6, 2);
+      horseWall(B, f, 0.43, -0.08, 0.56, 0.6, 2);
     }
     // 门口的货：货架有货才摆出来，一眼看出这家开没开张
     if (stocked) {
@@ -1666,7 +2015,11 @@
       if (c.shop === 'diner') { cyl(B, f, 0.16, 0, 0.33, 0.08, 0.06, 0x4a4a4a, 8); ball(B, f, 0.16, 0.1, 0.33, 0.05, 0xf4f1ea, 0.7); box(B, f, -0.1, 0, 0.34, 0.18, 0.08, 0.1, P.wood); }
       if (c.shop === 'farmshop') [-0.12, 0.04, 0.2].forEach(function (px) { ball(B, f, px, 0.06, 0.34, 0.065, 0xe8dcc0, 0.85); });
     }
-    if (c.shop === 'diner') [-0.22, 0.22].forEach(function (px) { cyl(B, f, px, tower ? 0.22 : 0.18, 0.31, 0.032, 0.065, 0xe0453a, 8); });
+    if (c.shop === 'diner') {
+      [-0.22, 0.22].forEach(function (px) { cyl(B, f, px, tower ? 0.22 : 0.18, 0.31, 0.032, 0.065, 0xe0453a, 8); });
+      box(B, f, 0.3, tower ? 0.62 : 0.5, -0.25, 0.07, 0.3, 0.07, P.stoneDark);
+      (S.chimneys || (S.chimneys = [])).push(sub(f, 0.3 * (f.sx || 1), -0.25 * (f.sz || 1)).x, f.y + (tower ? 0.95 : 0.83), sub(f, 0.3 * (f.sx || 1), -0.25 * (f.sz || 1)).z);
+    }
     if (c.shop === 'cafe') box(B, f, 0, 0.26, 0.31, 0.5, 0.02, 0.1, 0x6b5240);
     ball(B, f, 0.3, 0.3, 0.27, 0.045, P.red, 1.25);
   }
@@ -2125,6 +2478,9 @@
     var glow = a[7] + (b[7] - a[7]) * u;
     if (S.glow) { S.glow.material.opacity = glow; S.glow.visible = glow > 0.02; }
     if (S.winGlow) { S.winGlow.material.opacity = glow * 0.9; S.winGlow.visible = glow > 0.02; }
+    // 炊烟：白天灰白，夜里压暗变淡，不再是一颗颗亮点
+    if (S.smoke) { S.smoke.material.opacity = 0.7 - glow * 0.5; S.smoke.material.color.setScalar(1 - glow * 0.6); }
+    S.smokeGlow = glow;
     S.el.classList.toggle('night', glow > 0.6);
     if (S.birds) S.birds.visible = glow < 0.3;
     S.dirty = true;
@@ -2238,6 +2594,8 @@
         b.rotation.y = -a;
         b.scale.y = 0.6 + Math.abs(Math.sin(t * 9 + d.ph)) * 0.8;   // 扇翅膀
       });
+      updateSmoke(t);
+      updateWalkers(Math.min(0.1, t - (S.walkT || t))); S.walkT = t;
       if (S.markGroup) S.markGroup.children.forEach(function (m, i) {
         m.position.y = m.userData.y0 + Math.sin(t * 2.4 + i) * 0.05;
         m.rotation.y = t * 1.5;
@@ -2363,6 +2721,8 @@
         S.boats.forEach(function (b) { S.scene.add(b); });
         S.glow = buildGlow();
         if (S.glow) S.scene.add(S.glow);
+        S.walkers = buildWalkers();
+        if (S.walkers) S.scene.add(S.walkers);
         S.birds = buildBirds();
         S.scene.add(S.birds);
         daylight();
@@ -2390,6 +2750,7 @@
         S.plotMesh = buildPlots();
         S.scene.add(S.plotMesh);
         rebuildWinGlow();
+        rebuildSmoke();
         buildMarkers();
       }
       S.dirty = true;
@@ -2463,5 +2824,10 @@
 
   Town3D._s = S;   // 调试用：截图脚本里摆相机
   Town3D.setHour = function (h) { S.forceHour = h; daylight(); kick(); };
+  // 调试 / 截图用：把镜头放到某格，指定远近和俯仰
+  Town3D.view = function (x, y, dist, pitch, yaw) {
+    S.target.set(cellX(x), 0, cellZ(y)); if (dist) S.dist = dist; if (pitch != null) S.pitch = pitch; if (yaw != null) S.yaw = yaw;
+    placeCam(); S.dirty = true; kick();
+  };
   window.Town3D = Town3D;
 })();
