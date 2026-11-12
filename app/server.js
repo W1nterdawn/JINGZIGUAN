@@ -527,7 +527,8 @@ let db;
 try {
   db = migrate(JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')));
 } catch (e) {
-  db = blankDb();
+  // 全新的库也走一遍初始化（生成地图、金库等），否则空库下地图接口会报错
+  db = migrate(blankDb());
 }
 // Cloudflare 上导入数据后热加载（Node 上用不到）：重新读 data.json，返回人数
 // 后台时钟：没人上线也照常结算（伙计干活、合同交货、收购到期、拘留到期、铺子卖货）。
