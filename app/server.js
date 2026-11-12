@@ -34,7 +34,7 @@ const MUTE_MS = 24 * 3600 * 1000; // 禁言 24 小时
 const REACTIONS = ['\u{1F44D}', '\u{1F525}', '\u{1F389}', '\u2764\uFE0F', '\u{1F602}'];
 
 /* ---------------- 金币经济 ---------------- */
-const GOLD_START = 100;                 // 新人开局资金
+const GOLD_START = 300;                 // 新人开局资金：不送地，够买一块便宜地加几茬种子
 const GOLD_RATE = {
   checkin: 30,      // 打卡：权重最高
   checkinStreak7: 10,   // 连签满 7 天额外
@@ -1024,14 +1024,16 @@ const hungerDeps = {
 };
 
 // 一块保底荒地：没地的人才发，只发一次
+// 开局不送地；这里只兜底：没地、身上加存款连最便宜的地（50）都买不起，才发一块救济荒地，免得卡死
 function giveStarter(u, silent) {
   if (!u || u.gotStarter) return null;
-  if (world.plotsOf(db.world, u.id).length) { u.gotStarter = true; return null; }
+  if (world.plotsOf(db.world, u.id).length) return null;
+  if ((u.gold || 0) + (u.bank || 0) >= 50) return null;
   const p = world.grantStarterPlot(db.world, u.id, Date.now());
   u.gotStarter = true;
   // 保底地就是免费的那块：领了就不能再免费买（退掉再领也不行）
   if (p) u.freeUsed = true;
-  if (p && !silent) townNote(u.name + ' 领到一块保底荒地（' + p.x + ',' + p.y + '），先种点萝卜糊口');
+  if (p && !silent) townNote('有街坊领到一块救济荒地');
   return p;
 }
 
@@ -1040,7 +1042,7 @@ function settleMe(me, now) {
   const hr = world.settleHunger(db, me, now, CROPS, hungerDeps);
   if (hr && hr.starved) G2.onReset(me);
   G2.bankInterest(me, now);
-  giveStarter(me);   // 一块地都没有的人，补一块保底荒地
+  giveStarter(me);   // 没地又买不起最便宜的地：发一块救济荒地
   const mine = world.plotsOf(db.world, me.id);
   mine.forEach(function (p) { settleShop(p, now); });
   return mine;
@@ -1328,6 +1330,7 @@ function register(req, res, body) {
       isAdmin: false,
       claimed: false,
       gold: GOLD_START,     // 新成员的开局资金
+      freeUsed: true,       // 不送地，第一块也照价买
       bag: {},
       plots: [],
       hunger: 100,
@@ -1347,7 +1350,6 @@ function register(req, res, body) {
   user.passHash = ph.passHash;
   user.claimed = true;
   if (firstEver) user.isAdmin = true;
-  giveStarter(user);   // 新号送一块保底荒地，不然 100 金币连最便宜的地都买不起
 
   save();
   setCookie(res, signToken(user.id), SESSION_MS, req);

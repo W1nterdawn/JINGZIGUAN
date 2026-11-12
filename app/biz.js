@@ -149,14 +149,12 @@ module.exports = function (D) {
       delete u.hire;
     });
     if (!Array.isArray(d.contracts)) d.contracts = [];
-    // 从 1.x 升上来：发一条置顶公告讲清楚变了什么（只发一次）
+    // 开镇公告：只发一次
     if (!d.v2Welcome && Array.isArray(d.notices)) {
       d.v2Welcome = Date.now();
-      d.notices.unshift({ id: D.uid('n_'), title: '小镇 2.0', at: Date.now(), by: null, pinned: true,
-        body: '地图细到一格 50 米，你的地原地保留、一格变四格。\n'
-          + '铺子改成真经营：货架有货、有客人才赚钱，同行会抢客，每天有开支。仓库里的货可以上架，也能签供货合同从街坊那进货。\n'
-          + '住宅不再产金币，是伙计住的地方；地多了雇伙计帮你收菜、补货、收账。\n'
-          + '新玩法都在「公告 → 指南」里。' });
+      d.notices.unshift({ id: D.uid('n_'), title: '欢迎来到荆紫关', at: Date.now(), by: null, pinned: true,
+        body: '一脚踏三省，丹江边的老镇。\n'
+          + '每人 300 金币起步：买地、种菜、开铺子，和街坊做邻居。' });
     }
   }
 

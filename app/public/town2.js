@@ -293,26 +293,15 @@
   }
 
   /* ================= 公告 + 指南 ================= */
+  // 公告和指南一页：公告在上，怎么玩精简成几行，规则按类收起来
   function guidePane(d, orig) {
     var pane = $('pane-guide');
     if (!pane) return;
-    var tab = cur.guide === 'guide' ? 'guide' : 'notice';
     pane.className = 'town-pane t2-pane';
-    pane.innerHTML = tabs('t2gTabs', [['notice', '公告', 'scroll'], ['guide', '指南', 'guide']], tab) + '<div id="t2gBody"></div>';
-    bindTabs(pane, 't2gTabs', function (t) { setTab('guide', t); });
+    pane.innerHTML = '<div id="t2gBody"></div>';
     var body = $('t2gBody');
-    if (tab === 'guide') {
-      orig(d, body);
-      // 标题卡留在上面；基本玩法、地图图例、2.0 新玩法各一个折叠块
-      var hd = body.querySelector('.guide-hero'), gl = body.querySelector('.guide-list'), lg = body.querySelector('.legend');
-      body.innerHTML = (hd ? hd.outerHTML : '')
-        + fold('g-basic', 'guide', '基本玩法', '买地 · 种菜 · 盖房', gl ? gl.outerHTML : '', true)
-        + guide2()
-        + fold('g-legend', 'view', '地图上怎么认', '', lg ? lg.outerHTML : '', false)
-        + '<button class="ghost" data-close>关闭</button>';
-      bindFolds(body);
-      return;
-    }
+    var tmp = document.createElement('div'); orig(d, tmp);
+    var lg = tmp.querySelector('.legend');
     var G = d.g2 || {}, list = (G.notices || []).slice().sort(function (a, b) { return (b.pinned - a.pinned) || (b.at - a.at); });
     try { localStorage.setItem('jzg-notice-seen', String(Date.now())); } catch (e) {}
     var html = hero('hall', '镇政府公告', list.length ? list.length + ' 条 · 执法和拨款自动公示' : '执法和拨款会自动公示在这里', isAdmin() ? '<button class="t2-btn" id="ntNew">发公告</button>' : '');
@@ -324,7 +313,7 @@
     if (!list.length) html += empty('暂无公告');
     if (pins.length) html += '<div class="t2-list">' + pins.map(noteHTML).join('') + '</div>';
     if (rest.length) html += fold('n-all', 'scroll', pins.length ? '其他公告' : '全部公告', rest.length + ' 条', '<div class="t2-list">' + rest.map(noteHTML).join('') + '</div>', true);
-    body.innerHTML = html + '<button class="ghost" data-close>关闭</button>';
+    body.innerHTML = html + guideHTML(!list.length) + fold('g-legend', 'view', '地图图例', '', lg ? lg.outerHTML : '', false) + '<button class="ghost" data-close>关闭</button>';
     bindFolds(body);
     var nb = $('ntNew');
     if (nb) nb.addEventListener('click', function () {
@@ -335,39 +324,29 @@
     body.querySelectorAll('[data-pin]').forEach(function (a) { a.addEventListener('click', function () { act('/api/g2/notice/' + a.getAttribute('data-pin') + '/pin', {}, 'POST'); }); });
     body.querySelectorAll('[data-del]').forEach(function (a) { a.addEventListener('click', function () { if (confirm('删掉这条公告？')) act('/api/g2/notice/' + a.getAttribute('data-del'), null, 'DELETE'); }); });
   }
-  function guide2() {
-    var rows = [
-      ['chart', '行情', '每样东西一个批发价：全镇缺货就涨、卖不动就跌，每天最多一成二。小镇有常住人口和游客，吃得饱、买得到东西人口才会涨。看「仓库 → 行情牌」。'],
-      ['grocery', '铺子', '客人一份一份地买，货架有货才卖得出去，空货架不赚钱；店里能看到最近的成交。每天有开支，生鲜每天损耗 3%。'],
-      ['market', '客流', '地段越好客人越多；附近铺子扎堆人气更旺；同一种店互相抢客。定价越高客人越少。'],
-      ['coin', '税和收益', '种地养殖卖出去交 3%，铺子收账交 6%，集市和合同 5%，卖地 5%；自己吃不收。税低的毛利薄，开铺子本钱大、加价空间也大，大家分开干最赚。'],
-      ['sell', '出口', '全镇统一报价。收购价随行情和全镇出口量变化，有保底。个人每天每种商品前几批有加价，选数量后可看额度和预计到手。'],
-      ['scroll', '今日账本', '仓库里看今天、昨天的钱从哪来、到哪去：收账、出口、集市、种子、工钱、开支一项一项列着。'],
-      ['build', '盖房', '先选建筑（民房、院落、铺面、商楼、作坊、货栈、鸡舍、猪圈、鱼塘），再选用途，自己起招牌、挑外观。'],
-      ['coop', '养殖', '鸡舍喂玉米，猪圈可选蔬果，鱼塘用萝卜做青料并放鱼苗。猪圈默认喂番茄。西瓜和草莓按格分，没用完的饲料留给下一茬。'],
-      ['boat', '码头', '白天租船下江打鱼，30 一趟，一小时回来；晚上有夜市。'],
-      ['home', '住宅', '住宅不产金币，是伙计住的地方（每格 1 个），不能被强制收购。'],
-      ['user', '伙计', '农工按你的种植计划种地、把多余的货出口；店伙计按经营计划补货上架、照作坊计划开工。种植计划成熟自动收，完成轮次就停；其他收菜、施肥、喂、收账要你亲手来。按天发工钱。'],
-      ['plan', '种植计划', '仓库里一次选很多块地（能按空着、在长、熟了、没施肥筛），选择作物和轮次，农工按计划种植并收获；也能一键给选中的地施肥、立稻草人。'],
-      ['scroll', '经营计划', '给铺子定货单：每样保持多少，不够先从仓库补，再去集市找不贵的、再看进口划不划算，可以跟着销量自动调价；作坊能定生产计划，仓库能开「余货出口」。都由伙计执行。'],
-      ['coin', '物价和地价', '全镇的钱越多，物价指数越高（每天最多涨 0.3%）：种子、房子、工钱、开支、商品基准价跟着涨。人口越多地价越高，盖住宅能让小镇住更多人。'],
-      ['barn', '单位', '一格地收一茬就是一批：一车西瓜、一筐萝卜；作坊一个位子一次做一批，一车西瓜榨一桶西瓜汁（60 杯）。铺子里零卖时再拆成一块、一杯。仓库里的生鲜每天坏 1%，加工品、玉米、烟叶不坏。'],
-      ['eat', '吃饭', '一家人加伙计每天要吃够 80 饱食点，自动从仓库先吃最划算的；也能进别人的饭馆吃一顿。'],
-      ['workshop', '加工', '榨汁、熬番茄酱 20 分钟，草莓酱 40 分钟，腌萝卜 2 小时（一缸 10 坛），腊鱼 4 小时，腊肉 8 小时（一架 8 挂）。腊月正月家家置办年货，腊货腌菜好卖几倍。'],
-      ['steal', '偷菜', '熟透一小时没收的菜，街坊能摘一成（4 格以下的小地不让摘）；立个稻草人就摘不了。'],
-      ['scroll', '供货合同', '买家先押款，到期从卖家仓库自动交货。卖家也可以提前交一期，未交货的押款退给买家。'],
-      ['transfer', '合伙', '店主可以请街坊入伙，收账按股分钱，铺子卖掉按股分卖价。'],
-      ['flag', '收购', '出估值 1.5 倍以上能强制收购住宅以外的地：出价冻结 6 小时、交 5% 服务费。地主冻结两成就能守住（7 天内再被收要冻三成五、五成），守住还拿 3% 补偿；可以开自动守地。'],
-      ['hall', '商会', '有 3 家铺子能建。会员铺子客流 +5%；会长把四合院或商楼设成会馆，变 +10%，会员之间的合同免税。'],
-      ['collect', '钱庄', '存钱有日息，利息从金库出。罚款身上不够会扣存款。'],
-      ['lock', '执法', '烟叶合法种、按专卖价出口；卷成私烟夜里去码头卖能翻几倍，但每卖一次都可能被稽查抓到：没收、罚款、拘留 4 小时、作坊查封。拘留期间伙计照常干活。']
+  function guideHTML(open) {
+    var row = function (r) { return '<div class="t2-row">' + ic(r[0]) + '<span><b>' + r[1] + '</b><em>' + r[2] + '</em></span></div>'; };
+    var start = [
+      ['lot', '买地', '点地图上立木牌的空地。古街贵，村里便宜。'],
+      ['plant', '种菜', '点自己的地选作物，熟了点一下收进仓库。萝卜 5 分钟，西瓜 8 小时。'],
+      ['sell', '卖钱', '仓库里点货：出口、挂集市，或上架到自己的铺子。'],
+      ['home', '盖房', '铺面卖货赚钱，民房住伙计，作坊和养殖把农产品变得更值钱。'],
+      ['bowl', '吃饭', '每天自动吃仓库里的粮，断粮 3 天会饿死、家产清零。']
     ];
-    return fold('g-new', 'scroll', '2.0 新玩法', rows.length + ' 条', '<div class="t2-list">' + rows.map(function (r) {
-      return '<div class="t2-row">' + ic(r[0]) + '<span><b class="t2-rt">' + r[1] + '</b>' + r[2] + '</span></div>';
-    }).join('') + '</div>', true);
+    var rules = [
+      ['chart', '行情', '缺货涨、滞销跌，每天最多 12%。出口全镇统一报价，量大价低。'],
+      ['grocery', '铺子', '货架有货才卖得出；地段好、定价低客人多；同行互相抢客。每天有开支。'],
+      ['coin', '税', '农产品 3%，铺子收账 6%，集市、合同、卖地 5%；自己吃不收。'],
+      ['user', '伙计', '按天付工钱，要有住宅住。农工照种植计划种收，店伙计照经营计划补货、开工。'],
+      ['workshop', '加工养殖', '作坊榨汁、做酱、腌腊；鸡舍、猪圈、鱼塘喂饲料出蛋肉鱼。'],
+      ['flag', '地产', '可挂牌卖地。出估值 1.5 倍可强制收购（住宅除外），可竞价；地主冻结一部分出价就能守住。'],
+      ['hall', '商会钱庄', '3 家铺子能建商会，会员客流加成、合同免税。钱庄存款有日息。'],
+      ['steal', '其他', '熟透一小时没收的菜会被摘走一成，立稻草人可防。码头白天打鱼、晚上有夜市。']
+    ];
+    return fold('g-start', 'guide', '怎么玩', '5 步上手', '<div class="t2-list">' + start.map(row).join('') + '</div>', !!open)
+      + fold('g-rules', 'scroll', '规则速查', '', '<div class="t2-list">' + rules.map(row).join('') + '</div>', false);
   }
 
-  /* ================= 镇务：财政、钱庄、商会、执法 ================= */
   function govPane(d) {
     var pane = $('pane-gov');
     if (!pane) return;
@@ -876,7 +855,7 @@
       if (pens.length) ents.push(ent('pens', pens.length + ' 座', status.penReady.length && '待收 ' + status.penReady.length + ' 座', status.penIdle.length && '待喂 ' + status.penIdle.length + ' 座'));
       if (res.length) ents.push(ent('work', res.length + ' 座', status.workDone && '待收 ' + status.workDone + ' 单', status.workFree && '空位 ' + status.workFree + ' 个'));
       if (homes.length) ents.push(ent('homes', homes.length + ' 座'));
-      if (!mine.length) html += empty('还没有地', '点地图上的空地，第一块免费');
+      if (!mine.length) html += empty('还没有地', '点地图上立着木牌的空地买一块');
       ents.push(ent('bag', bagKeys.length ? bagKeys.length + ' 种' : '空的'));
       if (mine.length || offers.length) ents.push(ent('staff', staff.length ? staff.length + ' 个 · ' + gold(BM.wages || 0) + '/天' : '没雇', offers.length && offers.length + ' 人请你入伙'));
       ents.push(ent('book', bk.d ? '今天 <i class="' + (net >= 0 ? '' : 'w') + '">' + (net >= 0 ? '+' : '−') + gold(Math.abs(net)) + '</i>' : '今天没进出'));

@@ -2020,8 +2020,8 @@
   // 小镇差量：服务器只发变了的地块和字段，这里拼回完整数据再交给渲染（渲染代码不变）。
   // 底稿原样保存不交出去；交给渲染的是副本（地块浅复制、其他字段深复制），渲染里改了也不污染底稿。
   var TownDelta = (function () {
-    // 分步上线：DEFAULT_ON=false 时只有打开过 ?delta=1 的设备启用；?delta=0 关掉
-    var DEFAULT_ON = false, on = DEFAULT_ON;
+    // 默认启用；单台设备打开 ?delta=0 可关掉、?delta=1 再打开
+    var DEFAULT_ON = true, on = DEFAULT_ON;
     try {
       var qd = /[?&]delta=([01])\b/.exec(location.search);
       if (qd) localStorage.setItem('jzg-delta', qd[1]);
@@ -3093,7 +3093,7 @@
       + (s.plots || 0) + ' 块' + (s.daily ? ' · 日入 ' + s.daily : '') + '</span></div>';
 
     if (!mine.length) {
-      html += '<div class="pane-empty"><b>还没有地</b>点地图上的空地，第一块免费</div>';
+      html += '<div class="pane-empty"><b>还没有地</b>点地图上立着木牌的空地买一块</div>';
     } else {
       mine.sort(function (a, b) { return (a.y - b.y) || (a.x - b.x); });
       html += '<div class="plot-list">' + mine.map(plotCardHTML).join('') + '</div>';
