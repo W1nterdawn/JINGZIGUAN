@@ -211,11 +211,31 @@ async function exportData(request, env) {
   return json(200, await rpc(env, (t) => t.exportData()));
 }
 
+// 测试站访问口令：设了机密 GATE_KEY 才生效（正式站不设）。?gate=口令 进一次，之后记在 cookie 里
+function gate(request, env, url) {
+  if (!env.GATE_KEY) return null;
+  if (env.IMPORT_KEY && request.headers.get('x-import-key') === env.IMPORT_KEY) return null;   // 维护脚本
+  const ck = /(?:^|;\s*)gate=([^;]+)/.exec(request.headers.get('cookie') || '');
+  if (ck && decodeURIComponent(ck[1]) === env.GATE_KEY) return null;
+  if (url.searchParams.get('gate') === env.GATE_KEY) {
+    url.searchParams.delete('gate');
+    return new Response(null, { status: 302, headers: { Location: url.pathname + url.search, 'Set-Cookie': 'gate=' + encodeURIComponent(env.GATE_KEY) + '; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax', 'Cache-Control': 'no-store' } });
+  }
+  const html = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>测试站</title>'
+    + '<body style="font-family:system-ui;background:#f7f5f0;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0">'
+    + '<form method="get" style="background:#fff;padding:28px;border-radius:16px;box-shadow:0 6px 24px rgba(0,0,0,.08);width:260px">'
+    + '<h3 style="margin:0 0 12px">测试站</h3><input name="gate" type="password" placeholder="访问口令" autofocus style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #ddd;border-radius:10px;font-size:16px">'
+    + '<button style="margin-top:12px;width:100%;padding:10px;border:0;border-radius:10px;background:#2e9a6a;color:#fff;font-size:16px">进入</button></form>';
+  return new Response(html, { status: 401, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const p = url.pathname;
     if (p === '/__export' && request.method === 'GET') return exportData(request, env);
+    const blocked = gate(request, env, url);
+    if (blocked) return blocked;
     if (request.method === 'POST' && p === '/api/upload/video' && env.MEDIA) return uploadVideo(request, env);
     const pm = /^\/api\/upload\/video\/(v_[a-f0-9]{16})\/poster$/.exec(p);
     if (pm && request.method === 'POST' && env.MEDIA) return uploadPoster(request, env, pm[1]);
