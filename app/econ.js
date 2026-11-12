@@ -100,8 +100,16 @@ module.exports = function (D) {
   const B = () => D.Biz();
   const now0 = () => Date.now();
 
+  // 调用极频繁：同一个 econ 对象 2 秒内检查过就直接返回（换了库、重新导入是新对象，会再检查）
+  let stateOk = null, stateAt = 0;
   function state() {
     const d = db();
+    if (d.econ && d.econ === stateOk && Date.now() - stateAt < 2000) return stateOk;
+    const e = stateInit(d);
+    stateOk = e; stateAt = Date.now();
+    return e;
+  }
+  function stateInit(d) {
     if (!d.econ || typeof d.econ !== 'object') d.econ = {};
     const e = d.econ;
     if (!e.N) e.N = ECON.N0;

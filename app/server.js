@@ -187,9 +187,12 @@ const COLORS = [
 function uid(prefix) {
   return prefix + Date.now().toString(36) + crypto.randomBytes(3).toString('hex');
 }
+// 北京时间的日期。调用非常频繁：按「第几天」记住上一次的结果，同一天不重复格式化
+let dkDay = -1, dkStr = '';
 function dateKey(ts) {
-  const d = ts ? new Date(ts) : new Date();
-  return new Date(d.getTime() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+  const t = (ts ? new Date(ts).getTime() : Date.now()) + 8 * 3600 * 1000, day = Math.floor(t / 864e5);
+  if (day !== dkDay) { dkDay = day; dkStr = new Date(t).toISOString().slice(0, 10); }
+  return dkStr;
 }
 // 'YYYY-MM-DD' -> 天数序号，用来算两个日期差几天
 function dayIndex(key) {
@@ -616,7 +619,7 @@ function send(res, code, buf, headers) {
  * 每次下发记下每块地、每个字段的指纹和版本号；浏览器下次带上它手里那份的版本号（x-town-base），
  * 服务器认得这份（同一个人、最近 64 份以内）就只发变了的地块和字段，浏览器拼回完整数据再渲染；认不得就照旧发完整的。
  * 关掉：环境变量 TOWN_DELTA=0。测试：TOWN_DELTA_DEBUG=1 时差量里附带完整数据，用来逐份比对 */
-const TD = { on: process.env.TOWN_DELTA !== '0', debug: process.env.TOWN_DELTA_DEBUG === '1', boot: crypto.randomBytes(3).toString('hex'), seq: 0, snaps: new Map() };
+const TD = { on: process.env.TOWN_DELTA !== '0', debug: process.env.TOWN_DELTA_DEBUG === '1', boot: crypto.randomBytes(3).toString('hex'), seq: 0, snaps: new Map(), byUser: new Map() };
 function markTown(o) { Object.defineProperty(o, '__town', { value: true, enumerable: false }); return o; }
 // 53 位字符串指纹（cyrb53），碰撞概率可以忽略
 function tdHash(str) {
@@ -631,21 +634,34 @@ const TD_VOL = ['pending', 'value', 'sales', 'trade', 'shelfN', 'salesAll', 'ope
 const TD_VOLSET = new Set(TD_VOL);
 function townEncode(town, uid, base) {
   if (!TD.on || !Array.isArray(town.plots)) return town;
-  const n = town.plots.length, NV = TD_VOL.length, ph = new Float64Array(n), pf = new Float64Array(n * NV), kh = {};
+  // 指纹：ph 每块地一份（不含常变字段）；常变字段只有铺子这类地才有，按行紧凑存（row[i] = 第几行，-1 没有）
+  const n = town.plots.length, NV = TD_VOL.length, ph = new Float64Array(n), row = new Int32Array(n).fill(-1), kh = {};
+  let rows = 0; const tmp = [];
   for (let i = 0; i < n; i++) {
     const v = town.plots[i];
     if (!v || typeof v !== 'object') { ph[i] = tdHash(JSON.stringify(v) || 'u'); continue; }
     // 庄稼的 left / ready 每次都随时间变，但完全由 readyAt 和这份数据的 now 算出来：比较时不算它俩，浏览器自己补
-    const st = {};
-    for (const k in v) { if (k !== 'left' && k !== 'ready' && !TD_VOLSET.has(k)) st[k] = v[k]; }
+    const st = {}; let hasVol = false;
+    for (const k in v) { if (k === 'left' || k === 'ready') continue; if (TD_VOLSET.has(k)) hasVol = true; else st[k] = v[k]; }
     ph[i] = tdHash(JSON.stringify(st));
-    for (let j = 0; j < NV; j++) { const k = TD_VOL[j]; if (k in v) pf[i * NV + j] = tdHash(JSON.stringify(v[k]) || 'u'); }
+    if (hasVol) {
+      row[i] = rows++;
+      for (let j = 0; j < NV; j++) { const k = TD_VOL[j]; tmp.push(k in v ? tdHash(JSON.stringify(v[k]) || 'u') : 0); }
+    }
   }
+  const pf = Float64Array.from(tmp);
   Object.keys(town).forEach(function (k) { if (k === 'plots') return; const s = JSON.stringify(town[k]); if (s !== undefined) kh[k] = tdHash(s); });
   const now = Date.now(), ver = TD.boot + '.' + (++TD.seq);
-  TD.snaps.set(ver, { uid: uid, at: now, ph: ph, pf: pf, kh: kh });
-  // 只留最近 32 份、15 分钟内的（每份约 0.5MB 指纹）
-  for (const [v, sn] of TD.snaps) { if (TD.snaps.size > 32 || now - sn.at > 15 * 60000) TD.snaps.delete(v); else break; }
+  TD.snaps.set(ver, { uid: uid, at: now, ph: ph, row: row, pf: pf, kh: kh });
+  // 每人留最近 3 份（多开页面、并发请求够用）；超过 15 分钟的、总数超过 900 份的从最旧的清
+  const mine = TD.byUser.get(uid) || []; mine.push(ver);
+  while (mine.length > 3) TD.snaps.delete(mine.shift());
+  TD.byUser.set(uid, mine);
+  for (const [v, sn] of TD.snaps) {
+    if (TD.snaps.size <= 900 && now - sn.at <= 15 * 60000) break;
+    TD.snaps.delete(v);
+    const l = TD.byUser.get(sn.uid); if (l) { const x = l.indexOf(v); if (x > -1) l.splice(x, 1); if (!l.length) TD.byUser.delete(sn.uid); }
+  }
   const b = base ? TD.snaps.get(base) : null;
   if (!b || b.uid !== uid || b.ph.length !== n) return Object.assign({ __ver: ver }, town);
   // [i, 整块地]；或 [i, 变了的常变字段, 1, 删掉的常变字段]
@@ -653,12 +669,14 @@ function townEncode(town, uid, base) {
   for (let i = 0; i < n; i++) {
     const v = town.plots[i];
     if (ph[i] !== b.ph[i]) { p.push([i, v === undefined ? null : v]); continue; }
-    if (!v || typeof v !== 'object') continue;
+    const r1 = row[i], r0 = b.row[i];
+    if (r1 < 0 && r0 < 0) continue;
     let set = null, del = null;
     for (let j = 0; j < NV; j++) {
-      const x = i * NV + j; if (pf[x] === b.pf[x]) continue;
+      const h1 = r1 < 0 ? 0 : pf[r1 * NV + j], h0 = r0 < 0 ? 0 : b.pf[r0 * NV + j];
+      if (h1 === h0) continue;
       const k = TD_VOL[j];
-      if (pf[x] === 0) (del = del || []).push(k); else (set = set || {})[k] = v[k];
+      if (h1 === 0) (del = del || []).push(k); else (set = set || {})[k] = v[k];
     }
     if (set || del) p.push(del ? [i, set || {}, 1, del] : [i, set, 1]);
   }
@@ -1074,8 +1092,15 @@ function townAsset(u) {
 
 // 排行榜里「每天大概赚多少」是估算，算一次要扫全部铺子：缓存 30 秒（金币、身家照常实时）
 const rankDaily = { at: 0, m: new Map() };
+// 整张榜要给每个人算身家（扫地块、估仓库），人多了很重：结果缓存 10 秒
+const rankCache = { at: 0, list: null };
 function townRank() {
   const now = Date.now();
+  if (rankCache.list && now - rankCache.at < 10000) return rankCache.list;
+  rankCache.at = now; rankCache.list = townRankRaw(now);
+  return rankCache.list;
+}
+function townRankRaw(now) {
   if (now - rankDaily.at > 30000) { rankDaily.at = now; rankDaily.m = new Map(); }
   return db.users
     .map(function (u) {
@@ -1149,12 +1174,15 @@ function guestWorldPayload() {
   };
 }
 
+let othersAt = 0;
 function worldPayload(me) {
   const now = Date.now();
   const mine = settleMe(me, now);
 
-  // 顺手结算其他人：榜单和地图上的状态才是当下真实的
-  (db.users || []).forEach(function (u) {
+  // 顺手结算其他人：榜单和地图上的状态才是当下真实的。人多时每个请求都扫一遍太重，全服 5 秒最多一次
+  const settleAll = now - othersAt >= 5000;
+  if (settleAll) othersAt = now;
+  if (settleAll) (db.users || []).forEach(function (u) {
     if (u.id === me.id) return;
     const theirs = world.plotsOf(db.world, u.id);
     theirs.forEach(function (p) { settleShop(p, now); });
