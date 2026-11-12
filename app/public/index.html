@@ -3333,7 +3333,7 @@
       ['coin', '金币', '打卡 +' + (g.checkin || 30) + '，广场发帖、被赞、评论也有。被联名禁言罚 ' + (g.muteFine || 200) + '。']
     ];
     var legend = [
-      ['#f0e4c4', '#857b66', '待售空地', '立着木牌'], ['#c3cf8e', '#8fa35a', '田', '绿色、麦黄色'], ['#a9b787', '#7f9468', '坡地', '山脚梯田'],
+      ['#f0e4c4', '#857b66', '待售空地', '立着木牌；古街上是贴红纸的老铺'], ['#c3cf8e', '#8fa35a', '田', '绿色、麦黄色'], ['#a9b787', '#7f9468', '坡地', '山脚梯田'],
       ['#ff6b5b', '#fff', '我的地', '彩色篱笆 + 大旗'], ['#9a917c', '#857b66', '路', '深色石板'], ['#6fb0b0', '#4f8a8a', '丹江', '']
     ];
     var legendHTML = '<div class="legend">' + legend.map(function (l) {
@@ -3610,7 +3610,9 @@
       if (!p.owner) {
         var free = !(((townData.g2 || {}).me || {}).freeUsed) && (s.plots || 0) === 0 && (p.n || 1) === 1;
         var full = (s.plots || 0) >= (s.limit || 8);
-        title = placeText(p) + (sizeText(p) ? ' · ' + sizeText(p) + ' 大块' : ' · 空地');
+        // 没人买的地上画了老铺子或农家小院，叫法跟着画面走
+        var look = window.Town3D && Town3D.vacantAt ? Town3D.vacantAt(p.x, p.y) : '';
+        title = placeText(p) + (sizeText(p) ? ' · ' + sizeText(p) + ' 大块' : '') + (look === 'shop' ? ' · 待售老铺' : look === 'farm' ? ' · 待售农舍' : (sizeText(p) ? '' : ' · 空地'));
         sub = full ? '地满 ' + (s.limit || 8) + ' 块了' : (free ? '第一块免费' : fmtGold(p.price) + ' 金币') + (p.shopRate > 1 ? ' · 开铺子 ×' + p.shopRate : '');
         if (!state) { sub = fmtGold(p.price) + ' 金币' + (p.shopRate > 1 ? ' · 开铺子 ×' + p.shopRate : ''); acts.push(['登录后买地', 'login', false, false, 'go']); }
         else if (!free && !full && townData.gold < p.price) acts.push(['还差 ' + fmtGold(p.price - townData.gold), 'buy', true]);

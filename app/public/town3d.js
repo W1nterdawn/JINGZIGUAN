@@ -56,7 +56,8 @@
   var _m = new T.Matrix4(), _q = new T.Quaternion(), _e = new T.Euler(), _v = new T.Vector3(), _s = new T.Vector3(), _col = new T.Color();
   var _nm = new T.Matrix3();
   Batch.prototype.add = function (geo, m, color) {
-    var g = geo.index ? geo.toNonIndexed() : geo;
+    // 共用几何体的非索引版本只转一次（以前每个盒子都转一遍，重建地块很慢）
+    var g = geo.index ? (geo._ni || (geo._ni = geo.toNonIndexed())) : geo;
     var pos = g.attributes.position, nor = g.attributes.normal;
     _nm.getNormalMatrix(m);
     _col.setHex(color);
@@ -66,7 +67,16 @@
       b.fromBufferAttribute(nor, i).applyMatrix3(_nm).normalize();
       this.p.push(a.x, a.y, a.z); this.n.push(b.x, b.y, b.z); this.c.push(_col.r, _col.g, _col.b);
     }
-    if (g !== geo) g.dispose();
+  };
+  // 直接写一个三角形（世界坐标），法线按 three 的约定算
+  Batch.prototype.tri = function (a, b, c, color) {
+    var ux = a[0] - b[0], uy = a[1] - b[1], uz = a[2] - b[2], vx = c[0] - b[0], vy = c[1] - b[1], vz = c[2] - b[2];
+    var nx = vy * uz - vz * uy, ny = vz * ux - vx * uz, nz = vx * uy - vy * ux, l = Math.hypot(nx, ny, nz) || 1;
+    nx /= l; ny /= l; nz /= l;
+    _col.setHex(color);
+    this.p.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+    this.n.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
+    this.c.push(_col.r, _col.g, _col.b, _col.r, _col.g, _col.b, _col.r, _col.g, _col.b);
   };
   Batch.prototype.mesh = function (mat) {
     var g = new T.BufferGeometry();
@@ -250,7 +260,7 @@
       var col = t === 'hill' ? (hash(x, y) > .5 ? P.hill : P.hill2)
         : t === 'far' ? P.grassDeep
           : (t === 'bank' || t === 'dock') ? P.sand
-            : t === 'road' ? P.verge : P.loess;
+            : t === 'road' ? (/^(北|中|南)街$/.test((cell(x, y) || {}).road || '') ? 0xcfc6b0 : P.verge) : P.loess;   // 古街两边剩下的路肩铺成石板地
       prism(B, cellQ(x, y), -0.6, gy, col, t === 'road' ? P.loessSide : (t === 'hill' ? P.hill2 : P.loessSide));
     }
     // 江岸石堤：陆地挨着江的那一面
@@ -506,11 +516,13 @@
   }
   function nearestOn(pts, px, py) {
     var best = null, bd = 1e9;
+    var bi = 1;
     for (var i = 1; i < pts.length; i++) {
       var q = segNear(px, py, pts[i - 1], pts[i]), d = Math.hypot(q[0] - px, q[1] - py);
-      if (d < bd) { bd = d; best = q; }
+      if (d < bd) { bd = d; best = q; bi = i; }
     }
-    return { p: best, d: bd };
+    var a = pts[bi - 1] || pts[0], b = pts[bi] || pts[0], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    return { p: best, d: bd, t: [(b[0] - a[0]) / L, (b[1] - a[1]) / L] };
   }
   // 折线按固定步长重新取点，带法向
   function resample(pts, step) {
@@ -528,17 +540,12 @@
   }
   var _qa = new T.Vector3(), _qb = new T.Vector3(), _qc = new T.Vector3();
   // 一块四边形（世界坐标），法向朝上
+  // 朝上的四边形（两个三角形，正面朝上）
   function quad(B, a, b, c, d, color) {
-    var g = new T.BufferGeometry();
-    g.setAttribute('position', new T.Float32BufferAttribute([a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], a[0], a[1], a[2], c[0], c[1], c[2], d[0], d[1], d[2]], 3));
-    g.computeVertexNormals();
-    var nr = g.attributes.normal;
-    if (nr.getY(0) < 0) {
-      g.setAttribute('position', new T.Float32BufferAttribute([a[0], a[1], a[2], c[0], c[1], c[2], b[0], b[1], b[2], a[0], a[1], a[2], d[0], d[1], d[2], c[0], c[1], c[2]], 3));
-      g.computeVertexNormals();
-    }
-    B.add(g, new T.Matrix4(), color);
-    g.dispose();
+    // three 的面法线 = (c-b)×(a-b)；朝下就换个绕向
+    var ny = (c[2] - b[2]) * (a[0] - b[0]) - (c[0] - b[0]) * (a[2] - b[2]);
+    if (ny >= 0) { B.tri(a, b, c, color); B.tri(a, c, d, color); }
+    else { B.tri(a, c, b, color); B.tri(a, d, c, color); }
   }
   function wx(cx) { return cx - S.W / 2; }
   function wz(cy) { return cy - S.H / 2; }
@@ -669,7 +676,7 @@
   function cornerFixed(i, j) {
     for (var a = -1; a <= 0; a++) for (var b = -1; b <= 0; b++) {
       var t = terr(i + a, j + b);
-      if (!t || t === 'water' || t === 'bridge' || t === 'dock' || t === 'bank' || t === 'landmark' || t === 'mountain' || t === 'far') return true;
+      if (!t || t === 'water' || t === 'bridge' || t === 'dock' || t === 'bank' || t === 'mountain' || t === 'far') return true;
     }
     return false;
   }
@@ -681,12 +688,18 @@
     }
     return false;
   }
+  // 点（格子坐标）到最近路面边缘的距离；在路面上为负。桥也算
+  function roadGap(p) {
+    var g = 9;
+    (S.net || []).forEach(function (rd) { var n = nearestOn(rd.pts, p[0], p[1]); g = Math.min(g, n.d - rd.w / 2); });
+    return g;
+  }
   function nearestRoad(px, py, skip) {
     var best = null;
     (S.net || []).forEach(function (rd, k) {
       if (k === skip) return;
       var n = nearestOn(rd.pts, px, py);
-      if (!best || n.d < best.d) best = { d: n.d, p: n.p, rd: rd, k: k };
+      if (!best || n.d < best.d) best = { d: n.d, p: n.p, t: n.t, rd: rd, k: k };
     });
     return best;
   }
@@ -789,22 +802,14 @@
     quad(B, [P4[0][0], y1, P4[0][1]], [P4[1][0], y1, P4[1][1]], [P4[2][0], y1, P4[2][1]], [P4[3][0], y1, P4[3][1]], color);
     for (var k = 0; k < 4; k++) {
       var a = P4[k], b = P4[(k + 1) % 4];
-      var nx = b[1] - a[1], nz = -(b[0] - a[0]);
       var mx = (a[0] + b[0]) / 2 - cx, mz = (a[1] + b[1]) / 2 - cz;
-      var v = (nx * mx + nz * mz) >= 0
-        ? [a[0], y1, a[1], a[0], y0, a[1], b[0], y0, b[1], a[0], y1, a[1], b[0], y0, b[1], b[0], y1, b[1]]
-        : [a[0], y1, a[1], b[0], y0, b[1], a[0], y0, a[1], a[0], y1, a[1], b[0], y1, b[1], b[0], y0, b[1]];
-      var g = new T.BufferGeometry();
-      g.setAttribute('position', new T.Float32BufferAttribute(v, 3));
-      g.computeVertexNormals();
-      var nrm = g.attributes.normal;
-      if (nrm.getX(0) * mx + nrm.getZ(0) * mz < 0) {
-        v = [v[0], v[1], v[2], v[6], v[7], v[8], v[3], v[4], v[5], v[9], v[10], v[11], v[15], v[16], v[17], v[12], v[13], v[14]];
-        g.setAttribute('position', new T.Float32BufferAttribute(v, 3));
-        g.computeVertexNormals();
-      }
-      B.add(g, new T.Matrix4(), sideColor || color);
-      g.dispose();
+      var A1 = [a[0], y1, a[1]], A0 = [a[0], y0, a[1]], B0 = [b[0], y0, b[1]], B1 = [b[0], y1, b[1]];
+      // 侧面朝外：法线 (c-b)×(a-b) 和「中心→这条边」同向
+      var ex = b[0] - a[0], ez = b[1] - a[1], hy = y1 - y0;
+      // 三角形 A1,A0,B0 的法线 = (-ez*hy, 0, ex*hy)
+      var nxo = -ez * hy, nzo = ex * hy, sideC = sideColor || color;
+      if (nxo * mx + nzo * mz >= 0) { B.tri(A1, A0, B0, sideC); B.tri(A1, B0, B1, sideC); }
+      else { B.tri(A1, B0, A0, sideC); B.tri(A1, B1, B0, sideC); }
     }
   }
   // 路网：合并被隔断的同一条路、去回头点、拐角倒圆。结果缓存，地块变形和画路共用
@@ -1220,9 +1225,10 @@
 
   // 会馆、庙：每座有自己的标志性建筑（按真实荆紫关古建群：山陕会馆的戏楼和钟鼓楼、平浪宫的多进院落、禹王宫的门楼、万寿宫的亭子、城隍庙的照壁）
   function guildHall(B, lm) {
-    var r = faceOf(lm.x, lm.y, lm.w, lm.h);
+    var r = faceOf(lm.x, lm.y, lm.w, lm.h), L = lmStreet(lm);
     var f = { x: cellX(lm.x) + (lm.w - 1) / 2, y: groundY(lm.x, lm.y), z: cellZ(lm.y) + (lm.h - 1) / 2, r: r };
     var w = (r === 0 || r === Math.PI) ? lm.w : lm.h, d = (r === 0 || r === Math.PI) ? lm.h : lm.w;
+    if (L) { w = L.nx; d = L.nz; f = { x: L.x, y: f.y, z: L.z, r: L.r, sx: L.w / w, sz: L.d / d }; }
     var id = lm.id, temple = id === 'chenghuang';
     var GL = { shanshan: P.glazeG, yuwang: P.glazeB, wanshou: P.glazeG, pinglang: P.glazeB, henan: P.glazeG, chenghuang: P.glazeY }[id] || P.tile;
     var wallC = temple ? 0xb5503a : (id === 'shanshan' ? 0xd8b98a : id === 'pinglang' ? 0xe0cfa6 : P.plaster);
@@ -1294,7 +1300,8 @@
   }
 
   function market(B, lm) {
-    var f = { x: cellX(lm.x) + (lm.w - 1) / 2, y: groundY(lm.x, lm.y), z: cellZ(lm.y) + (lm.h - 1) / 2, r: 0 };
+    var f = { x: cellX(lm.x) + (lm.w - 1) / 2, y: groundY(lm.x, lm.y), z: cellZ(lm.y) + (lm.h - 1) / 2, r: 0 }, L = lmStreet(lm);
+    if (L) f = { x: L.x, y: f.y, z: L.z, r: L.r, sx: L.w / L.nx, sz: L.d / L.nz };
     box(B, f, 0, 0, 0, lm.w - 0.04, 0.04, lm.h - 0.04, P.slab);
     // 石板缝
     for (var i = 1; i < lm.w * 2; i++) box(B, f, -lm.w / 2 + i * 0.5, 0.04, 0, 0.015, 0.005, lm.h - 0.1, P.slab2);
@@ -1311,8 +1318,8 @@
       ball(B, f, sx + 0.06, 0.24, sz + 0.1, 0.05, [0xd23a4a, P.leaf2, 0xd5452f, P.gold][k % 4]);
     }
     // 牌坊：立在临古街那一边，面朝街
-    var fr = faceOf(lm.x, lm.y, lm.w, lm.h);
-    var half = (fr === 0 || fr === Math.PI) ? lm.h / 2 : lm.w / 2;
+    var fr = L ? L.r : faceOf(lm.x, lm.y, lm.w, lm.h);
+    var half = L ? L.d / 2 : (fr === 0 || fr === Math.PI) ? lm.h / 2 : lm.w / 2;
     var pf = { x: f.x + Math.sin(fr) * (half - 0.3), y: f.y, z: f.z + Math.cos(fr) * (half - 0.3), r: fr };
     [-0.6, -0.2, 0.2, 0.6].forEach(function (px) { box(B, pf, px, 0, 0, 0.08, px * px > .1 ? 0.62 : 0.8, 0.08, P.red); });
     box(B, pf, 0, 0.62, 0, 1.4, 0.08, 0.1, P.redDark);
@@ -1415,8 +1422,18 @@
     else if (MODERN[lm.id]) MODERN[lm.id](B, lmFrame(lm), lm);
     else guildHall(B, lm);
   }
+  // 地标也沿路而建：地块随路变形，建筑正面平行于路边
+  function lmStreet(lm, avoidOld) {
+    var bx = { ax: lm.x, ay: lm.y, pw: lm.w, ph: lm.h, q: [wc(lm.x, lm.y), wc(lm.x + lm.w, lm.y), wc(lm.x + lm.w, lm.y + lm.h), wc(lm.x, lm.y + lm.h)] };
+    var fe = frontEdge(bx, avoidOld), sf = fe && streetFrame(bx, fe, 0.02);
+    if (!sf) return null;
+    sf.nx = fe.k % 2 ? lm.h : lm.w; sf.nz = fe.k % 2 ? lm.w : lm.h;   // 沿街几格、进深几格
+    return sf;
+  }
   // 现代建筑朝公路开门（泰安街、省道），没有公路才朝古街
   function lmFrame(lm) {
+    var L = lmStreet(lm, true);
+    if (L) return { x: L.x, y: groundY(lm.x, lm.y), z: L.z, r: L.r, sx: L.w, sz: L.d };
     var r = null, dirs = [[1, 0, Math.PI / 2], [-1, 0, -Math.PI / 2], [0, 1, 0], [0, -1, Math.PI]];
     dirs.forEach(function (d) {
       if (r != null) return;
@@ -1620,9 +1637,10 @@
     return [x - S.W / 2, y - S.H / 2];
   }
   // 沿地块外框画一圈：色带 + 篱笆桩
-  function fenceRing(B, bx, col, postH, top) {
+  function fenceRing(B, bx, col, postH, top, open) {
     var sides = [[0, 0, 1, 0, bx.pw], [1, 0, 1, 1, bx.ph], [1, 1, 0, 1, bx.pw], [0, 1, 0, 0, bx.ph]];
-    sides.forEach(function (sd) {
+    sides.forEach(function (sd, k) {
+      if (k === open) return;      // 临街开门面那一边不围篱笆
       var a = bpt(bx, sd[0], sd[1], 0.06), b = bpt(bx, sd[2], sd[3], 0.06);
       var dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz) || 1, nx = -dz / L * 0.035, nz = dx / L * 0.035;
       quad(B, [a[0] - nx, top + 0.03, a[1] - nz], [a[0] + nx, top + 0.03, a[1] + nz], [b[0] + nx, top + 0.03, b[1] + nz], [b[0] - nx, top + 0.03, b[1] - nz], col);
@@ -1635,7 +1653,7 @@
   }
 
   function buildPlots() {
-    S.winLights = []; S.chimneys = [];
+    S.winLights = []; S.chimneys = []; S.vacant = {};
     var B = new Batch();
     var now = Date.now() - (S.skew || 0);
     S.markers = [];
@@ -1658,8 +1676,12 @@
       var mine = c.owner === S.me, hw = bx.pw / 2 - 0.045, hd = bx.ph / 2 - 0.045;
       // 地界：沿地块外框一圈主人颜色的色带 + 篱笆桩（块内部不画）
       var ph2 = mine ? 0.15 : 0.11;
-      fenceRing(B, bx, col, ph2, bx.top);
-      var fh2 = mine ? 0.7 : 0.48, fp = bpt(bx, 0, 0, 0.09), fx = fp[0], fz = fp[1];
+      // 盖了房子的临街地块，门面那边敞开
+      var fe0 = built ? frontEdge(bx) : null;
+      fenceRing(B, bx, col, ph2, bx.top, fe0 ? fe0.k : -1);
+      // 主人旗插在背街的角上，不挡门面
+      var BACK = [[0, 1], [0, 0], [1, 0], [1, 1]], bc = fe0 ? BACK[fe0.k] : [0, 0];
+      var fh2 = mine ? 0.7 : 0.48, fp = bpt(bx, bc[0], bc[1], 0.09), fx = fp[0], fz = fp[1];
       cyl(B, null, fx, bx.top, fz, 0.016, fh2, P.wood, 5);
       box(B, null, fx + 0.1, bx.top + fh2 - 0.14, fz, mine ? 0.2 : 0.15, mine ? 0.13 : 0.1, 0.014, col);
       if (built) {
@@ -1696,13 +1718,66 @@
     return best < 3.2;
   }
 
+  // 古街上没人买的临街地：一排上了门板的老铺子（待售），街面不至于空着；买下后拆了盖自己的
+  // 镇外的路边（村街、巷子、公路）：隔一两块有一户农家小院，村子成片
+  function vacantHouse(B, c) {
+    var bx = pbox(c), fe = frontEdge(bx);
+    if (!fe) return false;
+    var nr = nearestRoad((bx.q[fe.k][0] + bx.q[(fe.k + 1) % 4][0]) / 2, (bx.q[fe.k][1] + bx.q[(fe.k + 1) % 4][1]) / 2);
+    if (nr && nr.rd.kind !== 'old' && !inCore(bx.ax, bx.ay)) return farmHouse(B, bx, fe, nr.rd.kind === 'vmain' ? 0.6 : 0.4) && (S.vacant[bx.ax + ',' + bx.ay] = 'farm');
+    if (!nr || nr.rd.kind !== 'old') return false;
+    var sf = streetFrame(bx, fe, 0.04);
+    if (!sf) return false;
+    S.vacant[bx.ax + ',' + bx.ay] = 'shop';
+    streetApron(B, bx, sf);
+    var nw = Math.max(1, Math.round(sf.w)), ux = sf.w / nw, dep = Math.min(sf.d, 0.95);
+    var ca = Math.cos(sf.r), sa = Math.sin(sf.r), z0 = sf.d / 2 - dep / 2;   // 贴街放，后面留空地
+    for (var i = 0; i < nw; i++) {
+      var lx = -sf.w / 2 + ux * (i + 0.5);
+      var f = { x: sf.x + ca * lx + sa * z0, y: bx.top + 0.02, z: sf.z - sa * lx + ca * z0, r: sf.r, sx: ux, sz: dep };
+      var k = hash(bx.ax * 3 + i, bx.ay * 7), wall = tint(0xe8dfca, 0.9 + k * 0.08), roofC = tint(P.tile, 0.95 + k * 0.12);
+      var h = 0.3 + (k > 0.6 ? 0.08 : 0);
+      box(B, f, 0, 0, 0.02, 0.92, 0.02, 0.92, 0xd2c6a8);
+      box(B, f, 0, 0, -0.06, 0.86, h, 0.6, wall);
+      box(B, f, 0, -0.01, -0.06, 0.9, 0.04, 0.66, P.stone);
+      // 门板：一块块竖木板，中间贴一张红纸「售」
+      for (var b2 = 0; b2 < 6; b2++) box(B, f, -0.3 + b2 * 0.12, 0.02, 0.245, 0.11, h * 0.78, 0.015, b2 % 2 ? 0x6e5038 : 0x7a5a40);
+      box(B, f, 0, h * 0.84, 0.248, 0.78, 0.04, 0.012, 0x4a3828);
+      box(B, f, 0.12, h * 0.42, 0.256, 0.09, 0.09, 0.006, P.red);
+      box(B, f, 0.12, h * 0.42, 0.26, 0.05, 0.05, 0.004, 0xf3e6c8);
+      roof(B, f, 0, h, -0.06, 0.98, 0.78, 0.17, roofC, 0.05);
+      if (i === 0) horseWall(B, f, -0.45, -0.06, 0.6, h, 2);
+      if (i === nw - 1) horseWall(B, f, 0.45, -0.06, 0.6, h, 2);
+    }
+    return true;
+  }
+  function farmHouse(B, bx, fe, dens) {
+    if (hash(bx.ax * 1.7, bx.ay * 2.9) > dens) return false;
+    var sf = streetFrame(bx, fe, 0.08);
+    if (!sf) return false;
+    var dep = Math.min(sf.d, 0.95), z0 = sf.d / 2 - dep / 2 - 0.04, ca = Math.cos(sf.r), sa = Math.sin(sf.r);
+    var f = { x: sf.x + sa * z0, y: bx.top + 0.02, z: sf.z + ca * z0, r: sf.r, sx: Math.min(sf.w, 1), sz: dep };
+    var k = hash(bx.ax, bx.ay * 3), wall = k > 0.5 ? P.wallWarm : 0xe2d3b4;
+    // 夯土墙小院：正房三间、院门朝路、院里一垛柴一棵树
+    box(B, f, 0, 0, 0, 0.9, 0.015, 0.9, 0xcbb994);
+    hall(B, f, 0, -0.2, 0.78, 0.36, 0.26, { rise: 0.15, wall: wall, roof: tint(P.tile, 0.95 + k * 0.1) });
+    box(B, f, -0.44, 0, 0.1, 0.04, 0.14, 0.6, 0xbfa57a); box(B, f, 0.44, 0, 0.1, 0.04, 0.14, 0.6, 0xbfa57a);
+    box(B, f, -0.27, 0, 0.42, 0.34, 0.14, 0.04, 0xbfa57a); box(B, f, 0.27, 0, 0.42, 0.34, 0.14, 0.04, 0xbfa57a);
+    box(B, f, 0, 0, 0.42, 0.16, 0.2, 0.05, 0x7a5a3e);
+    roof(B, f, 0, 0.2, 0.42, 0.26, 0.1, 0.05, P.tileDark, 0.02);
+    box(B, f, 0.28, 0, 0.12, 0.16, 0.1, 0.12, 0xa98a5c);
+    var tp = sub(f, -0.24 * f.sx, 0.15 * f.sz);
+    tree(B, tp.x, f.y, tp.z, 0.5, 'round');
+    return true;
+  }
   function emptyPlot(B, x, y, X, gy, Z, t, c) {
     c = c || {};
     var first = c.anchor !== false;
     if (t === 'lot') {
       // 临街空地：浅黄土；地块四角立石墩，一块地竖一块「待售」木牌（大块的牌子大一点）
       plate(B, c, x, y, X, gy, Z, inCore(c.ax != null ? c.ax : x, c.ay != null ? c.ay : y) ? 0xf0e4c4 : 0xdfd2a6, 0.018);
-      if (first && inCore(c.ax != null ? c.ax : x, c.ay != null ? c.ay : y)) {
+      var vac = first && vacantHouse(B, c);
+      if (first && !vac && inCore(c.ax != null ? c.ax : x, c.ay != null ? c.ay : y)) {
         var bx = pbox(c);
         var far = null, fd = -1;
         [[0, 0], [1, 0], [1, 1], [0, 1]].forEach(function (p) {
@@ -1791,15 +1866,173 @@
     var m = 0.03;   // 再留一点边
     return { kx: Math.max(0.55, Math.min(1, (2 * hx - m) / bx.pw)), ky: Math.max(0.55, Math.min(1, (2 * hy - m) / bx.ph)) };
   }
+  // 临街：找地块挨着哪条路（按路的等级、挨着的格数），门面那条边就是地块外框上贴路的那条边
+  var KRANK = { old: 5, main: 4, vmain: 3, lane: 2, track: 1 };
+  function frontEdge(bx, avoidOld) {
+    var best = null;
+    for (var k = 0; k < 4; k++) {
+      var n = k % 2 ? bx.ph : bx.pw, cnt = 0;
+      for (var i = 0; i < n; i++) {
+        var cx = k === 0 || k === 2 ? bx.ax + i : (k === 1 ? bx.ax + bx.pw : bx.ax - 1);
+        var cy = k === 1 || k === 3 ? bx.ay + i : (k === 2 ? bx.ay + bx.ph : bx.ay - 1);
+        if (isRoad(cx, cy) || terr(cx, cy) === 'bridge') cnt++;
+      }
+      if (!cnt) continue;
+      var a = bx.q[k], b = bx.q[(k + 1) % 4], m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      var nr = nearestRoad(m[0], m[1]), rank = nr ? (KRANK[nr.rd.kind] || 1) : 1, gap = nr ? Math.max(0, nr.d - nr.rd.w / 2) : 1;
+      if (avoidOld && nr && nr.rd.kind === 'old') rank = 0.5;
+      var sc = rank * 100 + cnt / n * 40 - gap * 30;
+      if (!best || sc > best.sc) best = { k: k, sc: sc, gap: gap };
+    }
+    return best;
+  }
+  // 不临街的地块（田里、第二排）：朝最近的那条路，房子跟着那条边摆正
+  function towardRoad(bx) {
+    var q = bx.q, cx = (q[0][0] + q[1][0] + q[2][0] + q[3][0]) / 4, cy = (q[0][1] + q[1][1] + q[2][1] + q[3][1]) / 4;
+    var nr = nearestRoad(cx, cy);
+    if (!nr || nr.d > 6) return null;
+    var dx = nr.p[0] - cx, dy = nr.p[1] - cy, best = null;
+    for (var k = 0; k < 4; k++) {
+      var a = q[k], b = q[(k + 1) % 4], mx = (a[0] + b[0]) / 2 - cx, my = (a[1] + b[1]) / 2 - cy;
+      var dot = (mx * dx + my * dy) / ((Math.hypot(mx, my) * Math.hypot(dx, dy)) || 1);
+      if (!best || dot > best.dot) best = { k: k, dot: dot, inner: true };
+    }
+    return best;
+  }
+  // 朝向跟路走：正面垂直于最近那段路的走向（不是地块边，地块边可能歪）；
+  // 再在地块（变形后的四边形）里找这个朝向下能放下的最大矩形，越贴街越好
+  function streetFrame(bx, fe, setback) {
+    var q = bx.q, a = q[fe.k], b = q[(fe.k + 1) % 4];
+    var cx = (q[0][0] + q[1][0] + q[2][0] + q[3][0]) / 4, cy = (q[0][1] + q[1][1] + q[2][1] + q[3][1]) / 4;
+    var tx = b[0] - a[0], ty = b[1] - a[1], tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
+    var O = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], nx = -ty, ny = tx;
+    if ((cx - O[0]) * nx + (cy - O[1]) * ny > 0) { nx = -nx; ny = -ny; }   // 地块边的外法线（朝路）
+    var nr = nearestRoad(O[0], O[1]);
+    if (nr && nr.t && nr.d < 3.2) {
+      var rx = -nr.t[1], ry = nr.t[0];
+      if (rx * nx + ry * ny < 0) { rx = -rx; ry = -ry; }
+      if (rx * nx + ry * ny > Math.cos(40 * Math.PI / 180)) { nx = rx; ny = ry; }   // 和地块边差得太多就不跟（路口拐角）
+    }
+    var r = Math.atan2(nx, ny), X = [Math.cos(r), -Math.sin(r)], F = [nx, ny];
+    var L = q.map(function (p) { var dx = p[0] - O[0], dy = p[1] - O[1]; return [dx * X[0] + dy * X[1], dx * F[0] + dy * F[1]]; });
+    // 路格是一格一格的台阶，路面斜着穿过去，地块和路边之间常剩一块三角形的路肩。
+    // 临街的房子顺着两侧地界线往前伸到路边（邻居也顺着同一条线伸，不会重叠），门脸齐齐贴街
+    if (!fe.inner && nr && nr.d < 3.2) {
+      var zr = (nr.p[0] - O[0]) * F[0] + (nr.p[1] - O[1]) * F[1] - nr.rd.w / 2 - 0.05;
+      var ia = fe.k, ib = (fe.k + 1) % 4, pa = L[(fe.k + 3) % 4], pb = L[(fe.k + 2) % 4];
+      // 两个角分别往前伸（地块临街边常是斜的：一头已经贴路，另一头还差一截）
+      var ext = function (v, from) {
+        var need = zr - v[1];
+        if (need < 0.02 || need > 2.2) return v;
+        var dx = v[0] - from[0], dz = v[1] - from[1], sx2 = dz > 0.2 ? dx / dz * need : 0;
+        sx2 = Math.max(-0.7, Math.min(0.7, sx2));
+        return [v[0] + sx2, zr];
+      };
+      L[ia] = ext(L[ia], pa); L[ib] = ext(L[ib], pb);
+    }
+    // 凸四边形在 z 处的横向范围
+    function span(z) {
+      var lo = 1e9, hi = -1e9;
+      for (var m = 0; m < 4; m++) {
+        var p1 = L[m], p2 = L[(m + 1) % 4], dz = p2[1] - p1[1];
+        if (Math.abs(dz) < 1e-9) { if (Math.abs(z - p1[1]) < 1e-6) { lo = Math.min(lo, p1[0], p2[0]); hi = Math.max(hi, p1[0], p2[0]); } continue; }
+        var u = (z - p1[1]) / dz;
+        if (u < -1e-6 || u > 1 + 1e-6) continue;
+        var x = p1[0] + (p2[0] - p1[0]) * u; lo = Math.min(lo, x); hi = Math.max(hi, x);
+      }
+      return [lo, hi];
+    }
+    // 凸四边形在 x 处最靠前（朝路）的 z
+    function zTop(x) {
+      var top = -1e9;
+      for (var m = 0; m < 4; m++) {
+        var p1 = L[m], p2 = L[(m + 1) % 4], dx = p2[0] - p1[0];
+        if (Math.abs(dx) < 1e-9) continue;
+        var u = (x - p1[0]) / dx;
+        if (u < -1e-6 || u > 1 + 1e-6) continue;
+        top = Math.max(top, p1[1] + (p2[1] - p1[1]) * u);
+      }
+      return top;
+    }
+    var zmin = 1e9, zmax = -1e9;
+    L.forEach(function (p) { zmin = Math.min(zmin, p[1]); zmax = Math.max(zmax, p[1]); });
+    var best = null, mg = 0.03, H = zmax - zmin;
+    for (var i1 = 0; i1 <= 12; i1++) {
+      var z1 = zmax - setback - H * 0.4 * i1 / 12;
+      var s1 = span(z1);
+      for (var i0 = 0; i0 <= 12; i0++) {
+        var z0 = zmin + 0.03 + (z1 - 0.3 - zmin - 0.03) * i0 / 12;
+        if (z0 > z1 - 0.3) break;
+        var s0 = span(z0), lo = Math.max(s0[0], s1[0]) + mg, hi = Math.min(s0[1], s1[1]) - mg, w = hi - lo;
+        if (w < 0.3) continue;
+        var sc = w * (z1 - z0) * (1 + 0.35 * (z1 - zmin) / (H || 1));
+        if (!best || sc > best.sc) best = { sc: sc, lo: lo, hi: hi, z0: z0, z1: z1 };
+      }
+    }
+    if (!best) return null;
+    // 最后把关：矩形四周取点，离任何一条路的路面都要留出空隙；压到路就把正面往后退
+    var G = function (u, v) { return [O[0] + X[0] * u + F[0] * v, O[1] + X[1] * u + F[1] * v]; };
+    var onRoad = function (u, v) { return roadGap(G(u, v)) < 0.03; };
+    var rectHit = function (b) {
+      for (var t = 0; t <= 4; t++) {
+        var u = b.lo + (b.hi - b.lo) * t / 4;
+        if (onRoad(u, b.z1) || onRoad(u, b.z0)) return true;
+      }
+      return onRoad(b.lo, (b.z0 + b.z1) / 2) || onRoad(b.hi, (b.z0 + b.z1) / 2);
+    };
+    for (var guard = 0; guard < 40 && rectHit(best); guard++) {
+      if (best.z1 - best.z0 > 0.36) best.z1 -= 0.03;
+      else if (best.hi - best.lo > 0.36) { best.lo += 0.015; best.hi -= 0.015; }
+      else return null;
+    }
+    var lx = (best.lo + best.hi) / 2, lz = (best.z0 + best.z1) / 2;
+    var toW = function (u, v) { return [O[0] + X[0] * u + F[0] * v - S.W / 2, O[1] + X[1] * u + F[1] * v - S.H / 2]; };
+    // 门前石板铺到地块临街边为止，也不上路
+    var apronTo = function (u) { var z = Math.max(best.z1, zTop(u) - 0.02); while (z > best.z1 && onRoad(u, z)) z -= 0.03; return Math.max(best.z1, z); };
+    var c0 = toW(lx, lz);
+    return { x: c0[0], z: c0[1], r: r, w: best.hi - best.lo, d: best.z1 - best.z0,
+      // 门前那条（矩形正面到地块临街边之间）：铺石板
+      apron: [toW(best.lo, best.z1), toW(best.hi, best.z1), toW(best.hi, apronTo(best.hi)), toW(best.lo, apronTo(best.lo))],
+      tan: X, nrm: F, len: best.hi - best.lo, zf: best.z1, lo: best.lo, hi: best.hi, toW: toW };
+  }
   function building(B, c, bx) {
-    var r = faceOf(bx.ax, bx.ay, bx.pw, bx.ph);
-    var side = Math.abs(Math.sin(r)) > 0.5;      // 朝东西：门面沿 z 方向
-    var fit = fitOf(bx);
-    var f = { x: bx.X, y: bx.top + 0.02, z: bx.Z, r: r - (bx.ang || 0), sx: side ? bx.ph * fit.ky : bx.pw * fit.kx, sz: side ? bx.pw * fit.kx : bx.ph * fit.ky };
-    var nw = Math.max(1, Math.round(side ? bx.ph : bx.pw)), nd = Math.max(1, Math.round(side ? bx.pw : bx.ph));
+    var fe = frontEdge(bx), sf = fe && streetFrame(bx, fe, 0.03), f, nw, nd;
+    var fi = !sf && towardRoad(bx), si = fi && streetFrame(bx, fi, 0.06);
+    if (si) {
+      f = { x: si.x, y: bx.top + 0.02, z: si.z, r: si.r, sx: si.w, sz: si.d };
+      nw = Math.max(1, Math.round(si.w)); nd = Math.max(1, Math.round(si.d));
+    } else if (sf) {
+      // 临街：门面平行于路边、贴着街线，往里是进深
+      f = { x: sf.x, y: bx.top + 0.02, z: sf.z, r: sf.r, sx: sf.w, sz: sf.d };
+      nw = Math.max(1, Math.round(sf.w)); nd = Math.max(1, Math.round(sf.d));
+      c = Object.assign({}, c, { _street: true });
+      bx.front = fe.k;
+      streetApron(B, bx, sf);
+    } else {
+      var r = faceOf(bx.ax, bx.ay, bx.pw, bx.ph);
+      var side = Math.abs(Math.sin(r)) > 0.5;      // 朝东西：门面沿 z 方向
+      var fit = fitOf(bx);
+      f = { x: bx.X, y: bx.top + 0.02, z: bx.Z, r: r - (bx.ang || 0), sx: side ? bx.ph * fit.ky : bx.pw * fit.kx, sz: side ? bx.pw * fit.kx : bx.ph * fit.ky };
+      nw = Math.max(1, Math.round(side ? bx.ph : bx.pw)); nd = Math.max(1, Math.round(side ? bx.pw : bx.ph));
+    }
     // 两格以上的铺子、民房：沿街一排门面（每格一间，真实大小），进深够就在后面加院子和住房
     if (ROW_SHOPS[c.shop] && (nw >= 2 || nd >= 2) && c.bld !== 'tower') return rowBuilding(B, c, f, nw, nd);
     unitBuilding(B, c, f);
+  }
+  // 门前：从门脸到街边铺青石板（在地块里，不压路），横缝一道道；两头一对石墩
+  function streetApron(B, bx, sf) {
+    var y = bx.top + 0.024, A = sf.apron;
+    var P3 = function (p, dy) { return [p[0], y + (dy || 0), p[1]]; };
+    quad(B, P3(A[0]), P3(A[1]), P3(A[2]), P3(A[3]), 0xc9c0ab);
+    var n = Math.max(2, Math.round(sf.len / 0.16));
+    for (var i = 1; i < n; i++) {
+      var u = i / n, lerp = function (p, q2, t) { return [p[0] + (q2[0] - p[0]) * t, p[1] + (q2[1] - p[1]) * t]; };
+      var e0 = lerp(A[0], A[1], u), e1 = lerp(A[3], A[2], u), ox = sf.tan[0] * 0.004, oz = sf.tan[1] * 0.004;
+      quad(B, [e0[0] - ox, y + 0.002, e0[1] - oz], [e0[0] + ox, y + 0.002, e0[1] + oz], [e1[0] + ox, y + 0.002, e1[1] + oz], [e1[0] - ox, y + 0.002, e1[1] - oz], 0xa89f8a);
+    }
+    // 街沿压一道深色条石
+    var k0 = A[3], k1 = A[2], bx2 = sf.nrm[0] * 0.025, bz2 = sf.nrm[1] * 0.025;
+    quad(B, [k0[0] - bx2, y + 0.004, k0[1] - bz2], [k1[0] - bx2, y + 0.004, k1[1] - bz2], [k1[0], y + 0.004, k1[1]], [k0[0], y + 0.004, k0[1]], 0x8f8672);
   }
   // 局部坐标 → 子框（不缩放）
   var sub = function (f, lx, lz, k) {
@@ -1976,6 +2209,8 @@
       return;
     }
     var tower = c.bld === 'tower' || c._tall;
+    // 临街铺面整体往前提，门脸贴近街线，门前留出摆货的檐下
+    if (c._street) { var dz0 = 0.07 * (f.sz || 1); f = Object.assign({}, f, { x: f.x + Math.sin(f.r) * dz0, z: f.z + Math.cos(f.r) * dz0 }); }
     if (tower) {
       // 商楼：两层，下层敞开的柜台，上层一圈木栏杆的外廊，屋檐两重
       hall(B, f, 0, -0.06, 0.86, 0.6, 0.3, { wall: sc.wall, roof: sc.roof, rise: 0.08, lift: 0.05 });
@@ -2638,7 +2873,7 @@
   }
 
   function signature(d) {
-    var s = [S.me];
+    var s = ['p', S.me || '', (d.plots || []).length];   // 空镇（没人买地）也要画一次地块
     (d.plots || []).forEach(function (p) {
       if (!p.owner) return;
       var st = '';
@@ -2762,6 +2997,8 @@
       if (sig !== S.sig) Town3D.setWorld(S.data, S.me);
     },
     select: function (x, y) { select(x, y); },
+    // 没人买的地上画了什么：'shop' 古街老铺、'farm' 农家小院、'' 空地
+    vacantAt: function (x, y) { var c = cell(x, y) || {}; return (S.vacant || {})[(c.ax != null ? c.ax : x) + ',' + (c.ay != null ? c.ay : y)] || ''; },
     clear: function () { select(-1, -1); },
     zoom: function (f) { S.glide = null; zoomAt(f, S.vw / 2, S.vh / 2); },
     // 镜头平滑飞到某格
