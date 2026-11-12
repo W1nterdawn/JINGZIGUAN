@@ -248,7 +248,7 @@
     html += (p.shop !== 'pond' ? '<p class="sub">鸡、猪的粪攒成化肥放进仓库</p>' : '')
       + '<div class="bz-acts"><button data-ra="convert">' + K.ic('build') + '<span>改造</span></button><button data-ra="estate">' + K.ic('buy') + '<span>' + (p.forSale ? '改价' : '挂牌') + '</span></button><button data-ra="demolish" class="danger">' + K.ic('demolish') + '<span>拆掉</span></button></div>'
       + '<button class="ghost" data-close>关闭</button>';
-    UI.open(html);
+    if (UI.page) UI.page(html, { title: (p.shop === 'pond' ? '鱼塘' : p.shop === 'coop' ? '鸡舍' : '猪圈'), hero: UI.hero(p), badge: p.title || p.name || '' }); else UI.open(html);
     var back = function () { setTimeout(function () { var q = UI.plotAt(p.x, p.y); if (q) openRanch(q); }, 0); };
     bind('rnGet', function () { call('/api/biz/ranch', { x: at.x, y: at.y, op: 'collect' }).then(back); });
     var feedButtons = UI.sheet().querySelectorAll('[data-feed-item]'), feeding = false;

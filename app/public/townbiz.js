@@ -30,11 +30,23 @@
   }
   var BLD_ICON = { house: 'home', yard: 'yard', store: 'grocery', tower: 'tower', workshop: 'workshop', depot: 'depot', coop: 'coop', pigpen: 'pigpen', pond: 'pond' };
   var USE_ICON = { home: 'home', yard: 'yard', inn: 'inn', grocery: 'grocery', diner: 'diner', cafe: 'cafe', flower: 'flower', farmshop: 'farmshop', workshop: 'workshop', depot: 'depot', coop: 'coop', pigpen: 'pigpen', pond: 'pond' };
+  // 外观：前四种古镇（坡顶瓦房），后两种现代（整栋楼）。sw：墙色、顶色；flat 平顶
   var LOOKS = [
-    { name: '本色', sw: ['#e6d2ab', '#5f6b74'] },
-    { name: '白墙黛瓦', sw: ['#f4efe4', '#3f474f'] },
-    { name: '木楼红檐', sw: ['#b98a5a', '#8e3b2c'] }
+    { name: '本色', sw: ['#e6d2ab', '#5f6b74'], grp: '古镇' },
+    { name: '白墙黛瓦', sw: ['#f4efe4', '#3f474f'], grp: '古镇' },
+    { name: '木楼红檐', sw: ['#b98a5a', '#8e3b2c'], grp: '古镇' },
+    { name: '青砖灰瓦', sw: ['#9a9da0', '#3a4046'], grp: '古镇' },
+    { name: '现代楼房', sw: ['#e9e4da', '#8fb3c1'], grp: '现代', flat: true },
+    { name: '新中式', sw: ['#f5f3ee', '#4c5157'], grp: '现代' }
   ];
+  function looksHTML(on) {
+    var last = '';
+    return '<div class="bz-looks">' + LOOKS.map(function (l, i) {
+      var g = l.grp !== last ? '<span class="grp">' + l.grp + '</span>' : ''; last = l.grp;
+      var sw = l.flat ? 'linear-gradient(180deg,' + l.sw[0] + ' 0 14%,' + l.sw[1] + ' 14% 58%,' + l.sw[0] + ' 58%)' : 'linear-gradient(180deg,' + l.sw[1] + ' 0 38%,' + l.sw[0] + ' 38%)';
+      return g + '<button data-l="' + i + '" class="' + (on === i ? 'on' : '') + '"><i style="background:' + sw + '"></i>' + l.name + '</button>';
+    }).join('') + '</div>';
+  }
   var TRADE = { hot: ['生意红火', 'hot'], ok: ['生意一般', 'ok'], cold: ['冷冷清清', 'cold'] };
   function useDesc(k) {
     var U = (BZ().uses || {})[k] || {};
@@ -77,14 +89,15 @@
         var b2 = B[st.bld], u2 = U[st.use], total = (b2.cost + u2.fit) * n;
         html += '<div class="bz-sum">' + K.ic(USE_ICON[st.use], 'lg') + '<div><b>' + b2.name + ' · ' + u2.name + '</b><span>' + n + ' 格 · 建筑 ' + gold(b2.cost * n) + (u2.fit ? ' · 装修 ' + gold(u2.fit * n) : '') + '</span></div><strong>' + gold(total) + '</strong></div>'
           + '<label class="fl">招牌（可不填，最多 8 个字）</label><input class="fi" id="bzName" maxlength="8" placeholder="' + (u2.res ? '比如：听雨轩' : '比如：老街' + u2.name) + '" value="' + esc(st.name) + '">'
-          + '<label class="fl">外观</label><div class="bz-looks">' + LOOKS.map(function (l, i) {
-            return '<button data-l="' + i + '" class="' + (st.look === i ? 'on' : '') + '"><i style="background:linear-gradient(180deg,' + l.sw[1] + ' 0 38%,' + l.sw[0] + ' 38%)"></i>' + l.name + '</button>';
-          }).join('') + '</div>'
+          + '<label class="fl">外观 <small>点一下，左边实景马上换</small></label>' + looksHTML(st.look)
           + (have < total ? '<p class="sub warn">还差 ' + gold(total - have) + '</p>' : '')
-          + '<button class="pri" id="bzGo"' + (have < total ? ' disabled' : '') + '>' + K.ic('build') + ' 开工，花 ' + gold(total) + '</button>';
+          + '<button class="pri pg-cta" id="bzGo"' + (have < total ? ' disabled' : '') + '>' + K.ic('build') + ' 开工，花 ' + gold(total) + '</button>';
       }
       html += st.step > 1 ? '<button class="ghost" id="bzBack">上一步</button>' : '<button class="ghost" data-close>再想想</button>';
-      UI.open(html);
+      // 大页面：第三步在地图上直接把这栋房子按选的样子盖出来给你看，离开页面就撤掉
+      var hero = '';
+      if (window.Town3D) hero = st.step === 3 && Town3D.preview ? Town3D.preview(at.x, at.y, { shop: st.use, bld: st.bld, look: st.look, title: st.name || '', n: n }) : (Town3D.preview && Town3D.preview(at.x, at.y, null), UI.hero(Object.assign({}, p, { shop: '', bld: '' })));
+      UI.page(html, { title: '盖房', hero: hero, badge: UI.place(p) + ' · ' + n + ' 格', chip: st.step === 3 ? LOOKS[st.look].name + ' · 预览' : '', onLeave: function () { if (window.Town3D && Town3D.preview) Town3D.preview(at.x, at.y, null); } });
       var sh = UI.sheet();
       sh.querySelectorAll('[data-b]').forEach(function (x) { x.addEventListener('click', function () { st.bld = x.getAttribute('data-b'); st.step = 2; var us = B[st.bld].uses; if (us.length === 1) { st.use = us[0]; st.step = 3; } draw(); }); });
       sh.querySelectorAll('[data-u]').forEach(function (x) { x.addEventListener('click', function () { st.use = x.getAttribute('data-u'); st.step = 3; draw(); }); });
@@ -221,6 +234,7 @@
           + '</div>';
       }
     }
+    var shopPage = { title: SP.page ? title : (U.res ? '民房' : '铺子'), hero: UI.hero(p), badge: title, chip: (LOOKS[p.look || 0] || LOOKS[0]).name + ' · ' + (B.name || '') };
     if (SP.page) html += '<button class="ghost" data-close>关闭</button>';
     else {
     if (window.TownEcon) html += TownEcon.eatHTML(p);
@@ -234,7 +248,7 @@
       + '<button data-a="demolish" class="danger">' + K.ic('demolish') + '<span>拆掉</span></button></div>'
       + '<button class="ghost" data-close>关闭</button>';
     }
-    UI.open(html);
+    UI.page(html, shopPage);
     var sh = UI.sheet();
     K.bindFolds(sh);
     sh.scrollTop = 0;
@@ -370,12 +384,18 @@
       b.addEventListener('click', function () { var v = b.getAttribute('data-c').split(':'); if (!confirm('改成' + B[v[0]].name + ' · ' + U[v[1]].name + '？')) return; UI.close(); call('/api/biz/convert', { x: at.x, y: at.y, bld: v[0], use: v[1] }); });
     });
   }
+  // 换外观：先在地图上换给你看（左边实景跟着变），满意了再点「就用这个」
   function openLook(p) {
-    var at = xy(p);
-    UI.open('<h3>' + K.ic('view') + ' 外观</h3><div class="bz-looks">' + LOOKS.map(function (l, i) {
-      return '<button data-l="' + i + '" class="' + ((p.look || 0) === i ? 'on' : '') + '"><i style="background:linear-gradient(180deg,' + l.sw[1] + ' 0 38%,' + l.sw[0] + ' 38%)"></i>' + l.name + '</button>';
-    }).join('') + '</div><button class="ghost" data-close>关闭</button>');
-    UI.sheet().querySelectorAll('[data-l]').forEach(function (b) { b.addEventListener('click', function () { UI.close(); call('/api/biz/look', { x: at.x, y: at.y, look: +b.getAttribute('data-l') }); }); });
+    var at = xy(p), pick = p.look || 0;
+    var show = function () {
+      var hero = window.Town3D && Town3D.preview ? Town3D.preview(at.x, at.y, { shop: p.shop, bld: p.bld, look: pick, title: p.title || '', n: p.n || 1 }) : '';
+      UI.page('<h3>' + K.ic('view') + ' 外观</h3><p class="sub keep">古镇四种是坡顶瓦房，现代两种整块地盖一栋楼。换外观免费。</p>' + looksHTML(pick)
+        + '<button class="pri pg-cta" id="lkGo"' + (pick === (p.look || 0) ? ' disabled' : '') + '>' + K.ic('view') + (pick === (p.look || 0) ? ' 现在就是这个' : ' 就用「' + LOOKS[pick].name + '」') + '</button>',
+      { title: '换外观', hero: hero, badge: p.title || p.name || '', chip: LOOKS[pick].name + (pick === (p.look || 0) ? '' : ' · 预览'), onLeave: function () { if (window.Town3D && Town3D.preview) Town3D.preview(at.x, at.y, null); } });
+      UI.sheet().querySelectorAll('[data-l]').forEach(function (b) { b.addEventListener('click', function () { pick = +b.getAttribute('data-l'); show(); }); });
+      bind('lkGo', function () { UI.close(); call('/api/biz/look', { x: at.x, y: at.y, look: pick }); });
+    };
+    show();
   }
   function openPartner(p) {
     var at = xy(p), us = UI.users().filter(function (u) { return u.id !== me(); });
@@ -544,7 +564,7 @@
     if (p.shop === 'farmshop' && p.shelfN) html += '<button class="pri" id="osF">' + K.ic('fert') + ' 在这儿买化肥 ' + p.fertPrice + '/袋</button>';
     if (p.myPct) html += '<p class="sub">你在这家店占 ' + Math.round(p.myPct * 100) + '%</p>';
     html += '<button class="ghost" id="osV">看看' + esc(p.ownerName) + '的全部家当</button><button class="ghost" data-close>关闭</button>';
-    UI.open(html);
+    UI.page(html, { title: p.title || U.name || p.name, hero: UI.hero(p), badge: p.ownerName + (U.res ? '家' : '的' + (U.name || '铺子')), chip: (LOOKS[p.look || 0] || LOOKS[0]).name });
     bind('osF', function () { fertAt(xy(p)); });
     K.bindFolds(UI.sheet());
     UI.sheet().querySelectorAll('[data-osb]').forEach(function (b) { b.addEventListener('click', function () { TownEcon.buyFromShop(p, b.getAttribute('data-osb')); }); });

@@ -45,7 +45,9 @@
     coop: { wall: 0xe2c48c, roof: 0xa8432e }, pigpen: { wall: 0xd8ccb2, roof: P.tile }, pond: { wall: P.stone, roof: P.tile }
   };
   // 外观：0 本色（按用途）、1 白墙黛瓦、2 木楼红檐
-  var LOOKS = [null, { wall: 0xf4efe4, roof: 0x3f474f }, { wall: 0xb98a5a, roof: 0x8e3b2c }];
+  // 外观：0 本色 1 白墙黛瓦 2 木楼红檐 3 青砖灰瓦（古镇）；4 现代楼房 5 新中式（现代，单独建模）
+  var LOOKS = [null, { wall: 0xf4efe4, roof: 0x3f474f }, { wall: 0xb98a5a, roof: 0x8e3b2c }, { wall: 0x9a9da0, roof: 0x3a4046 }, null, null];
+  var MODERN_LOOK = { 4: 'modern', 5: 'xinzhong' };
   function lookOf(c) {
     var base = SHOPC[c.shop] || SHOPC.home, lk = LOOKS[c.look || 0];
     return lk ? { wall: lk.wall, roof: lk.roof, flag: base.flag } : base;
@@ -1637,13 +1639,14 @@
     return [x - S.W / 2, y - S.H / 2];
   }
   // 沿地块外框画一圈：色带 + 篱笆桩
-  function fenceRing(B, bx, col, postH, top, open) {
+  function fenceRing(B, bx, col, postH, top, open, noPosts) {
     var sides = [[0, 0, 1, 0, bx.pw], [1, 0, 1, 1, bx.ph], [1, 1, 0, 1, bx.pw], [0, 1, 0, 0, bx.ph]];
     sides.forEach(function (sd, k) {
       if (k === open) return;      // 临街开门面那一边不围篱笆
       var a = bpt(bx, sd[0], sd[1], 0.06), b = bpt(bx, sd[2], sd[3], 0.06);
       var dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz) || 1, nx = -dz / L * 0.035, nz = dx / L * 0.035;
       quad(B, [a[0] - nx, top + 0.03, a[1] - nz], [a[0] + nx, top + 0.03, a[1] + nz], [b[0] + nx, top + 0.03, b[1] + nz], [b[0] - nx, top + 0.03, b[1] - nz], col);
+      if (noPosts) return;
       var n = Math.max(2, Math.round(sd[4] * 4));
       for (var q = 0; q < n; q++) {
         var u = q / n;
@@ -1653,15 +1656,18 @@
   }
 
   function buildPlots() {
-    S.winLights = []; S.chimneys = []; S.vacant = {};
+    S.winLights = []; S.chimneys = []; S.vacant = {}; S.bframes = {};
     var B = new Batch();
     var now = Date.now() - (S.skew || 0);
     S.markers = [];
     S.homeLabels.forEach(function (l) { l.el.remove(); });
     S.homeLabels = [];
+    var ov = S.override;
     for (var y = 0; y < S.H; y++) for (var x = 0; x < S.W; x++) {
       var c = cell(x, y);
       if (!c) continue;
+      // 盖房预览：这块地先按选好的建筑、用途、外观画出来
+      if (ov && c.pid != null && c.pid === ov.pid) c = Object.assign({}, c, ov.as);
       var t = c.terrain;
       if (t !== 'lot' && t !== 'field' && t !== 'hill') continue;
       var cxz = cc(x, y), X = cxz[0], Z = cxz[1], gy = groundY(x, y);
@@ -1678,16 +1684,20 @@
       var ph2 = mine ? 0.15 : 0.11;
       // 盖了房子的临街地块，门面那边敞开
       var fe0 = built ? frontEdge(bx) : null;
-      fenceRing(B, bx, col, ph2, bx.top, fe0 ? fe0.k : -1);
-      // 主人旗插在背街的角上，不挡门面
+      // 盖了房子的地：不立篱笆桩和旗子，街面整齐；只沿地界压一道石条（自己的是主人色）
+      if (built) fenceRing(B, bx, mine ? col : 0xb5ab95, 0, bx.top, fe0 ? fe0.k : -1, true);
+      else fenceRing(B, bx, col, ph2, bx.top, -1);
+      // 主人旗：田和空地上插；房子上只有自己的插一面小旗（背街的角）
       var BACK = [[0, 1], [0, 0], [1, 0], [1, 1]], bc = fe0 ? BACK[fe0.k] : [0, 0];
-      var fh2 = mine ? 0.7 : 0.48, fp = bpt(bx, bc[0], bc[1], 0.09), fx = fp[0], fz = fp[1];
-      cyl(B, null, fx, bx.top, fz, 0.016, fh2, P.wood, 5);
-      box(B, null, fx + 0.1, bx.top + fh2 - 0.14, fz, mine ? 0.2 : 0.15, mine ? 0.13 : 0.1, 0.014, col);
+      if (!built || mine) {
+        var fh2 = built ? 0.5 : (mine ? 0.7 : 0.48), fp = bpt(bx, bc[0], bc[1], 0.09), fx = fp[0], fz = fp[1];
+        cyl(B, null, fx, bx.top, fz, 0.016, fh2, P.wood, 5);
+        box(B, null, fx + 0.1, bx.top + fh2 - 0.14, fz, mine ? 0.2 : 0.15, mine ? 0.13 : 0.1, 0.014, col);
+      }
       if (built) {
         // 房子按地块大小拉伸：一格是小屋，两格是长屋/两间门脸，四格是大院
         building(B, c, bx);
-        if (c.pending) S.markers.push({ x: bx.X, y: bx.top + 1.15, z: bx.Z, kind: 'coin' });
+        if (c.pending && mine) S.markers.push({ x: bx.X, y: bx.top + 1.15, z: bx.Z, kind: 'coin' });
         if (c.ranch && c.ranch.readyAt && c.ranch.readyAt <= now && mine) S.markers.push({ x: bx.X, y: bx.top + 0.8, z: bx.Z });
         if (mine && c.shop === 'workshop' && (c.work || []).some(function (j) { return j.readyAt <= now; })) S.markers.push({ x: bx.X, y: bx.top + 0.8, z: bx.Z });
       }
@@ -2015,6 +2025,9 @@
       f = { x: bx.X, y: bx.top + 0.02, z: bx.Z, r: r - (bx.ang || 0), sx: side ? bx.ph * fit.ky : bx.pw * fit.kx, sz: side ? bx.pw * fit.kx : bx.ph * fit.ky };
       nw = Math.max(1, Math.round(side ? bx.ph : bx.pw)); nd = Math.max(1, Math.round(side ? bx.pw : bx.ph));
     }
+    S.bframes[bx.ax + ',' + bx.ay] = { x: f.x, y: f.y, z: f.z, r: f.r, w: f.sx, d: f.sz };
+    // 现代外观：整块地一栋楼（不切成一间间老铺面）
+    if (MODERN_LOOK[c.look] && !{ coop: 1, pigpen: 1, pond: 1 }[c.shop]) return modernBuilding(B, c, f, nw, nd, MODERN_LOOK[c.look]);
     // 两格以上的铺子、民房：沿街一排门面（每格一间，真实大小），进深够就在后面加院子和住房
     if (ROW_SHOPS[c.shop] && (nw >= 2 || nd >= 2) && c.bld !== 'tower') return rowBuilding(B, c, f, nw, nd);
     unitBuilding(B, c, f);
@@ -2033,6 +2046,103 @@
     // 街沿压一道深色条石
     var k0 = A[3], k1 = A[2], bx2 = sf.nrm[0] * 0.025, bz2 = sf.nrm[1] * 0.025;
     quad(B, [k0[0] - bx2, y + 0.004, k0[1] - bz2], [k1[0] - bx2, y + 0.004, k1[1] - bz2], [k1[0], y + 0.004, k1[1]], [k0[0], y + 0.004, k0[1]], 0x8f8672);
+  }
+  /* ---------------- 现代建筑 ----------------
+   * modern 现代楼房：平顶、整面玻璃门脸、招牌、雨棚，楼上带形窗，屋顶水箱空调
+   * xinzhong 新中式：白墙、深灰金属坡顶、大玻璃、木格栅、平顶山墙
+   * 都按实际宽深（世界单位）建模，正面朝 +Z，前面留一条门前空地
+   */
+  var MOD_WALLS = [0xf3f1ec, 0xe9e4da, 0xdcd6cc, 0xd3c6b0, 0xc4ccd0];
+  function modernBuilding(B, c, f, nw, nd, kind) {
+    var W = f.sx || 1, D = f.sz || 1, g = { x: f.x, y: f.y, z: f.z, r: f.r };
+    var hk = hash(Math.round(f.x * 7), Math.round(f.z * 7)), sc = lookOf(c);
+    var shop = !{ home: 1, yard: 1, workshop: 1, depot: 1 }[c.shop], res = c.shop === 'home' || c.shop === 'yard';
+    var floors = c.shop === 'inn' ? 3 : (c.bld === 'tower' || W >= 1.7) && shop ? 3 : (c.shop === 'workshop' || c.shop === 'depot') ? 1 : 2;
+    var bw = W - 0.08, bd = Math.min(D - 0.16, res ? 0.56 : 0.66), zc = D / 2 - bd / 2 - (res ? 0.24 : 0.12);
+    var fh = kind === 'xinzhong' ? 0.3 : 0.26, H = floors * fh;
+    var glass = 0x8fb3c1, frame = 0x3a3f44;
+    // 地面：门前铺浅色地砖
+    box(B, g, 0, 0, 0, W - 0.02, 0.02, D - 0.02, kind === 'xinzhong' ? 0xd8d2c4 : 0xd9d6cf);
+    var lit = function (lx, ly, lz) { (S.winLights || (S.winLights = [])).push([g.x + Math.cos(g.r) * lx + Math.sin(g.r) * lz, g.y + ly, g.z - Math.sin(g.r) * lx + Math.cos(g.r) * lz]); };
+    if (c.shop === 'workshop' || c.shop === 'depot') {
+      // 现代厂房：浅灰彩钢墙、蓝灰压型钢板屋顶、卷帘门、门口叉车位
+      box(B, g, 0, 0, zc, bw, 0.36, bd, 0xd7dbdd);
+      for (var r2 = 0; r2 < 6; r2++) box(B, g, -bw / 2 + (r2 + 0.5) * bw / 6, 0, zc + bd / 2 + 0.004, 0.006, 0.36, 0.006, 0xbfc5c8);
+      roof(B, g, 0, 0.36, zc, bw + 0.06, bd + 0.06, 0.08, 0x5d7486, 0);
+      box(B, g, -bw * 0.18, 0, zc + bd / 2 + 0.006, bw * 0.36, 0.26, 0.012, 0x9aa3a8);
+      for (r2 = 0; r2 < 6; r2++) box(B, g, -bw * 0.18, 0.02 + r2 * 0.04, zc + bd / 2 + 0.013, bw * 0.36, 0.006, 0.004, 0x858e94);
+      box(B, g, bw * 0.24, 0.2, zc + bd / 2 + 0.006, bw * 0.3, 0.08, 0.012, glass);
+      box(B, g, bw * 0.24, 0.3, zc + bd / 2 + 0.01, bw * 0.34, 0.05, 0.012, sc.flag || 0x2f6fb0);
+      if (c.shop === 'workshop') { box(B, g, bw / 2 - 0.12, 0.36, zc - bd / 4, 0.07, 0.42, 0.07, 0xb9bdc0); (S.chimneys || (S.chimneys = [])).push(sub(g, bw / 2 - 0.12, zc - bd / 4).x, g.y + 0.8, sub(g, bw / 2 - 0.12, zc - bd / 4).z); }
+      [[-0.2, 0.42], [0, 0.44]].forEach(function (q) { box(B, g, q[0] * W, 0, D / 2 - 0.08, 0.1, 0.08, 0.08, 0xc9a26a); });
+      lit(0, 0.22, zc + bd / 2);
+      return;
+    }
+    if (kind === 'modern') {
+      var wall = MOD_WALLS[Math.floor(hk * MOD_WALLS.length)];
+      box(B, g, 0, 0, zc, bw, H, bd, wall);
+      // 楼层线、带形窗（正面、两侧）
+      for (var k = 1; k < floors; k++) box(B, g, 0, k * fh - 0.012, zc, bw + 0.02, 0.024, bd + 0.02, tint(wall, 0.86));
+      for (k = shop ? 1 : 0; k < floors; k++) {
+        box(B, g, 0, k * fh + 0.07, zc + bd / 2 + 0.005, bw * 0.84, 0.12, 0.01, glass);
+        for (var m = 0; m <= 4; m++) box(B, g, -bw * 0.42 + m * bw * 0.21, k * fh + 0.07, zc + bd / 2 + 0.011, 0.012, 0.12, 0.006, frame);
+        [-1, 1].forEach(function (e) { box(B, g, e * (bw / 2 + 0.004), k * fh + 0.07, zc, 0.01, 0.12, bd * 0.5, glass); });
+        lit(-bw * 0.2, k * fh + 0.13, zc + bd / 2); lit(bw * 0.2, k * fh + 0.13, zc + bd / 2);
+        // 住宅楼上一圈阳台栏杆
+        if (res && k >= 1) { box(B, g, 0, k * fh - 0.012, zc + bd / 2 + 0.05, bw * 0.9, 0.012, 0.1, tint(wall, 0.9)); box(B, g, 0, k * fh + 0.045, zc + bd / 2 + 0.1, bw * 0.9, 0.05, 0.006, 0x9db0b8); }
+      }
+      if (shop) {
+        // 一楼整面玻璃门脸、门、雨棚、招牌
+        box(B, g, 0, 0.01, zc + bd / 2 + 0.005, bw * 0.9, 0.19, 0.012, glass);
+        for (m = 0; m <= 5; m++) box(B, g, -bw * 0.45 + m * bw * 0.18, 0.01, zc + bd / 2 + 0.012, 0.01, 0.19, 0.006, frame);
+        box(B, g, 0, 0.01, zc + bd / 2 + 0.014, 0.12, 0.17, 0.006, 0x5a6b74);
+        box(B, g, 0, 0.21, zc + bd / 2 + 0.07, bw * 0.92, 0.014, 0.14, sc.flag || 0xc2563a);
+        box(B, g, 0, fh - 0.002, zc + bd / 2 + 0.02, bw * 0.8, 0.06, 0.03, 0x2f3a40);
+        box(B, g, 0, fh + 0.006, zc + bd / 2 + 0.036, bw * 0.6, 0.036, 0.006, sc.flag ? tint(sc.flag, 1.25) : 0xf2c14e);
+        lit(0, 0.12, zc + bd / 2 + 0.02);
+      } else {
+        box(B, g, 0, 0, zc + bd / 2 + 0.006, 0.14, 0.2, 0.012, 0x6a5646);
+        box(B, g, 0, 0.2, zc + bd / 2 + 0.06, 0.26, 0.012, 0.12, tint(wall, 0.8));
+      }
+      // 女儿墙、屋顶水箱和空调外机
+      box(B, g, 0, H, zc, bw + 0.03, 0.04, bd + 0.03, tint(wall, 0.9));
+      box(B, g, 0, H, zc, bw - 0.04, 0.012, bd - 0.04, 0x9e9a92);
+      cyl(B, g, -bw * 0.28, H + 0.012, zc - bd * 0.15, 0.06, 0.12, 0xdedede, 10);
+      box(B, g, bw * 0.25, H + 0.012, zc - bd * 0.2, 0.1, 0.06, 0.07, 0xc8ccce);
+    } else {
+      // 新中式：白墙、石基、大玻璃 + 木格栅、深灰金属坡顶、两头平顶山墙
+      var wl = 0xf5f3ee, rf = 0x4c5157;
+      box(B, g, 0, -0.005, zc, bw + 0.04, 0.04, bd + 0.04, 0x8f8a80);
+      for (var fl = 0; fl < floors; fl++) {
+        var y0 = fl * fh, ins = fl ? 0.04 : 0;
+        box(B, g, 0, y0, zc - ins / 2, bw - ins * 2, fh, bd - ins, wl);
+        box(B, g, -bw * 0.12, y0 + 0.03, zc + bd / 2 - ins + 0.005, bw * 0.5, fh - 0.07, 0.01, glass);
+        box(B, g, -bw * 0.12, y0 + 0.03, zc + bd / 2 - ins + 0.011, bw * 0.5, 0.012, 0.006, frame);
+        box(B, g, -bw * 0.12, y0 + fh - 0.04, zc + bd / 2 - ins + 0.011, bw * 0.5, 0.012, 0.006, frame);
+        for (m = 0; m < 7; m++) box(B, g, bw * 0.2 + m * bw * 0.035, y0 + 0.03, zc + bd / 2 - ins + 0.012, 0.012, fh - 0.07, 0.014, 0xa47a52);
+        lit(-bw * 0.12, y0 + 0.14, zc + bd / 2);
+        if (fl < floors - 1) roof(B, g, 0, y0 + fh, zc - ins / 2, bw + 0.08, bd + 0.1, 0.05, rf, 0.02);
+      }
+      roof(B, g, 0, H, zc - (floors > 1 ? 0.02 : 0), bw + 0.1, bd + 0.12, 0.13, rf, 0.02);
+      [-1, 1].forEach(function (e) { box(B, g, e * (bw / 2 + 0.01), 0, zc, 0.03, H + 0.1, bd + 0.02, wl); box(B, g, e * (bw / 2 + 0.01), H + 0.1, zc, 0.045, 0.02, bd + 0.05, rf); });
+      if (shop) {
+        box(B, g, -bw * 0.12, fh - 0.03, zc + bd / 2 + 0.02, bw * 0.4, 0.05, 0.02, 0x3b2a1e);
+        box(B, g, -bw * 0.12, fh - 0.025, zc + bd / 2 + 0.031, bw * 0.3, 0.03, 0.004, P.gold);
+      }
+      // 门前一丛竹子、一块景石
+      [0, 1, 2].forEach(function (q) { cyl(B, g, bw * 0.38 + q * 0.03, 0, D / 2 - 0.08 - q * 0.02, 0.008, 0.3 + q * 0.05, 0x5f8f4e, 4); });
+      ball(B, g, bw * 0.38, 0.3, D / 2 - 0.1, 0.06, 0x6f9a55, 1.4);
+      ball(B, g, -bw * 0.38, 0.02, D / 2 - 0.08, 0.05, 0x8d8a82, 0.6);
+    }
+    // 住宅：前院矮墙、院门；进深够的话后院一棵树
+    if (res) {
+      var fz = D / 2 - 0.05;
+      box(B, g, -bw * 0.3, 0, fz, bw * 0.4, 0.08, 0.03, kind === 'xinzhong' ? 0xf5f3ee : 0xcfc8bb);
+      box(B, g, bw * 0.3, 0, fz, bw * 0.4, 0.08, 0.03, kind === 'xinzhong' ? 0xf5f3ee : 0xcfc8bb);
+      if (kind === 'modern') { box(B, g, bw * 0.28, 0, fz - 0.14, 0.14, 0.05, 0.08, [0xd8382a, 0x2f5fa8, 0xeeeeee][Math.floor(hk * 3)]); box(B, g, bw * 0.28, 0.05, fz - 0.14, 0.09, 0.03, 0.07, 0x34404a); }
+    }
+    if (D - bd > 0.7) { var tp = sub(g, bw * 0.25, zc - bd / 2 - 0.25); tree(B, tp.x, g.y, tp.z, 0.6, 'round'); }
+    if (c.shop === 'diner' || c.shop === 'home') (S.chimneys || (S.chimneys = [])).push(sub(g, bw * 0.3, zc - bd * 0.2).x, g.y + H + 0.12, sub(g, bw * 0.3, zc - bd * 0.2).z);
   }
   // 局部坐标 → 子框（不缩放）
   var sub = function (f, lx, lz, k) {
@@ -2857,6 +2967,60 @@
     }
     raf = requestAnimationFrame(loop);
   }
+  function rebuildPlots() {
+    if (S.plotMesh) { S.scene.remove(S.plotMesh); S.plotMesh.geometry.dispose(); }
+    S.plotMesh = buildPlots();
+    S.scene.add(S.plotMesh);
+    rebuildWinGlow();
+    rebuildSmoke();
+    buildMarkers();
+    S.dirty = true; kick();
+  }
+  // 建筑的实景照：从门前斜 45° 拍一张（16:9 JPEG）。用主画布渲染一帧马上取图再画回原视角，看不到闪
+  function snapshot(x, y, opt) {
+    opt = opt || {};
+    if (!S.renderer || !S.scene) return '';
+    var c = cell(x, y) || {}, key = (c.ax != null ? c.ax : x) + ',' + (c.ay != null ? c.ay : y);
+    var fr = S.bframes && S.bframes[key], bx = pbox(c.pw ? c : { x: x, y: y });
+    if (!fr) {
+      var fe = frontEdge(bx) || towardRoad(bx), sf = fe && streetFrame(bx, fe, 0.03);
+      fr = sf ? { x: sf.x, y: bx.top, z: sf.z, r: sf.r, w: sf.w, d: sf.d } : { x: bx.X, y: bx.top, z: bx.Z, r: 0, w: bx.pw, d: bx.ph };
+    }
+    var size = Math.max(fr.w || 1, fr.d || 1, 0.9), dist = size * 1.25 + 1.0, pitch = opt.pitch || 0.55, yaw = fr.r + (opt.yaw == null ? 0.5 : opt.yaw);
+    // 截的是画布中间 16:9 一块；按截出来那块的横向视角 52° 反推竖向视角（手机竖屏也一样构图）
+    var aspect = S.vw / Math.max(1, S.vh), vf = 2 * Math.atan(Math.tan(26 * Math.PI / 180) / Math.min(aspect, 16 / 9)) * 180 / Math.PI;
+    // 近裁剪面推到楼前：镜头和楼之间的东西（对面的房子、树）不挡画面
+    var cam = new T.PerspectiveCamera(vf, aspect, Math.max(0.05, dist - size * 0.75 - 0.25), 200);
+    var tx = fr.x, ty = (fr.y || 0) + 0.2, tz = fr.z;
+    cam.position.set(tx + Math.sin(yaw) * dist * Math.cos(pitch), ty + dist * Math.sin(pitch), tz + Math.cos(yaw) * dist * Math.cos(pitch));
+    cam.lookAt(tx, ty, tz);
+    var selV = S.sel && S.sel.visible, mkV = S.markGroup && S.markGroup.visible; if (S.sel) S.sel.visible = false; if (S.markGroup) S.markGroup.visible = false;
+    var url = '';
+    try {
+      S.renderer.render(S.scene, cam);
+      var src = S.renderer.domElement, sw = src.width, sh = src.height, want = 16 / 9;
+      var cw = sw / sh > want ? sh * want : sw, ch = cw / want;
+      var out = document.createElement('canvas'); out.width = opt.w || 720; out.height = Math.round(out.width / want);
+      out.getContext('2d').drawImage(src, (sw - cw) / 2, (sh - ch) / 2, cw, ch, 0, 0, out.width, out.height);
+      url = out.toDataURL('image/jpeg', 0.86);
+    } catch (e) { url = ''; }
+    if (S.sel) S.sel.visible = selV; if (S.markGroup) S.markGroup.visible = mkV;
+    S.renderer.render(S.scene, S.cam);
+    return url;
+  }
+  var pvTimer = 0;
+  function preview(x, y, as) {
+    clearTimeout(pvTimer);
+    if (!as) {
+      // 离开盖房页面：稍等一下再还原（翻到下一步时会马上又设预览，免得来回重建）
+      pvTimer = setTimeout(function () { if (S.override) { S.override = null; rebuildPlots(); } }, 120);
+      return '';
+    }
+    var c = cell(x, y) || {};
+    var nx = { pid: c.pid, as: Object.assign({ owner: S.me || '_pv', kind: 'shop', ownerFg: '#c2563a' }, as) };
+    if (JSON.stringify(nx) !== JSON.stringify(S.override)) { S.override = nx; rebuildPlots(); }
+    return snapshot(x, y);
+  }
   function kick() { if (!raf && S.active) raf = requestAnimationFrame(loop); }
 
   function measure() {
@@ -2981,12 +3145,7 @@
       var sig = signature(d);
       if (sig !== S.sig) {
         S.sig = sig;
-        if (S.plotMesh) { S.scene.remove(S.plotMesh); S.plotMesh.geometry.dispose(); }
-        S.plotMesh = buildPlots();
-        S.scene.add(S.plotMesh);
-        rebuildWinGlow();
-        rebuildSmoke();
-        buildMarkers();
+        rebuildPlots();
       }
       S.dirty = true;
       kick();
@@ -2997,6 +3156,8 @@
       if (sig !== S.sig) Town3D.setWorld(S.data, S.me);
     },
     select: function (x, y) { select(x, y); },
+    snapshot: function (x, y, opt) { return snapshot(x, y, opt); },
+    preview: function (x, y, as) { return preview(x, y, as); },
     // 没人买的地上画了什么：'shop' 古街老铺、'farm' 农家小院、'' 空地
     vacantAt: function (x, y) { var c = cell(x, y) || {}; return (S.vacant || {})[(c.ax != null ? c.ax : x) + ',' + (c.ay != null ? c.ay : y)] || ''; },
     clear: function () { select(-1, -1); },

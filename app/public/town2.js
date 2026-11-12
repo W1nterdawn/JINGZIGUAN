@@ -224,7 +224,7 @@
     }).join('') + '</div>'
       + '<div class="bz-acts"><button data-wa="convert">' + ic('build') + '<span>改造</span></button><button data-wa="estate">' + ic('buy') + '<span>' + (p.forSale ? '改价 / 撤牌' : '挂牌') + '</span></button><button data-wa="demolish" class="danger">' + ic('demolish') + '<span>拆掉</span></button></div>'
       + '<button class="ghost" data-close>关闭</button>';
-    UI.open(html);
+    if (UI.page) UI.page(html, { title: '作坊', hero: UI.hero(p), badge: p.title || p.name || '' }); else UI.open(html);
     UI.sheet().querySelectorAll('[data-wa]').forEach(function (b) {
       b.addEventListener('click', function () {
         var a = b.getAttribute('data-wa');
