@@ -125,7 +125,9 @@ globalThis.__salonPayRecover = function () { return Pay.recover(); };
 const Lm = require('./landmark.js')({
   getDb: () => db, save: () => save(), json: (a, b, c) => json(a, b, c), withBody: (a, b, c) => withBody(a, b, c), clean: (a, b) => clean(a, b),
   book: (u, d, c, n, t) => G2.book(u, d, c, n, t), ledger: (k, n, t) => G2.ledger(k, n, t), treasury: () => (db.gov && db.gov.treasury) || 0,
-  dateKey: (t) => dateKey(t), worldPayload: (me) => worldPayload(me)
+  dateKey: (t) => dateKey(t), worldPayload: (me) => worldPayload(me),
+  world: world, townNote: (t) => townNote(t), price: (k) => Econ.price(k),
+  items: () => Object.keys(Econ.ITEMS).filter((k) => !Econ.ITEMS[k].noRetail)
 });
 
 // 测试用：把生长时间整体缩放（生产不设这个变量，等于 1）
@@ -547,6 +549,7 @@ globalThis.__salonTick = function () {
   const before = econSig();
   let changed = G2.tick(now);
   if (Econ.run(now, true)) changed = true;
+  if (Lm.tick(now)) changed = true;   // 庙会福签开签、NPC 交租
   (db.world.plots || []).forEach(function (p, i) {
     if (!p || !p.owner || p.kind !== 'shop') return;
     if (db.world.part && db.world.part[i] >= 0 && db.world.part[i] !== i) return;
@@ -2049,7 +2052,8 @@ function api(req, res, url) {
         const seed = Math.round(c.seed * (spot.size || 1) * Econ.cpi());
         if ((me.gold || 0) < seed) { poor++; return; }
         me.gold -= seed; cost += seed; cells += spot.size || 1; n++; room--;
-        spot.crop = String(body.crop); spot.plantedAt = now; spot.readyAt = now + c.grow; delete spot.fert; delete spot.order; delete spot.orderLeft; delete spot.orderGrowing;
+        const lk = me.luck && me.luck.d === dateKey(now) && me.luck.grow || 1;   // 城隍庙丰收签
+        spot.crop = String(body.crop); spot.plantedAt = now; spot.readyAt = now + Math.round(c.grow * lk); delete spot.fert; delete spot.order; delete spot.orderLeft; delete spot.orderGrowing;
       });
       if (!n) return json(res, 400, { error: poor ? '买不起种子' : '没有能种的空地' });
       G2.book(me, 'out', 'seed', cost, '种' + c.name + ' ' + n + ' 块 ' + cells + ' 格');

@@ -70,12 +70,12 @@
       if (o.lm.id === 'market' && UI.state()) acts.push(['行情', 'board', false, true]);
       // 地标互动：每个地标一件事
       var L = lm(), id = o.lm.id, R = L.rule || {};
-      if (id === 'chenghuang') { acts.push([L.pray ? '已祈福' : '祈福', 'lm-pray', !!L.pray, false, 'go']); return { sub: '每天一次 · 香火 ' + ((R.pray || {}).cost || 20) }; }
+      if (id === 'chenghuang') { acts.push([L.pray ? '看签' : '求签', 'lm-pray', false, false, 'go']); acts.push(['庙会福签', 'lm-fu']); return { sub: L.luck ? '今日 ' + L.luck.name + ' · ' + L.luck.text : '求签得当天好运 · 香火 ' + ((R.pray || {}).cost || 20) }; }
       if (id === 'clinic') { acts.push(['看诊', 'lm-clinic', false, false, 'go']); return { sub: '花钱补满饱食' }; }
       if (id === 'school') { acts.push(['捐资', 'lm-school', false, false, 'go']); return { sub: L.donated ? '已捐 ' + gold(L.donated) : '捐资助学 · 功德榜' }; }
-      if (id === 'station') { var wl = ((R.work || {}).perDay || 3) - (L.work || 0); acts.push([wl > 0 ? '打零工' : '明天再来', 'lm-work', wl <= 0, false, 'go']); return { sub: '每趟 +' + ((R.work || {}).pay || 25) + ' · 今天还剩 ' + Math.max(0, wl) + ' 趟' }; }
+      if (id === 'station') { var wl = ((R.work || {}).perDay || 3) - (L.work || 0); acts.push(['货运单', 'lm-freight', false, false, 'go']); acts.push([wl > 0 ? '打零工' : '零工满了', 'lm-work', wl <= 0]); return { sub: '今天 ' + (L.fr == null ? 4 : L.fr) + ' 张货运单 · 零工还剩 ' + Math.max(0, wl) + ' 趟' }; }
       if (id === 'sanshengbei') { acts.push([L.sign ? '已打卡' : '打卡', 'lm-sign', !!L.sign, false, 'go']); return { sub: L.signDays ? '已打卡 ' + L.signDays + ' 天' : '豫 · 鄂 · 陕三省交界' }; }
-      if (HALLS[id]) { acts.push(['留言墙', 'lm-board', false, false, 'go']); return { sub: '看看街坊写了什么' }; }
+      if (HALLS[id]) { acts.push(['街坊告示', 'lm-board', false, false, 'go']); return { sub: L.unread ? L.unread + ' 条新回复' : '求购、出售、招人、闲聊' }; }
       return null;
     }
     var p = o.p;
@@ -138,12 +138,14 @@
     var p = o.p;
     switch (a) {
       case 'gov': UI.hide(); UI.pane('gov'); return true;
-      case 'lm-pray': if (needLogin()) return true; if (confirm('上香祈福？香火 ' + (((lm().rule || {}).pray || {}).cost || 20) + ' 金币。')) act('/api/lm/pray', {}, 'POST'); return true;
+      case 'lm-pray': if (needLogin()) return true; openTemple(); return true;
+      case 'lm-fu': if (needLogin()) return true; openFu(); return true;
+      case 'lm-freight': if (needLogin()) return true; openFreight(); return true;
       case 'lm-work': if (needLogin()) return true; act('/api/lm/work', {}, 'POST'); return true;
       case 'lm-sign': if (needLogin()) return true; act('/api/lm/sign', {}, 'POST'); return true;
       case 'lm-clinic': if (needLogin()) return true; openClinic(); return true;
       case 'lm-school': if (needLogin()) return true; openSchool(); return true;
-      case 'lm-board': if (needLogin()) return true; openBoard2(o.lm); return true;
+      case 'lm-board': if (needLogin()) return true; openPosts(''); return true;
       case 'more': openMore(p); return true;
       case 'tk-respond': openRespond(p); return true;
       case 'dock': if (window.TownEcon) { TownEcon.dock(); return true; } return false;
@@ -336,7 +338,112 @@
       });
     }).catch(function (e) { UI.toast(e.message); });
   }
-  // 会馆留言墙
+  /* ---------- 城隍庙：求签 ---------- */
+  var SIGN_LIST = [['gold', '财运签', '铺子客流 +15%', '30%'], ['grow', '丰收签', '当天种下的庄稼快熟 20%', '25%'], ['safe', '平安签', '地里的菜没人摘得走', '20%'], ['food', '口福签', '饱食回满', '20%'], ['big', '上上签', '客流 +20%、快熟、平安、饱食全有', '5%']];
+  function openTemple(justGot) {
+    var L = lm(), R = (L.rule || {}).pray || {}, lk = L.luck;
+    var card = lk ? '<div class="lm-sign' + (justGot ? ' pop' : '') + ' s-' + esc(lk.k) + '"><i>' + ic('lucky') + '</i><div><b>' + esc(lk.name) + '</b><span>' + esc(lk.text) + '</span><em>今天有效，北京时间零点换天</em></div></div>'
+      : '<div class="lm-sign none"><i>' + ic('incense') + '</i><div><b>还没求签</b><span>上一炷香，抽一支今天的签</span><em>香火 ' + gold(R.cost || 20) + '，其中 ' + (R.toPool || 8) + ' 进庙会福签池</em></div></div>';
+    var html = '<h3>' + ic('incense') + ' 城隍庙</h3>' + card
+      + (L.pray ? '' : '<button class="pri pg-cta" id="tpGo">' + ic('incense') + ' 上香求签 · ' + gold(R.cost || 20) + '</button>')
+      + '<h4 class="pay-s">签谱</h4><div class="t2-list">' + SIGN_LIST.map(function (x) {
+        return '<div class="t2-row' + (lk && lk.k === x[0] ? ' on' : '') + '"><span><b>' + x[1] + '</b><em>' + x[2] + '</em></span><i class="lm-pct">' + x[3] + '</i></div>';
+      }).join('') + '</div>'
+      + '<button class="ghost bz-line" id="tpFu">' + ic('lucky') + ' 庙会福签 · 本周池子 ' + gold((L.fu || {}).pool || 0) + ' · 我有 ' + ((L.fu || {}).mine || 0) + ' 张券</button>';
+    var tl = ((UI.data() || {}).cfg.landmarks || []).find(function (x) { return x.id === 'chenghuang'; });
+    var shot = tl && window.Town3D && Town3D.snapshot ? Town3D.snapshot(tl.x, tl.y) : '';
+    if (UI.page) UI.page(html, shot ? { title: '城隍庙', hero: shot, badge: lk ? '今日 ' + lk.name : '城隍庙' } : { title: '城隍庙' }); else UI.open(html);
+    var g = $('tpGo');
+    if (g) g.addEventListener('click', function () {
+      g.disabled = true;
+      act('/api/lm/pray', {}, 'POST').then(function () { openTemple(true); });
+    });
+    bind('tpFu', openFu);
+  }
+  /* ---------- 庙会福签：券只能靠玩得到 ---------- */
+  function openFu() {
+    UI.api('/api/lm/fu').then(function (r) {
+      var sp = r.split || [0.5, 0.15, 0.15], last = r.last;
+      var html = '<h3>' + ic('lucky') + ' 庙会福签</h3>'
+        + '<div class="lm-pool"><em>本周福签池</em><b>' + gold(r.pool) + '</b><span>每周一 0 点开签 · 还有 ' + left(r.next) + '</span></div>'
+        + '<div class="bz-stats"><div><em>我的券</em><b>' + r.mine + ' / ' + r.cap + '</b></div><div><em>中签机会</em><b>' + (r.all ? Math.round(r.mine / r.all * 100) : 0) + '%</b></div><div><em>参与人数</em><b>' + r.players + '</b></div></div>'
+        + '<h4 class="pay-s">奖</h4><div class="t2-list"><div class="t2-row"><span><b>头签 1 支</b><em>池子的 ' + Math.round(sp[0] * 100) + '%</em></span><b>' + gold(Math.floor(r.pool * sp[0])) + '</b></div>'
+        + '<div class="t2-row"><span><b>二签 2 支</b><em>各 ' + Math.round(sp[1] * 100) + '%，剩下的滚到下周</em></span><b>' + gold(Math.floor(r.pool * sp[1])) + '</b></div></div>'
+        + '<h4 class="pay-s">怎么拿券（不能用金币买）</h4><div class="t2-list">'
+        + [['incense', '城隍庙求签', '每天 1 张'], ['flag', '界碑打卡', '每天 1 张'], ['bus', '车站打零工', '每趟 1 张'], ['cargo', '交满一张货运单', '2 张'], ['school', '捐资助学', '每 100 金币 1 张，每天最多 5 张']].map(function (x) {
+          return '<div class="t2-row">' + ic(x[0]) + '<span><b>' + x[1] + '</b><em>' + x[2] + '</em></span></div>';
+        }).join('') + '</div>'
+        + (last ? '<h4 class="pay-s">上周</h4><p class="sub keep">' + last.players + ' 人参与，共开出 ' + gold(last.total) + '。' + (last.prizes.some(function (x) { return x.me; }) ? '<b class="in">你中了 ' + gold(last.prizes.find(function (x) { return x.me; }).amt) + '！</b>' : '') + '</p>' : '');
+      if (UI.page) UI.page(html, { title: '庙会福签' }); else UI.open(html);
+    }).catch(function (e) { UI.toast(e.message); });
+  }
+  /* ---------- 客车站：货运单 ---------- */
+  function itemName(k) { var c = (UI.data() || {}).cfg || {}; return ((c.crops || {})[k] || (c.goods || {})[k] || (c.items || {})[k] || {}).name || k; }
+  function buOf(k) { return window.TownEcon ? TownEcon.bu(k) : '个'; }
+  function openFreight() {
+    UI.api('/api/lm/freight').then(function (r) {
+      var html = '<h3>' + ic('cargo') + ' 车站货运单</h3><p class="sub keep">外地客商订货，按行情 1.3 倍收，谁先交谁拿。交满一单再得 2 张福签券。' + left(r.ends) + '后换一批。</p>'
+        + '<div class="lm-orders">' + (r.orders || []).map(function (o) {
+          var done = o.qty - o.left, pc = Math.round(done / o.qty * 100), can = Math.min(o.left, o.have);
+          return '<div class="lm-order' + (o.left <= 0 ? ' full' : '') + '">' + ic(o.item, 'lg') + '<div class="lo-m"><b>' + esc(itemName(o.item)) + ' × ' + o.qty + ' ' + buOf(o.item) + '</b>'
+            + '<span>每' + buOf(o.item) + ' ' + gold(o.unit) + ' · 共 ' + gold(o.unit * o.qty) + (o.mine ? ' · 我交了 ' + o.mine : '') + '</span>'
+            + '<div class="tc-bar"><i style="width:' + Math.max(3, pc) + '%"></i></div><em>' + (o.left <= 0 ? '已交满' : '还差 ' + o.left + ' · 我仓库有 ' + o.have) + '</em></div>'
+            + (o.left > 0 ? '<button class="t2-btn" data-fr="' + o.id + '"' + (can ? '' : ' disabled') + '>' + (can ? '交 ' + can : '没货') + '</button>' : '') + '</div>';
+        }).join('') + '</div>';
+      if (UI.page) UI.page(html, { title: '客车站' }); else UI.open(html);
+      UI.sheet().querySelectorAll('[data-fr]').forEach(function (b) { b.addEventListener('click', function () {
+        b.disabled = true;
+        act('/api/lm/freight', { id: b.getAttribute('data-fr') }, 'POST').then(openFreight, openFreight);
+      }); });
+    }).catch(function (e) { UI.toast(e.message); });
+  }
+  /* ---------- 街坊告示 ---------- */
+  var PCAT = { buy: '求购', sell: '出售', job: '招人', chat: '闲聊' }, PS = { cat: '', open: {} };
+  function openPosts(cat) {
+    if (cat !== undefined) PS.cat = cat;
+    UI.api('/api/lm/posts' + (PS.cat ? '?cat=' + PS.cat : '')).then(function (r) {
+      var bag = (UI.data() || {}).bag || {}, items = Object.keys(bag).filter(function (k) { return bag[k] > 0; });
+      var tabs = '<div class="lm-tabs">' + [['', '全部']].concat(Object.keys(PCAT).map(function (k) { return [k, PCAT[k]]; })).map(function (t) {
+        return '<button data-pc="' + t[0] + '" class="' + (PS.cat === t[0] ? 'on' : '') + '">' + t[1] + '</button>';
+      }).join('') + '</div>';
+      var form = '<div class="lm-compose"><select class="fi" id="psC">' + Object.keys(PCAT).map(function (k) { return '<option value="' + k + '"' + ((PS.cat || 'chat') === k ? ' selected' : '') + '>' + PCAT[k] + '</option>'; }).join('') + '</select>'
+        + '<textarea class="fi" id="psT" maxlength="80" placeholder="写清楚要什么、多少、什么价，80 字内"></textarea>'
+        + (items.length ? '<select class="fi" id="psI"><option value="">不附货物</option>' + items.map(function (k) { return '<option value="' + k + '">附上：' + esc(itemName(k)) + '</option>'; }).join('') + '</select>' : '')
+        + '<button class="pri" id="psGo">' + ic('chat') + ' 贴出去</button></div>';
+      var list = r.list || [];
+      var cards = list.length ? list.map(function (x) {
+        var ref = x.ref ? (x.ref.item ? '<button class="lm-ref" data-ri="' + esc(x.ref.item) + '">' + ic(x.ref.item) + esc(itemName(x.ref.item)) + ' · 去集市</button>' : '<button class="lm-ref" data-rx="' + x.ref.x + ',' + x.ref.y + '">' + ic('pin') + '看地块</button>') : '';
+        var open = PS.open[x.id];
+        return '<div class="lm-post' + (x.pin ? ' pin' : '') + '"><div class="lp-h"><i class="lp-c c-' + x.cat + '">' + (PCAT[x.cat] || '闲聊') + '</i>' + (x.pin ? '<i class="lp-pin">置顶</i>' : '') + '<b>' + esc(x.name) + '</b><span>' + hm(x.at) + '</span></div>'
+          + '<p>' + esc(x.text) + '</p>' + ref
+          + '<div class="lp-a"><button data-lk="' + x.id + '" class="' + (x.liked ? 'on' : '') + '">♥ ' + (x.likes || '') + '</button><button data-op="' + x.id + '">回复' + (x.replies.length ? ' ' + x.replies.length : '') + '</button>'
+          + (r.admin ? '<button data-pn="' + x.id + '">' + (x.pin ? '取消置顶' : '置顶') + '</button>' : '') + (x.mine || r.admin ? '<button data-dl="' + x.id + '">删</button>' : '') + '</div>'
+          + (open ? '<div class="lp-r">' + x.replies.map(function (y) { return '<div><b>' + esc(y.name) + '</b>' + esc(y.text) + '<span>' + hm(y.at) + (y.mine || r.admin ? ' · <a data-dr="' + x.id + ':' + y.id + '">删</a>' : '') + '</span></div>'; }).join('')
+            + '<div class="t2-two"><input class="fi" id="rp_' + x.id + '" maxlength="60" placeholder="回一句"><button class="t2-btn" data-rp="' + x.id + '">回</button></div></div>' : '')
+          + '</div>';
+      }).join('') : empty('还没人贴', '第一个贴出去吧');
+      var html = '<h3>' + ic('chat') + ' 街坊告示</h3>' + tabs + fold('ps-new', 'rename', '贴一条', '每天 5 条', form, !list.length) + '<div class="lm-posts">' + cards + '</div>';
+      var top = UI.sheet() && UI.sheet().classList.contains('bz-page') ? UI.sheet().scrollTop : 0;
+      if (UI.page) UI.page(html, { title: '街坊告示' }); else UI.open(html);
+      var sh = UI.sheet(); bindFolds(sh); if (top) sh.scrollTop = top;
+      var post = function (body) { return UI.api('/api/lm/posts', body, 'POST').then(function (x) { if (x.msg) UI.toast(x.msg); openPosts(); }).catch(function (e) { UI.toast(e.message); }); };
+      sh.querySelectorAll('[data-pc]').forEach(function (b) { b.addEventListener('click', function () { openPosts(b.getAttribute('data-pc')); }); });
+      bind('psGo', function () {
+        var t = String(($('psT') || {}).value || '').trim(); if (!t) return UI.toast('写点什么');
+        var it = ($('psI') || {}).value;
+        post({ cat: $('psC').value, text: t, ref: it ? { item: it } : null });
+      });
+      sh.querySelectorAll('[data-lk]').forEach(function (b) { b.addEventListener('click', function () { post({ op: 'like', id: b.getAttribute('data-lk') }); }); });
+      sh.querySelectorAll('[data-op]').forEach(function (b) { b.addEventListener('click', function () { var id = b.getAttribute('data-op'); PS.open[id] = !PS.open[id]; openPosts(); }); });
+      sh.querySelectorAll('[data-pn]').forEach(function (b) { b.addEventListener('click', function () { post({ op: 'pin', id: b.getAttribute('data-pn') }); }); });
+      sh.querySelectorAll('[data-dl]').forEach(function (b) { b.addEventListener('click', function () { if (confirm('删掉这条？')) post({ op: 'del', id: b.getAttribute('data-dl') }); }); });
+      sh.querySelectorAll('[data-dr]').forEach(function (b) { b.addEventListener('click', function () { var v = b.getAttribute('data-dr').split(':'); post({ op: 'del', id: v[0], rid: v[1] }); }); });
+      sh.querySelectorAll('[data-rp]').forEach(function (b) { b.addEventListener('click', function () { var id = b.getAttribute('data-rp'), t = String(($('rp_' + id) || {}).value || '').trim(); if (!t) return UI.toast('写点什么'); post({ op: 'reply', id: id, text: t }); }); });
+      sh.querySelectorAll('[data-ri]').forEach(function (b) { b.addEventListener('click', function () { UI.close(); UI.pane('market'); }); });
+      sh.querySelectorAll('[data-rx]').forEach(function (b) { b.addEventListener('click', function () { var v = b.getAttribute('data-rx').split(','); UI.close(); var q = UI.plotAt(+v[0], +v[1]); if (q) UI.focus(q); }); });
+    }).catch(function (e) { UI.toast(e.message); });
+  }
+  // 会馆留言墙（旧版，保留接口）
   function openBoard2(l) {
     var head = '<h3>' + ic('hall') + ' ' + esc(l.name) + ' · 留言墙</h3>';
     UI.open(head + '<p class="sub">加载中…</p><button class="ghost" data-close>关闭</button>');
@@ -369,6 +476,11 @@
     var G = d.g2 || {}, list = (G.notices || []).slice().sort(function (a, b) { return (b.pinned - a.pinned) || (b.at - a.at); });
     try { localStorage.setItem('jzg-notice-seen', String(Date.now())); } catch (e) {}
     var html = hero('hall', '镇政府公告', list.length ? list.length + ' 条 · 执法和拨款自动公示' : '执法和拨款会自动公示在这里', isAdmin() ? '<button class="t2-btn" id="ntNew">发公告</button>' : '');
+    // 镇上的去处：街坊告示（有新回复标红点）、庙会福签、货运单
+    var L0 = lm();
+    if (UI.state()) html += '<div class="lm-quick"><button data-lq="posts">' + ic('chat') + '<b>街坊告示</b><em>' + (L0.unread ? L0.unread + ' 条新回复' : '求购 · 出售 · 招人') + '</em>' + (L0.unread ? '<i></i>' : '') + '</button>'
+      + '<button data-lq="fu">' + ic('lucky') + '<b>庙会福签</b><em>池子 ' + gold((L0.fu || {}).pool || 0) + '</em></button>'
+      + '<button data-lq="fr">' + ic('cargo') + '<b>货运单</b><em>今天 ' + (L0.fr == null ? 4 : L0.fr) + ' 张</em></button></div>';
     var pins = list.filter(function (n) { return n.pinned; }), rest = list.filter(function (n) { return !n.pinned; });
     function noteHTML(n) {
       return '<div class="t2-note' + (n.pinned ? ' pin' : '') + '"><b>' + (n.pinned ? '<i>置顶</i>' : '') + esc(n.title) + '</b><p>' + esc(n.body) + '</p><span>' + hm(n.at)
@@ -378,6 +490,7 @@
     if (pins.length) html += '<div class="t2-list">' + pins.map(noteHTML).join('') + '</div>';
     if (rest.length) html += fold('n-all', 'scroll', pins.length ? '其他公告' : '全部公告', rest.length + ' 条', '<div class="t2-list">' + rest.map(noteHTML).join('') + '</div>', true);
     body.innerHTML = html + guideHTML(!list.length) + fold('g-legend', 'view', '地图图例', '', lg ? lg.outerHTML : '', false) + '<button class="ghost" data-close>关闭</button>';
+    body.querySelectorAll('[data-lq]').forEach(function (b) { b.addEventListener('click', function () { var k = b.getAttribute('data-lq'); if (k === 'posts') openPosts(''); else if (k === 'fu') openFu(); else openFreight(); }); });
     bindFolds(body);
     var nb = $('ntNew');
     if (nb) nb.addEventListener('click', function () {

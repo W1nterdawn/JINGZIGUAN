@@ -204,7 +204,9 @@ module.exports = function (D) {
     const o = db().users.find((x) => x.id === p.owner);
     let ch = 1;
     if (o && o.chamber) { const c = (db().chambers || []).find((x) => x.id === o.chamber); if (c) ch = 1 + (c.hall != null ? ECON.hall : ECON.chamber); }
-    return Math.pow(p.size || 1, 0.9) * b.cap * locOf(p, p.shopType) * (1 + ECON.agglo * Math.min(near, 6)) * ch;
+    // 城隍庙财运签：当天客流加成
+    const lk = o && o.luck && o.luck.d === D.dateKey(Date.now()) && o.luck.shop || 1;
+    return Math.pow(p.size || 1, 0.9) * b.cap * locOf(p, p.shopType) * (1 + ECON.agglo * Math.min(near, 6)) * ch * lk;
   }
 
   /* ---------------- 货架：按份零卖 ---------------- */

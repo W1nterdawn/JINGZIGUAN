@@ -341,8 +341,13 @@ module.exports = function (D) {
     t.defend = null;
   }
 
+  // 城隍庙丰收签：当天种下的庄稼长得快
+  function growMul(uid) {
+    const u = (db().users || []).find((x) => x.id === uid), l = u && u.luck;
+    return l && l.d === D.dateKey(Date.now()) && l.grow || 1;
+  }
   function plantOn(q, crop, now) {
-    q.crop = crop; q.plantedAt = now; q.readyAt = now + D.CROPS[crop].grow; delete q.fert;
+    q.crop = crop; q.plantedAt = now; q.readyAt = now + Math.round(D.CROPS[crop].grow * growMul(q.owner)); delete q.fert;
   }
   function finishFarmRound(q) {
     if (!q.orderGrowing) return;
@@ -932,6 +937,7 @@ module.exports = function (D) {
       if (spot.owner === me.id) return bad('自己的菜去收就行');
       if (!spot.crop || !(spot.readyAt <= now - STEAL.after)) return bad('菜还没熟透，主人还会来收');
       if (spot.scarecrowUntil > now) return bad('地里立着稻草人，下不去手');
+      { const ow = userOf(spot.owner), l = ow && ow.luck; if (l && l.d === D.dateKey(now) && l.safe) return bad('主人今天求了平安签，下不去手'); }
       spot.stealers = spot.stealers || [];
       if (spot.stealers.length >= STEAL.perCrop) return bad('这茬已经被摘过两回了');
       if (spot.stealers.indexOf(me.id) > -1) return bad('这茬你已经摘过了');

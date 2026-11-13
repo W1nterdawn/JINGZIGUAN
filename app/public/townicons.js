@@ -106,7 +106,11 @@
     chart: svg('<rect x="6" y="8" width="36" height="32" rx="3" fill="#fbf6ea"/><path d="M10 32l8-8 6 5 8-11 6 5" stroke="#c2563a" stroke-width="2.6"/><path d="M10 36h28" stroke="#b9ab8c"/><circle cx="32" cy="18" r="2" fill="#c2563a"/>'),
     plan: svg('<rect x="8" y="6" width="30" height="36" rx="3" fill="#fbf6ea"/><path d="M14 16h6M14 25h6M14 34h6" stroke="#7fbf5a" stroke-width="3"/><path d="M24 16h9M24 25h9M24 34h9" stroke="#b9ab8c"/><path d="M34 34l6-6 3 3-6 6h-3z" fill="#f2c94c"/>'),
     pay: svg('<circle cx="20" cy="24" r="15" fill="#f2c94c"/><circle cx="20" cy="24" r="10" fill="#f7d978" stroke="#c9961e" stroke-width="1.6"/><path d="M11 17a12 12 0 0 1 7-4" stroke="#fff6cf" stroke-width="2.2"/><rect x="25" y="22" width="18" height="18" rx="3.5" fill="#e34c3b"/><text x="34" y="35.5" text-anchor="middle" font-size="12" font-weight="700" fill="#fff" stroke="none" font-family="sans-serif">付</text>'),
-    people: svg('<circle cx="17" cy="17" r="6" fill="#f1dfc0"/><circle cx="32" cy="15" r="5" fill="#f1dfc0"/><path d="M5 40c1-7 6-11 12-11s11 4 12 11z" fill="#5f8a9c"/><path d="M24 30c2-4 5-6 8-6 5 0 9 4 10 10H28" fill="#c2563a"/>')
+    people: svg('<circle cx="17" cy="17" r="6" fill="#f1dfc0"/><circle cx="32" cy="15" r="5" fill="#f1dfc0"/><path d="M5 40c1-7 6-11 12-11s11 4 12 11z" fill="#5f8a9c"/><path d="M24 30c2-4 5-6 8-6 5 0 9 4 10 10H28" fill="#c2563a"/>'),
+    incense: svg('<path d="M10 27h28l-3 12H13z" fill="#b8792e"/><path d="M8 24h32v4H8z" fill="#8a5a26"/><path d="M18 24V11M24 24V7M30 24V11" stroke="#8a5a3b" stroke-width="2"/><path d="M18 9c-2-2 2-3 0-6M24 5c-2-2 2-3 0-6M30 9c-2-2 2-3 0-6" stroke="#b9b2a4" stroke-width="1.6"/>'),
+    lucky: svg('<path d="M14 19h20l-2 23H16z" fill="#c2563a"/><path d="M13 19h22" stroke="#8a2f1f" stroke-width="2.6"/><path d="M18 19l-3-13M22 19l1-15M26 19l3-13M30 19l6-10" stroke="#e8c36a" stroke-width="2.6"/><path d="M19 31h10" stroke="#f6d77a" stroke-width="2"/>'),
+    chat: svg('<path d="M6 10h28a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4H18l-8 7v-7H6a4 4 0 0 1-4-4V14a4 4 0 0 1 4-4z" fill="#fbf6ea"/><path d="M11 18h20M11 24h13" stroke="#c2563a" stroke-width="2.4"/><circle cx="41" cy="10" r="5" fill="#e8553f" stroke="none"/>'),
+    cargo: svg('<rect x="4" y="16" width="26" height="18" rx="2" fill="#d9a35a"/><path d="M30 22h8l6 7v5H30z" fill="#5f8a9c"/><circle cx="12" cy="37" r="4" fill="#4a4a4a"/><circle cx="37" cy="37" r="4" fill="#4a4a4a"/><path d="M10 22h14M10 28h10" stroke="#8a5a26" stroke-width="2"/>'),
   };
   window.TOWN_ICONS = I;
   window.TownIcon = function (k) { return I[k] || ''; };
