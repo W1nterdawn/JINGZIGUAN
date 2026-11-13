@@ -3744,27 +3744,55 @@
       if (tried !== liveVer) { if (tip) tip.textContent = '小镇更新了，正在刷新…'; location.reload(); return; }
     }
     // 七个脚本同时下载、按顺序执行（async=false）；全部执行完才进小镇
-    var left = files.length, failed = false;
-    var fail = function () {
-      if (failed) return;
-      failed = true;
-      // 已经有脚本执行过了，再执行一遍会重复绑定：不重试，让人刷新页面重来
-      if (tip) { tip.innerHTML = '加载失败，<a href="#" id="townReload">点这里刷新重试</a>'; var a = $('townReload'); if (a) a.addEventListener('click', function (e) { e.preventDefault(); location.reload(); }); }
+    // 网络波动全在后台自动处理，不让人点：连续 20 秒一个脚本都没下完、或者下载报错，就整页刷新重来
+    // （已经下完的脚本走缓存，每刷一次都往前走一点）。报错按 2、4、8…最多 30 秒退避；断网等联网再刷；
+    // 人不在小镇（去打卡、广场写东西）或页面在后台时不刷，等回到小镇再续，免得冲掉正在输入的内容
+    var RK = 'jzg-load-retry', retrying = false, watch = 0, slow = 0;
+    var rs = function () { try { var o = JSON.parse(sessionStorage.getItem(RK) || 'null'); if (o && Date.now() - o.at < 600000) return o; } catch (e) {} return { n: 0, at: 0 }; };
+    var again = rs().n > 0;
+    var retry = function (why) {
+      if (retrying) return;
+      retrying = true; clearTimeout(watch); clearTimeout(slow);
+      var st = rs(), wait = why === 'stall' ? 0 : Math.min(30000, 2000 * Math.pow(2, st.n));
+      var go = function () {
+        // 小镇画面真的在前台才刷（游客点离开会弹登录框，这时 view 还是 town，要看 town-on）
+        if (view !== 'town' || !document.body.classList.contains('town-on') || document.visibilityState === 'hidden' || modal.classList.contains('open')) { setTimeout(go, 2000); return; }
+        if (navigator.onLine === false) { window.addEventListener('online', function () { setTimeout(go, 800); }, { once: true }); return; }
+        try { sessionStorage.setItem(RK, JSON.stringify({ n: st.n + 1, at: Date.now() })); } catch (e) {}
+        location.reload();
+      };
+      if (tip) tip.textContent = '网络有点慢，正在重新连接…';
+      setTimeout(go, wait);
     };
-    if (tip) tip.textContent = '正在搭古街…';
+    var arm = function () {
+      clearTimeout(watch); clearTimeout(slow);
+      if (retrying || !left) return;
+      watch = setTimeout(function () { retry('stall'); }, 20000);
+      slow = setTimeout(function () { if (tip && !retrying) tip.textContent = '网络有点慢，还在加载…'; }, 8000);
+    };
+    // 页面切到后台时浏览器会停下载、停计时：回来重新计时，不算卡住
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') arm(); });
+    var left = files.length;
+    var fail = function () { retry('error'); };
+    if (tip) tip.textContent = again ? '正在重新连接…' : '正在搭古街…';
     files.forEach(function (f, i) {
       var sc = document.createElement('script');
       sc.async = false;
       sc.src = base + f + (myVer ? '?v=' + encodeURIComponent(myVer) : '');
       sc.onload = function () {
-        if (failed) return;
+        if (retrying) return;
         left--;
+        arm();
         if (tip) tip.textContent = ['正在搭古街…', '正在铺山水…', '正在盖房子…', '马上就好…'][Math.min(3, Math.floor((files.length - left) / 2))];
-        if (!left) { townScriptsOK = true; var cbs = townScripts; townScripts = []; cbs.forEach(function (fn) { fn(); }); }
+        if (!left) {
+          try { sessionStorage.removeItem(RK); } catch (e) {}
+          townScriptsOK = true; var cbs = townScripts; townScripts = []; cbs.forEach(function (fn) { fn(); });
+        }
       };
       sc.onerror = fail;
       document.head.appendChild(sc);
     });
+    arm();
   }
 
   function ensureMap(d) {
