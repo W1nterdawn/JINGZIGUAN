@@ -2069,6 +2069,91 @@
   .auth-town{display:none;margin:18px auto 0;align-items:center;gap:8px;border:0;background:none;color:#8a6a3a;font:inherit;font-size:14px;cursor:pointer;padding:8px 12px;border-radius:999px}
   .auth-town:hover{background:rgba(138,106,58,.08)}
   body.guest .auth-town{display:flex}
+
+  /* ===== 打卡页 / 广场页（和「我的账号」同一套：米白卡片、分组列表、清楚的层级） ===== */
+  /* 今日打卡：进度条 + 已打卡的人叠成一排 */
+  .dots{display:block;margin:18px auto 0;max-width:420px}
+  .ci-prog{height:8px;border-radius:999px;background:#efe7d6;overflow:hidden;box-shadow:inset 0 1px 2px rgba(60,40,20,.06)}
+  .ci-prog i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#93bfa5,#3f8a68);transition:width .5s}
+  .ci-stack{display:flex;justify-content:center;margin-top:14px;padding-left:10px}
+  .ci-stack .av{margin-left:-10px;border:2.5px solid #fffdf8;box-shadow:0 3px 8px rgba(30,34,40,.12)}
+  .ci-more{margin-left:-10px;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:#efe7d6;border:2.5px solid #fffdf8;font-size:11px;font-weight:800;color:#6b5a3e}
+  .ci-none{margin-top:12px;font-size:12.5px;color:var(--muted);text-align:center}
+  @media(min-width:720px){.dots{margin:18px 0 0;max-width:460px}.ci-stack{justify-content:flex-start}.ci-none{text-align:left}}
+  /* 成员：一张卡里的分组列表 */
+  .mlist{display:grid;grid-template-columns:1fr;border-radius:18px;background:#fbf6ea;box-shadow:inset 0 0 0 1px #efe2c6;overflow:hidden}
+  .mlist .mcard{display:flex;align-items:center;gap:12px;padding:10px 14px;border:0;border-radius:0;background:transparent;box-shadow:none;transform:none}
+  .mlist .mcard+.mcard{box-shadow:inset 0 1px 0 #efe2c6}
+  .mlist .mcard:hover,.mlist .mcard.editable:hover{transform:none;box-shadow:inset 0 1px 0 #efe2c6;background:#f6eedd}
+  .mlist .mcard.on{background:transparent;border:0}
+  .mlist .mcard .av{width:40px!important;height:40px!important;border-radius:12px!important;flex:0 0 auto}
+  .mlist .m-info{flex:1;min-width:0}
+  .mlist .m-info b{display:flex;align-items:center;gap:5px;font-size:14px;font-weight:700;color:#3a2a1c}
+  .mlist .m-info b .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14.5px;font-weight:700;color:#3a2a1c}
+  .p-actions .act.rx{padding:6px 8px}
+  .mlist .m-info>span{display:block;font-size:12px;color:#8b7b66;margin-top:2px}
+  .mlist .mcard.on .m-info>span{color:#2f8a68}
+  .m-st{flex:0 0 auto;font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;background:#efe7d6;color:#a8977c}
+  .mcard.on .m-st{background:#e3f2ea;color:#1f7457}
+  @media(min-width:720px){
+    .mlist{grid-template-columns:1fr 1fr}
+    .mlist .mcard+.mcard{box-shadow:none}
+    .mlist .mcard{box-shadow:inset 0 -1px 0 #efe2c6}
+    .mlist .mcard:nth-child(odd){box-shadow:inset 0 -1px 0 #efe2c6,inset -1px 0 0 #efe2c6}
+  }
+  /* 出勤热力 */
+  .heat-card{border-radius:18px}
+  .heat i{height:30px;border-radius:8px}
+  /* 本周数据 */
+  .stats3 .mini{border-radius:16px}
+  .rank-card{padding:14px 16px 10px;border-radius:18px}
+  .rank-tabs{display:flex;gap:4px;padding:4px;border-radius:12px;background:#f3ead6;margin-bottom:8px}
+  .rank-tabs button{flex:1;height:34px;border:0;border-radius:9px;background:transparent;font:inherit;font-size:13.5px;font-weight:700;color:#8b7b66;cursor:pointer}
+  .rank-tabs button.on{background:#fffdf8;color:#3a2a1c;box-shadow:0 2px 6px rgba(60,40,20,.08)}
+  .rk-row{display:flex;align-items:center;gap:10px;padding:8px 2px}
+  .rk-row+.rk-row{box-shadow:inset 0 1px 0 #f2eadb}
+  .rk-row.me{background:#fff8e6;border-radius:12px;padding:8px 8px}
+  .rk-i{width:22px;flex:0 0 auto;text-align:center;font-size:13px;font-weight:800;color:#b3a898;font-variant-numeric:tabular-nums}
+  .rk-row.top1 .rk-i{color:#c99a2e}.rk-row.top2 .rk-i{color:#9aa3ad}.rk-row.top3 .rk-i{color:#b8734a}
+  .rk-row .av{flex:0 0 auto}
+  .rk-n{width:5.5em;flex:0 0 auto;font-size:13.5px;font-weight:700;color:#3a2a1c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .rk-n em{font-style:normal;margin-left:4px;font-size:10.5px;padding:1px 5px;border-radius:5px;background:#fbe5c8;color:#8a5a10}
+  .rk-bar{flex:1;height:8px;border-radius:999px;background:#f2eadb;overflow:hidden}.rk-bar i{display:block;height:100%;border-radius:999px}
+  .rk-v{flex:0 0 auto;min-width:3.2em;text-align:right;font-size:14px;font-weight:800;color:#3a2a1c;font-variant-numeric:tabular-nums}
+  .rk-v em{font-style:normal;font-size:11px;font-weight:600;color:#a8977c;margin-left:2px}
+  .rk-empty{padding:22px 0;text-align:center;font-size:13px;color:#a8977c}
+  .rk-gap{height:6px}
+
+  /* 广场：阅读宽度、帖子卡、操作行、评论 */
+  #view-square{max-width:680px;margin:0 auto}
+  .composer{border-radius:18px}
+  .feed{gap:12px}
+  .post{border-radius:18px;padding:16px 16px 12px}
+  .p-head .del{color:#b9ad9c;font-size:12px;padding:4px 8px;border-radius:8px}
+  .p-head .del:hover{background:#f6eedf;color:#c2563a}
+  .p-text{font-size:15px;line-height:1.7}
+  .p-img{max-width:none}
+  .p-img img{max-height:420px;border-radius:14px}
+  .p-imgs{max-width:none;border-radius:14px}
+  .p-actions{gap:6px;margin-top:10px;padding-top:8px;border-top:1px solid #f2eadb}
+  .p-actions .act{padding:6px 10px;border-radius:10px;color:#7d7262;font-size:13px}
+  .p-actions .act:hover{background:#f6eedf}
+  .p-actions .act.like.on{color:#e0533f;background:#fff1ec}
+  .p-actions .act.vote{color:#b3a898;font-size:12px}
+  .p-actions .act.vote.on{color:#d8563f;background:#fff1ec}
+  .p-reacts{margin-top:6px}
+  .p-cmts{margin-top:8px;padding:8px 10px 10px;background:#f8f3ea;border-radius:12px}
+  .p-cmts .c{font-size:13.5px;line-height:1.65;padding:2px 2px}
+  .c-input{margin-top:6px;position:relative}
+  .c-input input{border-radius:999px;background:#fffdf8;border:1px solid #ece2cf;padding:9px 64px 9px 14px;font-size:13.5px}
+  .c-input input:focus{border-color:#d9c9a8;background:#fff}
+  .c-input button{position:absolute;right:4px;top:50%;transform:translateY(-50%);height:30px;padding:0 14px;border-radius:999px;background:#1f7457;color:#fff;font-weight:700;font-size:12.5px}
+  .c-input button:hover{background:#1a634a;color:#fff}
+  .c-input button:disabled{background:#d9d2c3;color:#7d7262}
+  @media(max-width:720px){
+    .post{padding:14px 14px 10px}
+    .p-actions .act{padding:7px 8px}
+  }
 </style>
 </head>
 <body>
@@ -2169,9 +2254,9 @@
         <div class="card mini"><span>本周发帖</span><b id="sPost">0</b><em>条</em></div>
         <div class="card mini"><span>本周获赞</span><b id="sLike">0</b><em>个</em></div>
       </div>
-      <div class="two-col">
-        <div class="card"><div class="card-head"><h3>打卡榜</h3><span class="hint">天</span></div><div id="rankCheck"></div></div>
-        <div class="card"><div class="card-head"><h3>获赞榜</h3><span class="hint">个</span></div><div id="rankLike"></div></div>
+      <div class="card rank-card">
+        <div class="rank-tabs" id="rankTabs"><button data-rk="check" class="on">打卡榜</button><button data-rk="like">获赞榜</button><button data-rk="post">发帖榜</button></div>
+        <div id="rankBody"></div>
       </div>
     </section>
 
@@ -2783,10 +2868,13 @@
     var s = streakOf(state.me.id);
     $('heroStreak').textContent = s > 0 ? ('连续打卡 ' + s + ' 天') : '今天是新的开始';
 
-    $('dots').innerHTML = state.users.map(function (u) {
-      var on = today.indexOf(u.id) > -1;
-      return avatarHTML(u, 34).replace('class="av "', 'class="av' + (on ? ' on' : '') + '"');
-    }).join('');
+    var inU = state.users.filter(function (u) { return today.indexOf(u.id) > -1; });
+    var pct = state.users.length ? Math.round(inU.length / state.users.length * 100) : 0;
+    var MAXS = 10;
+    $('dots').innerHTML = '<div class="ci-prog"><i style="width:' + pct + '%"></i></div>'
+      + (inU.length ? '<div class="ci-stack">' + inU.slice(0, MAXS).map(function (u) { return avatarHTML(u, 32); }).join('')
+        + (inU.length > MAXS ? '<span class="ci-more">+' + (inU.length - MAXS) + '</span>' : '') + '</div>'
+        : '<div class="ci-none">还没有人打卡，来做第一个</div>');
   }
 
   function renderMembers() {
@@ -2794,17 +2882,17 @@
     var admin = state.me.isAdmin;
     $('memberHint').textContent = admin ? '点成员看主页，可管理' : '点成员看主页';
 
-    $('memberGrid').innerHTML = state.users.map(function (u) {
-      var on = today.indexOf(u.id) > -1;
-      var s = streakOf(u.id);
-      var isMe = u.id === state.me.id;
-      var canEdit = isMe || admin;
-      var sub = s > 0 ? ('连续 ' + s + ' 天') : '还没开始';
+    var list = state.users.map(function (u) { return { u: u, on: today.indexOf(u.id) > -1, s: streakOf(u.id) }; })
+      .sort(function (a, b) { return (b.on - a.on) || (b.s - a.s); });
+    $('memberGrid').className = 'mlist';
+    $('memberGrid').innerHTML = list.map(function (x) {
+      var u = x.u, isMe = u.id === state.me.id, canEdit = isMe || admin;
+      var sub = x.s > 0 ? ('连续 ' + x.s + ' 天') : '今天还没打卡';
       var tags = (isMe ? '<span class="me-tag">我</span>' : '') + (u.isAdmin ? '<span class="adm-tag">管理</span>' : '') + (u.muted ? '<span class="mut-tag">禁言</span>' : '');
-      return '<div class="mcard' + (on ? ' on' : '') + (canEdit ? ' editable' : '') + '" data-mid="' + u.id + '">'
-        + avatarHTML(u, 42, 'sq')
+      return '<div class="mcard' + (x.on ? ' on' : '') + (canEdit ? ' editable' : '') + '" data-mid="' + u.id + '">'
+        + avatarHTML(u, 40, 'sq')
         + '<div class="m-info"><b><span class="nm">' + esc(u.name) + '</span>' + tags + '</b><span>' + sub + '</span></div>'
-        + '<div class="st">' + (on ? '✓' : '') + '</div>'
+        + '<span class="m-st">' + (x.on ? '已打卡' : '未打卡') + '</span>'
         + '</div>';
     }).join('');
   }
@@ -2858,29 +2946,42 @@
     $('sPost').textContent = totalPost;
     $('sLike').textContent = totalLike;
 
-    var rows = function (list, maxOverride, grad) {
-      var peak = Math.max.apply(null, list.map(function (x) { return x.v; }).concat([1]));
-      var max = maxOverride || peak;
-      return list.map(function (x, i) {
-        var u = userById(x.id);
-        if (!u) return '';
-        var w = x.v === 0 ? 0 : Math.max(5, Math.round(x.v / max * 100));
-        return '<div class="row' + (x.v === 0 ? ' zero' : '') + '"><div class="idx">' + (i + 1) + '</div>'
-          + avatarHTML(u, 26, 'sq')
-          + '<div class="nm" title="' + esc(u.name) + '">' + esc(u.name) + '</div>'
-          + '<div class="bar"><span style="width:' + w + '%;background:' + grad + '"></span></div>'
-          + '<div class="val">' + x.v + '</div></div>';
-      }).join('');
-    };
-
     var sortBy = function (map) {
       return state.users.map(function (u) { return { id: u.id, v: map[u.id] || 0 }; })
         .sort(function (a, b) { return b.v - a.v || (a.id < b.id ? -1 : 1); });
     };
-
-    $('rankCheck').innerHTML = rows(sortBy(checkCount), 7, 'linear-gradient(90deg,#93bfa5,#3f8a68)');
-    $('rankLike').innerHTML = rows(sortBy(likeCount), 0, 'linear-gradient(90deg,#e0a46f,#b8432e)');
+    var BOARDS = {
+      check: { map: checkCount, unit: '天', max: 7, grad: 'linear-gradient(90deg,#93bfa5,#3f8a68)', empty: '这周还没有人打卡' },
+      like: { map: likeCount, unit: '赞', max: 0, grad: 'linear-gradient(90deg,#e0a46f,#b8432e)', empty: '这周的帖子还没收到赞' },
+      post: { map: postCount, unit: '条', max: 0, grad: 'linear-gradient(90deg,#9fb6d6,#4f74a8)', empty: '这周还没有人发帖' }
+    };
+    var bd = BOARDS[boardTab] || BOARDS.check;
+    var all = sortBy(bd.map), top = all.filter(function (x) { return x.v > 0; }).slice(0, 5);
+    var meIdx = -1;
+    all.forEach(function (x, i) { if (x.id === state.me.id) meIdx = i; });
+    var peak = Math.max.apply(null, top.map(function (x) { return x.v; }).concat([1])), max = bd.max || peak;
+    var row = function (x, i, me) {
+      var u = userById(x.id); if (!u) return '';
+      var w = x.v === 0 ? 0 : Math.max(6, Math.round(x.v / max * 100));
+      return '<div class="rk-row' + (i < 3 && x.v ? ' top' + (i + 1) : '') + (me ? ' me' : '') + '"><span class="rk-i">' + (i + 1) + '</span>' + avatarHTML(u, 30, 'sq')
+        + '<span class="rk-n">' + esc(u.name) + (me ? '<em>我</em>' : '') + '</span><span class="rk-bar"><i style="width:' + w + '%;background:' + bd.grad + '"></i></span>'
+        + '<span class="rk-v">' + x.v + '<em>' + bd.unit + '</em></span></div>';
+    };
+    var body = top.length ? top.map(function (x, i) { return row(x, i, x.id === state.me.id); }).join('') : '<div class="rk-empty">' + bd.empty + '</div>';
+    // 我不在前 5：在下面单独列出我的名次
+    if (top.length && meIdx >= 0 && !top.some(function (x) { return x.id === state.me.id; }))
+      body += '<div class="rk-gap"></div>' + row(all[meIdx], meIdx, true);
+    $('rankBody').innerHTML = body;
+    Array.prototype.forEach.call($('rankTabs').children, function (b) { b.classList.toggle('on', b.getAttribute('data-rk') === boardTab); });
   }
+  var boardTab = 'check';
+
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('#rankTabs [data-rk]');
+    if (!b) return;
+    boardTab = b.getAttribute('data-rk');
+    renderBoard();
+  });
 
   function renderComposer() {
     $('compAv').innerHTML = avatarHTML(state.me, 40, 'sq');
@@ -2951,6 +3052,8 @@
   var REACTS = ['\uD83D\uDC4D', '\uD83D\uDD25', '\uD83C\uDF89', '\u2764\uFE0F', '\uD83D\uDE02'];
 
   // open=true 时展开全部表情供选择；平时只显示已经有人用过的
+  // 有人回应过表情才单独占一行；没有的话，「加表情」是操作行里的一个小按钮
+  function hasReacts(p) { var r = p.reactions || {}; return Object.keys(r).some(function (k) { return (r[k] || []).length > 0; }); }
   function reactsHTML(p, open) {
     var mine = state.me ? state.me.id : '';
     var r = p.reactions || {};
@@ -3067,9 +3170,10 @@
           + (voted ? '你已投票，点一下撤销' : '投票删除：满 ' + need + ' 票自动删除') + '">'
           + '<span>' + (voted ? '已投 ' : '投票 ') + votes.length + '/' + need + '</span></button>'
         : '')
+      + (hasReacts(p) ? '' : '<button class="act rx" data-react-open="' + p.id + '" title="加个表情"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M8.6 14.4c.9 1.1 2 1.7 3.4 1.7s2.5-.6 3.4-1.7"/><circle cx="9.2" cy="9.9" r=".9" fill="currentColor" stroke="none"/><circle cx="14.8" cy="9.9" r=".9" fill="currentColor" stroke="none"/></svg></button>')
       + '<button class="act" style="margin-left:auto" data-share="' + p.id + '">' + shareSVG() + '<span>分享</span></button>'
       + '</div>'
-      + reactsHTML(p)
+      + (hasReacts(p) ? reactsHTML(p) : '')
       + '<div class="p-cmts">' + cmts
       + '<div class="c-input"><input data-cin="' + p.id + '" maxlength="200"'
       + (muted ? ' placeholder="禁言中，暂时不能评论" disabled' : ' placeholder="说点什么…"')
@@ -6038,7 +6142,11 @@
     if (openBtn) {
       var opid = openBtn.getAttribute('data-react-open');
       var opost = state.posts.filter(function (x) { return x.id === opid; })[0];
-      if (opost) openBtn.parentNode.outerHTML = reactsHTML(opost, true);
+      if (opost) {
+        var rbox = openBtn.closest('.p-reacts');
+        if (rbox) rbox.outerHTML = reactsHTML(opost, true);
+        else { var racts = openBtn.closest('.p-actions'); if (racts) racts.insertAdjacentHTML('afterend', reactsHTML(opost, true)); openBtn.remove(); }
+      }
       return;
     }
 
