@@ -34,7 +34,7 @@ const MUTE_MS = 24 * 3600 * 1000; // 禁言 24 小时
 const REACTIONS = ['\u{1F44D}', '\u{1F525}', '\u{1F389}', '\u2764\uFE0F', '\u{1F602}'];
 
 /* ---------------- 金币经济 ---------------- */
-const GOLD_START = 300;                 // 新人开局资金：不送地，够买一块便宜地加几茬种子
+const GOLD_START = 1000;                // 新人开局资金：不送地，够买一块地加几茬种子
 const GOLD_RATE = {
   checkin: 30,      // 打卡：权重最高
   checkinStreak7: 10,   // 连签满 7 天额外
@@ -97,6 +97,7 @@ function marketTrade(me, order, qty) {
   return qty;
 }
 const Biz = require('./biz.js')({
+  goldStart: GOLD_START,
   marketTrade: (u, o, q) => marketTrade(u, o, q),
   getDb: () => db, world: world, CROPS: CROPS, G2: () => G2, Econ: () => Econ, uid: (x) => uid(x), townNote: (t) => townNote(t),
   dateKey: (ts) => dateKey(ts), save: () => save(), clean: (a, b) => clean(a, b), json: (a, b, c) => json(a, b, c),

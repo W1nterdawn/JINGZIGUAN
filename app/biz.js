@@ -154,7 +154,7 @@ module.exports = function (D) {
       d.v2Welcome = Date.now();
       d.notices.unshift({ id: D.uid('n_'), title: '欢迎来到荆紫关', at: Date.now(), by: null, pinned: true,
         body: '一脚踏三省，丹江边的老镇。\n'
-          + '每人 300 金币起步：买地、种菜、开铺子，和街坊做邻居。' });
+          + '每人 ' + (D.goldStart || 1000) + ' 金币起步：买地、种菜、开铺子，和街坊做邻居。' });
     }
   }
 
