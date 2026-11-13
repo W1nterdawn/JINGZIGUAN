@@ -1345,6 +1345,7 @@ function worldPayload(me) {
 
 /* ---------------- 登录防爆破 ---------------- */
 const fails = new Map();
+const CLOG_RATE = new Map();   // 前端问题上报：每个 IP 每小时计数
 
 /* ---------------- 认证 ---------------- */
 /* ---------------- 邀请码 ----------------
@@ -1591,6 +1592,21 @@ function api(req, res, url) {
       save();
       setCookie(res, signToken(u.id), SESSION_MS, req);
       return json(res, 200, { ok: true, me: selfUser(u), state: statePayload(u) });
+    });
+  }
+  // 前端问题上报（游客也能报）：只存最近 300 条，每个 IP 每小时最多 30 条；只有管理员能看
+  if (method === 'POST' && p === '/api/clientlog') {
+    return withBody(req, res, (b) => {
+      const ip = clientIp(req), hk = ip + ':' + Math.floor(Date.now() / 3600000), n = (CLOG_RATE.get(hk) || 0) + 1;
+      if (CLOG_RATE.size > 5000) CLOG_RATE.clear();
+      CLOG_RATE.set(hk, n);
+      if (n > 30) return json(res, 200, { ok: true });
+      if (!Array.isArray(db.clientLog)) db.clientLog = [];
+      db.clientLog.unshift({ at: Date.now(), u: me ? me.id : null, k: String(b.k || '').slice(0, 20), m: String(b.m || '').slice(0, 300), s: String(b.s || '').slice(0, 200),
+        v: String(b.v || '').slice(0, 20), view: String(b.view || '').slice(0, 20), ua: String(req.headers['user-agent'] || '').slice(0, 160) });
+      if (db.clientLog.length > 300) db.clientLog.length = 300;
+      save();
+      return json(res, 200, { ok: true });
     });
   }
   if (method === 'POST' && p === '/api/auth/logout') {
@@ -2611,6 +2627,10 @@ function api(req, res, url) {
       return wdDailyRun('manual').then((r) => json(res, 200, { ok: !!r, report: r }));
     }
 
+    if (method === 'GET' && p === '/api/admin/clientlog') {
+      const nameOf = (id) => { const u = id && db.users.find((x) => x.id === id); return u ? u.name : (id ? '?' : '游客'); };
+      return json(res, 200, { ok: true, list: (db.clientLog || []).slice(0, 150).map((x) => Object.assign({}, x, { u: nameOf(x.u) })) });
+    }
     if (method === 'GET' && p === '/api/admin/email') {
       return json(res, 200, Object.assign({ ok: true }, Email.status()));
     }

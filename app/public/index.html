@@ -2398,6 +2398,21 @@
 <script src="/townicons.js"></script>
 <script src="/townmusic.js"></script>
 <script>
+/* 旧手机浏览器兼容（老版微信、老安卓自带浏览器）：缺什么补什么，免得一句不认识的写法让按钮失灵 */
+(function () {
+  if (typeof Promise !== 'undefined' && !Promise.prototype.finally) {
+    Promise.prototype.finally = function (fn) {
+      var P = this.constructor || Promise;
+      return this.then(function (v) { return P.resolve(fn && fn()).then(function () { return v; }); },
+        function (e) { return P.resolve(fn && fn()).then(function () { throw e; }); });
+    };
+  }
+  if (!Object.values) Object.values = function (o) { return Object.keys(o).map(function (k) { return o[k]; }); };
+  if (!Array.from) Array.from = function (a) { return Array.prototype.slice.call(a); };
+  if (window.NodeList && !NodeList.prototype.forEach) NodeList.prototype.forEach = Array.prototype.forEach;
+})();
+</script>
+<script>
 (function () {
   'use strict';
 
@@ -2456,6 +2471,28 @@
     var t = new Date(ts);
     return (t.getMonth() + 1) + ' 月 ' + t.getDate() + ' 日';
   }
+
+  /* 问题上报：页面报错、请求超时、「点了底部按钮没反应」自动记一条给管理员看（只记机型/浏览器、出错位置和内容；每次打开最多 20 条） */
+  var CLOG = { n: 0, seen: {} };
+  function clientLog(kind, msg, src) {
+    try {
+      var key = kind + '|' + msg;
+      if (CLOG.n >= 20 || CLOG.seen[key]) return;
+      CLOG.seen[key] = 1; CLOG.n++;
+      var body = JSON.stringify({ k: kind, m: String(msg || '').slice(0, 300), s: String(src || '').slice(0, 200), v: window.__APPV || '', view: typeof view !== 'undefined' ? view : '' });
+      if (navigator.sendBeacon) navigator.sendBeacon('/api/clientlog', new Blob([body], { type: 'application/json' }));
+      else fetch('/api/clientlog', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body, credentials: 'same-origin', keepalive: true }).catch(function () {});
+    } catch (e) {}
+  }
+  window.addEventListener('error', function (e) { if (e && e.message) clientLog('error', e.message, (e.filename || '').replace(/^.*\//, '') + ':' + (e.lineno || 0) + ':' + (e.colno || 0)); });
+  window.addEventListener('unhandledrejection', function (e) { var r = e && e.reason; if (r && r.status == null) clientLog('promise', (r && (r.message || r)) || 'unknown', (r && r.stack ? String(r.stack).split('\n')[1] || '' : '')); });
+  // 点了底部按钮 2 秒还没打开面板：记一条（帮着查「点不动」）
+  document.addEventListener('click', function (e) {
+    var b = e.target && e.target.closest && e.target.closest('#townDock [data-pane]');
+    if (!b) return;
+    var pn = b.getAttribute('data-pane');
+    setTimeout(function () { if (!($('pane-' + pn) && modal.classList.contains('open'))) clientLog('deadclick', 'dock ' + pn, 'modal=' + modal.classList.contains('open') + ' townData=' + !!townData + ' busy=' + actBusy); }, 2000);
+  }, true);
 
   function toast(msg) {
     var el = $('toast');
@@ -2602,6 +2639,7 @@
         // 超时：换成好懂的话；稍后刷新一次，界面跟服务器对齐
         var te = new Error(isAct ? '网络不太好，这次操作可能没完成，已刷新最新状态' : '网络不太好，稍后再试');
         te.status = 0; te.timeout = true;
+        if (typeof clientLog === 'function') clientLog('timeout', m + ' ' + String(path).replace(/\?.*$/, ''), '');
         setTimeout(function () { try { bgRefresh(true); } catch (x) {} }, 300);
         throw te;
       }
@@ -5245,6 +5283,7 @@
         + acctRow('mailsys', '信', '#2f8a68', '邮件服务', mailOn() ? (mailReq() ? '已开通' : '待验证') : '未开通', { warn: !mailReq() })
         + acctRow('group', '店', '#a3536b', '店名', esc((state.group || {}).name || ''))
         + acctRow('backup', '备', '#6b5a3e', '数据备份', '')
+        + acctRow('clientlog', '报', '#8a5a3a', '问题上报', '页面报错、卡住')
         + '</div>' : '')
       + '<button class="acct-out" data-act="logout">退出登录</button>';
     openPage(html, { title: '我的账号' });
@@ -5259,6 +5298,7 @@
     on('admin', openAdmin);
     on('backup', openBackup);
     on('mailsys', openMailSys);
+    on('clientlog', openClientLog);
   }
 
   /* 绑定 / 换邮箱：填邮箱 → 发码 → 填码确认；已经绑过的，换邮箱要输当前密码 */
@@ -5284,6 +5324,20 @@
         applyState(data); render(); toast('邮箱已绑定'); openMenu();
       }).catch(function (er) { toast(er.message); btn.disabled = false; });
     });
+  }
+
+  /* 管理员：前端问题上报（页面报错、请求超时、点了没反应），最新的在上 */
+  function openClientLog() {
+    api('/api/admin/clientlog').then(function (r) {
+      var K = { error: '报错', promise: '报错', timeout: '超时', deadclick: '点不动' };
+      var list = r.list || [];
+      openPage((list.length ? '<div class="t2-list">' + list.map(function (x) {
+        var dt = new Date(x.at), ua = x.ua || '', dev = /MicroMessenger/.test(ua) ? '微信' : /iPhone|iPad/.test(ua) ? 'iPhone' : /Android/.test(ua) ? '安卓' : '电脑';
+        return '<div class="t2-row"><span style="min-width:0"><b style="white-space:normal;word-break:break-all">' + (K[x.k] || x.k) + ' · ' + esc(x.m) + '</b><em style="white-space:normal;word-break:break-all">' + (dt.getMonth() + 1) + '/' + dt.getDate() + ' ' + ('0' + dt.getHours()).slice(-2) + ':' + ('0' + dt.getMinutes()).slice(-2)
+          + ' · ' + esc(x.u || '游客') + ' · ' + dev + (x.s ? ' · ' + esc(x.s) : '') + '</em></span></div>';
+      }).join('') + '</div>' : '<p class="sub">还没有上报。玩家页面报错、请求超时、点了按钮没反应时会自动记在这里</p>'),
+        { title: '问题上报', back: openMenu });
+    }).catch(function (e) { toast(e.message); });
   }
 
   /* 管理员：邮件服务状态（不显示任何人的邮箱） */
