@@ -1358,7 +1358,7 @@ module.exports = function (D) {
   return {
     BUILDINGS, USES, PRICES, STAFF, BIZ, CONTRACT, LEGACY_BLD,
     migrate, settle, collect, demandOf, estDaily, upkeepOf, buildCost, buildValue, bldOf, useOf, isRes, isComm,
-    wageOf, staffWage, STAFF, batchCap: (u, role) => ((u && u.staff) || []).filter((x) => x.role === role).length * ((STAFF[role] || {}).cap || 0), priceLevel: markupOf, PRICES_LIST: PRICES, isRanch, ranchFeed, ranchCollect, ranchClear, importsHome, bestCrop, shelfCap, shelfCount, unshelf, stockFrom, canSell, lodging, runStaff, tickContracts, payPartnersOnSale, view, payload, route, invalidate, ref
+    wageOf, staffWage, batchCap: (u, role) => ((u && u.staff) || []).filter((x) => x.role === role).length * ((STAFF[role] || {}).cap || 0), priceLevel: markupOf, PRICES_LIST: PRICES, isRanch, ranchFeed, ranchCollect, ranchClear, importsHome, bestCrop, shelfCap, shelfCount, unshelf, stockFrom, canSell, lodging, runStaff, tickContracts, payPartnersOnSale, view, payload, route, invalidate, ref
   };
 };
 
