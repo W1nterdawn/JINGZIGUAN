@@ -2540,17 +2540,28 @@
     if (!/^[a-z0-9]{8,24}$/.test(GID)) { GID = (Math.random().toString(36).slice(2) + Date.now().toString(36)).slice(0, 16); try { sessionStorage.setItem('jzg-gid', GID); } catch (e) {} }
     return GID;
   }
+  // 请求兜底：手机网络一抖，连接会半死不活、请求永远不回来——以前没有超时，点了没反应、后台刷新也停了，像卡死。
+  // 现在：调用方没给 signal 的请求都有超时（普通 20 秒，带图片的大请求 90 秒）；等 6 秒还没回来先提示一句；
+  // 超时就中断，提示「网络不太好」，再刷新一次小镇和状态，让界面以服务器上的真实结果为准（操作可能其实已经成功）
+  var NET = { slowTip: 0 };
   function api(path, body, method, opt) {
     var m = method || (body ? 'POST' : 'GET'), isAct = m !== 'GET' && m !== 'HEAD';
     if (isAct) { actEpoch++; actBusy++; }
-    var done = function () { if (isAct) actBusy = Math.max(0, actBusy - 1); };
+    var payload = body ? JSON.stringify(body) : undefined;
+    var ctrl = null, timer = 0, slow = 0, timedOut = false;
+    if (!(opt && opt.signal) && typeof AbortController === 'function') {
+      ctrl = new AbortController();
+      timer = setTimeout(function () { timedOut = true; ctrl.abort(); }, payload && payload.length > 100000 ? 90000 : 20000);
+      slow = setTimeout(function () { if (Date.now() - NET.slowTip > 15000) { NET.slowTip = Date.now(); toast('网络有点慢，还在等…'); } }, 6000);
+    }
+    var done = function () { clearTimeout(timer); clearTimeout(slow); if (isAct) actBusy = Math.max(0, actBusy - 1); };
     return fetch(path, {
       method: m,
       headers: Object.assign(body ? { 'Content-Type': 'application/json' } : {}, opt && opt.townOnly ? { 'X-Town-Only': '1' } : {},
         !(opt && opt.fullTown) && TownDelta.base() ? { 'X-Town-Base': TownDelta.base() } : {}, typeof state !== 'undefined' && !state ? { 'X-Town-Gid': guestGid() } : {}),
       credentials: 'same-origin',
-      body: body ? JSON.stringify(body) : undefined,
-      signal: opt && opt.signal
+      body: payload,
+      signal: (opt && opt.signal) || (ctrl ? ctrl.signal : undefined)
     }).then(function (r) {
       noteVer(r);
       // 503 = 维护中。开着旧页面的人会被直接送到翻修页，而不是卡在一堆报错里
@@ -2585,7 +2596,18 @@
         }
         return data;
       });
-    }).then(function (data) { done(); return data; }, function (e) { done(); throw e; });
+    }).then(function (data) { done(); return data; }, function (e) {
+      done();
+      if (timedOut) {
+        // 超时：换成好懂的话；稍后刷新一次，界面跟服务器对齐
+        var te = new Error(isAct ? '网络不太好，这次操作可能没完成，已刷新最新状态' : '网络不太好，稍后再试');
+        te.status = 0; te.timeout = true;
+        setTimeout(function () { try { bgRefresh(true); } catch (x) {} }, 300);
+        throw te;
+      }
+      if (e && e.name === 'TypeError' && !e.status) { var ne = new Error('网络断了，检查一下网络再试'); ne.status = 0; throw ne; }
+      throw e;
+    });
   }
 
   function applyState(data) {
