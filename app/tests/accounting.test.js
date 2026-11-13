@@ -671,8 +671,9 @@ test('操作锁覆盖响应体下载和解析，成功及失败均释放', async
   // api() 依赖紧挨在它前面的 TownDelta（小镇差量拼装），一起截出来
   const code = html.slice(html.indexOf('  /*TOWNDELTA-BEGIN*/'), html.indexOf('  function applyState('));
   let finish, sent;
-  const c = { actEpoch: 0, actBusy: 0, noteVer: () => {}, maintReloaded: false,
-    fetch: (_, opts) => { sent = opts; return Promise.resolve({ ok: true, status: 200, json: () => new Promise(r => { finish = r; }) }); } };
+  const c = { actEpoch: 0, actBusy: 0, noteVer: () => {}, maintReloaded: false, setTimeout, clearTimeout, AbortController, navigator: { onLine: true },
+    document: { addEventListener: () => {}, contains: () => true }, window: { addEventListener: () => {}, removeEventListener: () => {} }, toast: () => {}, bgRefresh: () => {},
+    fetch: (_, opts) => { sent = opts; return Promise.resolve({ ok: true, status: 200, headers: { get: () => '' }, json: () => new Promise(r => { finish = r; }) }); } };
   vm.runInNewContext(code, c);
   const task = c.api('/api/biz/fert', { qty: 1 }, 'POST', { townOnly: true });
   await Promise.resolve(); await Promise.resolve();
@@ -680,8 +681,17 @@ test('操作锁覆盖响应体下载和解析，成功及失败均释放', async
   finish({ ok: true }); await task; assert.equal(c.actBusy, 0);
   c.fetch = () => Promise.reject(new Error('offline'));
   await assert.rejects(c.api('/api/biz/fert', {})); assert.equal(c.actBusy, 0);
-  c.fetch = () => Promise.resolve({ ok: false, status: 400, json: () => Promise.resolve({ error: '不足' }) });
+  c.fetch = () => Promise.resolve({ ok: false, status: 400, headers: { get: () => '' }, json: () => Promise.resolve({ error: '不足' }) });
   await assert.rejects(c.api('/api/biz/fert', {}), /不足/); assert.equal(c.actBusy, 0);
+  // 断网自动重发：同一个请求号，第二次成功就算成功；锁照样释放
+  const ids = []; let n = 0;
+  c.fetch = (_, o) => { ids.push(o.headers['X-Req-Id']); return ++n === 1 ? Promise.reject(new TypeError('Load failed')) : Promise.resolve({ ok: true, status: 200, headers: { get: () => '' }, json: () => Promise.resolve({ ok: true, v: 7 }) }); };
+  assert.equal((await c.api('/api/biz/fert', { qty: 1 })).v, 7);
+  assert.equal(ids.length, 2); assert.ok(ids[0] && ids[0] === ids[1]); assert.equal(c.actBusy, 0);
+  // 读请求不带请求号；网关 502 也会重发
+  ids.length = 0; n = 0;
+  c.fetch = (_, o) => { ids.push(o.headers['X-Req-Id']); return Promise.resolve(++n === 1 ? { ok: false, status: 502, headers: { get: () => 'text/html' }, json: () => Promise.reject(new Error('x')) } : { ok: true, status: 200, headers: { get: () => '' }, json: () => Promise.resolve({ ok: 1 }) }); };
+  assert.equal((await c.api('/api/state')).ok, 1); assert.deepEqual(ids, [undefined, undefined]);
 });
 
 test('巡检刚跑完也能当次开工，只收种所选田，下一次巡检不重复扣种子钱', () => {

@@ -2486,6 +2486,23 @@
   }
   window.addEventListener('error', function (e) { if (e && e.message) clientLog('error', e.message, (e.filename || '').replace(/^.*\//, '') + ':' + (e.lineno || 0) + ':' + (e.colno || 0)); });
   window.addEventListener('unhandledrejection', function (e) { var r = e && e.reason; if (r && r.status == null) clientLog('promise', (r && (r.message || r)) || 'unknown', (r && r.stack ? String(r.stack).split('\n')[1] || '' : '')); });
+  // 查「点不动」：手指在按钮上点下抬起（没滑动），浏览器却没发 click（iPhone Safari 偶尔吞点击）。记下点的是什么、当时有没有请求在等
+  var TAP = { el: null, at: 0, x: 0, y: 0 };
+  function tapDesc(el) {
+    var t = (el.getAttribute('data-act') || el.getAttribute('data-op') || el.getAttribute('data-pane') || el.id || (typeof el.className === 'string' ? el.className.split(' ')[0] : '') || el.tagName);
+    return t + ' 「' + String(el.textContent || '').replace(/\s+/g, '').slice(0, 12) + '」';
+  }
+  function pendingDesc() { var k = Object.keys(NETP); return k.length ? k.length + ' 个请求在等（最久 ' + Math.round((Date.now() - Math.min.apply(null, k.map(function (x) { return NETP[x]; }))) / 1000) + ' 秒）' : '没有请求在等'; }
+  document.addEventListener('touchstart', function (e) { var t = e.touches && e.touches[0]; if (t) { TAP.x = t.clientX; TAP.y = t.clientY; } }, { capture: true, passive: true });
+  document.addEventListener('touchend', function (e) {
+    var t = e.changedTouches && e.changedTouches[0];
+    if (!t || e.touches.length || Math.abs(t.clientX - TAP.x) + Math.abs(t.clientY - TAP.y) > 12) return;
+    var b = e.target && e.target.closest && e.target.closest('button,[data-act]');
+    if (!b || b.disabled) return;
+    TAP.el = b; TAP.at = Date.now();
+    setTimeout(function () { if (TAP.el === b) { TAP.el = null; clientLog('noclick', tapDesc(b), pendingDesc()); } }, 800);
+  }, { capture: true, passive: true });
+  document.addEventListener('click', function () { TAP.el = null; }, true);
   // 点了底部按钮 2 秒还没打开面板：记一条（帮着查「点不动」）
   document.addEventListener('click', function (e) {
     var b = e.target && e.target.closest && e.target.closest('#townDock [data-pane]');
@@ -2577,73 +2594,101 @@
     if (!/^[a-z0-9]{8,24}$/.test(GID)) { GID = (Math.random().toString(36).slice(2) + Date.now().toString(36)).slice(0, 16); try { sessionStorage.setItem('jzg-gid', GID); } catch (e) {} }
     return GID;
   }
-  // 请求兜底：手机网络一抖，连接会半死不活、请求永远不回来——以前没有超时，点了没反应、后台刷新也停了，像卡死。
-  // 现在：调用方没给 signal 的请求都有超时（普通 20 秒，带图片的大请求 90 秒）；等 6 秒还没回来先提示一句；
-  // 超时就中断，提示「网络不太好」，再刷新一次小镇和状态，让界面以服务器上的真实结果为准（操作可能其实已经成功）
-  var NET = { slowTip: 0 };
+  // 请求兜底：手机网络一抖，连接会半死不活、请求永远不回来。现在默认在后台自动重试，用户基本无感：
+  // - 每次尝试有超时（读 12 秒、操作 10 秒、带大图 90 秒）；断网、超时、网关 502/503/504 自动重发，最多再试 3 次（0.6 / 1.5 / 3 秒后），断网时等网回来再发
+  // - 操作带同一个请求号（X-Req-Id）重发，服务器只执行一次，不会扣两次钱
+  // - 等 6 秒还没好提示一句；全部失败才报错，并刷新一次让界面以服务器为准
+  // - 失败时把刚点灰的按钮恢复，免得「按钮一直灰着点不动」
+  var NET = { slowTip: 0 }, NETP = {}, NETN = 0, LASTBTN = { el: null, at: 0 };
+  document.addEventListener('click', function (e) { var b = e.target && e.target.closest && e.target.closest('button'); if (b) { LASTBTN.el = b; LASTBTN.at = Date.now(); } }, true);
+  function rid() { return (Math.random().toString(36).slice(2, 10) + Date.now().toString(36)).slice(0, 20); }
+  function waitOnline(ms) {
+    if (navigator.onLine !== false) return new Promise(function (r) { setTimeout(r, ms); });
+    return new Promise(function (r) { var t = setTimeout(go, Math.max(ms, 15000)); function go() { clearTimeout(t); window.removeEventListener('online', go); setTimeout(r, 300); } window.addEventListener('online', go); });
+  }
   function api(path, body, method, opt) {
     var m = method || (body ? 'POST' : 'GET'), isAct = m !== 'GET' && m !== 'HEAD';
     if (isAct) { actEpoch++; actBusy++; }
-    var payload = body ? JSON.stringify(body) : undefined;
-    var ctrl = null, timer = 0, slow = 0, timedOut = false;
-    if (!(opt && opt.signal) && typeof AbortController === 'function') {
-      ctrl = new AbortController();
-      timer = setTimeout(function () { timedOut = true; ctrl.abort(); }, payload && payload.length > 100000 ? 90000 : 20000);
-      slow = setTimeout(function () { if (Date.now() - NET.slowTip > 15000) { NET.slowTip = Date.now(); toast('网络有点慢，还在等…'); } }, 6000);
+    var payload = body ? JSON.stringify(body) : undefined, big = payload && payload.length > 100000;
+    var own = !(opt && opt.signal), reqId = isAct ? rid() : '', tries = 0, WAIT = [600, 1500, 3000];
+    var trig = isAct && Date.now() - LASTBTN.at < 1500 ? LASTBTN.el : null;
+    var slow = own ? setTimeout(function () { if (Date.now() - NET.slowTip > 15000) { NET.slowTip = Date.now(); toast('网络有点慢，正在自动重试…'); } }, 6000) : 0;
+    var pk = (++NETN) + ' ' + m + ' ' + String(path).replace(/\?.*$/, ''); NETP[pk] = Date.now();
+    var done = function () { delete NETP[pk]; if (slow) clearTimeout(slow); if (isAct) actBusy = Math.max(0, actBusy - 1); };
+    function once() {
+      var ctrl = own && typeof AbortController === 'function' ? new AbortController() : null, timedOut = false;
+      var timer = ctrl ? setTimeout(function () { timedOut = true; ctrl.abort(); }, big ? 90000 : (isAct ? 10000 : 12000)) : 0;
+      tries++;
+      return fetch(path, {
+        method: m,
+        headers: Object.assign(body ? { 'Content-Type': 'application/json' } : {}, opt && opt.townOnly ? { 'X-Town-Only': '1' } : {}, reqId ? { 'X-Req-Id': reqId } : {},
+          !(opt && opt.fullTown) && TownDelta.base() ? { 'X-Town-Base': TownDelta.base() } : {}, typeof state !== 'undefined' && !state ? { 'X-Town-Gid': guestGid() } : {}),
+        credentials: 'same-origin',
+        body: payload,
+        signal: (opt && opt.signal) || (ctrl ? ctrl.signal : undefined)
+      }).then(function (r) {
+        if (timer) clearTimeout(timer);
+        // 网关抖动、操作还在处理：可以重发
+        if (own && tries <= WAIT.length && (r.status === 502 || r.status === 504 || (r.status === 503 && !/text\/html/.test(r.headers.get('content-type') || '')))) { var ge = new Error('gateway'); ge.retry = true; throw ge; }
+        return r.json().catch(function () { return {}; }).then(function (data) {
+          if (r.status === 409 && data && data.retry && own && tries <= WAIT.length) { var pe = new Error('pending'); pe.retry = true; throw pe; }
+          return { r: r, data: data };
+        });
+      }, function (e) {
+        if (timer) clearTimeout(timer);
+        if (timedOut) { var te = new Error('timeout'); te.timeout = true; te.retry = true; throw te; }
+        if (e && e.name === 'TypeError') { e.net = true; e.retry = true; }
+        throw e;
+      }).catch(function (e) {
+        if (e && e.retry && own && tries <= WAIT.length) return waitOnline(WAIT[tries - 1]).then(once);
+        throw e;
+      });
     }
-    var done = function () { if (timer) clearTimeout(timer); if (slow) clearTimeout(slow); if (isAct) actBusy = Math.max(0, actBusy - 1); };
-    return fetch(path, {
-      method: m,
-      headers: Object.assign(body ? { 'Content-Type': 'application/json' } : {}, opt && opt.townOnly ? { 'X-Town-Only': '1' } : {},
-        !(opt && opt.fullTown) && TownDelta.base() ? { 'X-Town-Base': TownDelta.base() } : {}, typeof state !== 'undefined' && !state ? { 'X-Town-Gid': guestGid() } : {}),
-      credentials: 'same-origin',
-      body: payload,
-      signal: (opt && opt.signal) || (ctrl ? ctrl.signal : undefined)
-    }).then(function (r) {
+    return once().then(function (x) {
+      var r = x.r, data = x.data;
       noteVer(r);
       // 503 = 维护中。开着旧页面的人会被直接送到翻修页，而不是卡在一堆报错里
       if (r.status === 503 && !maintReloaded) {
         maintReloaded = true;
         setTimeout(function () { location.reload(); }, 400);
       }
-      return r.json().catch(function () { return {}; }).then(function (data) {
-        if (!r.ok) {
-          var e = new Error(data.error || (r.status === 503 ? '小镇正在翻修' : '请求失败'));
-          e.status = r.status;
-          throw e;
-        }
-        // 小镇数据可能是差量：拼回完整的；底稿对不上（很少见）就清掉底稿，地图接口重要一次完整的
-        try {
-          if (data && (data.__delta || data.__ver)) {
-            var full = TownDelta.take(data);
-            if (full) return full;
-            TownDelta.reset();
-            if (m === 'GET') return api(path, body, method, Object.assign({}, opt, { fullTown: true }));
-            return { ok: true };
-          }
-          if (data && data.town && (data.town.__delta || data.town.__ver)) {
-            var t = TownDelta.take(data.town);
-            if (t) data.town = t; else { delete data.town; TownDelta.reset(); setTimeout(function () { bgRefresh(false); }, 300); }
-          }
-        } catch (err) {
-          // 拼装出错不影响操作结果：丢掉这份小镇数据，下次轮询要完整的
+      if (!r.ok) {
+        var e = new Error(data.error || (r.status === 503 ? '小镇正在翻修' : '请求失败'));
+        e.status = r.status;
+        throw e;
+      }
+      // 重试过才成功的操作：稍后刷新一次，界面和服务器对齐
+      if (isAct && (tries > 1 || data.replay)) setTimeout(function () { try { bgRefresh(true); } catch (x) {} }, 400);
+      // 小镇数据可能是差量：拼回完整的；底稿对不上（很少见）就清掉底稿，地图接口重要一次完整的
+      try {
+        if (data && (data.__delta || data.__ver)) {
+          var full = TownDelta.take(data);
+          if (full) return full;
           TownDelta.reset();
-          if (data && data.town) delete data.town;
-          if (data && (data.__delta || data.__ver)) return api(path, body, method, Object.assign({}, opt, { fullTown: true }));
+          if (m === 'GET') return api(path, body, method, Object.assign({}, opt, { fullTown: true }));
+          return { ok: true };
         }
-        return data;
-      });
+        if (data && data.town && (data.town.__delta || data.town.__ver)) {
+          var t = TownDelta.take(data.town);
+          if (t) data.town = t; else { delete data.town; TownDelta.reset(); setTimeout(function () { bgRefresh(false); }, 300); }
+        }
+      } catch (err) {
+        // 拼装出错不影响操作结果：丢掉这份小镇数据，下次轮询要完整的
+        TownDelta.reset();
+        if (data && data.town) delete data.town;
+        if (data && (data.__delta || data.__ver)) return api(path, body, method, Object.assign({}, opt, { fullTown: true }));
+      }
+      return data;
     }).then(function (data) { done(); return data; }, function (e) {
       done();
-      if (timedOut) {
-        // 超时：换成好懂的话；稍后刷新一次，界面跟服务器对齐
-        var te = new Error(isAct ? '网络不太好，这次操作可能没完成，已刷新最新状态' : '网络不太好，稍后再试');
-        te.status = 0; te.timeout = true;
-        if (typeof clientLog === 'function') clientLog('timeout', m + ' ' + String(path).replace(/\?.*$/, ''), '');
-        setTimeout(function () { try { bgRefresh(true); } catch (x) {} }, 300);
-        throw te;
+      if (trig && trig.disabled && document.contains(trig)) trig.disabled = false;
+      if (e && (e.timeout || e.net || e.message === 'gateway' || e.message === 'pending')) {
+        if (typeof clientLog === 'function') clientLog('timeout', m + ' ' + String(path).replace(/\?.*$/, '') + ' ×' + tries, e.timeout ? '超时' : (e.net ? '断网' : e.message));
+        var ne = new Error(e.net && navigator.onLine === false ? '网络断了，连上后再试' : (isAct ? '网络不太好，这次操作可能没完成，已刷新最新状态' : '网络不太好，稍后再试'));
+        ne.status = 0; ne.timeout = !!e.timeout;
+        if (isAct) setTimeout(function () { try { bgRefresh(true); } catch (x) {} }, 300);
+        throw ne;
       }
-      if (e && e.name === 'TypeError' && !e.status) { var ne = new Error('网络断了，检查一下网络再试'); ne.status = 0; throw ne; }
       throw e;
     });
   }
@@ -5329,7 +5374,7 @@
   /* 管理员：前端问题上报（页面报错、请求超时、点了没反应），最新的在上 */
   function openClientLog() {
     api('/api/admin/clientlog').then(function (r) {
-      var K = { error: '报错', promise: '报错', timeout: '超时', deadclick: '点不动' };
+      var K = { error: '报错', promise: '报错', timeout: '超时', deadclick: '点不动', noclick: '点击没送到' };
       var list = r.list || [];
       openPage((list.length ? '<div class="t2-list">' + list.map(function (x) {
         var dt = new Date(x.at), ua = x.ua || '', dev = /MicroMessenger/.test(ua) ? '微信' : /iPhone|iPad/.test(ua) ? 'iPhone' : /Android/.test(ua) ? '安卓' : '电脑';

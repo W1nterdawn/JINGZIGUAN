@@ -745,6 +745,35 @@ function townEncode(town, uid, base) {
   return out;
 }
 
+/* ---------------- 操作防重复（自动重试用） ----------------
+ * 手机网络一抖，操作请求可能「服务器已经做完，但回复没送到」。浏览器会带着同一个请求号（x-req-id）自动重发：
+ * 同一个人、同一个请求号，2 分钟内只真正执行一次，重发的直接拿第一次的结果，不会扣两次钱、种两遍地。
+ * 第一次还在处理中（很少见）就回 409 + retry，浏览器稍等再问 */
+const IDEM = new Map(), IDEM_TTL = 2 * 60000, IDEM_MAX = 400, IDEM_BODY = 400000;
+function idemBegin(req, res, me) {
+  const rid = String(req.headers['x-req-id'] || '');
+  if (!me || !/^[a-z0-9]{8,32}$/.test(rid)) return false;
+  const key = me.id + '|' + rid, now = Date.now(), hit = IDEM.get(key);
+  if (hit && now - hit.at < IDEM_TTL) {
+    if (hit.pending) { json(res, 409, { error: '上一次操作还在处理', retry: 1 }); return true; }
+    if (hit.body == null) { json(res, hit.code, hit.code < 400 ? { ok: true, replay: 1 } : { error: '操作没成功' }); return true; }
+    send(res, hit.code, Buffer.from(hit.body), { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Replay': '1' });
+    return true;
+  }
+  IDEM.set(key, { pending: true, at: now });
+  res._idem = key;
+  // 清旧的：按插入顺序，过期或超量就删
+  for (const [k, v] of IDEM) { if (IDEM.size <= IDEM_MAX && now - v.at <= IDEM_TTL) break; IDEM.delete(k); }
+  return false;
+}
+function idemEnd(res, code, body) {
+  const key = res._idem; if (!key) return;
+  res._idem = null;
+  // 限流、服务器出错、维护：没执行，下次重发要真做，不记
+  if (code === 429 || code >= 500) { IDEM.delete(key); return; }
+  IDEM.set(key, { at: Date.now(), code: code, body: body.length <= IDEM_BODY ? body : null });
+}
+
 function json(res, code, obj) {
   // 登录用户的小镇数据：浏览器带了上一版的版本号，就只发变了的地块和字段（见 townEncode）
   if (obj && res && res._tdUid) {
@@ -752,6 +781,7 @@ function json(res, code, obj) {
     else if (obj.town && obj.town.__town) obj = Object.assign({}, obj, { town: townEncode(obj.town, res._tdUid, res._tdBase) });
   }
   const body = JSON.stringify(obj);
+  if (res && res._idem) idemEnd(res, code, body);
   send(res, code, Buffer.from(body), {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store'
@@ -1535,6 +1565,8 @@ function api(req, res, url) {
     const gid = String(req.headers['x-town-gid'] || '');
     if (/^[a-z0-9]{8,24}$/.test(gid)) { res._tdUid = 'g:' + gid; res._tdBase = String(req.headers['x-town-base'] || '').slice(0, 40); }
   }
+  // 自动重试的操作：同一个请求号只执行一次（见 idemBegin）；放在限流前，重发不算次数
+  if (method !== 'GET' && method !== 'HEAD' && idemBegin(req, res, me)) return;
   if (p !== '/api/health' && rateLimited(req, me, method !== 'GET')) return json(res, 429, { error: '太快了，歇一下再点' });
   // 记一下今天来过（算活跃玩家，基础需求跟着涨）；一天只写一次
   if (me && !me.tourist) { const dk = dateKey(Date.now()); if (me.activeDay !== dk) { me.activeDay = dk; save(); } }
@@ -3355,11 +3387,14 @@ const server = http.createServer((req, res) => {
   }
   if (url.pathname.startsWith('/api/')) {
     try {
-      return api(req, res, url);
+      api(req, res, url);
     } catch (e) {
       console.error(e);
       return json(res, 500, { error: 'server error' });
     }
+    // 没走 json() 就结束的（极少）：别让请求号一直卡在「处理中」
+    if (res._idem && res.headersSent) { IDEM.delete(res._idem); res._idem = null; }
+    return;
   }
   serveStatic(req, res, url);
 });
