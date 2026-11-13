@@ -39,47 +39,66 @@
       + '<button class="pri pg-cta fs-btn" id="fsGo">' + K.ic('fish') + (last ? ' 再来一竿' : ' 抛竿') + '</button>'
       + book
       + '<p class="sub keep">咬钩后按住「收线」往回拉，拉力到红线会断线；鱼猛冲时先松一松。鱼篓攒满 ' + R.basket + ' 斤换一筐鲜鱼进仓库。</p>';
-    UI.page(html, { title: '丹江钓鱼', onLeave: function () { if (FS) { clearInterval(FS.timer); clearTimeout(FS.bite); clearTimeout(FS.miss); FS = null; } } });
-    bind('fsGo', cast);
+    UI.page(html, { title: '丹江钓鱼', onLeave: function () { var f = stopFish(); if (f && f.tok && f.stage !== 'wait') UI.api('/api/lm/fish', { op: 'land', tok: f.tok, ok: false, why: 'leave' }, 'POST').catch(function () {}); } });
+    bind('fsGo', onBtn);
   }
   function setTip(t, cls) { var e = $('fsTip'); if (e) { e.textContent = t; e.className = 'fs-tip ' + (cls || ''); } }
+  // 一个按钮按阶段做一件事：idle 抛竿 → wait 等鱼 → bite 提竿 → reel 按住收线 → done 收竿中
+  // 收线可以按住按钮，也可以按住上面的水面（大一点好按）
+  function onBtn(e) {
+    if (e) e.preventDefault();
+    if (FSG.downAt < FSG.shownAt) return;            // 这一下是在按钮出现之前就按下的（收线时手还按着），不算重新抛竿
+    if (!FS) return cast();
+    if (FS.stage === 'bite') return hook();
+  }
+  var FSG = { downAt: 0, shownAt: 0 };
+  document.addEventListener('pointerdown', function () { FSG.downAt = Date.now(); }, true);
   function cast() {
-    var btn = $('fsGo'); if (!btn || btn.disabled) return;
+    var btn = $('fsGo'); if (!btn || FS) return;
+    FS = { stage: 'cast' };
     btn.disabled = true;
     UI.api('/api/lm/fish', { op: 'cast' }, 'POST').then(function (r) {
-      if (!onPage('fsScene')) return;
-      FS = { tok: r.tok, pull: r.pull, ms: r.ms, bitten: false };
+      if (!onPage('fsScene') || !FS) return;
+      FS = { stage: 'wait', tok: r.tok, pull: r.pull, ms: r.ms, win: r.window };
       $('fsLeft').textContent = r.today + ' 竿';
       var oc = UI.sheet().querySelector('.fs-card'); if (oc) oc.remove();
       var sc = $('fsScene'); sc.className = 'fs-scene cast';
       setTip('等鱼咬钩…');
       btn.textContent = '等鱼…';
       FS.bite = setTimeout(function () {
-        if (!FS) return;
+        if (!FS || FS.stage !== 'wait') return;
+        FS.stage = 'bite';
         sc.className = 'fs-scene bite'; setTip('咬钩了！快提竿', 'hot');
         btn.disabled = false; btn.innerHTML = K.ic('fish') + ' 提竿！'; btn.classList.add('hot');
-        FS.bitten = true; FS.biteAt = Date.now(); buzz([90, 50, 90]);
-        btn.onclick = hook;
-        FS.miss = setTimeout(function () { if (FS && !FS.hooked) end(false, 'miss'); }, r.window);
+        buzz([90, 50, 90]);
+        FS.miss = setTimeout(function () { if (FS && FS.stage === 'bite') end(false, 'miss'); }, FS.win || 1600);
       }, r.wait);
-    }).catch(function (e) { btn.disabled = false; err(e); });
+    }).catch(function (e) { FS = null; btn.disabled = false; err(e); });
   }
   function hook() {
-    if (!FS || FS.hooked) return;
-    FS.hooked = true; clearTimeout(FS.miss);
-    var btn = $('fsGo'); btn.onclick = null; btn.classList.remove('hot');
-    btn.innerHTML = '按住收线'; btn.classList.add('reel');
-    $('fsMeters').hidden = false; $('fsScene').className = 'fs-scene fight'; setTip('按住收线，别让拉力到红线');
+    if (!FS || FS.stage !== 'bite') return;
+    FS.stage = 'reel'; clearTimeout(FS.miss);
+    var btn = $('fsGo'), sc = $('fsScene');
+    btn.classList.remove('hot'); btn.innerHTML = '按住收线'; btn.classList.add('reel');
+    $('fsMeters').hidden = false; sc.className = 'fs-scene fight'; setTip('按住收线，别让拉力到红线');
     var ten = 30, pro = 0, hold = false, surge = 0, t0 = Date.now(), last = t0;
-    var down = function (e) { e.preventDefault(); hold = true; }, up = function () { hold = false; };
-    btn.addEventListener('pointerdown', down); ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (ev) { btn.addEventListener(ev, up); });
+    var down = function (e) { if (e.cancelable) e.preventDefault(); hold = true; }, up = function () { hold = false; };
+    [btn, sc].forEach(function (el) {
+      el.addEventListener('pointerdown', down);
+      ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (ev) { el.addEventListener(ev, up); });
+      el.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    });
+    window.addEventListener('pointerup', up); window.addEventListener('blur', up);
+    FS.unhook = function () { window.removeEventListener('pointerup', up); window.removeEventListener('blur', up); };
     FS.timer = setInterval(function () {
+      if (!FS) return;
       var now = Date.now(), dt = Math.min(0.1, (now - last) / 1000); last = now;
       // 鱼时不时猛冲一下：力度看鱼大小
       if (surge <= 0 && Math.random() < dt * (0.6 + FS.pull)) surge = 0.4 + Math.random() * 0.8;
       var pulling = surge > 0; if (pulling) surge -= dt;
-      // 按住：拉力涨、线往回收；鱼冲的时候拉力涨得快、收得慢。松手：拉力回落，鱼往外跑一点（大鱼冲得更猛）
-      if (hold) { ten += (20 + (pulling ? 50 * FS.pull + (FS.pull > 0.85 ? 30 : 0) : 0)) * dt; pro += (26 - FS.pull * 12) * dt * (pulling ? 0.5 : 1); }
+      // 按住：拉力往一个水平靠（鱼越大越高，鱼冲的时候更高），线往回收；小鱼一直按着就行，大鱼冲的时候要松一松
+      // 松手：拉力回落，鱼往外跑一点（大鱼冲得更猛）
+      if (hold) { var tg = 45 + 40 * FS.pull + (pulling ? 35 * FS.pull + 10 : 0); ten += (tg - ten) * 1.2 * dt; pro += (26 - FS.pull * 12) * dt * (pulling ? 0.5 : 1); }
       else { ten -= 40 * dt; pro -= (pulling ? 8 * FS.pull : 2) * dt; }
       ten = Math.max(0, Math.min(100, ten)); pro = Math.max(0, Math.min(100, pro));
       var a = $('fsTen'), b = $('fsPro'), bob = $('fsBob');
@@ -92,13 +111,19 @@
       if (now - t0 > 60000) return end(false, 'miss');
     }, 50);
   }
+  function stopFish() {
+    if (!FS) return null;
+    var f = FS; FS = null;
+    clearInterval(f.timer); clearTimeout(f.bite); clearTimeout(f.miss); if (f.unhook) f.unhook();
+    return f;
+  }
   function end(ok, why) {
-    if (!FS) return;
-    var f = FS; FS = null; clearInterval(f.timer); clearTimeout(f.bite); clearTimeout(f.miss);
+    var f = stopFish(); if (!f || !f.tok) return;
+    var btn = $('fsGo'); if (btn) { btn.disabled = true; btn.classList.remove('hot', 'reel'); btn.textContent = '收竿…'; }
     UI.api('/api/lm/fish', { op: 'land', tok: f.tok, ok: ok, why: why }, 'POST').then(function (r) {
       if (r.town) UI.render(r.town);
       if (r.got && r.k === 'big') UI.toast(r.msg);
-      if (onPage('fsScene')) openFish({ got: r.got, k: r.k, fish: r.fish, jin: r.jin, best: r.best, full: r.full, why: why });
+      if (onPage('fsScene')) { FSG.shownAt = Date.now(); openFish({ got: r.got, k: r.k, fish: r.fish, jin: r.jin, best: r.best, full: r.full, why: why }); }
       else UI.toast(r.msg || (r.got ? '钓上来了' : '跑了'));
     }).catch(function (e) { err(e); if (onPage('fsScene')) openFish(); });
   }
