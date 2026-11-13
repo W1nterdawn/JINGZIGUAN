@@ -496,7 +496,18 @@ function migrate(d) {
   refundUpkeep1107(d);
   refundInn1107(d);
   subsidy1113(d);
+  welcome1113(d);
   return d;
+}
+
+// 一次性：发一条置顶的新人欢迎公告（和管理员在「公告 → 发公告」发的一样，发布人记管理员）。只发一次（gov.welcome1113）
+function welcome1113(d) {
+  if (!d.gov || d.gov.welcome1113 || !Array.isArray(d.users)) return;
+  if (!Array.isArray(d.notices)) d.notices = [];
+  const admin = d.users.find((u) => u.isAdmin && u.claimed);
+  const body = '一座建在丹江边的老镇子，种地、开店、做买卖，和街坊一起把小镇过热闹。\n\n你有 10000 金币起步：\n① 买一块地，种下第一茬菜\n② 熟了收进仓库，出口或卖给街坊\n③ 攒钱盖铺子、雇伙计，慢慢做大';
+  d.notices.unshift({ id: uid('n_'), title: '欢迎来到古镇', body: body, at: Date.now(), by: admin ? admin.id : null, pinned: true });
+  d.gov.welcome1113 = Date.now();
 }
 
 // 一次性补贴（2026-11-13，金库出，不印新钱、不推高物价）：新人开局资金改成 10000，老用户每人补 9000 拉到同一起跑线；
