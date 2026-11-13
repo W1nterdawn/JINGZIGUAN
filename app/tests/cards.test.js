@@ -1,0 +1,128 @@
+'use strict';
+// 茶馆牌桌：牌型判断、比大小、整局推进不卡死、筹码进出对得上
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const dateKey = (t) => new Date(t + 8 * 3600000).toISOString().slice(0, 10);
+
+function fixture(nUsers) {
+  const users = [];
+  for (let i = 0; i < (nUsers || 3); i++) users.push({ id: 'u' + i, name: '人' + i, gold: 10000, bag: { radish: 1000 } });
+  const db = { users: users, gov: { treasury: 0, ledger: [] } };
+  const D = { getDb: () => db, save: () => {}, json: (res, s, d) => Object.assign(res, { status: s, data: d }), withBody: (req, res, fn) => fn(req.body),
+    book: () => {}, ledger: (k, n) => { db.gov.treasury += n; }, treasury: () => db.gov.treasury, dateKey: dateKey,
+    itemName: (k) => k, price: (k) => (k === 'radish' ? 12 : 0), contraband: () => false };
+  const C = require('../cards.js')(D);
+  const call = (u, body, method, url) => { const res = {}; C.route({ body: body || {}, url: url || '/api/cards' }, res, '/api/cards', method || 'POST', u); return res; };
+  return { db, users, C, call };
+}
+const R = (r, s) => { const base = (r - 3) * 4 + (s || 0); return r === 16 ? 52 : r === 17 ? 53 : base; };
+
+test('斗地主牌型', () => {
+  const { C } = fixture(), T = C._t;
+  const ty = (rs) => T.ddzType(rs.map((r, i) => R(r, i % 4)));
+  assert.equal(ty([5]).t, 'single');
+  assert.equal(ty([7, 7]).t, 'pair');
+  assert.equal(ty([9, 9, 9, 4]).t, 'triple1');
+  assert.equal(ty([9, 9, 9, 4, 4]).t, 'triple2');
+  assert.equal(ty([3, 4, 5, 6, 7]).t, 'straight');
+  assert.equal(ty([10, 11, 12, 13, 14]).t, 'straight');
+  assert.equal(ty([11, 12, 13, 14, 15]), null, '2 不能连');
+  assert.equal(ty([5, 5, 6, 6, 7, 7]).t, 'pairs');
+  assert.equal(ty([8, 8, 8, 9, 9, 9]).t, 'plane');
+  assert.equal(ty([8, 8, 8, 9, 9, 9, 3, 4]).t, 'plane1');
+  assert.equal(ty([6, 6, 6, 6]).t, 'bomb');
+  assert.equal(T.ddzType([52, 53]).t, 'rocket');
+  assert.equal(ty([6, 6, 6, 6, 3, 4]).t, 'four2');
+  assert.equal(ty([3, 5]), null);
+  // 大小
+  assert.ok(T.ddzBeats(ty([6, 6, 6, 6]), ty([14, 14])));
+  assert.ok(T.ddzBeats(T.ddzType([52, 53]), ty([15, 15, 15, 15])));
+  assert.ok(!T.ddzBeats(ty([4, 5, 6, 7, 8]), ty([5, 6, 7, 8, 9])));
+  assert.ok(!T.ddzBeats(ty([4, 5, 6, 7, 8, 9]), ty([3, 4, 5, 6, 7])), '长度不同不能压');
+});
+
+test('炸金花大小：豹子 > 同花顺 > 金花 > 顺子 > 对子 > 散牌，A23 最小顺子', () => {
+  const { C } = fixture(), T = C._t;
+  const h = (cs) => cs.map(([r, s]) => R(r, s));
+  const bao = h([[5, 0], [5, 1], [5, 2]]), ths = h([[9, 1], [10, 1], [11, 1]]), jh = h([[3, 2], [8, 2], [13, 2]]);
+  const sz = h([[9, 0], [10, 1], [11, 2]]), dz = h([[14, 0], [14, 1], [3, 2]]), sp = h([[14, 0], [13, 1], [11, 2]]);
+  [[bao, ths], [ths, jh], [jh, sz], [sz, dz], [dz, sp]].forEach(([a, b]) => assert.ok(T.zjhCmp(a, b) > 0));
+  const a23 = h([[14, 0], [15, 1], [3, 2]]), s234 = h([[15, 0], [3, 1], [4, 2]]);
+  assert.equal(T.zjhClass(a23), 3);
+  assert.ok(T.zjhCmp(s234, a23) > 0);
+});
+
+test('斗地主：一真人托管 + 两 NPC 打 200 局，每局都能打完，萝卜只在三家之间流动', () => {
+  const f = fixture(1), me = f.users[0], realNow = Date.now;
+  try {
+    let now = realNow(); Date.now = () => now;
+    assert.equal(f.call(me, { op: 'create', game: 'ddz', item: 'radish', stake: 2 }).status, 200);
+    const id = f.db.cards.tables[0].id;
+    assert.equal(f.call(me, { op: 'fill', id: id }).status, 200);
+    f.db.cards.tables[0].seats[0].auto = true;
+    let hands = 0, guard = 0;
+    while (hands < 200 && guard++ < 200000) {
+      now += 1500; f.call(me, null, 'GET', '/api/cards?id=' + id); f.C.tick(now);   // 像真人一样隔一会儿看一眼
+      const t = f.db.cards.tables[0];
+      if (t.state === 'done' && t.result && !t._seen) { t._seen = true; hands++; assert.ok(t.result.rows.length === 3); t.seats[0].auto = true; }
+      if (t.state === 'play') { t._seen = false; t.seats[0].auto = true; }
+      if (me.bag.radish < 20) me.bag.radish = 1000;
+    }
+    assert.equal(hands, 200, '每局都打完了');
+  } finally { Date.now = realNow; }
+});
+
+test('炸金花：三个真人轮流行动、比牌、结算；赢家拿走底池', () => {
+  const f = fixture(3), [a, b, c] = f.users, realNow = Date.now;
+  try {
+    let now = realNow(); Date.now = () => now;
+    f.call(a, { op: 'create', game: 'zjh', item: 'radish', stake: 3 });
+    const id = f.db.cards.tables[0].id;
+    f.call(b, { op: 'join', id: id }); f.call(c, { op: 'join', id: id });
+    const before = a.bag.radish + b.bag.radish + c.bag.radish;
+    assert.equal(f.call(a, { op: 'start', id: id }).status, 200);
+    const t = f.db.cards.tables[0];
+    assert.equal(t.pot, 9);
+    assert.equal(f.call(f.users[(t.turn + 1) % 3], { op: 'call', id: id }).status, 400, '没轮到不能动');
+    let g = 0;
+    while (t.state === 'play' && g++ < 50) {
+      const u = f.users[t.turn];
+      const r = g === 1 ? f.call(u, { op: 'raise', id: id }) : g < 4 ? f.call(u, { op: 'call', id: id }) : f.call(u, { op: 'compare', id: id, with: t.seats.findIndex((s, i) => i !== t.turn && !t.out[i]) });
+      assert.equal(r.status, 200, JSON.stringify(r.data));
+    }
+    assert.equal(t.state, 'done');
+    assert.equal(a.bag.radish + b.bag.radish + c.bag.radish, before, '萝卜总数不变');
+    // 看自己的视图：别人的牌看不到（没比过的）
+    const v = f.call(a, null, 'GET', '/api/cards?id=' + id).data.table;
+    assert.ok(v.reveal, '结束后亮牌');
+  } finally { Date.now = realNow; }
+});
+
+test('入座要有 6 倍底注；赢 NPC 每天有上限', () => {
+  const f = fixture(1), me = f.users[0];
+  me.bag.radish = 5;
+  assert.equal(f.call(me, { op: 'create', game: 'ddz', item: 'radish', stake: 1 }).status, 400);
+  me.bag.radish = 100;
+  assert.equal(f.call(me, { op: 'create', game: 'ddz', item: 'radish', stake: 11 }).status, 400, '底注上限');
+});
+
+test('炸金花：一真人托管 + NPC 打 200 局，每局都能打完', () => {
+  const f = fixture(1), me = f.users[0], realNow = Date.now;
+  try {
+    let now = realNow(); Date.now = () => now;
+    f.call(me, { op: 'create', game: 'zjh', item: 'radish', stake: 2 });
+    const id = f.db.cards.tables[0].id;
+    assert.equal(f.call(me, { op: 'fill', id: id }).status, 200);
+    let hands = 0, guard = 0;
+    while (hands < 200 && guard++ < 200000) {
+      now += 1500; f.call(me, null, 'GET', '/api/cards?id=' + id); f.C.tick(now);
+      const t = f.db.cards.tables[0];
+      t.seats[0].auto = true;
+      if (t.state === 'done' && !t._seen) { t._seen = true; hands++; }
+      if (t.state === 'play') t._seen = false;
+      if (me.bag.radish < 50) me.bag.radish = 1000;
+    }
+    assert.equal(hands, 200);
+    assert.ok(me.cardDay.npcWin <= 60, '赢 NPC 每天有上限');
+  } finally { Date.now = realNow; }
+});

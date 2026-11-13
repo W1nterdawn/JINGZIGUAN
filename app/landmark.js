@@ -15,8 +15,20 @@ const RULE = {
   fu: { cap: 30, seed: 300, seedMin: 5000, split: [0.5, 0.15, 0.15] },   // 福签：每人每周最多 30 张券；金库每周添 300（金库够 5000 时）；头签 50%、二签两个各 15%，余下滚到下周
   rent: { shop: 6, farm: 2 },                      // NPC 每天交租：古街老铺 6、镇外农舍 2（每块地）
   post: { len: 80, reply: 60, perDay: 5, replyDay: 30, keep: 200, cats: { buy: '求购', sell: '出售', job: '招人', chat: '闲聊' } },
-  freight: { orders: 4, mark: 1.3, tickets: 2 }    // 货运单：每天 4 张，按行情 1.3 倍收；交满一单得 2 张福签券
+  freight: { orders: 4, mark: 1.3, tickets: 2 },   // 货运单：每天 4 张，按行情 1.3 倍收；交满一单得 2 张福签券
+  fish: { bait: 3, perDay: 12, basket: 10 },       // 钓鱼：鱼饵 3 金币（进金库），每天 12 竿；鱼篓攒满 10 斤换一筐鲜鱼进仓库
+  mail: { fee: 10, perDay: 20, note: 30, keep: 30 }   // 邮局：每件邮费 10（进金库），每人每天寄 20 件，附言 30 字，收件箱留 30 条
 };
+// 丹江的鱼：w 权重，jin 斤数范围，pull 挣扎力度（0~1），ms 至少要遛多久
+const FISH = [
+  { k: 'ji', name: '鲫鱼', w: 30, jin: [0.4, 1.0], pull: 0.25, ms: 2500 },
+  { k: 'huang', name: '黄颡鱼', w: 18, jin: [0.3, 0.8], pull: 0.35, ms: 2500 },
+  { k: 'qiao', name: '翘嘴', w: 18, jin: [1, 3], pull: 0.55, ms: 4000 },
+  { k: 'li', name: '鲤鱼', w: 16, jin: [2, 4.5], pull: 0.6, ms: 5000 },
+  { k: 'lian', name: '鲢鱼', w: 12, jin: [3, 6], pull: 0.7, ms: 6000 },
+  { k: 'big', name: '丹江大青鱼', w: 3, jin: [12, 25], pull: 0.92, ms: 9000 },
+  { k: 'shoe', name: '旧草鞋', w: 3, jin: [0, 0], pull: 0.1, ms: 1500 }
+];
 // 祈福签：抽的不是钱，是今天的运气（当天有效，北京时间换天）
 const SIGNS = [
   { k: 'gold', w: 30, name: '财运签', text: '今天铺子客流 +15%', fx: { shop: 1.15 } },
@@ -151,7 +163,7 @@ module.exports = function (D) {
     return { rule: RULE, pray: !!t.pray, luck: lk ? { k: lk.k, name: lk.name, text: lk.text } : null, work: t.work || 0, workAt: t.workAt || 0, sign: !!t.sign, signDays: t.signDays || 0,
       donated: s.donate[me.id] || 0, notes: t.notes || {},
       fu: { pool: f.pool || 0, mine: f.tickets[me.id] || 0, players: Object.keys(f.tickets).length, last: last },
-      unread: me.lmUnread || 0, fr: (s.fr && s.fr.d === D.dateKey(Date.now()) ? s.fr.orders.filter((o) => o.left > 0).length : RULE.freight.orders) };
+      unread: me.lmUnread || 0, mail: me.mailUnread || 0, fish: { left: RULE.fish.perDay - (t.fish || 0), basket: me.fishJin || 0 }, fr: (s.fr && s.fr.d === D.dateKey(Date.now()) ? s.fr.orders.filter((o) => o.left > 0).length : RULE.freight.orders) };
   }
 
   function route(req, res, p, method, me) {
@@ -259,6 +271,68 @@ module.exports = function (D) {
       if (list.length > RULE.board.keep) list.splice(0, list.length - RULE.board.keep);
       D.save();
       json(res, 200, { ok: true, msg: '留言了' });
+    });
+
+    /* 丹江钓鱼：抛竿 → 等浮漂下沉 → 提竿 → 遛鱼（拉力别过线）→ 上岸。鱼进鱼篓，攒满 10 斤换一筐鲜鱼 */
+    if (p === '/api/lm/fish' && method === 'POST') return D.withBody(req, res, (b) => {
+      const R = RULE.fish;
+      if (b.op === 'cast') {
+        if ((t.fish || 0) >= R.perDay) return bad('今天钓够了，明天再来');
+        if ((me.gold || 0) < R.bait) return bad('鱼饵 ' + R.bait + ' 金币，金币不够');
+        charge(me, R.bait, 'fee', '鱼饵');
+        t.fish = (t.fish || 0) + 1;
+        let r = Math.random() * FISH.reduce((a, f) => a + f.w, 0), f = FISH[0];
+        for (const x of FISH) { if ((r -= x.w) < 0) { f = x; break; } }
+        const jin = Math.round((f.jin[0] + Math.random() * (f.jin[1] - f.jin[0])) * 10) / 10;
+        const wait = 1800 + Math.floor(Math.random() * 4500);
+        me.fishing = { tok: rid('f'), k: f.k, jin: jin, at: now, wait: wait };
+        D.save();
+        return json(res, 200, { ok: true, tok: me.fishing.tok, wait: wait, window: 1100, pull: f.pull, ms: f.ms, left: R.perDay - t.fish, basket: me.fishJin || 0 });
+      }
+      if (b.op === 'land') {
+        const fx = me.fishing;
+        if (!fx || fx.tok !== String(b.tok || '')) return bad('这一竿已经收了');
+        delete me.fishing;
+        const f = FISH.find((x) => x.k === fx.k), spent = now - fx.at;
+        if (!b.ok) { D.save(); return json(res, 200, { ok: true, got: false, msg: b.why === 'snap' ? '线断了，' + f.name + '跑了' : '鱼脱钩了' }); }
+        if (spent < fx.wait + f.ms * 0.8 || spent > fx.wait + 120000) { D.save(); return json(res, 200, { ok: true, got: false, msg: '鱼脱钩了' }); }
+        let msg = '钓到一条 ' + f.name + (fx.jin ? '，' + fx.jin + ' 斤' : ''), full = 0;
+        if (fx.jin) {
+          me.fishJin = Math.round(((me.fishJin || 0) + fx.jin) * 10) / 10;
+          while (me.fishJin >= R.basket) { me.fishJin = Math.round((me.fishJin - R.basket) * 10) / 10; full++; }
+          if (full) { me.bag = me.bag || {}; me.bag.fish = (me.bag.fish || 0) + full; msg += '，鱼篓满了，+' + full + ' 筐鲜鱼进仓库'; }
+          if (f.k === 'big' && D.townNote) D.townNote('丹江边有人钓上一条 ' + fx.jin + ' 斤的大青鱼');
+        }
+        D.save();
+        return json(res, 200, { ok: true, got: true, fish: f.name, jin: fx.jin, basket: me.fishJin || 0, full: full, msg: msg, town: D.worldPayload(me) });
+      }
+      return bad('不认识的操作');
+    });
+
+    /* 邮局：把仓库里的货寄给街坊，马上到；收件人有提醒 */
+    if (p === '/api/lm/mail' && method === 'GET') {
+      me.mailUnread = 0;
+      return json(res, 200, { ok: true, rule: RULE.mail, sent: t.mail || 0, inbox: (me.mail || []).slice().reverse().map((m) => ({ from: nameOf(m.from), item: m.item, n: m.n, note: m.note, at: m.at })),
+        to: db().users.filter((u) => u.id !== me.id && !u.tourist).map((u) => ({ id: u.id, name: u.name })) });
+    }
+    if (p === '/api/lm/mail' && method === 'POST') return D.withBody(req, res, (b) => {
+      const R = RULE.mail, to = db().users.find((u) => u.id === String(b.to || ''));
+      if (!to || to.id === me.id) return bad('寄给谁？');
+      const item = String(b.item || ''), n = Math.floor(Number(b.n) || 0);
+      if (!(n >= 1)) return bad('至少寄 1 件');
+      if (D.contraband && D.contraband(item)) return bad('这东西邮局不收');
+      if (((me.bag || {})[item] || 0) < n) return bad('仓库里没这么多');
+      if ((t.mail || 0) >= R.perDay) return bad('今天寄得够多了');
+      if ((me.gold || 0) < R.fee) return bad('邮费 ' + R.fee + '，金币不够');
+      me.bag[item] -= n; if (!me.bag[item]) delete me.bag[item];
+      to.bag = to.bag || {}; to.bag[item] = (to.bag[item] || 0) + n;
+      charge(me, R.fee, 'fee', '邮费');
+      t.mail = (t.mail || 0) + 1;
+      to.mail = to.mail || []; to.mail.push({ from: me.id, item: item, n: n, note: D.clean(b.note, R.note), at: now });
+      if (to.mail.length > R.keep) to.mail.splice(0, to.mail.length - R.keep);
+      to.mailUnread = (to.mailUnread || 0) + 1;
+      D.save();
+      ok('寄出去了，' + to.name + ' 已经收到');
     });
 
     /* 庙会福签 */

@@ -17,7 +17,7 @@ function fixture() {
   const D = {
     getDb: () => db, save: () => {}, json: (res, s, d) => Object.assign(res, { status: s, data: d }), withBody: (req, res, fn) => fn(req.body),
     clean: (s, n) => String(s || '').trim().slice(0, n), book: () => {}, ledger: ledger, treasury: () => db.gov.treasury,
-    dateKey: dateKey, worldPayload: () => ({}), world: world, townNote: (t) => notes.push(t), price: (k) => ({ radish: 12, tomato: 60 })[k] || 0, items: () => ['radish', 'tomato']
+    dateKey: dateKey, worldPayload: () => ({}), world: world, townNote: (t) => notes.push(t), price: (k) => ({ radish: 12, tomato: 60 })[k] || 0, items: () => ['radish', 'tomato'], contraband: (k) => k === 'smokes'
   };
   const L = require('../landmark.js')(D);
   function call(u, p, body, method) { const res = {}; L.route({ body: body || {}, url: p }, res, p.split('?')[0], method || 'POST', u); return res; }
@@ -100,4 +100,42 @@ test('街坊告示：发帖、回复提醒、点赞、置顶只给管理员、�
   assert.equal(f.call(f.a, '/api/lm/posts', { op: 'del', id: id }).status, 200);
   for (let i = 0; i < 5; i++) f.call(f.b, '/api/lm/posts', { cat: 'chat', text: '第' + i });
   assert.equal(f.call(f.b, '/api/lm/posts', { cat: 'chat', text: '第六条' }).status, 400, '每天 5 条');
+});
+
+test('钓鱼：抛竿扣鱼饵；遛够时间才算上岸；鱼篓满 10 斤换一筐鲜鱼；每天有竿数上限', () => {
+  const f = fixture(), realNow = Date.now;
+  try {
+    let now = realNow(); Date.now = () => now;
+    f.a.gold = 1000; f.a.bag = {};
+    let caught = 0, jin = 0;
+    for (let i = 0; i < 12; i++) {
+      const c = f.call(f.a, '/api/lm/fish', { op: 'cast' });
+      assert.equal(c.status, 200, JSON.stringify(c.data));
+      const tok = c.data.tok;
+      // 太快上岸不算
+      if (i === 0) { const early = f.call(f.a, '/api/lm/fish', { op: 'land', tok: tok, ok: true }); assert.equal(early.data.got, false); continue; }
+      now += c.data.wait + c.data.ms + 500;
+      const r = f.call(f.a, '/api/lm/fish', { op: 'land', tok: tok, ok: true });
+      assert.equal(r.data.got, true);
+      caught++; jin += r.data.jin;
+      assert.equal(f.call(f.a, '/api/lm/fish', { op: 'land', tok: tok, ok: true }).status, 400, '同一竿不能收两次');
+    }
+    assert.equal(f.a.gold, 1000 - 12 * 3, '每竿鱼饵 3');
+    assert.equal(f.call(f.a, '/api/lm/fish', { op: 'cast' }).status, 400, '一天 12 竿');
+    const baskets = f.a.bag.fish || 0;
+    assert.equal(baskets, Math.floor(Math.round(jin * 10) / 100), '每 10 斤一筐');
+    assert.ok(Math.abs(baskets * 10 + f.a.fishJin - jin) < 0.05);
+  } finally { Date.now = realNow; }
+});
+
+test('邮局：寄货扣自己的、对方收到、邮费进金库、有提醒；违禁品不收', () => {
+  const f = fixture(), t0 = f.db.gov.treasury;
+  f.a.bag = { radish: 10, smokes: 1 };
+  const r = f.call(f.a, '/api/lm/mail', { to: 'b', item: 'radish', n: 4, note: '尝尝' });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(f.a.bag.radish, 6); assert.equal(f.b.bag.radish, 4);
+  assert.equal(f.db.gov.treasury - t0, 10);
+  assert.equal(f.b.mailUnread, 1);
+  assert.equal(f.call(f.a, '/api/lm/mail', { to: 'b', item: 'radish', n: 99 }).status, 400);
+  assert.equal(f.call(f.a, '/api/lm/mail', { to: 'a', item: 'radish', n: 1 }).status, 400, '不能寄给自己');
 });

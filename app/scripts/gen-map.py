@@ -19,7 +19,7 @@ import json
 import xml.etree.ElementTree as ET
 
 # 2.0：一格 50 米（同样的地理范围，格子是原来的 4 倍）
-GEO = {'lon0': 110.984, 'lat0': 33.259, 'dlon': 0.00054, 'dlat': 0.00045, 'w': 76, 'h': 80, 'cellM': 50}
+GEO = {'lon0': 110.984, 'lat0': 33.259, 'dlon': 0.00054, 'dlat': 0.00045, 'w': 100, 'h': 80, 'cellM': 50}
 # 下面写死的距离、坐标原来按 100 米一格调的，乘 K 换成现在的格子
 K = 100 / GEO['cellM']
 

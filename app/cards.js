@@ -1,0 +1,468 @@
+/* 茶馆牌桌：斗地主、炸金花。拿仓库里的作物当筹码，真人组局，缺人可以补 NPC。
+ *
+ * 规则全在服务器算：发牌、叫分、出牌合不合法、比牌大小、结算。前端只拿自己的手牌和公开信息。
+ * 牌桌状态存在 db.cards（很小），每次有人请求时顺手推进：NPC 出牌、超时托管、开下一局、清理空桌。
+ *
+ * 筹码：开桌时选一样作物和底注（几筐）。输赢直接在两边仓库里加减；输家不够就有多少给多少。
+ * 保险：每局底注 1~10；入座要有 6 倍底注；赢 NPC 的作物每人每天最多 RULE.npcCap 件（防刷）；
+ *       每局每个真人交茶位费进金库。
+ */
+const RULE = {
+  stakeMax: 10, seatMul: 6, fee: 5, npcCap: 60, turnMs: 25000, bidMs: 15000, npcMs: 1200, showMs: 6000, idleMs: 120000,
+  ddz: { seats: 3, multCap: 4 },
+  zjh: { min: 2, max: 5, capMul: 4, rounds: 8 }
+};
+const NPC_NAMES = ['王掌柜', '刘船工', '赵货郎', '孙大娘', '周先生', '吴老汉', '郑铁匠', '冯婶'];
+
+/* ---------------- 牌 ---------------- */
+// 0..51：点数 3..15（A=14，2=15），花色 i%4；52 小王(16)，53 大王(17)
+const rankOf = (c) => (c >= 52 ? 16 + (c - 52) : 3 + Math.floor(c / 4));
+function deck(n) { const d = []; for (let i = 0; i < n; i++) d.push(i); for (let i = d.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [d[i], d[j]] = [d[j], d[i]]; } return d; }
+const byRank = (a, b) => rankOf(a) - rankOf(b) || a - b;
+
+/* ---------------- 斗地主牌型 ---------------- */
+// 返回 { t: 类型, r: 主点数, n: 张数, k: 连的长度 } 或 null
+function ddzType(cards) {
+  const n = cards.length;
+  if (!n) return null;
+  const rs = cards.map(rankOf).sort((a, b) => a - b), cnt = {};
+  rs.forEach((r) => { cnt[r] = (cnt[r] || 0) + 1; });
+  const keys = Object.keys(cnt).map(Number).sort((a, b) => a - b);
+  const consecutive = (arr) => arr.every((v, i) => i === 0 || v === arr[i - 1] + 1) && arr[arr.length - 1] <= 14;
+  if (n === 2 && cnt[16] && cnt[17]) return { t: 'rocket', r: 17, n: 2 };
+  if (n === 1) return { t: 'single', r: rs[0], n: 1 };
+  if (n === 2 && keys.length === 1) return { t: 'pair', r: rs[0], n: 2 };
+  if (n === 3 && keys.length === 1) return { t: 'triple', r: rs[0], n: 3 };
+  if (n === 4 && keys.length === 1) return { t: 'bomb', r: rs[0], n: 4 };
+  if (n === 4 && keys.length === 2) { const tr = keys.find((k) => cnt[k] === 3); if (tr) return { t: 'triple1', r: tr, n: 4 }; }
+  if (n === 5 && keys.length === 2) { const tr = keys.find((k) => cnt[k] === 3), pr = keys.find((k) => cnt[k] === 2); if (tr && pr) return { t: 'triple2', r: tr, n: 5 }; }
+  if (n >= 5 && keys.length === n && consecutive(keys)) return { t: 'straight', r: keys[n - 1], n: n, k: n };
+  if (n >= 6 && n % 2 === 0 && keys.length === n / 2 && keys.every((k) => cnt[k] === 2) && consecutive(keys)) return { t: 'pairs', r: keys[keys.length - 1], n: n, k: n / 2 };
+  if (n === 6) { const f = keys.find((k) => cnt[k] === 4); if (f) return { t: 'four2', r: f, n: 6 }; }
+  if (n === 8) { const f = keys.find((k) => cnt[k] === 4); if (f && keys.filter((k) => k !== f).every((k) => cnt[k] === 2 && k < 16) && keys.length === 3) return { t: 'four22', r: f, n: 8 }; }
+  // 飞机：连着的三张（2 和王不能连），可以带同样多的单张或对子
+  const tri = keys.filter((k) => cnt[k] >= 3 && k <= 14);
+  for (let len = tri.length; len >= 2; len--) {
+    for (let s = tri.length - len; s >= 0; s--) {
+      const run = tri.slice(s, s + len);
+      if (!consecutive(run)) continue;
+      const rest = {}; Object.keys(cnt).forEach((k) => { rest[k] = cnt[k]; }); run.forEach((k) => { rest[k] -= 3; });
+      const left = Object.keys(rest).filter((k) => rest[k] > 0).map(Number);
+      const leftN = left.reduce((a, k) => a + rest[k], 0);
+      if (n === len * 3) return { t: 'plane', r: run[len - 1], n: n, k: len };
+      if (n === len * 4 && leftN === len) return { t: 'plane1', r: run[len - 1], n: n, k: len };
+      if (n === len * 5 && leftN === len * 2 && left.every((k) => rest[k] === 2 && k < 16)) return { t: 'plane2', r: run[len - 1], n: n, k: len };
+    }
+  }
+  return null;
+}
+// a 能不能压 b（b 为空表示自己出头）
+function ddzBeats(a, b) {
+  if (!a) return false;
+  if (!b) return true;
+  if (a.t === 'rocket') return true;
+  if (b.t === 'rocket') return false;
+  if (a.t === 'bomb' && b.t !== 'bomb') return true;
+  if (a.t !== b.t || a.n !== b.n) return false;
+  return a.r > b.r;
+}
+// 手牌里所有能出的组合（给 NPC 和托管用；只列常用的，够打）
+function ddzMoves(hand) {
+  const by = {}; hand.forEach((c) => { const r = rankOf(c); (by[r] = by[r] || []).push(c); });
+  const ranks = Object.keys(by).map(Number).sort((a, b) => a - b), out = [];
+  const take = (r, k) => by[r].slice(0, k);
+  ranks.forEach((r) => {
+    out.push(take(r, 1));
+    if (by[r].length >= 2) out.push(take(r, 2));
+    if (by[r].length >= 3) {
+      out.push(take(r, 3));
+      ranks.forEach((o) => { if (o !== r) { out.push(take(r, 3).concat(take(o, 1))); if (by[o].length >= 2 && o < 16) out.push(take(r, 3).concat(take(o, 2))); } });
+    }
+    if (by[r].length === 4) out.push(take(r, 4));
+  });
+  if (by[16] && by[17]) out.push([by[16][0], by[17][0]]);
+  // 顺子、连对
+  const seq = ranks.filter((r) => r <= 14);
+  for (let i = 0; i < seq.length; i++) {
+    for (let j = i; j < seq.length && seq[j] === seq[i] + (j - i); j++) {
+      const len = j - i + 1, run = seq.slice(i, j + 1);
+      if (len >= 5) out.push(run.map((r) => by[r][0]));
+      if (len >= 3 && run.every((r) => by[r].length >= 2)) out.push([].concat(...run.map((r) => take(r, 2))));
+      if (len >= 2 && run.every((r) => by[r].length >= 3)) out.push([].concat(...run.map((r) => take(r, 3))));
+    }
+  }
+  return out.map((cs) => ({ cs: cs, ty: ddzType(cs) })).filter((m) => m.ty);
+}
+// NPC / 托管：出头时出最小的非炸弹组合（优先多张）；跟牌时用最小能压的，队友出的牌不压
+function ddzAI(hand, last, lastIsMate) {
+  const ms = ddzMoves(hand);
+  if (!last) {
+    const nb = ms.filter((m) => m.ty.t !== 'bomb' && m.ty.t !== 'rocket');
+    const pool = nb.length ? nb : ms;
+    pool.sort((a, b) => a.ty.r - b.ty.r || b.cs.length - a.cs.length);
+    // 剩一手能走完就直接走
+    const all = ms.find((m) => m.cs.length === hand.length);
+    return (all || pool[0]).cs;
+  }
+  if (lastIsMate) return null;
+  const ok = ms.filter((m) => ddzBeats(m.ty, last));
+  if (!ok.length) return null;
+  const nb = ok.filter((m) => m.ty.t !== 'bomb' && m.ty.t !== 'rocket');
+  if (nb.length) { nb.sort((a, b) => a.ty.r - b.ty.r); return nb[0].cs; }
+  // 只有炸弹能压：对方手牌少才炸
+  return hand.length <= 6 || last.r >= 14 ? ok.sort((a, b) => a.ty.r - b.ty.r)[0].cs : null;
+}
+function ddzBidAI(hand) {
+  const rs = hand.map(rankOf), big = rs.filter((r) => r >= 15).length, bombs = Object.values(rs.reduce((m, r) => (m[r] = (m[r] || 0) + 1, m), {})).filter((v) => v === 4).length;
+  const score = big + bombs * 2 + (rs.includes(16) && rs.includes(17) ? 2 : 0);
+  return score >= 6 ? 3 : score >= 4 ? 2 : score >= 3 ? 1 : 0;
+}
+
+/* ---------------- 炸金花牌型 ---------------- */
+// 52 张，A 最大（14），A23 算最小的顺子。返回可比较的分数（越大越大）
+function zjhScore(cards) {
+  const rs = cards.map(rankOf).map((r) => (r === 15 ? 2 : r)).sort((a, b) => b - a), su = cards.map((c) => c % 4);
+  const flush = su[0] === su[1] && su[1] === su[2];
+  let straight = rs[0] - rs[1] === 1 && rs[1] - rs[2] === 1, top = rs[0];
+  if (!straight && rs[0] === 14 && rs[1] === 3 && rs[2] === 2) { straight = true; top = 3; }
+  let cls, key;
+  if (rs[0] === rs[1] && rs[1] === rs[2]) { cls = 6; key = [rs[0]]; }
+  else if (straight && flush) { cls = 5; key = [top]; }
+  else if (flush) { cls = 4; key = rs; }
+  else if (straight) { cls = 3; key = [top]; }
+  else if (rs[0] === rs[1] || rs[1] === rs[2]) { const pr = rs[1], k = rs[0] === rs[1] ? rs[2] : rs[0]; cls = 2; key = [pr, k]; }
+  else { cls = 1; key = rs; }
+  return key.reduce((a, v) => a * 16 + v, cls * 4096) * (key.length === 1 ? 256 : key.length === 2 ? 16 : 1);
+}
+const ZJH_NAME = { 6: '豹子', 5: '同花顺', 4: '金花', 3: '顺子', 2: '对子', 1: '散牌' };
+function zjhClass(cards) {
+  const rs = cards.map(rankOf).map((r) => (r === 15 ? 2 : r)).sort((a, b) => b - a), su = cards.map((c) => c % 4);
+  const flush = su[0] === su[1] && su[1] === su[2];
+  const straight = (rs[0] - rs[1] === 1 && rs[1] - rs[2] === 1) || (rs[0] === 14 && rs[1] === 3 && rs[2] === 2);
+  if (rs[0] === rs[1] && rs[1] === rs[2]) return 6;
+  if (straight && flush) return 5; if (flush) return 4; if (straight) return 3;
+  if (rs[0] === rs[1] || rs[1] === rs[2]) return 2; return 1;
+}
+function zjhCmp(a, b) { const ca = zjhClass(a), cb = zjhClass(b); return ca !== cb ? ca - cb : zjhScore(a) - zjhScore(b); }
+
+module.exports = function (D) {
+  // D: getDb, save, json, withBody, book, ledger, treasury(), dateKey, itemName(k), price(k), contraband(k)
+  const db = () => D.getDb();
+  function store() { const d = db(); if (!d.cards || typeof d.cards !== 'object') d.cards = { tables: [] }; if (!Array.isArray(d.cards.tables)) d.cards.tables = []; return d.cards; }
+  const userOf = (id) => db().users.find((u) => u.id === id);
+  const rid = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  function today(u) { const dk = D.dateKey(Date.now()); if (!u.cardDay || u.cardDay.d !== dk) u.cardDay = { d: dk, npcWin: 0, net: 0 }; return u.cardDay; }
+  const have = (u, k) => ((u && u.bag) || {})[k] || 0;
+
+  /* 筹码进出：真人从仓库扣/加；NPC 有无限筹码，但真人赢 NPC 的每天有上限 */
+  function payOut(t, seat, n) {   // 从这个座位拿走 n，返回实际拿到的
+    const s = t.seats[seat];
+    if (s.npc) return n;
+    const u = userOf(s.uid); if (!u) return 0;
+    const got = Math.min(n, have(u, t.item));
+    u.bag[t.item] = have(u, t.item) - got; if (!u.bag[t.item]) delete u.bag[t.item];
+    today(u).net -= got;
+    return got;
+  }
+  function payIn(t, seat, n, fromNpc) {   // 给这个座位 n（fromNpc：其中有多少来自 NPC）
+    const s = t.seats[seat];
+    if (s.npc) return;
+    const u = userOf(s.uid); if (!u) return;
+    const dd = today(u);
+    let give = n;
+    if (fromNpc > 0) { const room = Math.max(0, RULE.npcCap - dd.npcWin), cut = Math.max(0, Math.min(fromNpc, n) - room); give = n - cut; dd.npcWin += Math.min(fromNpc, n) - cut; }
+    u.bag = u.bag || {}; u.bag[t.item] = have(u, t.item) + give;
+    dd.net += give;
+  }
+
+  /* ---------------- 开局 ---------------- */
+  function startHand(t, now, redeal) {
+    const human = t.seats.filter((s) => !s.npc);
+    if (!redeal) human.forEach((s) => { const u = userOf(s.uid); if (u && (u.gold || 0) >= RULE.fee) { u.gold -= RULE.fee; D.book(u, 'out', 'other', RULE.fee, '茶馆茶位费'); D.ledger('fee', RULE.fee, '茶馆茶位费'); } });
+    t.hand = (t.hand || 0) + 1; t.log = []; t.result = null; t.seats.forEach((s) => { s.auto = false; });
+    if (t.game === 'ddz') {
+      const d = deck(54);
+      t.hands = [0, 1, 2].map((i) => d.slice(i * 17, i * 17 + 17).sort(byRank));
+      t.bottom = d.slice(51).sort(byRank);
+      t.phase = 'bid'; t.bid = 0; t.bidder = -1; t.bids = 0; t.turn = Math.floor(Math.random() * 3); t.lord = -1;
+      t.last = null; t.lastBy = -1; t.passes = 0; t.mult = 1; t.played = [0, 0, 0];
+    } else {
+      const n = t.seats.length, d = deck(52);
+      t.hands = t.seats.map((_, i) => d.slice(i * 3, i * 3 + 3).sort(byRank));
+      t.phase = 'bet'; t.pot = 0; t.npcPot = 0; t.cur = t.stake; t.seen = t.seats.map(() => false); t.out = t.seats.map(() => false); t.acted = 0;
+      t.seats.forEach((s, i) => { const g = payOut(t, i, t.stake); t.pot += g; if (s.npc) t.npcPot += g; });
+      t.turn = (t.dealer = ((t.dealer == null ? -1 : t.dealer) + 1) % n, (t.dealer + 1) % n);
+    }
+    t.state = 'play'; t.turnAt = now; t.deadline = now + (t.phase === 'bid' ? RULE.bidMs : RULE.turnMs);
+  }
+  const say = (t, text) => { t.log.push({ at: Date.now(), text: text }); if (t.log.length > 30) t.log.shift(); };
+  const nameAt = (t, i) => t.seats[i].name;
+  function nextTurn(t, now) { t.turnAt = now; t.deadline = now + (t.phase === 'bid' ? RULE.bidMs : RULE.turnMs); }
+
+  /* ---------------- 斗地主动作 ---------------- */
+  function ddzBid(t, i, v, now) {
+    v = Math.max(0, Math.min(3, Math.floor(v)));
+    if (v && v <= t.bid) v = 0;
+    say(t, nameAt(t, i) + (v ? ' 叫 ' + v + ' 分' : ' 不叫'));
+    if (v) { t.bid = v; t.bidder = i; }
+    t.bids++;
+    if (v === 3 || t.bids >= 3) {
+      if (t.bidder < 0) {   // 都不叫：重发
+        t.redeals = (t.redeals || 0) + 1;
+        if (t.redeals >= 2) { t.bid = 1; t.bidder = t.turn; } else { say(t, '都不叫，重新发牌'); const keep = t.redeals; t.hand--; startHand(t, now, true); t.redeals = keep; return; }
+      }
+      t.redeals = 0; t.lord = t.bidder; t.hands[t.lord] = t.hands[t.lord].concat(t.bottom).sort(byRank);
+      t.phase = 'play'; t.turn = t.lord; t.last = null; t.lastBy = -1; t.passes = 0;
+      say(t, nameAt(t, t.lord) + ' 当地主（' + t.bid + ' 分）');
+    } else t.turn = (t.turn + 1) % 3;
+    nextTurn(t, now);
+  }
+  function ddzPlay(t, i, cs, now) {
+    if (!cs || !cs.length) {   // 不要
+      if (!t.last || t.lastBy === i) return '该你出牌，不能不要';
+      say(t, nameAt(t, i) + ' 不要');
+      t.passes++;
+      if (t.passes >= 2) { t.last = null; t.passes = 0; }
+      t.turn = (t.turn + 1) % 3; nextTurn(t, now); return null;
+    }
+    const hand = t.hands[i];
+    if (!cs.every((c) => hand.indexOf(c) > -1) || new Set(cs).size !== cs.length) return '手里没有这些牌';
+    const ty = ddzType(cs);
+    if (!ty) return '这样出不成牌型';
+    const lead = !t.last || t.lastBy === i;
+    if (!lead && !ddzBeats(ty, t.last)) return '压不过上家';
+    t.hands[i] = hand.filter((c) => cs.indexOf(c) < 0);
+    t.last = ty; t.lastCards = cs.slice().sort(byRank); t.lastBy = i; t.passes = 0; t.played[i]++;
+    if (ty.t === 'bomb' || ty.t === 'rocket') t.mult = Math.min(RULE.ddz.multCap, t.mult * 2);
+    say(t, nameAt(t, i) + ' 出 ' + cardsText(cs));
+    if (!t.hands[i].length) return ddzEnd(t, i, now);
+    t.turn = (t.turn + 1) % 3; nextTurn(t, now); return null;
+  }
+  function ddzEnd(t, winner, now) {
+    const lordWin = winner === t.lord, farmers = [0, 1, 2].filter((k) => k !== t.lord);
+    // 春天：地主一路走完农民没出过牌，或者农民赢、地主只出了一手
+    let mult = t.mult;
+    if ((lordWin && farmers.every((k) => !t.played[k])) || (!lordWin && t.played[t.lord] <= 1)) mult = Math.min(RULE.ddz.multCap, mult * 2);
+    const unit = t.stake * t.bid * mult, rows = [];
+    if (lordWin) {
+      let got = 0, npcGot = 0;
+      farmers.forEach((f) => { const g = payOut(t, f, unit); got += g; if (t.seats[f].npc) npcGot += g; rows.push({ i: f, d: -g }); });
+      payIn(t, t.lord, got, npcGot); rows.push({ i: t.lord, d: got });
+    } else {
+      const g = payOut(t, t.lord, unit * 2), each = Math.floor(g / 2), npcLord = t.seats[t.lord].npc;
+      rows.push({ i: t.lord, d: -g });
+      farmers.forEach((f, k) => { const v = k === 0 ? g - each : each; payIn(t, f, v, npcLord ? v : 0); rows.push({ i: f, d: v }); });
+    }
+    say(t, (lordWin ? '地主 ' + nameAt(t, t.lord) : '农民') + ' 赢了，' + t.bid + ' 分 ×' + mult);
+    finish(t, rows, now, { lord: t.lord, lordWin: lordWin, mult: mult, bid: t.bid });
+    return null;
+  }
+
+  /* ---------------- 炸金花动作 ---------------- */
+  const zjhActive = (t) => t.seats.map((_, i) => i).filter((i) => !t.out[i]);
+  function zjhNext(t, now) {
+    const act = zjhActive(t);
+    if (act.length <= 1) return zjhEnd(t, act[0], now);
+    if (t.acted >= RULE.zjh.rounds * t.seats.length) {   // 轮数到了：剩下的人一起开牌
+      const best = act.slice().sort((a, b) => zjhCmp(t.hands[b], t.hands[a]))[0];
+      say(t, '轮数到了，一起开牌');
+      return zjhEnd(t, best, now, true);
+    }
+    let k = t.turn;
+    do { k = (k + 1) % t.seats.length; } while (t.out[k]);
+    t.turn = k; nextTurn(t, now); return null;
+  }
+  function zjhBet(t, i, amt) { const g = payOut(t, i, amt); t.pot += g; if (t.seats[i].npc) t.npcPot += g; return g >= amt; }
+  function zjhAct(t, i, b, now) {
+    const op = b.op, mul = t.seen[i] ? 2 : 1;
+    if (op === 'look') { if (t.seen[i]) return '已经看过了'; t.seen[i] = true; say(t, nameAt(t, i) + ' 看了牌'); return null; }
+    t.acted++;
+    if (op === 'fold') { t.out[i] = true; say(t, nameAt(t, i) + ' 弃牌'); return zjhNext(t, now); }
+    if (op === 'call' || op === 'raise') {
+      if (op === 'raise') t.cur = Math.min(t.stake * RULE.zjh.capMul, t.cur * 2);
+      const need = t.cur * mul;
+      if (!zjhBet(t, i, need)) { t.out[i] = true; say(t, nameAt(t, i) + ' 筹码不够，弃牌'); return zjhNext(t, now); }
+      say(t, nameAt(t, i) + (op === 'raise' ? ' 加到 ' : ' 跟 ') + need);
+      return zjhNext(t, now);
+    }
+    if (op === 'compare') {
+      const j = Math.floor(Number(b.with));
+      if (!(j >= 0 && j < t.seats.length) || j === i || t.out[j]) return '选一个还在的人比';
+      const need = t.cur * mul * 2;
+      if (!zjhBet(t, i, need)) { t.out[i] = true; say(t, nameAt(t, i) + ' 筹码不够，弃牌'); return zjhNext(t, now); }
+      const win = zjhCmp(t.hands[i], t.hands[j]) > 0;
+      t.out[win ? j : i] = true;
+      t.shown = t.shown || {}; t.shown[i] = t.shown[i] || []; t.shown[i].push(j); t.shown[j] = t.shown[j] || []; t.shown[j].push(i);
+      say(t, nameAt(t, i) + ' 和 ' + nameAt(t, j) + ' 比牌，' + nameAt(t, win ? i : j) + ' 大');
+      return zjhNext(t, now);
+    }
+    t.acted--; return '不认识的操作';
+  }
+  function zjhEnd(t, w, now, showAll) {
+    const humanPut = t.pot - t.npcPot, rows = t.seats.map((s, i) => ({ i: i, d: 0 }));
+    payIn(t, w, t.pot, t.npcPot);
+    rows[w].d = t.pot;
+    say(t, nameAt(t, w) + ' 赢了 ' + t.pot + ' ' + D.itemName(t.item));
+    finish(t, rows, now, { winner: w, showAll: !!showAll, humanPut: humanPut });
+    return null;
+  }
+
+  function finish(t, rows, now, extra) {
+    t.state = 'done'; t.phase = 'done'; t.doneAt = now; t.result = Object.assign({ rows: rows }, extra);
+    t.reveal = t.hands.map((h) => h.slice());
+    D.save();
+  }
+
+  /* ---------------- 推进：NPC、超时托管、下一局、清理 ---------------- */
+  function aiMove(t, i, now) {
+    if (t.game === 'ddz') {
+      if (t.phase === 'bid') return ddzBid(t, i, ddzBidAI(t.hands[i]) > t.bid ? ddzBidAI(t.hands[i]) : 0, now);
+      const lead = !t.last || t.lastBy === i;
+      const mate = !lead && t.lord !== i && t.lastBy !== t.lord;
+      const cs = ddzAI(t.hands[i], lead ? null : t.last, mate);
+      const err = ddzPlay(t, i, cs || [], now);
+      if (err) ddzPlay(t, i, [t.hands[i][0]], now);   // 兜底：出头时规则不让过，就出最小一张
+      return;
+    }
+    // 炸金花 NPC：看牌型决定；没看过先看
+    if (!t.seen[i]) { t.seen[i] = true; say(t, nameAt(t, i) + ' 看了牌'); }
+    const c = zjhClass(t.hands[i]), act = zjhActive(t), rs = t.hands[i].map(rankOf);
+    const high = Math.max(...rs.map((r) => (r === 15 ? 2 : r)));
+    if (c === 1 && high < 13 && Math.random() < 0.7) return zjhAct(t, i, { op: 'fold' }, now);
+    if (act.length === 2 && (c >= 3 || (c === 2 && Math.random() < 0.6))) { const j = act.find((k) => k !== i); return zjhAct(t, i, { op: 'compare', with: j }, now); }
+    if (c >= 4 && t.cur < t.stake * RULE.zjh.capMul) return zjhAct(t, i, { op: 'raise' }, now);
+    if (t.acted > t.seats.length * 3 && c <= 2 && Math.random() < 0.5) return zjhAct(t, i, { op: 'fold' }, now);
+    return zjhAct(t, i, { op: 'call' }, now);
+  }
+  function step(t, now) {
+    let moved = false;
+    for (let guard = 0; guard < 60; guard++) {
+      if (t.state === 'done') {
+        const humans = t.seats.filter((s) => !s.npc && s.ready !== false);
+        if (now - t.doneAt >= RULE.showMs && humans.length && t.seats.every((s) => s.npc || okSeat(t, s))) { startHand(t, now); moved = true; continue; }
+        break;
+      }
+      if (t.state !== 'play') break;
+      const s = t.seats[t.turn];
+      if (s.npc && now - t.turnAt >= RULE.npcMs) { aiMove(t, t.turn, now); moved = true; continue; }
+      if (!s.npc && (now >= t.deadline || s.auto)) { if (!s.auto) say(t, s.name + ' 超时，系统托管'); s.auto = true; aiMove(t, t.turn, now); moved = true; continue; }
+      break;
+    }
+    return moved;
+  }
+  function okSeat(t, s) { const u = userOf(s.uid); return u && have(u, t.item) >= t.stake * RULE.seatMul && (u.gold || 0) >= RULE.fee; }
+  function tick(now) {
+    const st = store(); let ch = false;
+    st.tables = st.tables.filter((t) => {
+      if (step(t, now)) ch = true;
+      const humans = t.seats.filter((s) => !s.npc);
+      if (!humans.length || (t.state !== 'play' && now - (t.touched || t.at) > RULE.idleMs)) { ch = true; return false; }
+      return true;
+    });
+    return ch;
+  }
+
+  /* ---------------- 给前端看的 ---------------- */
+  function cardsText(cs) { return cs.slice().sort(byRank).map((c) => ({ 11: 'J', 12: 'Q', 13: 'K', 14: 'A', 15: '2', 16: '小王', 17: '大王' })[rankOf(c)] || String(rankOf(c))).join(' '); }
+  function view(t, me) {
+    const mine = t.seats.findIndex((s) => s.uid === me.id), done = t.state === 'done';
+    const v = { id: t.id, game: t.game, item: t.item, itemName: D.itemName(t.item), stake: t.stake, state: t.state, phase: t.phase, hand: t.hand || 0, host: t.host === me.id,
+      seats: t.seats.map((s, i) => ({ name: s.name, npc: !!s.npc, me: i === mine, auto: !!s.auto, n: t.hands ? (t.hands[i] || []).length : 0, have: s.npc ? null : have(userOf(s.uid), t.item) })),
+      me: mine, turn: t.turn, deadline: t.deadline, now: Date.now(), log: (t.log || []).slice(-8).map((l) => l.text), result: t.result || null, rule: { fee: RULE.fee, seatMul: RULE.seatMul, npcCap: RULE.npcCap } };
+    if (t.state !== 'wait') {
+      v.mine = mine >= 0 && (t.game === 'ddz' || t.seen[mine] || done) ? t.hands[mine] : null;
+      if (done) v.reveal = t.reveal;
+      if (t.game === 'ddz') Object.assign(v, { bid: t.bid, lord: t.lord, bottom: t.lord >= 0 ? t.bottom : null, last: t.last ? { cards: t.lastCards, by: t.lastBy, t: t.last.t } : null, mult: t.mult, lead: !t.last || t.lastBy === t.turn });
+      else Object.assign(v, { pot: t.pot, cur: t.cur, seen: t.seen, out: t.out, cap: t.stake * RULE.zjh.capMul,
+        shown: mine >= 0 && t.shown && t.shown[mine] ? Object.fromEntries(t.shown[mine].map((j) => [j, t.hands[j]])) : null,
+        kind: mine >= 0 && (t.seen[mine] || done) ? ZJH_NAME[zjhClass(t.hands[mine])] : null });
+    }
+    if (done && t.game === 'zjh') v.kinds = t.reveal.map((h) => ZJH_NAME[zjhClass(h)]);
+    return v;
+  }
+  function lobby(me) {
+    return store().tables.map((t) => ({ id: t.id, game: t.game, item: t.item, itemName: D.itemName(t.item), stake: t.stake, state: t.state, seats: t.seats.length, max: t.max, host: (userOf(t.host) || {}).name || '', in: t.seats.some((s) => s.uid === me.id) }));
+  }
+
+  /* ---------------- 接口 ---------------- */
+  function route(req, res, p, method, me) {
+    const json = D.json, now = Date.now(), st = store();
+    const bad = (m, c) => json(res, c || 400, { error: m });
+    st.tables.forEach((t) => step(t, now));
+    if (p === '/api/cards' && method === 'GET') {
+      const q = new URL(req.url, 'http://x').searchParams.get('id');
+      if (q) { const t = st.tables.find((x) => x.id === q); if (!t) return bad('这桌散了', 404); t.touched = now; return json(res, 200, { ok: true, table: view(t, me) }); }
+      const mineT = st.tables.find((t) => t.seats.some((s) => s.uid === me.id));
+      return json(res, 200, { ok: true, tables: lobby(me), at: mineT ? mineT.id : null, rule: RULE, day: today(me), bag: me.bag || {} });
+    }
+    if (p !== '/api/cards' || method !== 'POST') return bad('not found', 404);
+    return D.withBody(req, res, (b) => {
+      const op = String(b.op || ''), t = b.id ? st.tables.find((x) => x.id === String(b.id)) : null;
+      const seat = t ? t.seats.findIndex((s) => s.uid === me.id) : -1;
+      const done = (msg) => { if (t) t.touched = now; D.save(); json(res, 200, { ok: true, msg: msg || '', table: t ? view(t, me) : null }); };
+      if (op === 'create') {
+        if (st.tables.some((x) => x.seats.some((s) => s.uid === me.id))) return bad('你已经在一张桌上了');
+        const game = b.game === 'zjh' ? 'zjh' : 'ddz', item = String(b.item || ''), stake = Math.floor(Number(b.stake) || 0);
+        if (!(stake >= 1 && stake <= RULE.stakeMax)) return bad('底注 1~' + RULE.stakeMax);
+        if (!D.price(item) || D.contraband(item)) return bad('这样东西不能当筹码');
+        if (have(me, item) < stake * RULE.seatMul) return bad('入座要有 ' + stake * RULE.seatMul + ' ' + D.itemName(item));
+        if ((me.gold || 0) < RULE.fee) return bad('茶位费 ' + RULE.fee + ' 金币');
+        const nt = { id: rid('c'), game: game, item: item, stake: stake, host: me.id, at: now, touched: now, state: 'wait', max: game === 'ddz' ? 3 : RULE.zjh.max, seats: [{ uid: me.id, name: me.name }] };
+        st.tables.push(nt);
+        D.save(); return json(res, 200, { ok: true, msg: '开好桌了，等人入座', table: view(nt, me) });
+      }
+      if (!t) return bad('这桌散了', 404);
+      if (op === 'join') {
+        if (seat >= 0) return done();
+        if (st.tables.some((x) => x !== t && x.seats.some((s) => s.uid === me.id))) return bad('你已经在别的桌上了');
+        if (t.state !== 'wait') return bad('这桌已经开打了，等这局完');
+        if (t.seats.length >= t.max) return bad('满座了');
+        if (have(me, t.item) < t.stake * RULE.seatMul) return bad('入座要有 ' + t.stake * RULE.seatMul + ' ' + D.itemName(t.item));
+        t.seats.push({ uid: me.id, name: me.name });
+        if (t.game === 'ddz' && t.seats.length === 3) startHand(t, now);
+        return done('入座了');
+      }
+      if (seat < 0) return bad('你不在这桌');
+      if (op === 'leave') {
+        if (t.state === 'play') return bad('这局打完才能走（托管也行）');
+        t.seats.splice(seat, 1);
+        if (!t.seats.some((s) => !s.npc)) st.tables.splice(st.tables.indexOf(t), 1);
+        else { if (t.host === me.id) t.host = t.seats.find((s) => !s.npc).uid; t.state = 'wait'; }
+        D.save(); return json(res, 200, { ok: true, msg: '离桌了', table: null });
+      }
+      if (op === 'fill') {   // 缺人补 NPC，马上开
+        if (t.host !== me.id) return bad('桌主才能补人');
+        if (t.state === 'play') return bad('正在打');
+        const want = t.game === 'ddz' ? 3 : Math.max(RULE.zjh.min + 1, Math.min(4, t.seats.length + 1));
+        const used = new Set(t.seats.map((s) => s.name));
+        while (t.seats.length < want) { const nm = NPC_NAMES.filter((x) => !used.has(x))[Math.floor(Math.random() * 4)] || ('伙计' + t.seats.length); used.add(nm); t.seats.push({ npc: true, name: nm }); }
+        startHand(t, now); step(t, now);
+        return done('开局');
+      }
+      if (op === 'start') {
+        if (t.game !== 'zjh') return bad('斗地主坐满三人自动开');
+        if (t.host !== me.id) return bad('桌主才能开局');
+        if (t.seats.length < RULE.zjh.min) return bad('至少两个人');
+        startHand(t, now); step(t, now); return done('开局');
+      }
+      if (op === 'auto') { t.seats[seat].auto = !t.seats[seat].auto; step(t, now); return done(t.seats[seat].auto ? '托管了' : '取消托管'); }
+      if (t.state !== 'play') return bad('还没开局');
+      if (t.turn !== seat && op !== 'look') return bad('还没轮到你');
+      t.seats[seat].auto = false;
+      let err = null;
+      if (t.game === 'ddz') {
+        if (op === 'bid') { if (t.phase !== 'bid') return bad('已经叫完了'); ddzBid(t, seat, Number(b.v) || 0, now); }
+        else if (op === 'play' || op === 'pass') { if (t.phase !== 'play') return bad('还在叫分'); err = ddzPlay(t, seat, op === 'pass' ? [] : (Array.isArray(b.cards) ? b.cards.map(Number) : []), now); }
+        else return bad('不认识的操作');
+      } else {
+        if (t.out[seat]) return bad('你已经出局了');
+        err = zjhAct(t, seat, b, now);
+      }
+      if (err) return bad(err);
+      step(t, now);
+      return done();
+    });
+  }
+  function onDelete(uid) { const st = store(); st.tables = st.tables.filter((t) => { t.seats = t.seats.filter((s) => s.uid !== uid); return t.seats.some((s) => !s.npc); }); }
+  return { route, tick, onDelete, RULE, _t: { ddzType, ddzBeats, ddzMoves, ddzAI, zjhCmp, zjhClass, rankOf, step, startHand } };
+};

@@ -128,7 +128,15 @@ const Lm = require('./landmark.js')({
   book: (u, d, c, n, t) => G2.book(u, d, c, n, t), ledger: (k, n, t) => G2.ledger(k, n, t), treasury: () => (db.gov && db.gov.treasury) || 0,
   dateKey: (t) => dateKey(t), worldPayload: (me) => worldPayload(me),
   world: world, townNote: (t) => townNote(t), price: (k) => Econ.price(k),
-  items: () => Object.keys(Econ.ITEMS).filter((k) => !Econ.ITEMS[k].noRetail)
+  items: () => Object.keys(Econ.ITEMS).filter((k) => !Econ.ITEMS[k].noRetail),
+  contraband: (k) => !!(Econ.ITEMS[k] && Econ.ITEMS[k].contraband)
+});
+// 茶馆牌桌：斗地主、炸金花，作物当筹码。见 cards.js
+const Cards = require('./cards.js')({
+  getDb: () => db, save: () => save(), json: (a, b, c) => json(a, b, c), withBody: (a, b, c) => withBody(a, b, c),
+  book: (u, d, c, n, t) => G2.book(u, d, c, n, t), ledger: (k, n, t) => G2.ledger(k, n, t), treasury: () => (db.gov && db.gov.treasury) || 0,
+  dateKey: (t) => dateKey(t), itemName: (k) => G2.itemName(k), price: (k) => Econ.price(k),
+  contraband: (k) => !!(Econ.ITEMS[k] && Econ.ITEMS[k].contraband)
 });
 
 // 测试用：把生长时间整体缩放（生产不设这个变量，等于 1）
@@ -550,7 +558,8 @@ globalThis.__salonTick = function () {
   const before = econSig();
   let changed = G2.tick(now);
   if (Econ.run(now, true)) changed = true;
-  if (Lm.tick(now)) changed = true;   // 庙会福签开签、NPC 交租
+  if (Lm.tick(now)) changed = true;
+  if (Cards.tick(now)) changed = true;   // 牌桌：托管、开下一局、清空桌   // 庙会福签开签、NPC 交租
   (db.world.plots || []).forEach(function (p, i) {
     if (!p || !p.owner || p.kind !== 'shop') return;
     if (db.world.part && db.world.part[i] >= 0 && db.world.part[i] !== i) return;
@@ -1511,6 +1520,7 @@ function api(req, res, url) {
   if (p.startsWith('/api/g2/')) return G2.route(req, res, p, method, me);
   if (p.startsWith('/api/pay/')) return Pay.route(req, res, p, method, me);
   if (p.startsWith('/api/lm/')) return Lm.route(req, res, p, method, me);
+  if (p === '/api/cards') return Cards.route(req, res, p, method, me);
   if (p.startsWith('/api/biz/')) return Biz.route(req, res, p, method, me);
 
   if (method === 'GET' && p === '/api/state') {
@@ -2644,7 +2654,7 @@ function api(req, res, url) {
       if (u.isAdmin && db.users.filter((x) => x.isAdmin && x.claimed).length <= 1) {
         return json(res, 400, { error: '至少要保留一个管理员' });
       }
-      G2.onReset(u, true); Lm.onDelete(u.id);
+      G2.onReset(u, true); Lm.onDelete(u.id); Cards.onDelete(u.id);
       dropAvatar(u.id);
       dropImage(COVER_DIR, u.id);
       db.users = db.users.filter((x) => x.id !== u.id);
