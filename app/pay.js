@@ -23,6 +23,7 @@ module.exports = function (D) {
   })();
   const TIMEOUT = Number(process.env.OPCPAY_TIMEOUT_MS) || 20000;
   const MAX_AMOUNT = 99999999;
+  const REUSE_MS = 60000;   // 购买入口复用窗口
   const key = () => process.env.opcpay_api_key || '';
   const enabled = () => !!key();
 
@@ -178,8 +179,9 @@ module.exports = function (D) {
         const origin = D.origin ? D.origin() : '';
         const cb = /^https:\/\//.test(origin) ? origin + '/?pay=back' : '';
         const s = store(), now = Date.now();
-        // 同一个人、同一套餐，30 分钟内没过期的入口直接复用；上次没拿到结果的用原编号原参数再要一次
-        let x = s.buys.slice().reverse().find((q) => q.uid === me.id && q.sku === b.sku && q.cb === cb && now - q.at < 30 * 60000 && q.status !== 'FAILED' && !(q.exp && bj(q.exp) && bj(q.exp) < now + 60000));
+        // 同一个人、同一套餐，1 分钟内的入口直接复用（防连点、防网络重试重复下单）；上次没拿到结果的用原编号原参数再要一次。
+        // 支付链接是一次性的：付过就作废，而这里不知道付没付，所以超过 1 分钟一律开新单，付完马上能再买
+        let x = s.buys.slice().reverse().find((q) => q.uid === me.id && q.sku === b.sku && q.cb === cb && now - q.at < REUSE_MS && q.status !== 'FAILED' && !(q.exp && bj(q.exp) && bj(q.exp) < now + 60000));
         const outOf = (q) => ({ ok: true, url: q.url, qr: q.qr || '', exp: q.exp || '', price: (prod.options.find((o) => o.sku === q.sku) || {}).price || '', qty: (prod.options.find((o) => o.sku === q.sku) || {}).qty || 0 });
         if (x && x.status === 'READY' && x.url && x.qr !== undefined) return json(res, 200, outOf(x));
         if (!x) { x = { k: newKey('pb_', me.id), uid: me.id, sku: String(b.sku), cb: cb, at: now, status: 'NEW' }; s.buys.push(x); trim(); persistNow(); }
