@@ -2554,7 +2554,7 @@
       timer = setTimeout(function () { timedOut = true; ctrl.abort(); }, payload && payload.length > 100000 ? 90000 : 20000);
       slow = setTimeout(function () { if (Date.now() - NET.slowTip > 15000) { NET.slowTip = Date.now(); toast('网络有点慢，还在等…'); } }, 6000);
     }
-    var done = function () { clearTimeout(timer); clearTimeout(slow); if (isAct) actBusy = Math.max(0, actBusy - 1); };
+    var done = function () { if (timer) clearTimeout(timer); if (slow) clearTimeout(slow); if (isAct) actBusy = Math.max(0, actBusy - 1); };
     return fetch(path, {
       method: m,
       headers: Object.assign(body ? { 'Content-Type': 'application/json' } : {}, opt && opt.townOnly ? { 'X-Town-Only': '1' } : {},
