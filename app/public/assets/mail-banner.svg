@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 120" width="920" height="240">
+  <!-- 邮件头图：远山、日、古镇屋脊剪影、江水（和站点图标同一套元素）。改了这里要重新导出 mail-banner.png -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FBF5E8"/><stop offset="1" stop-color="#F1E3C4"/></linearGradient>
+    <linearGradient id="hill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#C9D9CC"/><stop offset="1" stop-color="#A7C2B2"/></linearGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4A5A5E"/><stop offset="1" stop-color="#2F3C40"/></linearGradient>
+    <linearGradient id="water" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7FAFC2"/><stop offset="1" stop-color="#5D90A6"/></linearGradient>
+  </defs>
+  <rect width="460" height="120" fill="url(#sky)"/>
+  <circle cx="392" cy="34" r="13" fill="#D46A4A" opacity=".85"/>
+  <g fill="url(#hill)">
+    <path d="M-10 92 L52 40 L118 92 Z" opacity=".55"/>
+    <path d="M80 92 L150 50 L220 92 Z" opacity=".4"/>
+    <path d="M300 92 L370 44 L450 92 Z" opacity=".5"/>
+    <path d="M400 92 L452 58 L500 92 Z" opacity=".35"/>
+  </g>
+  <g fill="url(#tile)">
+    <path d="M0 92 V80 h22 v12 Z"/><path d="M-3 80.5 L11 72 L25 80.5 Z"/>
+    <path d="M20 92 V74 h30 V92 Z"/><path d="M15 74.5 L35 63 L55 74.5 Z"/>
+    <path d="M50 92 V78 h22 V92 Z"/><path d="M46 78.5 L61 69 L76 78.5 Z"/>
+    <path d="M72 92 V70 h34 V92 Z"/><path d="M66 70.5 L89 57 L112 70.5 Z"/>
+    <path d="M106 92 V77 h24 V92 Z"/><path d="M102 77.5 L118 67.5 L134 77.5 Z"/>
+    <path d="M128 92 V73 h28 V92 Z"/><path d="M123 73.5 L142 62 L161 73.5 Z"/>
+    <!-- 塔楼 -->
+    <path d="M160 92 V60 h18 V92 Z"/><path d="M155 60.5 L169 50 L183 60.5 Z"/><path d="M157 70 L169 63 L181 70 Z"/><path d="M166.5 50 h5 v-6 h-5 Z"/>
+    <path d="M178 92 V76 h26 V92 Z"/><path d="M174 76.5 L191 66 L208 76.5 Z"/>
+    <path d="M204 92 V72 h30 V92 Z"/><path d="M199 72.5 L219 60.5 L239 72.5 Z"/>
+    <path d="M234 92 V79 h22 V92 Z"/><path d="M230 79.5 L245 70 L260 79.5 Z"/>
+    <path d="M256 92 V71 h32 V92 Z"/><path d="M251 71.5 L272 58.5 L293 71.5 Z"/>
+    <path d="M288 92 V77 h24 V92 Z"/><path d="M284 77.5 L300 67.5 L316 77.5 Z"/>
+    <path d="M312 92 V74 h28 V92 Z"/><path d="M307 74.5 L326 63 L345 74.5 Z"/>
+    <path d="M340 92 V79 h22 V92 Z"/><path d="M336 79.5 L351 70 L366 79.5 Z"/>
+    <path d="M362 92 V72 h30 V92 Z"/><path d="M357 72.5 L377 60.5 L397 72.5 Z"/>
+    <path d="M392 92 V78 h24 V92 Z"/><path d="M388 78.5 L404 68.5 L420 78.5 Z"/>
+    <path d="M416 92 V75 h28 V92 Z"/><path d="M411 75.5 L430 64 L449 75.5 Z"/>
+    <path d="M444 92 V80 h20 V92 Z"/><path d="M440 80.5 L454 72 L468 80.5 Z"/>
+  </g>
+  <g fill="#F4D08A" opacity=".9">
+    <rect x="5" y="84" width="4" height="4" rx=".6"/><rect x="29" y="79" width="4" height="5" rx=".6"/><rect x="38" y="79" width="4" height="5" rx=".6"/>
+    <rect x="84" y="76" width="6" height="11" rx=".8"/><rect x="96" y="77" width="4" height="4" rx=".6"/><rect x="138" y="79" width="4" height="5" rx=".6"/>
+    <rect x="166" y="66" width="6" height="5" rx=".8"/><rect x="188" y="81" width="4" height="4" rx=".6"/><rect x="214" y="77" width="6" height="10" rx=".8"/>
+    <rect x="266" y="76" width="4" height="5" rx=".6"/><rect x="276" y="76" width="4" height="5" rx=".6"/><rect x="322" y="79" width="4" height="5" rx=".6"/>
+    <rect x="372" y="77" width="6" height="10" rx=".8"/><rect x="426" y="80" width="4" height="4" rx=".6"/>
+  </g>
+  <rect x="0" y="91" width="460" height="2.4" fill="#EADDBE"/>
+  <rect x="0" y="93.4" width="460" height="26.6" fill="url(#water)"/>
+  <path d="M0 101 Q20 98 40 101 T80 101 T120 101 T160 101 T200 101 T240 101 T280 101 T320 101 T360 101 T400 101 T440 101 T480 101" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="1.4"/>
+  <path d="M0 110 Q20 107 40 110 T80 110 T120 110 T160 110 T200 110 T240 110 T280 110 T320 110 T360 110 T400 110 T440 110 T480 110" fill="none" stroke="#fff" stroke-opacity=".2" stroke-width="1.2"/>
+  <!-- 江上小船 -->
+  <path d="M118 104 h22 l-4 4 h-14 Z" fill="#3B4A4E"/><path d="M128 104 V95 l7 7 Z" fill="#F3E7CC"/>
+</svg>

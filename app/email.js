@@ -1,7 +1,7 @@
 'use strict';
 /* 邮箱验证：新用户注册验证、老用户绑定、忘记密码找回。走 Resend 发信。
  *
- * 开关：RESEND_API_KEY（Worker 机密）和 EMAIL_FROM（发件人，比如「荆紫关 <noreply@jingziguan.vip>」）都有才开。
+ * 开关：RESEND_API_KEY（Worker 机密）和 EMAIL_FROM（发件人，比如「古镇 <noreply@jingziguan.vip>」）都有才开。
  * 「必须验证」只在第一封信真正发出去之后才打开（sys.ok）：域名还没在 Resend 验证好时，注册不会被卡死。
  *
  * Resend 免费额度：每天 100 封、每月 3000 封。这里封顶每天 90、每月 2800，留余量给重发。
@@ -12,15 +12,16 @@ const crypto = require('crypto');
 
 const RULE = { ttl: 10 * 60000, tries: 5, gap: 60000, perAddr: 5, perIp: 10, perDay: 90, perMonth: 2800, timeout: 15000 };
 const PURPOSE = {
-  reg: { subject: '注册验证码', line: '你正在注册荆紫关小镇账号' },
-  bind: { subject: '绑定邮箱验证码', line: '你正在给荆紫关小镇账号绑定这个邮箱' },
-  reset: { subject: '找回密码验证码', line: '你正在找回荆紫关小镇账号的密码' }
+  reg: { subject: '注册验证码', title: '注册验证', line: '您正在注册古镇账号，验证码如下：' },
+  bind: { subject: '绑定邮箱验证码', title: '绑定邮箱', line: '您正在为古镇账号绑定此邮箱，验证码如下：' },
+  reset: { subject: '重置密码验证码', title: '重置密码', line: '您正在重置古镇账号的密码，验证码如下：' }
 };
 
 module.exports = function (D) {
   const db = () => D.getDb();
   const key = () => process.env.RESEND_API_KEY || '';
   const from = () => process.env.EMAIL_FROM || '';
+  const origin = () => String((D.origin && D.origin()) || 'https://jingziguan.vip').replace(/\/$/, '');
   const on = () => !!(key() && from());
   // 只给本地测试接假的 Resend；线上（CF_DEPLOY）不认这个变量
   const base = () => (process.env.RESEND_TEST_BASE && !process.env.CF_DEPLOY ? process.env.RESEND_TEST_BASE.replace(/\/$/, '') : 'https://api.resend.com');
@@ -59,13 +60,36 @@ module.exports = function (D) {
     Object.keys(s.addr).forEach((k) => { if (s.addr[k].d !== d) delete s.addr[k]; });
   }
 
+  // 邮件正文：表格布局 + 内联样式（各家邮箱客户端都认）。
+  // 头图（远山、屋脊、江水）和图标放在站点 /assets 下；邮箱默认不显示图片时，文字照样完整
   function html(code, p) {
-    return '<div style="font-family:-apple-system,BlinkMacSystemFont,\'PingFang SC\',\'Microsoft YaHei\',sans-serif;max-width:440px;margin:0 auto;padding:28px 24px;color:#3a2a1c">'
-      + '<div style="font-size:18px;font-weight:800;letter-spacing:1px;color:#8a3a26">荆紫关</div>'
-      + '<p style="font-size:14px;line-height:1.7;margin:18px 0 6px">' + p.line + '，验证码是：</p>'
-      + '<div style="font-size:34px;font-weight:900;letter-spacing:8px;padding:14px 0;color:#1f7457">' + code + '</div>'
-      + '<p style="font-size:13px;line-height:1.7;color:#8b7b66;margin:6px 0 0">10 分钟内有效。不是你本人操作的话，忽略这封邮件就行，账号不会有变化。</p>'
-      + '</div>';
+    const F = "font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;";
+    const SERIF = "font-family:'Songti SC','STSong','Noto Serif SC','SimSun',serif;";
+    const A = origin() + '/assets/';
+    return '<!doctype html><html><body style="margin:0;padding:0;background:#f2ece0">'
+      + '<div style="display:none;max-height:0;overflow:hidden;opacity:0">验证码 ' + code + '，10 分钟内有效。</div>'
+      + '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f2ece0"><tr><td align="center" style="padding:28px 12px">'
+      + '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:460px;background:#fffdf8;border:1px solid #e6dac3;border-radius:16px;overflow:hidden">'
+      // 头图
+      + '<tr><td style="background:#f1e3c4;line-height:0;font-size:0"><img src="' + A + 'mail-banner.png" width="460" alt="" style="display:block;width:100%;max-width:460px;height:auto;border:0"></td></tr>'
+      // 图标 + 古镇 + 印章
+      + '<tr><td style="padding:22px 28px 0"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr>'
+      + '<td width="40" style="vertical-align:middle"><img src="' + A + 'jzg-mark-2x.png" width="36" height="36" alt="古镇" style="display:block;border:0;border-radius:9px"></td>'
+      + '<td style="vertical-align:middle;padding-left:10px;' + SERIF + 'font-size:20px;font-weight:700;letter-spacing:4px;color:#2f3c40">古镇</td>'
+      + '<td align="right" style="vertical-align:middle"><table role="presentation" cellspacing="0" cellpadding="0"><tr><td style="' + SERIF + 'border:1.5px solid #b5452f;border-radius:4px;color:#b5452f;font-size:12px;line-height:1.15;padding:4px 5px;text-align:center;font-weight:700">验<br>证</td></tr></table></td>'
+      + '</tr></table></td></tr>'
+      // 标题、说明
+      + '<tr><td style="padding:18px 28px 0;' + F + 'font-size:18px;font-weight:700;color:#2b2520">' + p.title + '</td></tr>'
+      + '<tr><td style="padding:8px 28px 0;' + F + 'font-size:14px;line-height:1.7;color:#5c5249">' + p.line + '</td></tr>'
+      // 验证码：一整串，能长按复制、手机能自动识别
+      + '<tr><td style="padding:16px 28px 0"><div style="' + F + 'background:#f3f6f2;border:1px solid #d9e4dc;border-left:4px solid #3d6b5c;border-radius:10px;padding:16px 0;text-align:center;font-size:32px;font-weight:700;letter-spacing:10px;text-indent:10px;color:#24443a">' + code + '</div></td></tr>'
+      + '<tr><td style="padding:12px 28px 0;' + F + 'font-size:13px;line-height:1.7;color:#7a6f63">验证码 10 分钟内有效，仅可使用一次，请勿告知他人。</td></tr>'
+      // 页脚
+      + '<tr><td style="padding:22px 28px 0"><div style="height:1px;background:#eee5d4;font-size:0;line-height:0">&nbsp;</div></td></tr>'
+      + '<tr><td style="padding:14px 28px 22px;' + F + 'font-size:12px;line-height:1.7;color:#a39888">如非本人操作，请忽略本邮件。<br>本邮件由系统自动发送，请勿回复。</td></tr>'
+      + '</table>'
+      + '<div style="' + F + 'font-size:11.5px;color:#b3a898;margin-top:14px;letter-spacing:1px">古镇 · ' + origin().replace(/^https?:\/\//, '') + '</div>'
+      + '</td></tr></table></body></html>';
   }
 
   async function post(to, code, p) {
@@ -76,9 +100,9 @@ module.exports = function (D) {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + key(), 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          from: from(), to: [to], subject: '荆紫关 · ' + p.subject + ' ' + code,
+          from: from(), to: [to], subject: '【古镇】' + p.subject + '：' + code,
           html: html(code, p),
-          text: p.line + '，验证码：' + code + '\n10 分钟内有效。不是你本人操作的话，忽略这封邮件就行。'
+          text: '古镇 · ' + p.title + '\n\n' + p.line + code + '\n\n验证码 10 分钟内有效，仅可使用一次，请勿告知他人。\n如非本人操作，请忽略本邮件。'
         }),
         signal: ctl ? ctl.signal : undefined
       });

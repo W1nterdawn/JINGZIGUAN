@@ -140,7 +140,7 @@ const Cards = require('./cards.js')({
 });
 
 // 邮箱验证：注册验证、老用户绑定、找回密码，走 Resend。见 email.js
-const Email = require('./email.js')({ getDb: () => db, save: () => save(), dateKey: (t) => dateKey(t) });
+const Email = require('./email.js')({ getDb: () => db, save: () => save(), dateKey: (t) => dateKey(t), origin: () => SITE_ORIGIN });
 
 // 测试用：把生长时间整体缩放（生产不设这个变量，等于 1）
 (function () {
