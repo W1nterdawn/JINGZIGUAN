@@ -534,42 +534,43 @@ function exportFixture() {
   return { ...f, now, CROPS };
 }
 
-test('出口加价按玩家、商品、日期累计，拆单不重置，额度用完统一报价', () => {
+test('出口保底额度按玩家、按天累计：额度内不低于 7 成，拆单不重置，用完落到全镇价', () => {
   const { E, owner, buyer, now } = exportFixture();
-  const regular = E.stationQuote('pickle', 1, now).raw;
-  assert.ok(Math.abs(E.stationQuote('pickle', 1, now, owner.id).raw / regular - 1.1) < 1e-9);
-  E.stationSell('pickle', 23, now, owner.id);
-  const normalTwo = E.stationQuote('pickle', 2, now).raw;
-  const normalOne = E.stationQuote('pickle', 1, now).raw;
-  assert.ok(Math.abs(E.stationQuote('pickle', 2, now, owner.id).raw - normalTwo - normalOne * 0.1) < 1e-9);
-  E.stationSell('pickle', 1, now, owner.id);
-  assert.equal(E.stationQuote('pickle', 2, now, owner.id).raw, E.stationQuote('pickle', 2, now).raw);
-  assert.ok(E.stationQuote('pickle', 1, now, buyer.id).raw > E.stationQuote('pickle', 1, now).raw);
-  assert.ok(E.stationQuote('melon', 1, now, owner.id).raw > E.stationQuote('melon', 1, now).raw);
-  assert.ok(E.stationQuote('pickle', 1, now + 86400000, owner.id).raw > E.stationQuote('pickle', 1, now + 86400000).raw);
+  E.state().exp = { pickle: { v: 1e6, at: now } };   // 全镇卖爆，曲线压到最低
+  const prot = E.P0('pickle') * E.ECON.expProt, town = E.stationQuote('pickle', 1, now).raw;
+  assert.ok(Math.abs(E.stationQuote('pickle', 1, now, owner.id).raw - prot) < 1e-9);
+  assert.ok(town < prot, '不带人（行情牌）按最低一档报价');
+  // 拆成很多小单卖，额度照样累计
+  let n = 0;
+  while (E.guardGold(owner.id, now) < E.quota() * E.ECON.expMidN && n++ < 2000) E.stationSell('pickle', 1, now, owner.id);
+  assert.ok(Math.abs(E.stationQuote('pickle', 1, now, owner.id).raw - town) < 1e-9, '两档额度用完，和全镇价一样');
+  assert.ok(Math.abs(E.stationQuote('pickle', 1, now, buyer.id).raw - prot) < 1e-9, '别人的额度不受影响');
+  assert.ok(Math.abs(E.stationQuote('pickle', 1, now + 86400000, owner.id).raw - prot) < 1e-9, '第二天重新给');
 });
 
-test('出口预估和结算同价，余货阈值计入加价、全镇折价和保底', () => {
+test('出口预估和结算同价（逐批、跨档、零头和税），余货阈值按同一套价', () => {
   const { db, E, G, owner, now, CROPS } = exportFixture();
   const realNow = Date.now;
   Date.now = () => now;
   try {
     db.econ.P = { pickle: 30 };
     db.econ.exp = { pickle: { v: 12.4, at: now } };
-    db.econ.guard = { d: dateKey(now), u: { [owner.id]: { pickle: 22 } } };
+    // 今天已经卖到快用完第一档：这一单会跨档
+    db.econ.guard = { d: dateKey(now), u: { [owner.id]: { pickle: 22, $g: E.quota() - 40 } } };
     owner.expCarry = 0.75;
     owner.taxCarry = { market: 0.6 };
-    const base = E.stationQuote('pickle', 1, now).raw;
-    assert.equal(E.stationQtyAt('pickle', 50, base * 1.05, now, owner.id), 2);
-    assert.equal(E.stationQtyAt('pickle', 50, 10.35, now, owner.id), 50);
+    const q = E.stationQuote('pickle', 10, now, owner.id);
+    assert.ok(q.over > 0 && q.first > q.last, '跨进第二档');
+    assert.equal(E.stationQtyAt('pickle', 50, 0, now, owner.id), 50);
+    assert.equal(E.stationQtyAt('pickle', 50, q.first + 1, now, owner.id), 0);
     const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
     const quoteJs = html.slice(html.indexOf('  function stationOf('), html.indexOf('  // 一批的量词'))
-      + html.slice(html.indexOf('  function exportBonusLeft('), html.indexOf('  function openSellForm('));
+      + html.slice(html.indexOf('  function exportQuotaLeft('), html.indexOf('  function openSellForm('));
     const ctx = { townData: { cfg: { crops: CROPS, goods: G.GOODS }, econ: E.board(),
-      g2: { tax: G.TAX, me: { expUsed: E.guardMap(owner.id), expCarry: owner.expCarry, marketTaxCarry: owner.taxCarry.market } } } };
+      g2: { tax: G.TAX, me: { expGold: E.guardGold(owner.id, now), expCarry: owner.expCarry, marketTaxCarry: owner.taxCarry.market } } } };
     const preview = vm.runInNewContext(quoteJs + "\nexpQuote('pickle', 10)", ctx);
     const settled = E.stationSell('pickle', 10, now, owner.id);
-    const tax = G.tax('market', settled.gold * G.TAX.goods, '', owner);
+    const rate = G.TAX.goods, tax = G.tax('market', settled.gold * rate + settled.over * Math.max(0, E.ECON.expTaxOut - rate), '', owner);
     assert.deepEqual([preview.gold, preview.tax, preview.net, preview.first, preview.last],
       [settled.gold, tax, settled.gold - tax, settled.first, settled.last]);
   } finally { Date.now = realNow; }

@@ -4474,25 +4474,28 @@
     var c = townData.cfg || {};
     return (c.crops || {})[k] || (c.goods || {})[k] || (c.items || {})[k] || { name: k, sell: 0 };
   }
-  function exportBonusLeft(k, st, me) {
-    return me ? Math.max(0, (st.expBonusN || 0) - ((me.expUsed || {})[k] || 0)) : 0;
+  // 每人每天出口额度（金币）：额度内不低于基准价 7 成；之后走全镇降价，底价分两档（和服务端 econ.exportUnit 同一套）
+  function exportQuotaLeft(st, me) {
+    return me ? Math.max(0, (st.expQuota || 0) - (me.expGold || 0)) : 0;
   }
-  // 用最近一次行情快照预估，按服务端顺序计算折价、保底和零头。
+  // 用最近一次行情快照预估，按服务端顺序逐批算价、额度边卖边用、零头和税
   function expQuote(k, qty) {
     var st = stationOf(k) || {}, me = ((townData || {}).g2 || {}).me;
-    var base = st.expQuoteBase || 0;
-    var depth = st.expDepth || 1, volume = st.expVol || 0, floor = st.expFloor || 0;
-    var bonusLeft = exportBonusLeft(k, st, me), bonusRate = st.expBonusRate || 0;
-    var total = 0, first = 0, last = 0;
+    var base = st.expQuoteBase || 0, depth = st.expDepth || 1, volume = st.expVol || 0;
+    var quota = st.expQuota || 0, midN = st.expMidN || 3, used = me ? (me.expGold || 0) : quota * midN;
+    var total = 0, over = 0, first = 0, last = 0;
     for (var i = 0; i < qty; i++) {
-      var townPrice = Math.max(floor, base / (1 + (volume + i) / depth));
-      var price = i < bonusLeft ? townPrice * (1 + bonusRate) : townPrice;
-      total += price;
+      var curve = base / (1 + (volume + i) / depth);
+      var price = used < quota ? Math.max(curve, st.expProt || 0, st.expFloor || 0)
+        : used < quota * midN ? Math.max(curve, st.expFloor || 0) : Math.max(curve, st.expFloorLow || 0);
+      if (used >= quota) over += price;
+      total += price; used += price;
       if (!i) first = price;
       last = price;
     }
     var gross = qty ? Math.floor(total + ((me || {}).expCarry || 0) + 1e-9) : 0;
-    var tax = qty ? Math.floor(gross * stationTax(k) + ((me || {}).marketTaxCarry || 0) + 1e-9) : 0;
+    var rate = stationTax(k), extra = Math.max(0, (st.expTaxOut || 0) - rate) * over;
+    var tax = qty ? Math.floor(gross * rate + extra + ((me || {}).marketTaxCarry || 0) + 1e-9) : 0;
     return { gold: gross, tax: tax, net: gross - tax, first: Math.round(first), last: Math.round(last) };
   }
   function expShow(k) {
@@ -4503,11 +4506,11 @@
   function openSellForm(k) {
     var c = itemOf(k), st = stationOf(k) || {}, rate = stationTax(k), u = buOf(k);
     var have = (townData.bag || {})[k] || 0;
-    var bonusLeft = exportBonusLeft(k, st, (townData.g2 || {}).me);
+    var qLeft = exportQuotaLeft(st, (townData.g2 || {}).me);
     var html = '<h3>' + tagHTML(k, 'sm') + ' 出口' + esc(c.name) + '</h3>'
-      + '<p class="sub">全镇统一出口价，量大价低，有保底。</p>'
+      + '<p class="sub">全镇统一出口价，量大价低。每人每天有保底额度，额度内不低于基准价 7 成。</p>'
       + '<p class="sub keep">镇内行情 ' + (st.P || 0) + ' / ' + u + ' · 出口税 ' + Math.round(rate * 100) + '%</p>'
-      + (st.expBonusN ? '<div class="kv"><span>今日加价额度</span><b>' + (bonusLeft ? '剩 ' + bonusLeft + ' ' + u + ' · +' + Math.round(st.expBonusRate * 100) + '%' : '已用完') + '</b></div>' : '')
+      + (st.expQuota ? '<div class="kv"><span>今日保底额度</span><b>' + (qLeft > 0 ? '剩 ' + fmtGold(Math.round(qLeft)) + ' · 不低于 ' + Math.round(st.expProt || 0) + '/' + u : '已用完，按全镇价收（底价 ' + Math.round(st.expFloor || 0) + '/' + u + '）') + '</b></div>' : '')
       + (st.glut ? '<p class="sub warn">' + esc(c.name) + '全镇存货够卖 ' + st.days + ' 天，已经过剩：出口价会一路往下走</p>' : '')
       + (function () {
         // 快和贵二选一：出口马上到手但越卖越便宜；上铺子一批卖得多，但要等客人一份一份买

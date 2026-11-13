@@ -606,6 +606,7 @@ module.exports = function (D) {
         bank: me.bank || 0, freeUsed: !!me.freeUsed, chamber: me.chamber || null,
         autoDefend: me.autoDefend || null, trip: me.trip ? { back: me.trip.back } : null, tripLast: me.tripLast || null,
         bookLog: (me.bookLog || []).slice(-80), expUsed: D.Econ && D.Econ().guardMap ? D.Econ().guardMap(me.id) : {},
+        expGold: D.Econ && D.Econ().guardGold ? Math.round(D.Econ().guardGold(me.id)) : 0,
         expCarry: me.expCarry || 0, marketTaxCarry: (me.taxCarry || {}).market || 0,
         book: me.book && me.book.d === dk ? me.book : null, bookPrev: prevBook || null,
         today: (function () { const dd = me.daily && me.daily.d === D.dateKey(Date.now()) ? me.daily : {}; return { steal: dd.steal || 0, trips: dd.trips || 0 }; })(),

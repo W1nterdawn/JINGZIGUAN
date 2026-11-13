@@ -34,7 +34,7 @@ const MUTE_MS = 24 * 3600 * 1000; // 禁言 24 小时
 const REACTIONS = ['\u{1F44D}', '\u{1F525}', '\u{1F389}', '\u2764\uFE0F', '\u{1F602}'];
 
 /* ---------------- 金币经济 ---------------- */
-const GOLD_START = 1000;                // 新人开局资金：不送地，够买一块地加几茬种子
+const GOLD_START = 10000;               // 新人开局资金：不送地，够买几块地、盖一间铺子起步
 const GOLD_RATE = {
   checkin: 30,      // 打卡：权重最高
   checkinStreak7: 10,   // 连签满 7 天额外
@@ -495,7 +495,37 @@ function migrate(d) {
   Biz_migrate(d);
   refundUpkeep1107(d);
   refundInn1107(d);
+  subsidy1113(d);
   return d;
+}
+
+// 一次性补贴（2026-11-13，金库出，不印新钱、不推高物价）：新人开局资金改成 10000，老用户每人补 9000 拉到同一起跑线；
+// 种过地的再补 1000。「种过地」= 现在有地、仓库里有作物，或者近两天账本里有买种子 / 出口 / 收获。只跑一次（gov.subsidy1113）
+function subsidy1113(d) {
+  if (!d.gov || d.gov.subsidy1113 || !Array.isArray(d.users)) return;
+  const BASE = 9000, FARM = 1000, now = Date.now();
+  const plots = (d.world && Array.isArray(d.world.plots)) ? d.world.plots : [];
+  const owners = new Set(plots.filter((p) => p && p.owner).map((p) => p.owner));
+  const farmed = (u) => owners.has(u.id)
+    || Object.keys(u.bag || {}).some((k) => CROPS[k] && u.bag[k] > 0)
+    || [u.book, u.bookPrev].some((bk) => bk && ['seed', 'harvest'].some((c) => ((bk.out || {})[c] || (bk.in || {})[c])) || (bk && (bk.in || {}).station));
+  let n = 0, m = 0, total = 0;
+  d.users.forEach((u) => {
+    if (!u.claimed) return;
+    let give = BASE; n++;
+    u.gold = (u.gold || 0) + BASE;
+    try { G2.book(u, 'in', 'grant', BASE, '开局资金补齐到 10000'); } catch (e) {}
+    if (farmed(u)) {
+      u.gold += FARM; give += FARM; m++;
+      try { G2.book(u, 'in', 'grant', FARM, '种地补贴'); } catch (e) {}
+    }
+    total += give;
+  });
+  try { G2.ledger('grant', -total, '开局资金补齐 ' + n + ' 人 × ' + BASE + '，种地补贴 ' + m + ' 人 × ' + FARM, d.gov); }
+  catch (e) { d.gov.treasury = Math.max(0, (d.gov.treasury || 0) - total); }
+  d.gov.subsidy1113 = { at: now, users: n, farmers: m, total: total };
+  if (!Array.isArray(d.townLog)) d.townLog = [];
+  if (total) d.townLog.unshift({ at: now, text: '新人开局资金改成 10000：老街坊 ' + n + ' 人每人补 ' + BASE + '，种过地的 ' + m + ' 人再补 ' + FARM + '，共 ' + total + ' 金币，金库出' });
 }
 
 // 一次性补偿：民宿早餐每次结算强扣 1 份、一段房钱不到 1 金币就丢掉（11/7 盖好到修复上线）。
@@ -2367,7 +2397,8 @@ function api(req, res, url) {
       if (!me.bag[crop]) delete me.bag[crop];
       // 卖出去要交税：农产品 3%，加工品 6%（收购站代扣）
       const rate = G2.FARM_ITEMS[crop] ? G2.TAX.farm : G2.GOODS[crop] ? G2.TAX.goods : G2.TAX.market;
-      const tx = G2.tax('market', r.gold * rate, me.name + ' 的出口税', me);
+      // 每天额度外出口的那部分，税率至少 expTaxOut（5%）
+      const tx = G2.tax('market', r.gold * rate + (r.over || 0) * Math.max(0, Econ.ECON.expTaxOut - rate), me.name + ' 的出口税', me);
       const net = r.gold - tx;
       const u = G2.unitOf(crop);
       addGold(me, net, me.name + ' 把 ' + r.n + ' ' + u + G2.itemName(crop) + '出口了 +' + net, 'station');

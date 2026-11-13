@@ -476,7 +476,7 @@ module.exports = function (D) {
       if (!r.n) return;
       u.bag[k] -= r.n; if (!u.bag[k]) delete u.bag[k];
       const rate = G().FARM_ITEMS[k] ? G().TAX.farm : G().GOODS[k] ? G().TAX.goods : G().TAX.market;
-      const tx = G().tax('market', r.gold * rate, u.name + ' 出口的税', u);
+      const tx = G().tax('market', r.gold * rate + (r.over || 0) * Math.max(0, E.ECON.expTaxOut - rate), u.name + ' 出口的税', u);
       u.gold = (u.gold || 0) + r.gold - tx; G().book(u, 'in', 'station', r.gold - tx);
       log.sold = (log.sold || 0) + r.n;
     });
