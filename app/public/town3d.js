@@ -1625,6 +1625,7 @@
       box(B, null, 0, 0.08, 0.05, 0.2, 0.14, 0.26, 0xd8c7a0);
       if (i === 1) { cyl(B, null, 0, 0.1, -0.15, 0.015, 0.7, P.wood, 4); box(B, null, 0.12, 0.25, -0.15, 0.22, 0.44, 0.01, 0xeee4cc); }
       var m = B.mesh(S.mat);
+      m.castShadow = false;   // 船一直在动：不投影子，阴影图就不用每帧重算
       m.userData = { speed: 0.35 + i * 0.12, s0: 2 + i * 8, lane: (i - 1) * 0.28 };
       list.push(m);
     }
@@ -3020,7 +3021,12 @@
       if (Math.hypot(S.glide.vx, S.glide.vz) < S.dist * 0.02) S.glide = null;
     }
     var busy = S.touching || S.glide || S.fly || S.intro;
-    if (busy || t - lastT > 1 / 32) {
+    if (busy) S.busyT = t;
+    // 盖着全屏大页面（建筑页）时地图看不见：不画，省电
+    var covered = !busy && document.querySelector('.modal.open > .sheet.bz-page');
+    // 30 秒没动地图：每秒 20 帧够了（船、行人走得慢），手机少发热
+    var gap = t - (S.busyT || 0) > 30 ? 1 / 20 : 1 / 32;
+    if (!covered && (busy || t - lastT > gap)) {
       lastT = t;
       waveWater(t);
       if (!S.river) S.river = riverPath();
@@ -3084,6 +3090,7 @@
     rebuildWinGlow();
     rebuildSmoke();
     buildMarkers();
+    if (S.renderer) S.renderer.shadowMap.needsUpdate = true;
     S.dirty = true; kick();
   }
   // 建筑的实景照：从门前斜 45° 拍一张（16:9 JPEG）。用主画布渲染一帧马上取图再画回原视角，看不到闪
@@ -3185,6 +3192,9 @@
       S.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
       S.renderer.shadowMap.enabled = true;
       S.renderer.shadowMap.type = T.PCFSoftShadowMap;
+      // 太阳和阴影范围是固定的：阴影图只在地图变了的时候重算（盖房、拆房、换外观），不再每帧重算一遍整张图
+      S.renderer.shadowMap.autoUpdate = false;
+      S.renderer.shadowMap.needsUpdate = true;
       if (T.SRGBColorSpace) S.renderer.outputColorSpace = T.SRGBColorSpace;
       S.scene = new T.Scene();
       S.scene.fog = new T.Fog(0xdde5dc, 40, 120);
