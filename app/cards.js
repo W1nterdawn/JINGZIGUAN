@@ -189,8 +189,8 @@ module.exports = function (D) {
     } else {
       const n = t.seats.length, d = deck(52);
       t.hands = t.seats.map((_, i) => d.slice(i * 3, i * 3 + 3).sort(byRank));
-      t.phase = 'bet'; t.pot = 0; t.npcPot = 0; t.cur = t.stake; t.seen = t.seats.map(() => false); t.out = t.seats.map(() => false); t.acted = 0;
-      t.seats.forEach((s, i) => { const g = payOut(t, i, t.stake); t.pot += g; if (s.npc) t.npcPot += g; });
+      t.phase = 'bet'; t.pot = 0; t.npcPot = 0; t.put = t.seats.map(() => 0); t.cur = t.stake; t.seen = t.seats.map(() => false); t.out = t.seats.map(() => false); t.acted = 0;
+      t.seats.forEach((s, i) => { zjhBet(t, i, t.stake); });
       t.turn = (t.dealer = ((t.dealer == null ? -1 : t.dealer) + 1) % n, (t.dealer + 1) % n);
     }
     t.state = 'play'; t.turnAt = now; t.deadline = now + (t.phase === 'bid' ? RULE.bidMs : RULE.turnMs);
@@ -272,7 +272,7 @@ module.exports = function (D) {
     do { k = (k + 1) % t.seats.length; } while (t.out[k]);
     t.turn = k; nextTurn(t, now); return null;
   }
-  function zjhBet(t, i, amt) { const g = payOut(t, i, amt); t.pot += g; if (t.seats[i].npc) t.npcPot += g; return g >= amt; }
+  function zjhBet(t, i, amt) { const g = payOut(t, i, amt); t.pot += g; if (t.put) t.put[i] += g; if (t.seats[i].npc) t.npcPot += g; return g >= amt; }
   function zjhAct(t, i, b, now) {
     const op = b.op, mul = t.seen[i] ? 2 : 1;
     if (op === 'look') { if (t.seen[i]) return '已经看过了'; t.seen[i] = true; say(t, nameAt(t, i) + ' 看了牌'); return null; }
@@ -299,9 +299,10 @@ module.exports = function (D) {
     t.acted--; return '不认识的操作';
   }
   function zjhEnd(t, w, now, showAll) {
-    const humanPut = t.pot - t.npcPot, rows = t.seats.map((s, i) => ({ i: i, d: 0 }));
+    // 输赢按净额显示：输家是自己下进去的，赢家是底池减自己下的
+    const humanPut = t.pot - t.npcPot, put = t.put || [], rows = t.seats.map((s, i) => ({ i: i, d: -(put[i] || 0) }));
     payIn(t, w, t.pot, t.npcPot);
-    rows[w].d = t.pot;
+    rows[w].d = t.pot - (put[w] || 0);
     say(t, nameAt(t, w) + ' 赢了 ' + t.pot + ' ' + D.itemName(t.item));
     finish(t, rows, now, { winner: w, showAll: !!showAll, humanPut: humanPut });
     return null;

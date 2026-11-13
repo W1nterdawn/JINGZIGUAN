@@ -92,6 +92,8 @@ test('炸金花：三个真人轮流行动、比牌、结算；赢家拿走底�
     }
     assert.equal(t.state, 'done');
     assert.equal(a.bag.radish + b.bag.radish + c.bag.radish, before, '萝卜总数不变');
+    assert.equal(t.result.rows.reduce((x, r) => x + r.d, 0), 0, '结算显示的输赢加起来是 0');
+    t.result.rows.forEach((r) => { const u = f.users[r.i]; assert.equal(u.bag.radish - 1000, r.d, '显示的输赢就是仓库实际变化'); });
     // 看自己的视图：别人的牌看不到（没比过的）
     const v = f.call(a, null, 'GET', '/api/cards?id=' + id).data.table;
     assert.ok(v.reveal, '结束后亮牌');

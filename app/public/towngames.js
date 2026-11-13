@@ -39,7 +39,8 @@
       + '<button class="pri pg-cta fs-btn" id="fsGo">' + K.ic('fish') + (last ? ' 再来一竿' : ' 抛竿') + '</button>'
       + book
       + '<p class="sub keep">咬钩后按住「收线」往回拉，拉力到红线会断线；鱼猛冲时先松一松。鱼篓攒满 ' + R.basket + ' 斤换一筐鲜鱼进仓库。</p>';
-    UI.page(html, { title: '丹江钓鱼', onLeave: function () { var f = stopFish(); if (f && f.tok && f.stage !== 'wait') UI.api('/api/lm/fish', { op: 'land', tok: f.tok, ok: false, why: 'leave' }, 'POST').catch(function () {}); } });
+    UI.page(html, { title: '丹江钓鱼', onLeave: function () { UI.sheet().classList.remove('no-sel'); var f = stopFish(); if (f && f.tok && f.stage !== 'wait') UI.api('/api/lm/fish', { op: 'land', tok: f.tok, ok: false, why: 'leave' }, 'POST').catch(function () {}); } });
+    UI.sheet().classList.add('no-sel');   // 长按不弹系统的选词、复制菜单
     bind('fsGo', onBtn);
   }
   function setTip(t, cls) { var e = $('fsTip'); if (e) { e.textContent = t; e.className = 'fs-tip ' + (cls || ''); } }
@@ -129,38 +130,53 @@
   }
 
   /* ================= 茶馆牌桌 ================= */
-  var CT = { id: null, sel: {}, poll: 0, busy: false };
+  var CT = { id: null, sel: {}, poll: 0, busy: false, key: null, cmp: false, logOpen: false, drag: false };
   var SUIT = ['♠', '♥', '♣', '♦'];
   function rankOf(c) { return c >= 52 ? 16 + (c - 52) : 3 + Math.floor(c / 4); }
-  function cardHTML(c, sel, small) {
-    var r = rankOf(c), red = c >= 52 ? c === 53 : (c % 4 === 1 || c % 4 === 3);
-    var face = c === 52 ? '小王' : c === 53 ? '大王' : ({ 11: 'J', 12: 'Q', 13: 'K', 14: 'A', 15: '2' })[r] || String(r);
-    return '<button type="button" class="cd' + (red ? ' red' : '') + (c >= 52 ? ' jk' : '') + (sel ? ' on' : '') + (small ? ' sm' : '') + '" data-c="' + c + '"><b>' + face + '</b>' + (c < 52 ? '<i>' + SUIT[c % 4] + '</i>' : '') + '</button>';
-  }
-  function backs(n) { var h = ''; for (var i = 0; i < Math.min(n, 3); i++) h += '<span class="cd back sm"></span>'; return h; }
   function stop() { clearTimeout(CT.poll); CT.poll = 0; }
   function openTea() {
     stop();
     UI.api('/api/cards').then(function (r) { if (r.at) { CT.id = r.at; return openTable(); } lobby(r); }).catch(err);
   }
+  // 大厅：上面一条自己的萝卜和今天输赢；等人的桌（点了就坐）；开一桌（选玩法 + 底注）。5 秒刷新一次桌子
+  var LB = { game: 'ddz', stake: 1 };
   function lobby(r) {
-    var have = (D().bag || {}).radish || 0, R = r.rule || {}, day = r.day || {}, mul = R.seatMul || 6;
+    var have = (D().bag || {}).radish || 0, R = r.rule || {}, day = r.day || {}, mul = R.seatMul || 6, max = Math.floor(have / mul), net = day.net || 0;
     var list = (r.tables || []).filter(function (t) { return t.state === 'wait' || t.in; });
-    var html = '<h3>' + K.ic('people') + ' 茶馆</h3>'
-      + '<p class="sub keep">用白萝卜当筹码，底注随意定。坐满开打，缺人桌主可以请茶馆伙计补位。每局茶位费 ' + R.fee + ' 金币。</p>'
-      + '<h4 class="pay-s">等人的桌</h4>' + (list.length ? '<div class="t2-list">' + list.map(function (t) {
-        return '<div class="t2-row">' + K.ic(t.item) + '<span><b>' + (t.game === 'ddz' ? '斗地主' : '炸金花') + ' · ' + esc(t.host) + '的桌</b><em>' + esc(t.itemName) + ' 底注 ' + t.stake + ' ' + bu(t.item) + ' · ' + t.seats + '/' + t.max + ' 人</em></span>'
-          + '<button class="t2-btn" data-jn="' + t.id + '">' + (t.in ? '回桌' : '入座') + '</button></div>';
-      }).join('') + '</div>' : K.empty('还没人开桌', '自己开一桌，等街坊来'))
+    LB.stake = Math.max(1, Math.min(LB.stake, max || 1));
+    var chips = [1, 2, 5, 10, 20, 50, 100].filter(function (v) { return v <= max; });
+    var dots = function (t) { var h = ''; for (var i = 0; i < t.max; i++) h += '<i class="' + (i < t.seats ? 'on' : '') + '"></i>'; return h; };
+    var html = '<div class="tl-top"><div><em>仓库白萝卜</em><b>' + have + ' 筐</b></div><div><em>今天输赢</em><b class="' + (net > 0 ? 'in' : net < 0 ? 'out' : '') + '">' + (net > 0 ? '+' : '') + net + '</b></div><div><em>茶位费</em><b>' + R.fee + ' 金币/局</b></div></div>'
+      + '<h4 class="pay-s">等人的桌</h4>' + (list.length ? '<div class="tl-list">' + list.map(function (t) {
+        return '<button class="tl-t ' + t.game + '" data-jn="' + t.id + '"><span class="tl-g">' + (t.game === 'ddz' ? '斗' : '炸') + '</span>'
+          + '<span class="tl-m"><b>' + esc(t.host) + ' 的' + (t.game === 'ddz' ? '斗地主' : '炸金花') + '</b><em>底注 ' + t.stake + ' 筐 · 要 ' + t.stake * mul + ' 筐入座</em><span class="tl-dots">' + dots(t) + '</span></span>'
+          + '<span class="tl-go">' + (t.in ? '回桌' : t.stake * mul > have ? '萝卜不够' : '入座') + '</span></button>';
+      }).join('') + '</div>' : '<div class="tl-empty">还没人开桌，自己开一桌等街坊来</div>')
       + '<h4 class="pay-s">开一桌</h4>'
-      + (have >= mul ? '<label class="fl">玩什么</label><select class="fi" id="ctG"><option value="ddz">斗地主（3 人）</option><option value="zjh">炸金花（2~5 人）</option></select>'
-        + '<label class="fl">底注（筐白萝卜）</label><input class="fi" id="ctS" type="number" min="1" max="' + Math.floor(have / mul) + '" value="1" inputmode="numeric">'
-        + '<p class="sub keep">仓库有 ' + have + ' 筐白萝卜，入座要有 ' + mul + ' 倍底注，最多开 ' + Math.floor(have / mul) + ' 筐的桌。今天输赢：' + ((day.net || 0) >= 0 ? '+' : '') + (day.net || 0) + ' 筐</p>'
-        + '<button class="pri pg-cta" id="ctNew">' + K.ic('people') + ' 开桌</button>'
-        : '<p class="sub">入座至少要 ' + mul + ' 筐白萝卜，仓库只有 ' + have + ' 筐。先去种点或去集市买</p>');
+      + (max >= 1 ? '<div class="tl-games">'
+          + '<button class="tl-pick' + (LB.game === 'ddz' ? ' on' : '') + '" data-g="ddz"><span class="tl-g">斗</span><b>斗地主</b><em>3 人 · 叫分抢地主</em></button>'
+          + '<button class="tl-pick' + (LB.game === 'zjh' ? ' on' : '') + '" data-g="zjh"><span class="tl-g">炸</span><b>炸金花</b><em>2~5 人 · 比三张</em></button></div>'
+        + '<label class="fl">底注（筐白萝卜）</label><div class="tl-chips">' + chips.map(function (v) { return '<button class="' + (LB.stake === v ? 'on' : '') + '" data-st="' + v + '">' + v + '</button>'; }).join('')
+        + '<input class="tl-own' + (chips.indexOf(LB.stake) < 0 ? ' on' : '') + '" id="ctS" type="number" min="1" max="' + max + '" placeholder="自定" inputmode="numeric" value="' + (chips.indexOf(LB.stake) < 0 ? LB.stake : '') + '"></div>'
+        + '<p class="sub keep" id="ctNote">入座要 ' + LB.stake * mul + ' 筐（' + mul + ' 倍底注），你最多开 ' + max + ' 筐的桌</p>'
+        + '<button class="pri pg-cta" id="ctNew">开桌 · 底注 ' + LB.stake + ' 筐</button>'
+        : '<div class="tl-empty">入座至少要 ' + mul + ' 筐白萝卜，仓库只有 ' + have + ' 筐。先去种点或去集市买</div>');
+    var keep = UI.sheet().querySelector('.tl-top') ? UI.sheet().scrollTop : 0;
     UI.page(html, { title: '茶馆', onLeave: stop });
-    UI.sheet().querySelectorAll('[data-jn]').forEach(function (b) { b.addEventListener('click', function () { act({ op: 'join', id: b.getAttribute('data-jn') }, b.getAttribute('data-jn')); }); });
-    bind('ctNew', function () { act({ op: 'create', game: $('ctG').value, item: 'radish', stake: Number($('ctS').value) }); });
+    var sh = UI.sheet(); if (keep) sh.scrollTop = keep;
+    sh.querySelectorAll('[data-jn]').forEach(function (b) { b.addEventListener('click', function () { act({ op: 'join', id: b.getAttribute('data-jn') }, b.getAttribute('data-jn')); }); });
+    sh.querySelectorAll('[data-g]').forEach(function (b) { b.addEventListener('click', function () { LB.game = b.getAttribute('data-g'); lobby(r); }); });
+    sh.querySelectorAll('[data-st]').forEach(function (b) { b.addEventListener('click', function () { LB.stake = +b.getAttribute('data-st'); lobby(r); }); });
+    var own = $('ctS');
+    if (own) own.addEventListener('change', function () { var v = Math.floor(Number(own.value) || 0); if (v >= 1) { LB.stake = Math.min(v, max); lobby(r); } });
+    bind('ctNew', function () { act({ op: 'create', game: LB.game, item: 'radish', stake: LB.stake }); });
+    // 5 秒看一眼有没有新桌（只在大厅里，且没在输自定底注时）
+    stop();
+    CT.poll = setTimeout(function () {
+      if (!onPage('ctNew') && !UI.sheet().querySelector('.tl-top')) return;
+      if (document.activeElement === $('ctS')) { CT.poll = 0; return; }
+      UI.api('/api/cards').then(function (x) { if (!UI.sheet().querySelector('.tl-top')) return; if (x.at) { CT.id = x.at; return openTable(); } lobby(x); }).catch(function () {});
+    }, 5000);
   }
   function act(body, id) {
     if (CT.busy) return; CT.busy = true;
@@ -177,75 +193,171 @@
     if (!CT.id) return;
     UI.api('/api/cards?id=' + encodeURIComponent(CT.id)).then(function (r) {
       if (!first && !onPage('ctTable')) return stop();
+      if (CT.drag) { CT.poll = setTimeout(poll, 600); return; }
       draw(r.table);
     }).catch(function (e) {
       if (e && e.status === 404) { CT.id = null; UI.toast('这桌散了'); return openTea(); }
       if (onPage('ctTable')) CT.poll = setTimeout(poll, 3000);
     });
   }
+  // 牌桌：整屏绿呢。上面是对手（头像 + 倒计时圈 + 剩几张 + 刚出的牌），中间底牌/底池/结算，下面是自己的大牌，最底下固定一排按钮
+  function face(c) { var r = rankOf(c); return c === 52 ? '小王' : c === 53 ? '大王' : ({ 11: 'J', 12: 'Q', 13: 'K', 14: 'A', 15: '2' })[r] || String(r); }
+  function card(c, cls) {
+    var red = c >= 52 ? c === 53 : (c % 4 === 1 || c % 4 === 3);
+    return '<span class="cx' + (red ? ' red' : '') + (c >= 52 ? ' jk' : '') + (cls ? ' ' + cls : '') + '" data-c="' + c + '"><b>' + face(c) + '</b>' + (c < 52 ? '<i>' + SUIT[c % 4] + '</i><u>' + SUIT[c % 4] + '</u>' : '<u>★</u>') + '</span>';
+  }
+  function cards(list, cls) { return '<span class="cx-row">' + list.map(function (c) { return card(c, cls); }).join('') + '</span>'; }
+  function backN(n, cls) { var h = ''; for (var i = 0; i < n; i++) h += '<span class="cx back ' + (cls || '') + '"></span>'; return '<span class="cx-row">' + h + '</span>'; }
+  // 每个人这一轮最近做了什么（从记录里倒着找）：斗地主看「不要」，炸金花看「跟/加/看/弃/比」
+  function recent(t) {
+    var out = {}, names = t.seats.map(function (s) { return s.name; }), log = t.log || [];
+    for (var j = log.length - 1; j >= 0; j--) {
+      var line = log[j], i = -1;
+      for (var k = 0; k < names.length; k++) if (line.indexOf(names[k] + ' ') === 0) { i = k; break; }
+      if (i < 0) { if (t.game === 'ddz') break; continue; }
+      if (t.game === 'ddz' && t.last && i === t.last.by && /^出 /.test(line.slice(names[i].length + 1))) break;
+      if (out[i] == null) out[i] = line.slice(names[i].length + 1);
+    }
+    return out;
+  }
   function draw(t) {
     if (!t) return;
-    var top = UI.sheet() && UI.sheet().classList.contains('bz-page') && $('ctTable') ? UI.sheet().scrollTop : 0;
-    var me = t.me, n = t.seats.length, ddz = t.game === 'ddz', play = t.state === 'play', myTurn = play && t.turn === me;
-    var left = Math.max(0, Math.ceil(((t.deadline || 0) - (t.now || Date.now())) / 1000));
-    // 座位：自己在下面，其他人按顺序排一圈
+    if (CT.handNo !== t.hand) { CT.handNo = t.hand; CT.sel = {}; CT.cmp = false; }
+    var key = JSON.stringify([t, CT.sel, CT.cmp, CT.logOpen]).replace(/"(now|deadline)":\d+,?/g, '');
+    if (key === CT.key && onPage('ctTable')) { tickTimers(t); return schedule(t); }
+    CT.key = key;
+    var me = t.me, n = t.seats.length, ddz = t.game === 'ddz', play = t.state === 'play', done = t.state === 'done', myTurn = play && t.turn === me;
+    var acts = recent(t), total = (t.phase === 'bid' ? 15 : 25);
     var others = []; for (var k = 1; k < n; k++) others.push((me + k) % n);
-    var seatHTML = function (i) {
-      var s = t.seats[i], role = ddz && t.lord === i ? '<i class="ct-role lord">地主</i>' : ddz && t.lord >= 0 ? '<i class="ct-role">农民</i>' : '';
-      var st = !ddz && t.out && t.out[i] ? '<i class="ct-role out">出局</i>' : !ddz && t.seen && t.seen[i] ? '<i class="ct-role">看过</i>' : '';
-      var res = t.result ? (t.result.rows.find(function (x) { return x.i === i; }) || {}).d : null;
-      var reveal = t.reveal && t.reveal[i] && (!ddz || t.state === 'done') ? '<div class="ct-rev">' + t.reveal[i].map(function (c) { return cardHTML(c, false, true); }).join('') + (t.kinds ? '<em>' + t.kinds[i] + '</em>' : '') + '</div>'
-        : t.shown && t.shown[i] ? '<div class="ct-rev">' + t.shown[i].map(function (c) { return cardHTML(c, false, true); }).join('') + '</div>' : '';
-      return '<div class="ct-seat' + (play && t.turn === i ? ' turn' : '') + '"><b>' + (s.npc ? '🍵 ' : '') + esc(s.name) + role + st + (s.auto ? '<i class="ct-role">托管</i>' : '') + '</b>'
-        + '<span>' + (play ? (ddz ? s.n + ' 张' : '') + (play && t.turn === i ? ' · ' + left + ' 秒' : '') : s.have != null ? '有 ' + s.have : '') + (res != null && res !== 0 ? ' <em class="' + (res > 0 ? 'in' : 'out') + '">' + (res > 0 ? '+' : '') + res + '</em>' : '') + '</span>'
-        + (play && !t.reveal ? '<div class="ct-backs">' + backs(ddz ? s.n : 3) + '</div>' : '') + reveal + '</div>';
+    if (t.state === 'wait') for (k = n; k < (ddz ? 3 : 5); k++) others.push(-1);
+    var res = function (i) { return t.result ? (t.result.rows.find(function (x) { return x.i === i; }) || {}).d : null; };
+    var tags = function (i) {
+      var h = '';
+      if (ddz && t.lord === i) h += '<i class="tg lord">地主</i>'; else if (ddz && t.lord >= 0) h += '<i class="tg">农民</i>';
+      if (!ddz && t.out && t.out[i]) h += '<i class="tg dim">出局</i>'; else if (!ddz && t.seen && t.seen[i] && play) h += '<i class="tg">看过</i>';
+      if (t.seats[i].auto) h += '<i class="tg dim">托管</i>';
+      return h;
     };
-    var center = '';
-    if (t.state === 'wait') center = '<div class="ct-wait">等人入座 · ' + n + '/' + (ddz ? 3 : 5) + '</div>';
-    else if (ddz) {
-      center = (t.bottom ? '<div class="ct-bottom"><em>底牌</em>' + t.bottom.map(function (c) { return cardHTML(c, false, true); }).join('') + '</div>' : '')
-        + (t.last ? '<div class="ct-last"><em>' + esc(t.seats[t.last.by].name) + '</em>' + t.last.cards.map(function (c) { return cardHTML(c, false, true); }).join('') + '</div>' : '<div class="ct-wait">' + (t.phase === 'bid' ? '叫分中 · 现在 ' + (t.bid || 0) + ' 分' : '新一轮') + '</div>')
-        + '<div class="ct-mult">' + (t.bid ? t.bid + ' 分 ' : '') + '×' + (t.mult || 1) + '</div>';
-    } else center = '<div class="ct-pot"><em>底池</em><b>' + (t.pot || 0) + '</b><span>' + esc(t.itemName) + ' · 现在一注 ' + (t.cur || t.stake) + '（看过牌的翻倍，封顶 ' + t.cap + '）</span></div>';
-    var mine = t.mine || [], hand = '';
+    var opp = function (i) {
+      if (i < 0) return '<div class="ct2-opp empty"><div class="ct2-avrow"><div class="ct2-av"><span>空</span></div></div><b>等人</b></div>';
+      var s = t.seats[i], on = play && t.turn === i, d = res(i);
+      var below = '';
+      if (done && t.reveal && t.reveal[i]) below = cards(t.reveal[i], 'sm') + (t.kinds ? '<em class="ct2-kind">' + t.kinds[i] + '</em>' : '');
+      else if (!ddz && t.shown && t.shown[i] && t.reveal) below = cards(t.reveal[i], 'sm');
+      else if (ddz && t.last && t.last.by === i) below = cards(t.last.cards, 'md');
+      else if (acts[i] && play) below = '<span class="ct2-say">' + esc(acts[i]) + '</span>';
+      var cnt = play && ddz ? '<span class="ct2-cnt' + (s.n <= 2 ? ' warn' : '') + '"><i></i>' + s.n + '</span>' : '';
+      return '<div class="ct2-opp' + (on ? ' on' : '') + (!ddz && t.out && t.out[i] ? ' out' : '') + '">'
+        + '<div class="ct2-avrow"><div class="ct2-av' + (s.npc ? ' npc' : '') + '"' + (on ? ' data-tm="' + total + '"' : '') + '><span>' + esc((s.name || '?').slice(0, 1)) + '</span></div>' + cnt + '</div>'
+        + '<b>' + esc(s.name) + '</b><div class="ct2-tags">' + tags(i) + (d != null && d !== 0 ? '<em class="' + (d > 0 ? 'in' : 'out') + '">' + (d > 0 ? '+' : '') + d + '</em>' : '') + '</div>'
+        + '<div class="ct2-below">' + below + '</div></div>';
+    };
+    // 中间
+    var mid = '';
+    if (t.state === 'wait') mid = '<div class="ct2-info"><b>' + n + ' / ' + (ddz ? 3 : 5) + '</b><span>底注 ' + t.stake + ' 筐白萝卜 · 入座要 ' + t.stake * ((t.rule || {}).seatMul || 6) + ' 筐</span>'
+      + '<div class="ct2-rule">' + (ddz ? '叫分抢地主，地主一家对两家农民<br>输赢 = 底注 × 叫分 × 倍数，炸弹、王炸翻倍' : '每人先下底注，轮流跟或加，看过牌的跟注翻倍<br>豹子 > 同花顺 > 金花 > 顺子 > 对子 > 散牌') + '</div></div>';
+    else if (done) {
+      var my = res(me), win = t.result && t.result.winner != null ? t.result.winner : null;
+      mid = '<div class="ct2-result ' + (my > 0 ? 'win' : my < 0 ? 'lose' : '') + '"><b>' + (me < 0 ? '这局结束' : my > 0 ? '赢了 +' + my : my < 0 ? '输了 ' + my : '平') + '</b>'
+        + '<span>' + esc((t.log || []).slice(-1)[0] || '') + (win != null && ddz === false ? '' : '') + '</span><em>马上开下一局</em></div>';
+    } else if (ddz) {
+      mid = '<div class="ct2-info">' + (t.bottom ? '<div class="ct2-bottom"><em>底牌</em>' + cards(t.bottom, 'xs') + '</div>' : '')
+        + (t.phase === 'bid' ? '<b>' + (t.bid ? t.bid + ' 分' : '叫地主') + '</b><span>叫的分越高，输赢越大</span>' : '<span class="ct2-mult">' + t.bid + ' 分 × ' + (t.mult || 1) + ' 倍 · 底注 ' + t.stake + '</span>') + '</div>';
+    } else mid = '<div class="ct2-info pot"><em>底池</em><b>' + (t.pot || 0) + '</b><span>一注 ' + (t.cur || t.stake) + ' · 看过牌翻倍 · 封顶 ' + t.cap + '</span></div>';
+    // 自己
+    var meS = me >= 0 ? t.seats[me] : null, mine = t.mine || [], hand = '', myPlay = '';
+    if (ddz && t.last && t.last.by === me && play) myPlay = cards(t.last.cards, 'md');
+    else if (play && acts[me] && !myTurn) myPlay = '<span class="ct2-say">' + esc(acts[me]) + '</span>';
     if (me >= 0 && t.state !== 'wait') {
-      if (mine.length) hand = '<div class="ct-hand' + (ddz ? ' ddz' : '') + '">' + mine.map(function (c) { return cardHTML(c, ddz && CT.sel[c]); }).join('') + '</div>' + (t.kind ? '<p class="ct-kind">' + t.kind + '</p>' : '');
-      else if (!ddz) hand = '<div class="ct-hand">' + backs(3).replace(/ sm/g, '') + '</div>';
+      if (mine.length) hand = '<div class="ct2-hand' + (ddz ? ' ddz' : ' zjh') + '" id="ctHand">' + mine.map(function (c) { return card(c, ddz && CT.sel[c] ? 'on' : ''); }).join('') + '</div>';
+      else if (!ddz && !done) hand = '<div class="ct2-hand zjh closed" id="ctHand">' + backN(3, '') + (play && !t.out[me] ? '<button class="ct2-peek" data-op="look">点开看牌</button>' : '') + '</div>';
     }
+    var meBar = meS ? '<div class="ct2-mebar' + (myTurn ? ' on' : '') + '"><div class="ct2-av sm' + '"' + (myTurn ? ' data-tm="' + total + '"' : '') + '><span>' + esc(meS.name.slice(0, 1)) + '</span></div><b>' + esc(meS.name) + '</b>' + tags(me)
+      + (res(me) ? '<em class="' + (res(me) > 0 ? 'in' : 'out') + '">' + (res(me) > 0 ? '+' : '') + res(me) + '</em>' : '')
+      + '<span class="ct2-have">' + (meS.have != null ? '萝卜 ' + meS.have : '') + (t.kind && !ddz ? ' · <b>' + t.kind + '</b>' : '') + '</span>'
+      + (myTurn ? '<span class="ct2-sec" data-sec>' + secLeft(t) + 's</span>' : '') + '</div>' : '';
+    // 按钮
     var btns = '';
     if (t.state === 'wait') {
-      btns = (t.host ? (ddz ? '' : '<button class="pri" data-op="start"' + (n < 2 ? ' disabled' : '') + '>开局（' + n + ' 人）</button>') + '<button class="ghost bz-line" data-op="fill">' + K.ic('people') + ' 请伙计补位，马上开</button>' : '<p class="sub">等桌主开局</p>')
-        + '<button class="ghost" data-op="leave">离桌</button>';
-    } else if (t.state === 'done') {
-      btns = '<p class="sub keep">' + esc((t.log || []).slice(-1)[0] || '') + ' · 几秒后自动开下一局（筹码不够会停）</p><button class="ghost" data-op="leave">离桌</button>';
-    } else if (myTurn) {
-      if (ddz && t.phase === 'bid') btns = '<div class="t2-three">' + [0, 1, 2, 3].map(function (v) { return '<button class="' + (v ? 'pri' : 'ghost') + '" data-bid="' + v + '"' + (v && v <= t.bid ? ' disabled' : '') + '>' + (v ? v + ' 分' : '不叫') + '</button>'; }).join('') + '</div>';
-      else if (ddz) btns = '<div class="t2-two"><button class="ghost" data-op="pass"' + (t.lead ? ' disabled' : '') + '>不要</button><button class="pri" data-op="play">出牌</button></div><button class="ghost" data-op="hint">提示</button>';
-      else {
-        var act0 = (t.out || []).map(function (o, i) { return !o && i !== me ? i : -1; }).filter(function (i) { return i >= 0; });
-        btns = '<div class="t2-three">' + (!t.seen[me] ? '<button class="ghost" data-op="look">看牌</button>' : '') + '<button class="pri" data-op="call">跟 ' + t.cur * (t.seen[me] ? 2 : 1) + '</button><button class="pri" data-op="raise"' + (t.cur >= t.cap ? ' disabled' : '') + '>加注</button></div>'
-          + '<div class="t2-three">' + act0.map(function (i) { return '<button class="ghost" data-cmp="' + i + '">和' + esc(t.seats[i].name) + '比</button>'; }).join('') + '<button class="ghost danger" data-op="fold">弃牌</button></div>';
-      }
-    } else if (play) btns = '<p class="sub">等 ' + esc(t.seats[t.turn].name) + ' 出牌 · ' + left + ' 秒</p>' + (!ddz && me >= 0 && !t.seen[me] && !t.out[me] ? '<button class="ghost" data-op="look">先看牌</button>' : '') + '<button class="ghost" data-op="auto">' + (t.seats[me] && t.seats[me].auto ? '取消托管' : '托管') + '</button>';
-    var html = '<div class="ct-table' + (ddz ? ' ddz' : ' zjh') + '" id="ctTable"><div class="ct-top">' + others.map(seatHTML).join('') + '</div>'
-      + '<div class="ct-center">' + center + '</div>'
-      + '<div class="ct-me">' + (me >= 0 ? seatHTML(me) : '') + hand + '</div></div>'
-      + '<div class="ct-acts">' + btns + '</div>'
-      + '<div class="ct-log">' + (t.log || []).slice(-5).map(function (l) { return '<div>' + esc(l) + '</div>'; }).join('') + '</div>';
-    UI.page(html, { title: (ddz ? '斗地主' : '炸金花') + ' · ' + t.itemName + ' 底注 ' + t.stake, onLeave: stop });
-    var sh = UI.sheet(); if (top) sh.scrollTop = top;
-    sh.querySelectorAll('.ct-hand.ddz .cd').forEach(function (b) { b.addEventListener('click', function () { var c = +b.getAttribute('data-c'); CT.sel[c] = !CT.sel[c]; b.classList.toggle('on', !!CT.sel[c]); }); });
+      btns = t.host ? '<button class="ct2-b go" data-op="fill">' + (ddz ? '请伙计补位，开局' : '请伙计补满') + '</button>' + (ddz ? '' : '<button class="ct2-b go2" data-op="start"' + (n < 2 ? ' disabled' : '') + '>开局 ' + n + ' 人</button>')
+        : '<span class="ct2-st">等桌主开局</span>';
+      btns += '<button class="ct2-b sm" data-op="leave">离桌</button>';
+    } else if (done) btns = '<span class="ct2-st">几秒后自动开下一局</span><button class="ct2-b sm" data-op="leave">离桌</button>';
+    else if (myTurn) {
+      if (ddz && t.phase === 'bid') btns = [0, 1, 2, 3].map(function (v) { return '<button class="ct2-b' + (v ? ' go' : '') + '" data-bid="' + v + '"' + (v && v <= t.bid ? ' disabled' : '') + '>' + (v ? v + ' 分' : '不叫') + '</button>'; }).join('');
+      else if (ddz) btns = '<button class="ct2-b" data-op="pass"' + (t.lead ? ' disabled' : '') + '>不要</button><button class="ct2-b" data-op="hint">提示</button><button class="ct2-b go" data-op="play">出牌</button>';
+      else if (CT.cmp) btns = (t.out || []).map(function (o, i) { return !o && i !== me ? '<button class="ct2-b go2" data-cmp="' + i + '">和' + esc(t.seats[i].name) + '比</button>' : ''; }).join('') + '<button class="ct2-b sm" data-op="nocmp">取消</button>';
+      else btns = '<button class="ct2-b warn" data-op="fold">弃牌</button><button class="ct2-b" data-op="cmp">比牌</button>'
+        + '<button class="ct2-b go2" data-op="raise"' + (t.cur >= t.cap ? ' disabled' : '') + '>加注</button><button class="ct2-b go" data-op="call">跟 ' + t.cur * (t.seen[me] ? 2 : 1) + '</button>';
+    } else if (play) {
+      var out = !ddz && t.out && t.out[me];
+      btns = '<span class="ct2-st">' + (out ? '你已出局，等这局结束' : '等 ' + esc(t.seats[t.turn].name) + (t.phase === 'bid' ? ' 叫分' : ' 出牌')) + '</span>'
+        + (me >= 0 && !out ? '<button class="ct2-b sm" data-op="auto">' + (meS && meS.auto ? '取消托管' : '托管') + '</button>' : '');
+    }
+    var log = t.log || [];
+    var html = '<div class="ct2 ' + (ddz ? 'ddz' : 'zjh') + (play ? ' play' : '') + '" id="ctTable">'
+      + '<button class="ct2-tick" data-op="log">' + (log.length ? esc(log[log.length - 1]) : (ddz ? '斗地主' : '炸金花') + ' · 底注 ' + t.stake) + '<i>记录</i></button>'
+      + (CT.logOpen ? '<div class="ct2-log">' + (log.length ? log.map(function (l) { return '<div>' + esc(l) + '</div>'; }).join('') : '<div>还没有记录</div>') + '</div>' : '')
+      + '<div class="ct2-opps n' + others.length + '">' + others.map(opp).join('') + '</div>'
+      + '<div class="ct2-mid">' + mid + '</div>'
+      + '<div class="ct2-myplay">' + myPlay + '</div>'
+      + meBar + hand
+      + (t.kind && !ddz && mine.length ? '' : '')
+      + '</div><div class="ct2-bar' + (myTurn ? ' on' : '') + '">' + btns + '</div>';
+    UI.page(html, { title: (ddz ? '斗地主' : '炸金花') + ' · 底注 ' + t.stake, onLeave: stop, game: true });
+    var sh = UI.sheet();
+    layoutHand(t);
+    tickTimers(t);
+    bindHand(t);
     sh.querySelectorAll('[data-bid]').forEach(function (b) { b.addEventListener('click', function () { act({ op: 'bid', v: +b.getAttribute('data-bid') }); }); });
-    sh.querySelectorAll('[data-cmp]').forEach(function (b) { b.addEventListener('click', function () { act({ op: 'compare', with: +b.getAttribute('data-cmp') }); }); });
+    sh.querySelectorAll('[data-cmp]').forEach(function (b) { b.addEventListener('click', function () { CT.cmp = false; act({ op: 'compare', with: +b.getAttribute('data-cmp') }); }); });
     sh.querySelectorAll('[data-op]').forEach(function (b) { b.addEventListener('click', function () {
       var op = b.getAttribute('data-op');
+      if (op === 'log') { CT.logOpen = !CT.logOpen; return draw(t); }
+      if (op === 'cmp') { var live = (t.out || []).map(function (o, i) { return !o && i !== me ? i : -1; }).filter(function (i) { return i >= 0; }); if (live.length === 1) return act({ op: 'compare', with: live[0] }); CT.cmp = true; return draw(t); }
+      if (op === 'nocmp') { CT.cmp = false; return draw(t); }
       if (op === 'play') { var cs = Object.keys(CT.sel).filter(function (c) { return CT.sel[c]; }).map(Number); if (!cs.length) return UI.toast('先点选要出的牌'); return act({ op: 'play', cards: cs }); }
       if (op === 'hint') { CT.sel = {}; var h = hint(t); if (!h) return UI.toast('没有能压的，点不要'); h.forEach(function (c) { CT.sel[c] = true; }); return draw(t); }
       if (op === 'leave' && !confirm('离开这桌？')) return;
+      if (op === 'fold' && !confirm('弃牌？下进去的萝卜不退')) return;
       act({ op: op });
     }); });
-    stop();
-    if (t.state !== 'wait' || t.seats.length) CT.poll = setTimeout(poll, myTurn ? 2500 : 1500);
+    schedule(t);
+  }
+  function schedule(t) { stop(); if (t.state !== 'wait' || t.seats.length) CT.poll = setTimeout(poll, t.state === 'play' && t.turn === t.me ? 2500 : 1500); }
+  function secLeft(t) { return Math.max(0, Math.ceil(((t.deadline || 0) - (t.now || Date.now())) / 1000)); }
+  // 倒计时：头像外圈按剩余时间走，自己的回合在按钮上方显示秒数
+  function tickTimers(t) {
+    var sh = UI.sheet(); if (!sh) return;
+    var left = secLeft(t);
+    sh.querySelectorAll('[data-tm]').forEach(function (el) { el.style.setProperty('--p', Math.max(0, Math.min(1, left / +el.getAttribute('data-tm')))); el.classList.toggle('hurry', left <= 5); });
+    var sec = sh.querySelector('[data-sec]'); if (sec) sec.textContent = left + 's';
+  }
+  // 手牌排版：按屏宽算牌宽和叠放间距；斗地主牌多、一排挤不下就分两排
+  function layoutHand(t) {
+    var el = $('ctHand'); if (!el) return;
+    var cs = el.querySelectorAll('.cx'), n = cs.length; if (!n) return;
+    var W = el.clientWidth - 4, ddz = t.game === 'ddz';
+    if (!ddz) { var w0 = Math.min(96, (W - 24) / 3); el.style.setProperty('--cw', w0 + 'px'); el.style.setProperty('--step', (w0 + 10) + 'px'); return; }
+    var cw = Math.max(44, Math.min(64, W / 6.2)), per = n, step = n > 1 ? (W - cw) / (n - 1) : cw;
+    if (step < 26 && n > 8) { per = Math.ceil(n / 2); step = per > 1 ? (W - cw) / (per - 1) : cw; }
+    step = Math.min(step, cw * 0.62);
+    el.style.setProperty('--cw', cw + 'px');
+    el.classList.toggle('two', per < n);
+    cs.forEach(function (c, i) { var row = per < n && i >= per ? 1 : 0, col = row ? i - per : i, cnt = row ? n - per : per;
+      var off = (W - (cw + step * (cnt - 1))) / 2;
+      c.style.left = (off + col * step) + 'px'; c.style.top = row ? 'calc(var(--cw) * .78)' : '0'; c.style.zIndex = i + 1; });
+  }
+  // 选牌：点一下选/取消；按住在牌上划过去连选
+  function bindHand(t) {
+    var el = $('ctHand'); if (!el || t.game !== 'ddz') return;
+    var mode = null, seen = {};
+    var at = function (e) { var x = document.elementFromPoint(e.clientX, e.clientY); return x && x.closest ? x.closest('#ctHand .cx') : null; };
+    var touch = function (c) { if (!c) return; var k = +c.getAttribute('data-c'); if (seen[k]) return; seen[k] = 1; if (mode == null) mode = !CT.sel[k]; CT.sel[k] = mode; c.classList.toggle('on', !!mode); };
+    el.addEventListener('pointerdown', function (e) { e.preventDefault(); CT.drag = true; mode = null; seen = {}; touch(at(e)); });
+    el.addEventListener('pointermove', function (e) { if (CT.drag) touch(at(e)); });
+    var end = function () { if (!CT.drag) return; CT.drag = false; CT.key = null; };
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) { el.addEventListener(ev, end); });
   }
   // 提示：前端也算一遍最小能压的牌（和服务器同一套牌型），只是帮着选，出牌还是服务器判
   function hint(t) {
