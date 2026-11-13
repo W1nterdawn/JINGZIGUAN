@@ -766,6 +766,8 @@
     transition:.15s;
   }
   .rank-row:last-child{border-bottom:none}
+  .rank-gap{text-align:center;color:#c9bfa8;font-size:14px;line-height:1;padding:4px 0;border-bottom:1px solid #f4f1e8}
+  @media (max-width:360px){.rank-row{gap:7px;padding:9px 10px}.rank-bar{margin:0 4px;min-width:16px}.rank-av{width:26px!important;height:26px!important}}
   .rank-row.me{background:#fffdf3}
   .rank-no{
     width:18px;flex:0 0 auto;font-size:11px;color:#b3ab98;
@@ -777,7 +779,7 @@
   .rank-av{border-radius:10px!important;flex:0 0 auto}
   .rank-name{flex:1;min-width:0;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .rank-meta{font-size:10px;color:var(--faint);flex:0 0 auto;margin-right:2px}
-  .rank-val{font-size:13px;font-weight:650;color:#8a6a25;font-variant-numeric:tabular-nums;flex:0 0 auto}
+  .rank-val{font-size:13px;font-weight:650;color:#8a6a25;font-variant-numeric:tabular-nums;flex:0 0 auto;min-width:3.6em;text-align:right;white-space:nowrap}
 
   /* ---------- 小镇动态 ---------- */
   .log-list{background:#fff;border:1px solid var(--line);border-radius:16px;overflow:hidden;max-height:320px;overflow-y:auto}
@@ -3368,6 +3370,8 @@
   }
 
   /* ---------------- 资产榜 ---------------- */
+  // 榜上的资产：上万写成「20.1万」，窄屏也放得下
+  function rankGold(n) { n = Math.round(n || 0); return n >= 1e8 ? (n / 1e8).toFixed(n >= 1e9 ? 0 : 1) + '亿' : n >= 1e4 ? (n / 1e4).toFixed(n >= 1e6 ? 0 : 1).replace(/\.0$/, '') + '万' : fmtGold(n); }
   function renderRankPane(d) {
     var pane = $('pane-rank');
     if (!pane) return;
@@ -3380,13 +3384,14 @@
       html = '<div class="pane-head"><h3>排行</h3><span class="ph-hint">金币 + 存粮 + 地产</span></div>'
         + '<div class="rank-list">' + rank.map(function (r, i) {
           var nm = String(r.name || '?');
-          return '<div class="rank-row' + (r.id === me ? ' me' : '') + '" data-uid="' + esc(r.id) + '">'
-            + '<span class="rank-no">' + (i + 1) + '</span>'
+          // 自己不在前 20：服务器把自己接在最后，带真实名次
+          return (r.no ? '<div class="rank-gap">⋯</div>' : '') + '<div class="rank-row' + (r.id === me ? ' me' : '') + '" data-uid="' + esc(r.id) + '">'
+            + '<span class="rank-no">' + (r.no || i + 1) + '</span>'
             + avatarHTML(userById(r.id) || { name: nm, bg: r.fg || '#ddd', fg: '#fff' }, 30, 'rank-av')
             + '<span class="rank-name">' + esc(nm) + '</span>'
             + '<span class="rank-bar"><i style="width:' + Math.max(3, Math.round((r.asset || 0) / Math.max(1, rank[0].asset || 1) * 100)) + '%"></i></span>'
             + '<span class="rank-meta">' + (r.plots || 0) + ' 块</span>'
-            + '<span class="rank-val">' + fmtGold(r.asset) + '</span></div>';
+            + '<span class="rank-val">' + rankGold(r.asset) + '</span></div>';
         }).join('') + '</div>';
     }
     pane.innerHTML = html;

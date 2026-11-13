@@ -1098,11 +1098,15 @@ function townAsset(u) {
 const rankDaily = { at: 0, m: new Map() };
 // 整张榜要给每个人算身家（扫地块、估仓库），人多了很重：结果缓存 10 秒
 const rankCache = { at: 0, list: null };
-function townRank() {
+// 榜单：前 20 名；自己不在前 20 就把自己（带名次）接在最后
+const RANK_TOP = 20;
+function townRank(me) {
   const now = Date.now();
-  if (rankCache.list && now - rankCache.at < 10000) return rankCache.list;
-  rankCache.at = now; rankCache.list = townRankRaw(now);
-  return rankCache.list;
+  if (!rankCache.list || now - rankCache.at >= 10000) { rankCache.at = now; rankCache.list = townRankRaw(now); }
+  const all = rankCache.list, top = all.slice(0, RANK_TOP);
+  if (!me) return top;
+  const i = all.findIndex((r) => r.id === me.id);
+  return i >= RANK_TOP ? top.concat([Object.assign({ no: i + 1 }, all[i])]) : top;
 }
 function townRankRaw(now) {
   if (now - rankDaily.at > 30000) { rankDaily.at = now; rankDaily.m = new Map(); }
@@ -1127,8 +1131,7 @@ function townRankRaw(now) {
         deaths: u.deaths || 0
       };
     })
-    .sort(function (a, b) { return b.asset - a.asset; })
-    .slice(0, 12);
+    .sort(function (a, b) { return b.asset - a.asset; });
 }
 
 // 小镇的固定配置（地图、作物、价格），登录和游客都一样
@@ -1274,7 +1277,7 @@ function worldPayload(me) {
         base: c.sell || 0
       };
     }),
-    rank: townRank(),
+    rank: townRank(me),
     log: db.townLog.slice(0, 40),
     g2: G2.payload(me),
     biz: Biz.payload(me),
