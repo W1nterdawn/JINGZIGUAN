@@ -69,7 +69,7 @@ const ECON = {
   //   到 expQuota×expMidN（6000）：底价 max(基准价×0.4, 种子×1.5)；
   //   再往上（大农场靠伙计往外倒货）：回到老规则，底价 = 种子×1.15。额度外的部分出口税至少 5%
   //   （模拟：8 个 150 格全自动大农户，3000/9000/0.25 每人每天净赚约 7500、全镇钱 14 天涨 20 倍；改成这样约 5000）
-  expQuota: 3000, expProt: 0.7, expMidN: 2, expFloor: 0.4, expCostFloor: 1.5, expFloorLow: 0, expCostLow: 1.15, expTaxOut: 0.05,
+  expQuota: 3000, expProt: 0.7, expMidN: 2, expFloor: 0.4, expCostFloor: 1.5, expFloorLow: 0, expCostLow: 1.15, expTaxOut: 0.05, expImpCap: 0.9,
   expBonusN: 0, expBonusRate: 0,
   tobaccoDepth: 3000,                             // 烟叶专卖出口深度（按金币算）
   importRate: 1.2, importDelay: 3 * HOUR, importDay: 0.5, // 进口：行情价 1.2 倍（比本地贵，只赚个薄利），3 小时到货；每天最多进货架容量的一半
@@ -708,12 +708,15 @@ module.exports = function (D) {
     return e.guard && e.guard.d === dk ? ((e.guard.u[uid] || {}).$g || 0) : 0;
   }
   function quota() { return ECON.expQuota * cpi(); }
+  // 出口价封顶：任何一档都不超过进口价的 9 成（进口价 = 行情 × 1.2）。否则本地行情跌到基准价 6 成以下时，
+  // 低价进口 → 下架进仓库 → 按保底出口就能空手套钱（30 天模拟里行情会跌到基准价 0.33～0.5）。专卖货进不了口，不封
+  function exportCap(k) { return ITEMS[k] && ITEMS[k].noRetail ? Infinity : price(k) * ECON.importRate * ECON.expImpCap; }
   function exportTerms(k, now, uid) {
-    const seed = seedCost(k), p0 = P0(k);
+    const seed = seedCost(k), p0 = P0(k), cap = exportCap(k);
     return { base: expBase(k), depth: expDepth(k), volume: expVol(k, now), seed,
-      prot: p0 * ECON.expProt,
-      floor: Math.max(p0 * ECON.expFloor, seed * ECON.expCostFloor),
-      floorLow: Math.max(p0 * ECON.expFloorLow, seed * ECON.expCostLow),
+      prot: Math.min(cap, p0 * ECON.expProt),
+      floor: Math.min(cap, Math.max(p0 * ECON.expFloor, seed * ECON.expCostFloor)),
+      floorLow: Math.min(cap, Math.max(p0 * ECON.expFloorLow, seed * ECON.expCostLow)),
       quota: quota(), used: guardGold(uid, now) };
   }
   // 第 i 批（从 0 起）的单价：先看全镇降价曲线，再按这个人今天已经卖了多少金币套哪一档

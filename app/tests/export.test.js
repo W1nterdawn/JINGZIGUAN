@@ -60,3 +60,13 @@ test('余货计划：按设定的最低价卖到停', () => {
   const n = E.stationQtyAt('tomato', 1000, 0.5 * p0, now, 'a');
   assert.equal(n, Math.ceil(3000 / (0.7 * p0)), '只卖额度内那些（第二档 0.4 低于 0.5）');
 });
+
+test('出口价不超过进口价 9 成：本地行情跌到底，也没法低价进口再保底出口', () => {
+  const { E } = fixture(), now = Date.now();
+  E.state().P = { tomato: E.P0('tomato') * 0.3 };   // 本地行情跌到下限
+  const imp = E.importPrice('tomato');
+  const q = E.stationQuote('tomato', 1, now, 'a');   // 额度内第一批
+  assert.ok(q.raw <= E.price('tomato') * E.ECON.importRate * 0.9 + 1e-9);
+  assert.ok(q.raw < imp, '出口到手比进口花的少');
+  assert.ok(q.raw > 10 * 1.5, '种地的仍然赚：比种子 ×1.5 高');
+});

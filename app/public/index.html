@@ -1114,6 +1114,21 @@
   .ct2-b.sm{flex:0 0 auto;padding:0 16px;background:rgba(255,255,255,.14);color:#f3ead6;font-size:14px}
   .ct2-st{flex:1;min-width:0;font-size:14px;color:#e6dcc0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-left:4px}
   @media(min-width:640px){.ct2{padding:12px 20px 8px}.ct2-bar{padding:12px 20px}.ct2-av{width:54px;height:54px}.ct2-av>span{width:46px;height:46px;font-size:19px}.cx.md{--cw:44px;width:44px;height:62px;margin-right:-20px}}
+  /* 公告弹窗 */
+  .np-mask{position:fixed;inset:0;z-index:300;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(28,22,16,.42);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);animation:fadeIn .2s ease}
+  .np-mask.out{opacity:0;transition:opacity .18s}
+  .np-card{width:100%;max-width:400px;max-height:min(78vh,620px);display:flex;flex-direction:column;border-radius:22px;background:#fffdf8;box-shadow:0 24px 60px rgba(30,20,10,.28);overflow:hidden;animation:npUp .32s cubic-bezier(.2,.9,.3,1.15)}
+  @keyframes npUp{from{transform:translateY(18px) scale(.98);opacity:0}to{transform:none;opacity:1}}
+  .np-head{display:flex;align-items:center;gap:10px;padding:16px 16px 0}
+  .np-head img{border-radius:10px;flex:0 0 auto}
+  .np-head div{flex:1;min-width:0}.np-head b{display:block;font-size:13px;letter-spacing:2px;color:#3d6b5c;font-weight:800}.np-head span{display:block;font-size:11.5px;color:#a39888;margin-top:1px}
+  .np-x{width:32px;height:32px;flex:0 0 auto;border:0;border-radius:50%;background:#f3ead6;color:#6b5a3e;font-size:13px;cursor:pointer}
+  .np-title{margin:14px 20px 0;font-size:19px;line-height:1.4;font-weight:800;color:#2b2520}
+  .np-body{margin:10px 20px 0;padding-bottom:4px;font-size:14.5px;line-height:1.8;color:#4f463d;white-space:pre-wrap;word-break:break-word;overflow:auto;min-height:0}
+  .np-acts{display:flex;gap:10px;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px));border-top:1px solid #f2eadb;margin-top:14px;flex:0 0 auto}
+  .np-acts button{flex:1;height:44px;border:0;border-radius:14px;font:inherit;font-weight:800;font-size:15px;cursor:pointer}
+  .np-more{background:#f3ead6;color:#5a4630}
+  .np-ok{background:linear-gradient(180deg,#2f8a68,#1f7457);color:#fff;box-shadow:0 6px 14px rgba(31,116,87,.25)}
   /* 我的账号 */
   .acct-hero{position:relative;border-radius:22px;padding:18px 16px 14px;background:linear-gradient(135deg,#f6ead0,#ead7b0);background-size:cover;background-position:center;color:#3a2a1c;box-shadow:0 8px 22px rgba(60,40,20,.12);margin:2px 0 12px}
   .acct-hero.has-cover{color:#fff}
@@ -3841,6 +3856,44 @@
     }
     if (window.Town2) Town2.after(d);
     if (view === 'town') startTownTick();
+    noticePopup(d);
+  }
+
+  /* 公告弹窗：每次打开网站弹一次最新公告（管理员手动发的；执法公示、财政拨款这类自动公示不弹）；
+   * 在线时发了新公告，下次刷新数据也弹。小镇画面出来、没有别的弹窗时才弹，关掉就走 */
+  var NP = { shown: '' };
+  function latestNotice(d) {
+    var list = (((d || {}).g2 || {}).notices || []).filter(function (n) { return n && n.title !== '执法公示' && n.title !== '财政拨款'; });
+    return list.slice().sort(function (a, b) { return (b.at || 0) - (a.at || 0); })[0] || null;
+  }
+  function noticePopup(d) {
+    var n = latestNotice(d);
+    if (!n || NP.shown === n.id || NP.wait) return;
+    NP.wait = true;
+    setTimeout(function () {
+      NP.wait = false;
+      var cur = latestNotice(townData);
+      if (!cur || NP.shown === cur.id) return;
+      // 小镇画面在前台、没有别的弹窗、不在登录页，才弹；否则下次数据刷新再试
+      if (!mapReady || view !== 'town' || !document.body.classList.contains('town-on') || modal.classList.contains('open') || $('npPop') || document.visibilityState === 'hidden') return;
+      NP.shown = cur.id;
+      showNoticeCard(cur);
+    }, 1200);
+  }
+  function showNoticeCard(n) {
+    var w = document.createElement('div');
+    w.id = 'npPop'; w.className = 'np-mask'; w.setAttribute('role', 'dialog'); w.setAttribute('aria-label', '公告');
+    var dt = new Date(n.at || Date.now());
+    w.innerHTML = '<div class="np-card"><div class="np-head"><img src="/assets/jzg-mark-2x.png" alt="" width="34" height="34"><div><b>古镇公告</b><span>' + (dt.getMonth() + 1) + ' 月 ' + dt.getDate() + ' 日</span></div><button type="button" class="np-x" aria-label="关闭">✕</button></div>'
+      + '<h3 class="np-title">' + esc(n.title) + '</h3>'
+      + (n.body ? '<div class="np-body">' + esc(n.body) + '</div>' : '')
+      + '<div class="np-acts"><button type="button" class="np-more">全部公告</button><button type="button" class="np-ok">知道了</button></div></div>';
+    var close = function () { w.classList.add('out'); setTimeout(function () { w.remove(); }, 180); document.removeEventListener('keydown', onKey); };
+    var onKey = function (e) { if (e.key === 'Escape') close(); };
+    w.addEventListener('click', function (e) { if (e.target === w || e.target.closest('.np-x') || e.target.closest('.np-ok')) close(); });
+    w.querySelector('.np-more').addEventListener('click', function () { close(); openPane('guide'); });
+    document.addEventListener('keydown', onKey);
+    document.body.appendChild(w);
   }
 
   var townPane = null, townModalBack = null;
