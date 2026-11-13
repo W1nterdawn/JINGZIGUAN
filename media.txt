@@ -7,6 +7,7 @@ avatars/m6.jpg
 avatars/u_mw36dx8l747b36.webp
 avatars/u_mw39brqhb1ebf6.jpg
 avatars/u_mwejapqeeef2a9.jpg
+avatars/u_mwenw7s0de5730.webp
 covers/m1.jpg
 covers/m5.jpg
 covers/m6.jpg
