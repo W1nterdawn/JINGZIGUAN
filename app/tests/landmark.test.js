@@ -102,13 +102,13 @@ test('街坊告示：发帖、回复提醒、点赞、置顶只给管理员、�
   assert.equal(f.call(f.b, '/api/lm/posts', { cat: 'chat', text: '第六条' }).status, 400, '每天 5 条');
 });
 
-test('钓鱼：抛竿扣鱼饵；遛够时间才算上岸；鱼篓满 10 斤换一筐鲜鱼；每天有竿数上限', () => {
+test('钓鱼：抛竿扣鱼饵；遛够时间才算上岸；鱼篓满 10 斤换一筐鲜鱼；不限竿数；鱼谱记最大', () => {
   const f = fixture(), realNow = Date.now;
   try {
     let now = realNow(); Date.now = () => now;
     f.a.gold = 1000; f.a.bag = {};
     let caught = 0, jin = 0;
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 30; i++) {
       const c = f.call(f.a, '/api/lm/fish', { op: 'cast' });
       assert.equal(c.status, 200, JSON.stringify(c.data));
       const tok = c.data.tok;
@@ -120,8 +120,11 @@ test('钓鱼：抛竿扣鱼饵；遛够时间才算上岸；鱼篓满 10 斤换�
       caught++; jin += r.data.jin;
       assert.equal(f.call(f.a, '/api/lm/fish', { op: 'land', tok: tok, ok: true }).status, 400, '同一竿不能收两次');
     }
-    assert.equal(f.a.gold, 1000 - 12 * 3, '每竿鱼饵 3');
-    assert.equal(f.call(f.a, '/api/lm/fish', { op: 'cast' }).status, 400, '一天 12 竿');
+    assert.equal(f.a.gold, 1000 - 30 * 3, '每竿鱼饵 3，不限竿数');
+    const log = f.a.fishLog, n = Object.keys(log).reduce((s, k) => s + log[k].n, 0);
+    assert.equal(n, caught, '鱼谱条数对得上');
+    Object.keys(log).forEach((k) => assert.ok(log[k].max >= 0));
+    assert.equal(f.L.payload(f.a).fish.today, 30);
     const baskets = f.a.bag.fish || 0;
     assert.equal(baskets, Math.floor(Math.round(jin * 10) / 100), '每 10 斤一筐');
     assert.ok(Math.abs(baskets * 10 + f.a.fishJin - jin) < 0.05);

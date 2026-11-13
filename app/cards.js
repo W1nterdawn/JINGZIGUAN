@@ -4,11 +4,11 @@
  * 牌桌状态存在 db.cards（很小），每次有人请求时顺手推进：NPC 出牌、超时托管、开下一局、清理空桌。
  *
  * 筹码：开桌时选一样作物和底注（几筐）。输赢直接在两边仓库里加减；输家不够就有多少给多少。
- * 保险：每局底注 1~10；入座要有 6 倍底注；赢 NPC 的作物每人每天最多 RULE.npcCap 件（防刷）；
+ * 保险：筹码只用白萝卜；底注不设上限，入座要有 6 倍底注（输了付得起）；
  *       每局每个真人交茶位费进金库。
  */
 const RULE = {
-  stakeMax: 10, seatMul: 6, fee: 5, npcCap: 60, turnMs: 25000, bidMs: 15000, npcMs: 1200, showMs: 6000, idleMs: 120000,
+  item: 'radish', seatMul: 6, fee: 5, turnMs: 25000, bidMs: 15000, npcMs: 1200, showMs: 6000, idleMs: 120000,
   ddz: { seats: 3, multCap: 4 },
   zjh: { min: 2, max: 5, capMul: 4, rounds: 8 }
 };
@@ -169,8 +169,8 @@ module.exports = function (D) {
     if (s.npc) return;
     const u = userOf(s.uid); if (!u) return;
     const dd = today(u);
-    let give = n;
-    if (fromNpc > 0) { const room = Math.max(0, RULE.npcCap - dd.npcWin), cut = Math.max(0, Math.min(fromNpc, n) - room); give = n - cut; dd.npcWin += Math.min(fromNpc, n) - cut; }
+    const give = n;
+    if (fromNpc > 0) dd.npcWin += Math.min(fromNpc, n);
     u.bag = u.bag || {}; u.bag[t.item] = have(u, t.item) + give;
     dd.net += give;
   }
@@ -368,7 +368,7 @@ module.exports = function (D) {
     const mine = t.seats.findIndex((s) => s.uid === me.id), done = t.state === 'done';
     const v = { id: t.id, game: t.game, item: t.item, itemName: D.itemName(t.item), stake: t.stake, state: t.state, phase: t.phase, hand: t.hand || 0, host: t.host === me.id,
       seats: t.seats.map((s, i) => ({ name: s.name, npc: !!s.npc, me: i === mine, auto: !!s.auto, n: t.hands ? (t.hands[i] || []).length : 0, have: s.npc ? null : have(userOf(s.uid), t.item) })),
-      me: mine, turn: t.turn, deadline: t.deadline, now: Date.now(), log: (t.log || []).slice(-8).map((l) => l.text), result: t.result || null, rule: { fee: RULE.fee, seatMul: RULE.seatMul, npcCap: RULE.npcCap } };
+      me: mine, turn: t.turn, deadline: t.deadline, now: Date.now(), log: (t.log || []).slice(-8).map((l) => l.text), result: t.result || null, rule: { fee: RULE.fee, seatMul: RULE.seatMul } };
     if (t.state !== 'wait') {
       v.mine = mine >= 0 && (t.game === 'ddz' || t.seen[mine] || done) ? t.hands[mine] : null;
       if (done) v.reveal = t.reveal;
@@ -402,9 +402,9 @@ module.exports = function (D) {
       const done = (msg) => { if (t) t.touched = now; D.save(); json(res, 200, { ok: true, msg: msg || '', table: t ? view(t, me) : null }); };
       if (op === 'create') {
         if (st.tables.some((x) => x.seats.some((s) => s.uid === me.id))) return bad('你已经在一张桌上了');
-        const game = b.game === 'zjh' ? 'zjh' : 'ddz', item = String(b.item || ''), stake = Math.floor(Number(b.stake) || 0);
-        if (!(stake >= 1 && stake <= RULE.stakeMax)) return bad('底注 1~' + RULE.stakeMax);
-        if (!D.price(item) || D.contraband(item)) return bad('这样东西不能当筹码');
+        // 只用白萝卜当筹码，大家都看得懂；底注不设上限，但入座要有 6 倍底注（输了付得起）
+        const game = b.game === 'zjh' ? 'zjh' : 'ddz', item = RULE.item, stake = Math.floor(Number(b.stake) || 0);
+        if (!(stake >= 1)) return bad('底注至少 1 筐');
         if (have(me, item) < stake * RULE.seatMul) return bad('入座要有 ' + stake * RULE.seatMul + ' ' + D.itemName(item));
         if ((me.gold || 0) < RULE.fee) return bad('茶位费 ' + RULE.fee + ' 金币');
         const nt = { id: rid('c'), game: game, item: item, stake: stake, host: me.id, at: now, touched: now, state: 'wait', max: game === 'ddz' ? 3 : RULE.zjh.max, seats: [{ uid: me.id, name: me.name }] };

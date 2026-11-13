@@ -98,12 +98,13 @@ test('炸金花：三个真人轮流行动、比牌、结算；赢家拿走底�
   } finally { Date.now = realNow; }
 });
 
-test('入座要有 6 倍底注；赢 NPC 每天有上限', () => {
+test('入座要有 6 倍底注；只用白萝卜；底注不设上限', () => {
   const f = fixture(1), me = f.users[0];
   me.bag.radish = 5;
   assert.equal(f.call(me, { op: 'create', game: 'ddz', item: 'radish', stake: 1 }).status, 400);
-  me.bag.radish = 100;
-  assert.equal(f.call(me, { op: 'create', game: 'ddz', item: 'radish', stake: 11 }).status, 400, '底注上限');
+  me.bag.radish = 600; me.bag.tomato = 600;
+  assert.equal(f.call(me, { op: 'create', game: 'ddz', item: 'tomato', stake: 100 }).status, 200, '底注 100 也能开');
+  assert.equal(f.db.cards.tables[0].item, 'radish', '传别的作物也只用白萝卜');
 });
 
 test('炸金花：一真人托管 + NPC 打 200 局，每局都能打完', () => {
@@ -123,6 +124,5 @@ test('炸金花：一真人托管 + NPC 打 200 局，每局都能打完', () =>
       if (me.bag.radish < 50) me.bag.radish = 1000;
     }
     assert.equal(hands, 200);
-    assert.ok(me.cardDay.npcWin <= 60, '赢 NPC 每天有上限');
   } finally { Date.now = realNow; }
 });

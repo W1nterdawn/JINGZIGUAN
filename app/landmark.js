@@ -16,7 +16,7 @@ const RULE = {
   rent: { shop: 6, farm: 2 },                      // NPC 每天交租：古街老铺 6、镇外农舍 2（每块地）
   post: { len: 80, reply: 60, perDay: 5, replyDay: 30, keep: 200, cats: { buy: '求购', sell: '出售', job: '招人', chat: '闲聊' } },
   freight: { orders: 4, mark: 1.3, tickets: 2 },   // 货运单：每天 4 张，按行情 1.3 倍收；交满一单得 2 张福签券
-  fish: { bait: 3, perDay: 12, basket: 10 },       // 钓鱼：鱼饵 3 金币（进金库），每天 12 竿；鱼篓攒满 10 斤换一筐鲜鱼进仓库
+  fish: { bait: 3, basket: 10 },                   // 钓鱼：鱼饵 3 金币（进金库），不限竿数；鱼篓攒满 10 斤换一筐鲜鱼进仓库
   mail: { fee: 10, perDay: 20, note: 30, keep: 30 }   // 邮局：每件邮费 10（进金库），每人每天寄 20 件，附言 30 字，收件箱留 30 条
 };
 // 丹江的鱼：w 权重，jin 斤数范围，pull 挣扎力度（0~1），ms 至少要遛多久
@@ -163,7 +163,7 @@ module.exports = function (D) {
     return { rule: RULE, pray: !!t.pray, luck: lk ? { k: lk.k, name: lk.name, text: lk.text } : null, work: t.work || 0, workAt: t.workAt || 0, sign: !!t.sign, signDays: t.signDays || 0,
       donated: s.donate[me.id] || 0, notes: t.notes || {},
       fu: { pool: f.pool || 0, mine: f.tickets[me.id] || 0, players: Object.keys(f.tickets).length, last: last },
-      unread: me.lmUnread || 0, mail: me.mailUnread || 0, fish: { left: RULE.fish.perDay - (t.fish || 0), basket: me.fishJin || 0 }, fr: (s.fr && s.fr.d === D.dateKey(Date.now()) ? s.fr.orders.filter((o) => o.left > 0).length : RULE.freight.orders) };
+      unread: me.lmUnread || 0, mail: me.mailUnread || 0, fish: { today: t.fish || 0, basket: me.fishJin || 0, log: me.fishLog || {}, kinds: FISH.map((x) => ({ k: x.k, name: x.name })) }, fr: (s.fr && s.fr.d === D.dateKey(Date.now()) ? s.fr.orders.filter((o) => o.left > 0).length : RULE.freight.orders) };
   }
 
   function route(req, res, p, method, me) {
@@ -277,7 +277,6 @@ module.exports = function (D) {
     if (p === '/api/lm/fish' && method === 'POST') return D.withBody(req, res, (b) => {
       const R = RULE.fish;
       if (b.op === 'cast') {
-        if ((t.fish || 0) >= R.perDay) return bad('今天钓够了，明天再来');
         if ((me.gold || 0) < R.bait) return bad('鱼饵 ' + R.bait + ' 金币，金币不够');
         charge(me, R.bait, 'fee', '鱼饵');
         t.fish = (t.fish || 0) + 1;
@@ -287,7 +286,7 @@ module.exports = function (D) {
         const wait = 1800 + Math.floor(Math.random() * 4500);
         me.fishing = { tok: rid('f'), k: f.k, jin: jin, at: now, wait: wait };
         D.save();
-        return json(res, 200, { ok: true, tok: me.fishing.tok, wait: wait, window: 1100, pull: f.pull, ms: f.ms, left: R.perDay - t.fish, basket: me.fishJin || 0 });
+        return json(res, 200, { ok: true, tok: me.fishing.tok, wait: wait, window: 1600, pull: f.pull, ms: f.ms, today: t.fish, basket: me.fishJin || 0 });
       }
       if (b.op === 'land') {
         const fx = me.fishing;
@@ -303,8 +302,13 @@ module.exports = function (D) {
           if (full) { me.bag = me.bag || {}; me.bag.fish = (me.bag.fish || 0) + full; msg += '，鱼篓满了，+' + full + ' 筐鲜鱼进仓库'; }
           if (f.k === 'big' && D.townNote) D.townNote('丹江边有人钓上一条 ' + fx.jin + ' 斤的大青鱼');
         }
+        // 鱼谱：每种鱼记最大的一条和钓过几条
+        me.fishLog = me.fishLog || {};
+        const lg = me.fishLog[f.k] = me.fishLog[f.k] || { n: 0, max: 0 };
+        lg.n++; const best = fx.jin > lg.max; if (best) lg.max = fx.jin;
+        if (best && lg.n > 1) msg += '，破了自己的纪录';
         D.save();
-        return json(res, 200, { ok: true, got: true, fish: f.name, jin: fx.jin, basket: me.fishJin || 0, full: full, msg: msg, town: D.worldPayload(me) });
+        return json(res, 200, { ok: true, got: true, k: f.k, fish: f.name, jin: fx.jin, best: best, basket: me.fishJin || 0, full: full, msg: msg, town: D.worldPayload(me) });
       }
       return bad('不认识的操作');
     });

@@ -16,16 +16,30 @@
 
   /* ================= 丹江钓鱼 ================= */
   var FS = null;   // 当前这一竿
-  function openFish() {
-    var L = (D().lm || {}).fish || { left: 12, basket: 0 }, R = (((D().lm || {}).rule) || {}).fish || { bait: 3, basket: 10 };
+  function buzz(p) { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) {} }
+  // last：刚收竿的结果（钓上/跑了），显示成渔获卡，按钮变「再来一竿」
+  function openFish(last) {
+    var L = (D().lm || {}).fish || { today: 0, basket: 0, log: {}, kinds: [] }, R = (((D().lm || {}).rule) || {}).fish || { bait: 3, basket: 10 };
+    var log = L.log || {}, kinds = (L.kinds || []).filter(function (x) { return x.k !== 'shoe'; });
+    var card = '';
+    if (last) card = last.got
+      ? '<div class="fs-card' + (last.best ? ' best' : '') + (last.k === 'big' ? ' big' : '') + '">' + K.ic('fish') + '<span><b>' + esc(last.fish) + '</b><em>' + (last.jin ? last.jin + ' 斤' : '白忙一场') + (last.best ? ' · 新纪录' : '') + '</em></span>'
+        + (last.full ? '<i>鱼篓满了，换了一筐鲜鱼</i>' : '') + '</div>'
+      : '<div class="fs-card miss">' + K.ic('fish') + '<span><b>' + (last.why === 'snap' ? '断线了' : '鱼跑了') + '</b><em>' + (last.why === 'snap' ? '拉力别冲到红线，鱼冲的时候先松手' : last.why === 'miss' ? '浮漂一沉就要提竿，别等太久' : '下一竿再来') + '</em></span></div>';
+    var book = kinds.length ? '<h4 class="pay-s">鱼谱</h4><div class="fs-book">' + kinds.map(function (x) {
+      var g = log[x.k];
+      return '<div class="' + (g ? 'on' : '') + '"><b>' + (g ? esc(x.name) : '？？') + '</b><em>' + (g ? g.n + ' 条 · 最大 ' + g.max + ' 斤' : '还没钓到') + '</em></div>';
+    }).join('') + '</div>' : '';
     var html = '<div class="fs-scene" id="fsScene"><div class="fs-sky"></div><div class="fs-water"><i class="fs-wave a"></i><i class="fs-wave b"></i></div>'
       + '<div class="fs-line" id="fsLine"></div><div class="fs-bob" id="fsBob"><i></i></div><div class="fs-ripple" id="fsRip"></div>'
-      + '<div class="fs-tip" id="fsTip">抛竿，等浮漂往下一沉就提竿</div></div>'
+      + '<div class="fs-tip" id="fsTip">' + (last ? '再来一竿？' : '抛竿，等浮漂往下一沉就提竿') + '</div></div>'
       + '<div class="fs-meters" id="fsMeters" hidden><div><em>拉力</em><span class="fs-bar t"><i id="fsTen"></i><b></b></span></div><div><em>收线</em><span class="fs-bar p"><i id="fsPro"></i></span></div></div>'
-      + '<div class="bz-stats"><div><em>今天还能钓</em><b id="fsLeft">' + L.left + ' 竿</b></div><div><em>鱼篓</em><b id="fsBasket">' + L.basket + ' / ' + R.basket + ' 斤</b></div><div><em>鱼饵</em><b>' + R.bait + ' 金币</b></div></div>'
-      + '<button class="pri pg-cta fs-btn" id="fsGo"' + (L.left > 0 ? '' : ' disabled') + '>' + K.ic('fish') + (L.left > 0 ? ' 抛竿' : ' 今天钓够了') + '</button>'
-      + '<p class="sub keep">咬钩后按住「收线」往回拉，拉力到红线会断线，松手鱼会往外跑。鱼篓攒满 ' + R.basket + ' 斤换一筐鲜鱼进仓库。</p>';
-    UI.page(html, { title: '丹江钓鱼', onLeave: function () { if (FS) { clearInterval(FS.timer); clearTimeout(FS.bite); FS = null; } } });
+      + card
+      + '<div class="bz-stats"><div><em>今天钓了</em><b id="fsLeft">' + (L.today || 0) + ' 竿</b></div><div><em>鱼篓</em><b id="fsBasket">' + L.basket + ' / ' + R.basket + ' 斤</b></div><div><em>鱼饵</em><b>' + R.bait + ' 金币</b></div></div>'
+      + '<button class="pri pg-cta fs-btn" id="fsGo">' + K.ic('fish') + (last ? ' 再来一竿' : ' 抛竿') + '</button>'
+      + book
+      + '<p class="sub keep">咬钩后按住「收线」往回拉，拉力到红线会断线；鱼猛冲时先松一松。鱼篓攒满 ' + R.basket + ' 斤换一筐鲜鱼进仓库。</p>';
+    UI.page(html, { title: '丹江钓鱼', onLeave: function () { if (FS) { clearInterval(FS.timer); clearTimeout(FS.bite); clearTimeout(FS.miss); FS = null; } } });
     bind('fsGo', cast);
   }
   function setTip(t, cls) { var e = $('fsTip'); if (e) { e.textContent = t; e.className = 'fs-tip ' + (cls || ''); } }
@@ -35,7 +49,8 @@
     UI.api('/api/lm/fish', { op: 'cast' }, 'POST').then(function (r) {
       if (!onPage('fsScene')) return;
       FS = { tok: r.tok, pull: r.pull, ms: r.ms, bitten: false };
-      $('fsLeft').textContent = r.left + ' 竿';
+      $('fsLeft').textContent = r.today + ' 竿';
+      var oc = UI.sheet().querySelector('.fs-card'); if (oc) oc.remove();
       var sc = $('fsScene'); sc.className = 'fs-scene cast';
       setTip('等鱼咬钩…');
       btn.textContent = '等鱼…';
@@ -43,7 +58,7 @@
         if (!FS) return;
         sc.className = 'fs-scene bite'; setTip('咬钩了！快提竿', 'hot');
         btn.disabled = false; btn.innerHTML = K.ic('fish') + ' 提竿！'; btn.classList.add('hot');
-        FS.bitten = true; FS.biteAt = Date.now();
+        FS.bitten = true; FS.biteAt = Date.now(); buzz([90, 50, 90]);
         btn.onclick = hook;
         FS.miss = setTimeout(function () { if (FS && !FS.hooked) end(false, 'miss'); }, r.window);
       }, r.wait);
@@ -72,8 +87,8 @@
       a.style.width = ten + '%'; a.className = ten > 85 ? 'hot' : ''; b.style.width = pro + '%';
       if (bob) bob.style.transform = 'translate(' + (Math.sin(now / 90) * (pulling ? 6 : 2)) + 'px,' + (pulling ? 6 : 0) + 'px)';
       if (pulling) setTip('鱼在挣！', 'hot'); else setTip(hold ? '收线中…' : '松着，鱼往外跑');
-      if (ten >= 100) return end(false, 'snap');
-      if (pro >= 100 && now - t0 >= FS.ms) return end(true);
+      if (ten >= 100) { buzz(220); return end(false, 'snap'); }
+      if (pro >= 100 && now - t0 >= FS.ms) { buzz(40); return end(true); }
       if (now - t0 > 60000) return end(false, 'miss');
     }, 50);
   }
@@ -82,8 +97,9 @@
     var f = FS; FS = null; clearInterval(f.timer); clearTimeout(f.bite); clearTimeout(f.miss);
     UI.api('/api/lm/fish', { op: 'land', tok: f.tok, ok: ok, why: why }, 'POST').then(function (r) {
       if (r.town) UI.render(r.town);
-      UI.toast(r.msg || (r.got ? '钓上来了' : '跑了'));
-      if (onPage('fsScene')) { openFish(); if (r.got) { var s = $('fsScene'); if (s) { s.classList.add('caught'); s.setAttribute('data-fish', r.fish + (r.jin ? ' ' + r.jin + ' 斤' : '')); } } }
+      if (r.got && r.k === 'big') UI.toast(r.msg);
+      if (onPage('fsScene')) openFish({ got: r.got, k: r.k, fish: r.fish, jin: r.jin, best: r.best, full: r.full, why: why });
+      else UI.toast(r.msg || (r.got ? '钓上来了' : '跑了'));
     }).catch(function (e) { err(e); if (onPage('fsScene')) openFish(); });
   }
 
@@ -103,25 +119,23 @@
     UI.api('/api/cards').then(function (r) { if (r.at) { CT.id = r.at; return openTable(); } lobby(r); }).catch(err);
   }
   function lobby(r) {
-    var bag = D().bag || {}, items = Object.keys(bag).filter(function (k) { return bag[k] > 0 && (((D().cfg || {}).crops || {})[k] || ((D().cfg || {}).goods || {})[k]); });
-    var R = r.rule || {}, day = r.day || {};
+    var have = (D().bag || {}).radish || 0, R = r.rule || {}, day = r.day || {}, mul = R.seatMul || 6;
     var list = (r.tables || []).filter(function (t) { return t.state === 'wait' || t.in; });
     var html = '<h3>' + K.ic('people') + ' 茶馆</h3>'
-      + '<p class="sub keep">拿仓库里的作物当筹码。坐满开打，缺人桌主可以请茶馆伙计补位。每局茶位费 ' + R.fee + ' 金币；赢伙计的每天最多 ' + R.npcCap + ' 件。</p>'
+      + '<p class="sub keep">用白萝卜当筹码，底注随意定。坐满开打，缺人桌主可以请茶馆伙计补位。每局茶位费 ' + R.fee + ' 金币。</p>'
       + '<h4 class="pay-s">等人的桌</h4>' + (list.length ? '<div class="t2-list">' + list.map(function (t) {
         return '<div class="t2-row">' + K.ic(t.item) + '<span><b>' + (t.game === 'ddz' ? '斗地主' : '炸金花') + ' · ' + esc(t.host) + '的桌</b><em>' + esc(t.itemName) + ' 底注 ' + t.stake + ' ' + bu(t.item) + ' · ' + t.seats + '/' + t.max + ' 人</em></span>'
           + '<button class="t2-btn" data-jn="' + t.id + '">' + (t.in ? '回桌' : '入座') + '</button></div>';
       }).join('') + '</div>' : K.empty('还没人开桌', '自己开一桌，等街坊来'))
       + '<h4 class="pay-s">开一桌</h4>'
-      + (items.length ? '<label class="fl">玩什么</label><select class="fi" id="ctG"><option value="ddz">斗地主（3 人）</option><option value="zjh">炸金花（2~5 人）</option></select>'
-        + '<label class="fl">拿什么当筹码</label><select class="fi" id="ctI">' + items.map(function (k) { return '<option value="' + k + '">' + esc(itemName(k)) + '（有 ' + bag[k] + ' ' + bu(k) + '）</option>'; }).join('') + '</select>'
-        + '<label class="fl">底注（几' + '件）</label><input class="fi" id="ctS" type="number" min="1" max="' + (R.stakeMax || 10) + '" value="1" inputmode="numeric">'
-        + '<p class="sub keep">入座要有 ' + (R.seatMul || 6) + ' 倍底注的货。今天输赢：' + ((day.net || 0) >= 0 ? '+' : '') + (day.net || 0) + ' 件</p>'
+      + (have >= mul ? '<label class="fl">玩什么</label><select class="fi" id="ctG"><option value="ddz">斗地主（3 人）</option><option value="zjh">炸金花（2~5 人）</option></select>'
+        + '<label class="fl">底注（筐白萝卜）</label><input class="fi" id="ctS" type="number" min="1" max="' + Math.floor(have / mul) + '" value="1" inputmode="numeric">'
+        + '<p class="sub keep">仓库有 ' + have + ' 筐白萝卜，入座要有 ' + mul + ' 倍底注，最多开 ' + Math.floor(have / mul) + ' 筐的桌。今天输赢：' + ((day.net || 0) >= 0 ? '+' : '') + (day.net || 0) + ' 筐</p>'
         + '<button class="pri pg-cta" id="ctNew">' + K.ic('people') + ' 开桌</button>'
-        : '<p class="sub">仓库里没有能当筹码的作物，先去种点</p>');
+        : '<p class="sub">入座至少要 ' + mul + ' 筐白萝卜，仓库只有 ' + have + ' 筐。先去种点或去集市买</p>');
     UI.page(html, { title: '茶馆', onLeave: stop });
     UI.sheet().querySelectorAll('[data-jn]').forEach(function (b) { b.addEventListener('click', function () { act({ op: 'join', id: b.getAttribute('data-jn') }, b.getAttribute('data-jn')); }); });
-    bind('ctNew', function () { act({ op: 'create', game: $('ctG').value, item: $('ctI').value, stake: Number($('ctS').value) }); });
+    bind('ctNew', function () { act({ op: 'create', game: $('ctG').value, item: 'radish', stake: Number($('ctS').value) }); });
   }
   function act(body, id) {
     if (CT.busy) return; CT.busy = true;
