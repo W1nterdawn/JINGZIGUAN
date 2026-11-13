@@ -128,8 +128,6 @@
       if (p.scarecrow) out.sub = (out.sub || info.sub || '') + ' · 稻草人';
     }
     if (p.forSale) acts.unshift(['买 ' + gold(p.forSale), 'estate-buy', false, false, 'go']);
-    var w = ((G.me || {}).workable || []).find(function (x) { return x.x === p.x && x.y === p.y; });
-    if (w) acts.unshift(['帮工 +' + w.wage, 'work', false, false, 'go']);
     if (!p.residential && !p.takeover && !(p.protectUntil > Date.now())) acts.push(['收购', 'takeover', false, true]);
     if (p.takeover && !p.takeover.mineBy) acts.push(['加价', 'takeover', false, true]);
     if (p.takeover) out.sub = (p.takeover.mineBy ? '你出价最高 · ' : '正被 ' + p.takeover.by + ' 收购 · ') + gold(p.takeover.offer) + ' · 剩 ' + left(p.takeover.endsAt);
@@ -164,7 +162,6 @@
         if (!confirm('花 ' + gold(e.price) + ' 买下这块地？')) return true;
         act('/api/g2/estate/' + e.id + '/buy', {}); return true;
       }
-      case 'work': act('/api/g2/work', { x: p.x, y: p.y }); return true;
       case 'takeover': openTakeover(p); return true;
       case 'build': if (window.TownBiz) { TownBiz.build(p); return true; } return false;
       case 'manage': if (p.ranch && window.TownEcon) { TownEcon.ranch(p); return true; } if (p.kind === 'shop' && window.TownBiz) { TownBiz.shop(p); return true; } return false;
@@ -752,7 +749,7 @@
     if (!pane) return;
     var tab = ['goods', 'shelf', 'contract', 'estate', 'jobs'].indexOf(cur.market) > -1 ? cur.market : 'goods';
     var G = d.g2 || {};
-    var nE = (G.estate || []).length + (G.takeovers || []).length, nJ = (G.jobs || []).filter(function (j) { return !j.worker; }).length;
+    var nE = (G.estate || []).length + (G.takeovers || []).length, nJ = (G.jobs || []).filter(function (j) { return !j.mine; }).length;
     pane.className = 'town-pane t2-pane';
     var nK = (((d.biz || {}).contracts) || []).filter(function (c) { return c.state === 'open' && !c.mineBuyer; }).length;
     pane.innerHTML = tabs('t2mTabs', [['goods', '挂单', 'market'], ['shelf', '货架', 'grocery'], ['contract', '合同' + (nK ? ' ' + nK : ''), 'scroll'], ['estate', '地产' + (nE ? ' ' + nE : ''), 'buy'], ['jobs', '招工' + (nJ ? ' ' + nJ : ''), 'user']], tab) + '<div id="t2mBody"></div>';
@@ -795,28 +792,36 @@
     body.querySelectorAll('[data-tr]').forEach(function (b) { b.addEventListener('click', function () { var p = UI.plotAt(Number(b.getAttribute('data-x')), Number(b.getAttribute('data-y'))); UI.close(); if (p) openTakeover(p); }); });
     body.querySelectorAll('[data-tx]').forEach(function (b) { b.addEventListener('click', function () { var p = UI.plotAt(Number(b.getAttribute('data-tx')), Number(b.getAttribute('data-ty'))); UI.close(); if (p) openRespond(p); }); });
   }
+  // 招街坊：抢单（先到先得）→ 自动干活的伙计，住自己家不占老板住处；我在帮的工；我要招人
+  var JB = { role: 'farm', days: 3, wage: 0 };
   function mktJobs(body, G) {
-    var J = G.jobs || [], M = G.me || {}, W = M.workable || [];
-    var html = '';
-    if (W.length) html += fold('j-work', 'harvest', '能干的活', W.length + ' 处', '<div class="t2-list">' + W.map(function (w) {
-      return '<div class="t2-row"><span>' + esc(w.boss) + (w.kind === 'farm' ? ' 的菜熟了' : ' 的铺子要看') + '</span><b>+' + w.wage + '</b><button class="t2-btn" data-w="' + w.x + ',' + w.y + '">干</button></div>';
-    }).join('') + '</div>', true);
-    html += fold('j-list', 'user', '招工', (J.length ? J.length + ' 份 · ' : '') + '按次给工钱', (J.length ? '<div class="t2-list">' + J.map(function (j) {
-      var what = j.kind === 'farm' ? '帮收菜' : '帮看店';
-      var btn = j.mineEmployer ? (j.worker ? '<button class="t2-btn ghost" data-jf="' + j.id + '">辞退</button>' : '') + '<button class="t2-btn ghost" data-jd="' + j.id + '">撤</button>'
-        : j.mineWorker ? '<button class="t2-btn ghost" data-jq="' + j.id + '">不干了</button>'
-          : !j.worker ? '<button class="t2-btn" data-jt="' + j.id + '">接</button>' : '';
-      return '<div class="t2-row"><span>' + esc(j.employer) + ' · ' + what + '<em>' + (j.worker ? esc(j.worker) + ' 在干 · ' + j.done + ' 次' : '没人接') + '</em></span><b>' + j.wage + '/次</b>' + btn + '</div>';
-    }).join('') + '</div>' : empty('没人招工')), true);
-    html += fold('j-new', 'scroll', '我要招人', '最多 3 份', '<div class="t2-two"><select class="fi" id="jbK"><option value="farm">帮收菜</option><option value="shop">帮看店（补货、收账）</option></select>'
-      + '<input class="fi" id="jbW" type="number" min="1" inputmode="numeric" placeholder="每次工钱"></div><button class="pri" id="jbGo">贴招工启事</button>', false);
+    var J = G.jobs || [], M = G.me || {}, gigs = M.gigs || [], R = G.jobRule || { farm: 30, shop: 50, maxMul: 3, maxOpen: 3, maxGigs: 2 };
+    var nm = function (r) { return r === 'shop' ? '店伙计' : '农工'; };
+    var open = J.filter(function (j) { return !j.mine; }), mine = J.filter(function (j) { return j.mine; });
+    var base = R[JB.role] || 30; if (!(JB.wage >= base && JB.wage <= base * R.maxMul)) JB.wage = base;
+    var html = '<p class="sub keep">街坊接了单就是你的伙计：活自动干，人不在线也照干，<b>住自己家，不占你的住处</b>。接单的人每天上线一次就拿当天工钱。</p>';
+    if (gigs.length) html += '<h4 class="pay-s">我在帮工</h4><div class="t2-list">' + gigs.map(function (g) {
+      return '<div class="t2-row">' + ic(g.role === 'shop' ? 'grocery' : 'harvest') + '<span><b>' + esc(g.boss) + ' 家的' + nm(g.role) + '</b><em>日薪 ' + g.wage + ' · ' + (g.left ? '还有 ' + g.left + ' 天' : '今天是最后一天') + ' · 已挣 ' + g.got + '</em></span><button class="t2-btn ghost" data-jq="' + g.id + '">不干了</button></div>';
+    }).join('') + '</div>';
+    html += '<h4 class="pay-s">招工单' + (open.length ? ' · ' + open.length : '') + '</h4>' + (open.length ? '<div class="jb-list">' + open.map(function (j) {
+      return '<div class="jb-card"><span class="jb-ic ' + j.role + '">' + (j.role === 'shop' ? '店' : '农') + '</span><span class="jb-m"><b>' + esc(j.employer) + ' 招' + nm(j.role) + '</b><em>干 ' + j.days + ' 天 · 共 ' + j.wage * j.days + '</em></span>'
+        + '<span class="jb-pay"><b>' + j.wage + '</b><em>/天</em></span><button class="jb-go" data-jt="' + j.id + '"' + (gigs.length >= R.maxGigs ? ' disabled' : '') + '>抢</button></div>';
+    }).join('') + '</div>' + (gigs.length >= R.maxGigs ? '<p class="sub">最多同时给 ' + R.maxGigs + ' 家帮工</p>' : '') : empty('现在没人招工', '有新单会在镇上公告'));
+    html += '<h4 class="pay-s">我要招人</h4>'
+      + (mine.length ? '<div class="t2-list">' + mine.map(function (j) { return '<div class="t2-row">' + ic(j.role === 'shop' ? 'grocery' : 'harvest') + '<span><b>招' + nm(j.role) + ' · 日薪 ' + j.wage + '</b><em>干 ' + j.days + ' 天 · 等人接</em></span><button class="t2-btn ghost" data-jd="' + j.id + '">撤</button></div>'; }).join('') + '</div>' : '')
+      + (mine.length < R.maxOpen ? '<div class="jb-form"><div class="jb-seg" id="jbR">' + ['farm', 'shop'].map(function (r) { return '<button data-r="' + r + '" class="' + (JB.role === r ? 'on' : '') + '"><b>' + nm(r) + '</b><em>' + (r === 'farm' ? '管 8 块地' : '管 1 格店') + '</em></button>'; }).join('') + '</div>'
+        + '<label class="fl">日薪（系统伙计 ' + base + '，开高点抢得快）</label><input class="fi" id="jbW" type="number" min="' + base + '" max="' + base * R.maxMul + '" value="' + JB.wage + '" inputmode="numeric">'
+        + '<label class="fl">干几天</label><div class="jb-seg days" id="jbD">' + [1, 3, 7].map(function (d) { return '<button data-d="' + d + '" class="' + (JB.days === d ? 'on' : '') + '"><b>' + d + ' 天</b></button>'; }).join('') + '</div>'
+        + '<button class="pri" id="jbGo">贴招工单 · 共 ' + JB.wage * JB.days + '</button></div>' : '<p class="sub">最多同时贴 ' + R.maxOpen + ' 张</p>');
     body.innerHTML = html;
-    body.querySelectorAll('[data-w]').forEach(function (b) { b.addEventListener('click', function () { var a = b.getAttribute('data-w').split(','); act('/api/g2/work', { x: +a[0], y: +a[1] }, 'POST'); }); });
-    body.querySelectorAll('[data-jt]').forEach(function (b) { b.addEventListener('click', function () { act('/api/g2/jobs/' + b.getAttribute('data-jt') + '/take', {}, 'POST'); }); });
-    body.querySelectorAll('[data-jq]').forEach(function (b) { b.addEventListener('click', function () { act('/api/g2/jobs/' + b.getAttribute('data-jq') + '/quit', {}, 'POST'); }); });
-    body.querySelectorAll('[data-jf]').forEach(function (b) { b.addEventListener('click', function () { act('/api/g2/jobs/' + b.getAttribute('data-jf') + '/fire', {}, 'POST'); }); });
+    var re = function () { mktJobs(body, G); };
+    body.querySelectorAll('#jbR [data-r]').forEach(function (b) { b.addEventListener('click', function () { JB.role = b.getAttribute('data-r'); JB.wage = 0; re(); }); });
+    body.querySelectorAll('#jbD [data-d]').forEach(function (b) { b.addEventListener('click', function () { JB.days = +b.getAttribute('data-d'); JB.wage = num('jbW') || JB.wage; re(); }); });
+    var wi = $('jbW'); if (wi) wi.addEventListener('change', function () { JB.wage = num('jbW'); re(); });
+    body.querySelectorAll('[data-jt]').forEach(function (b) { b.addEventListener('click', function () { b.disabled = true; act('/api/g2/jobs/' + b.getAttribute('data-jt') + '/take', {}, 'POST'); }); });
+    body.querySelectorAll('[data-jq]').forEach(function (b) { b.addEventListener('click', function () { if (confirm('不给这家帮工了？')) act('/api/g2/jobs/quit', { id: b.getAttribute('data-jq') }, 'POST'); }); });
     body.querySelectorAll('[data-jd]').forEach(function (b) { b.addEventListener('click', function () { act('/api/g2/jobs/' + b.getAttribute('data-jd'), null, 'DELETE'); }); });
-    bind('jbGo', function () { var w = num('jbW'); if (!w) return UI.toast('填工钱'); act('/api/g2/jobs', { kind: val('jbK'), wage: w }, 'POST'); });
+    bind('jbGo', function () { var w = num('jbW') || JB.wage; act('/api/g2/jobs', { role: JB.role, wage: w, days: JB.days }, 'POST'); });
   }
 
   /* ================= 我的：三层（入口 → 列表 → 一样东西），同一个面板里换页 ================= */
@@ -1413,6 +1418,7 @@
       rank: withHero('pane-rank', 'trophy', '排行', '金币 + 存款 + 存粮 + 地产'), log: withHero('pane-log', 'guide', '动态', '镇上最近的事') },
     mineExtra: function () { return ''; }, bindMine: function () {},
     ui: { ic: ic, hero: hero, fold: fold, bindFolds: bindFolds, empty: empty, tabs: tabs },
+    jobs: function () { cur.market = 'jobs'; try { localStorage.setItem('jzg-t2tabs', JSON.stringify(cur)); } catch (e) {} UI.pane('market', true); },
     workshop: function (p) { openWorkshop(p); }, estate: function (p) { openEstate(p); }
   };
   // 脚本是进小镇后才加载的：加载完把当前数据再渲染一遍

@@ -272,24 +272,44 @@ module.exports = function (D) {
     W.plotsOf(db().world, u.id).forEach((p) => { const us = useOf(p); if (p.kind === 'shop' && us && us.res) n += (p.size || 1) * us.lodge; });
     return Math.floor(n);
   }
+  // 街坊伙计（s.who = 接单的玩家）：活和系统伙计一样，住自己家不占住处，工钱按招工单上的日薪
+  function staffWage(s) { return s.who ? (s.wage || wageOf(s.role)) : wageOf(s.role); }
+  function sysStaff(u) { return (u.staff || []).filter((s) => !s.who); }
   function payWages(u, now) {
-    const dk = D.dateKey(now);
+    const dk = D.dateKey(now), yk = D.dateKey(now - 86400000);
     if (!u.staff || !u.staff.length || u.staffPaid === dk) return false;
     u.staffPaid = dk;
     const keep = [];
+    let gone = 0;
     u.staff.forEach((s) => {
+      if (s.who) {
+        const w = (db().users || []).find((x) => x.id === s.who);
+        if (!w) return;
+        if (s.paidDay === dk) { keep.push(s); return; }
+        // 招工单上写的天数按「付过几天工钱」算（接单那天算第一天）
+        if (!(s.left > 0)) { D.townNote(w.name + ' 给 ' + u.name + ' 帮工期满'); return; }
+        const pay = staffWage(s);
+        if ((u.gold || 0) < pay) { D.townNote(u.name + ' 发不起工钱，' + w.name + ' 不干了'); return; }
+        u.gold -= pay; G().book(u, 'out', 'wage', pay, '街坊' + STAFF[s.role].name + '工钱');
+        s.paidDay = dk; s.left--;
+        // 接单的人昨天或今天上过线才拿到；没来的那天工钱归系统，活照干
+        if (w.activeDay && w.activeDay >= yk) { w.gold = (w.gold || 0) + pay; G().book(w, 'in', 'wage', pay, '帮 ' + u.name + ' 干活'); s.got = (s.got || 0) + pay; }
+        else s.missed = (s.missed || 0) + 1;
+        keep.push(s);
+        return;
+      }
       const w = wageOf(s.role);
-      if ((u.gold || 0) >= w) { u.gold -= w; G().book(u, 'out', 'wage', w, STAFF[s.role].name + '工钱'); keep.push(s); }
+      if ((u.gold || 0) >= w) { u.gold -= w; G().book(u, 'out', 'wage', w, STAFF[s.role].name + '工钱'); keep.push(s); } else gone++;
     });
-    const gone = u.staff.length - keep.length;
-    // 住处不够了（拆了房子）：多出来的伙计走人
+    // 住处不够了（拆了房子）：多出来的系统伙计走人；街坊伙计住自己家，不受影响
     const room = lodging(u);
-    u.staff = keep.slice(0, room);
-    if (gone || keep.length > room) D.townNote(u.name + ' 发不起工钱或没地方住，走了 ' + (u.staff.length < keep.length ? keep.length - u.staff.length + gone : gone) + ' 个伙计');
+    let sys = 0, over = 0;
+    u.staff = keep.filter((s) => { if (s.who) return true; if (sys < room) { sys++; return true; } over++; return false; });
+    if (over || gone) D.townNote(u.name + ' 发不起工钱或没地方住，走了 ' + (over + gone) + ' 个伙计');
     return true;
   }
   function staffReserve(u) {
-    return Math.max(Number((u.staffPrefs || {}).reserve) || 0, 2 * u.staff.reduce((a, s) => a + wageOf(s.role), 0));
+    return Math.max(Number((u.staffPrefs || {}).reserve) || 0, 2 * u.staff.reduce((a, s) => a + staffWage(s), 0));
   }
 
   function activeFarmOrders(plots, capacity) {
@@ -709,9 +729,9 @@ module.exports = function (D) {
     };
     if (me) {
       out.me = {
-        staff: (me.staff || []).map((s) => ({ id: s.id, role: s.role, since: s.since })),
-        lodging: lodging(me), prefs: me.staffPrefs || {}, last: me.staffLast || null, sellPlan: me.sellPlan || null,
-        wages: (me.staff || []).reduce((a, s) => a + wageOf(s.role), 0)
+        staff: (me.staff || []).map((s) => { const w = s.who ? db().users.find((x) => x.id === s.who) : null; return { id: s.id, role: s.role, since: s.since, who: w ? w.name : null, wage: staffWage(s), left: s.who ? (s.left || 0) : null, missed: s.missed || 0 }; }),
+        lodging: lodging(me), sysCount: sysStaff(me).length, prefs: me.staffPrefs || {}, last: me.staffLast || null, sellPlan: me.sellPlan || null,
+        wages: (me.staff || []).reduce((a, s) => a + staffWage(s), 0)
       };
       // 别人请我合伙
       W.plotsOf(d.world, null);
@@ -1197,7 +1217,7 @@ module.exports = function (D) {
       if (b.op === 'hire') {
         const role = STAFF[b.role] ? b.role : null;
         if (!role) return bad('没有这种伙计');
-        if (me.staff.length >= lodging(me)) return bad(lodging(me) ? '住处满了，多盖几间房' : '伙计要有地方住，先盖一座住宅');
+        if (sysStaff(me).length >= lodging(me)) return bad(lodging(me) ? '住处满了，多盖几间房，或者去招工栏招街坊（不占住处）' : '伙计要有地方住，先盖一座住宅；或者去招工栏招街坊，不占住处');
         const w = wageOf(role);
         if ((me.gold || 0) < w) return bad('先付今天的工钱 ' + w);
         me.gold -= w; G().book(me, 'out', 'wage', w);
@@ -1209,7 +1229,9 @@ module.exports = function (D) {
       if (b.op === 'fire') {
         const i = me.staff.findIndex((s) => s.id === b.id);
         if (i < 0) return bad('没有这个伙计');
+        const gone = me.staff[i];
         me.staff.splice(i, 1);
+        if (gone.who) { const w = db().users.find((x) => x.id === gone.who); if (w) D.townNote(me.name + ' 辞了街坊伙计 ' + w.name); }
         save(); return ok('辞了');
       }
       if (b.op === 'role') {
@@ -1336,7 +1358,7 @@ module.exports = function (D) {
   return {
     BUILDINGS, USES, PRICES, STAFF, BIZ, CONTRACT, LEGACY_BLD,
     migrate, settle, collect, demandOf, estDaily, upkeepOf, buildCost, buildValue, bldOf, useOf, isRes, isComm,
-    batchCap: (u, role) => ((u && u.staff) || []).filter((x) => x.role === role).length * ((STAFF[role] || {}).cap || 0), priceLevel: markupOf, PRICES_LIST: PRICES, isRanch, ranchFeed, ranchCollect, ranchClear, importsHome, bestCrop, shelfCap, shelfCount, unshelf, stockFrom, canSell, lodging, runStaff, tickContracts, payPartnersOnSale, view, payload, route, invalidate, ref
+    wageOf, staffWage, STAFF, batchCap: (u, role) => ((u && u.staff) || []).filter((x) => x.role === role).length * ((STAFF[role] || {}).cap || 0), priceLevel: markupOf, PRICES_LIST: PRICES, isRanch, ranchFeed, ranchCollect, ranchClear, importsHome, bestCrop, shelfCap, shelfCount, unshelf, stockFrom, canSell, lodging, runStaff, tickContracts, payPartnersOnSale, view, payload, route, invalidate, ref
   };
 };
 

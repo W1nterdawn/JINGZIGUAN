@@ -15,7 +15,7 @@
  * 化肥：系统进口，剩余生长时间减半，每茬一次。
  * 批量：仓库里一键全部收菜、收账、种同一种、施肥（自己干，不收钱）。
  * 雇工：系统托管——人不在也帮你熟了就收、收完按原样补种、铺子每天收一次账，按次收工钱；
- *       玩家之间招工，按次付工钱。
+ *       招街坊：老板贴招工单（日薪、天数），街坊抢单；接下就是自动干活的伙计，住自己家不占住处。
  * 商会：有 3 家铺子才能建，建会费进金库；会员铺子 +5%，公款可帮会员守地。
  * 铲除：没熟的庄稼可以铲掉改种，种子钱不退。
  */
@@ -34,6 +34,8 @@ const FERT_PRICE = 20;                 // 系统进口零售价，一袋管一�
 const TAKEOVER = { mult: 1.5, notice: 6 * HOUR, fee: 0.05, feeToOwner: 0.03, ladder: [0.2, 0.35, 0.5], window: 7 * DAY, protect: DAY, defend: 0.2, raise: 0.1, extend: HOUR };
 const BANK_RATE = 0.001;               // 日息 0.1%
 const CHAMBER = { minShops: 3, fee: 5000, boost: 0.05 };
+// 招街坊：日薪不低于系统伙计、最多 3 倍；每个老板同时贴 3 张单；每人同时给 2 家帮工
+const JOB = { maxMul: 3, maxOpen: 3, maxGigs: 2 };
 const REPORT_DEPOSIT = 50;
 // 私烟：烟叶在作坊里私自卷成私烟，晚上 8 点到早上 5 点在码头黑市卖。每卖一次有 8% 撞上稽查（举报已取消）。
 // 查实：没收私烟、罚 30%（至少 500）、拘留 4 小时、作坊查封 24 小时
@@ -105,6 +107,7 @@ module.exports = function (D) {
       d.gov.seedFund2 = true;
     }
     ['notices', 'reports', 'estate', 'takeovers', 'jobs', 'chambers'].forEach((k) => { if (!Array.isArray(d[k])) d[k] = []; });
+    d.jobs = d.jobs.filter((j) => j.role && !j.kind);   // 旧版按次给钱的招工单作废
     // 一次性：举报取消，还在待核实的举报结束掉、押金原数退给举报人（只退一次）；已处理的记录不动
     if (!d.gov.closeReports1108) {
       let n = 0, sum = 0;
@@ -469,7 +472,7 @@ module.exports = function (D) {
       else if (t.by === u.id) { unfreeze(t); ledger('fee', t.offer, u.name + ' 的收购押金充公'); t.state = 'void'; }
     });
     d.jobs = d.jobs.filter((j) => j.employer !== u.id);
-    d.jobs.forEach((j) => { if (j.worker === u.id) j.worker = null; });
+    users().forEach((x) => { if (x.staff) x.staff = x.staff.filter((s) => s.who !== u.id); });   // 他在别人家帮的工也散了
     leaveChamber(u, true);
     u.bank = 0;
     u.staff = [];
@@ -578,8 +581,9 @@ module.exports = function (D) {
         defended: !!t.defend, defendBy: t.defend ? (t.defend.cid ? '商会' : '地主') : '', freeze: Math.round(t.offer * (t.rate || TAKEOVER.defend)),
         mineBy: !!(me && t.by === me.id), mineOwner: !!(me && t.owner === me.id), bids: t.bids || 1
       })),
-      jobs: d.jobs.map((j) => ({ id: j.id, kind: j.kind, wage: j.wage, employer: nameOf(j.employer), worker: j.worker ? nameOf(j.worker) : null,
-        mineEmployer: !!(me && j.employer === me.id), mineWorker: !!(me && j.worker === me.id), done: j.done || 0 })),
+      // 招工单只给登录的人看（游客看不到名字）
+      jobs: me ? d.jobs.map((j) => ({ id: j.id, role: j.role, wage: j.wage, days: j.days, at: j.at, employer: nameOf(j.employer), mine: j.employer === me.id })) : [],
+      jobRule: { farm: D.Biz().wageOf('farm'), shop: D.Biz().wageOf('shop'), maxMul: JOB.maxMul, maxOpen: JOB.maxOpen, maxGigs: JOB.maxGigs },
       chambers: d.chambers.map((c) => {
         const mine = !!(me && me.chamber === c.id), lead = !!(me && c.leader === me.id);
         const o = { id: c.id, name: c.name, leader: nameOf(c.leader), members: c.members.map(nameOf), size: c.members.length,
@@ -608,17 +612,9 @@ module.exports = function (D) {
         detainedUntil: detained(me) ? me.detainedUntil : 0, detainReason: detained(me) ? me.detainReason : '',
         shops: shopsOf(me).length
       };
-      // 我当工人：老板们能收的地
-      const bosses = d.jobs.filter((j) => j.worker === me.id).map((j) => j.employer);
-      out.me.workable = [];
-      bosses.forEach((b) => {
-        W.plotsOf(d.world, b).forEach((p) => {
-          const job = d.jobs.find((j) => j.employer === b && j.worker === me.id && ((j.kind === 'farm' && p.crop) || (j.kind === 'shop' && p.kind === 'shop')));
-          if (!job) return;
-          if (job.kind === 'farm' && !(p.readyAt && p.readyAt <= now)) return;
-          out.me.workable.push({ x: p.x, y: p.y, kind: job.kind, boss: nameOf(b), wage: job.wage });
-        });
-      });
+      // 我在哪几家帮工
+      out.me.gigs = [];
+      users().forEach((u) => (u.staff || []).forEach((s) => { if (s.who === me.id) out.me.gigs.push({ id: s.id, boss: u.name, role: s.role, wage: s.wage, left: s.left || 0, got: s.got || 0 }); }));
     }
     if (admin) {
       out.admin = {
@@ -1128,70 +1124,47 @@ module.exports = function (D) {
       D.save(); ok('开工了：' + made + ' 批' + itemName(key) + '，分到 ' + used + ' 个位子，出 ' + made * (r.out || 1) + ' ' + unitOf(key) + tail);
     });
 
-    /* ---- 玩家招工 ---- */
+    /* ---- 招街坊：老板贴招工单，街坊抢单；接下就是自动干活的伙计，住自己家、不占老板的住处 ---- */
     if (p === '/api/g2/jobs' && method === 'POST') return body((b) => {
-      const kind = b.kind === 'shop' ? 'shop' : 'farm';
-      const wage = Math.floor(Number(b.wage) || 0);
-      if (wage < 1 || wage > 5000) return bad('工钱 1 到 5000');
-      if (db().jobs.filter((j) => j.employer === me.id).length >= 3) return bad('最多同时招 3 个');
-      db().jobs.push({ id: D.uid('j_'), employer: me.id, kind: kind, wage: wage, worker: null, at: now, done: 0 });
-      D.townNote(me.name + ' 招工：' + (kind === 'farm' ? '帮收菜' : '帮看店') + '，每次 ' + wage);
-      D.save(); ok('招工启事贴出去了');
+      const B = D.Biz(), role = b.role === 'shop' ? 'shop' : 'farm', base = B.wageOf(role);
+      const wage = Math.floor(Number(b.wage) || 0), days = [1, 3, 7].indexOf(Number(b.days)) > -1 ? Number(b.days) : 3;
+      if (wage < base || wage > base * JOB.maxMul) return bad('日薪 ' + base + ' 到 ' + base * JOB.maxMul);
+      if (db().jobs.filter((j) => j.employer === me.id).length >= JOB.maxOpen) return bad('最多同时贴 ' + JOB.maxOpen + ' 张招工单');
+      if ((me.gold || 0) < wage) return bad('接单当天就要付 ' + wage + '，金币不够');
+      db().jobs.push({ id: D.uid('j_'), employer: me.id, role: role, wage: wage, days: days, at: now });
+      D.townNote(me.name + ' 招街坊' + B.STAFF[role].name + '：日薪 ' + wage + '，干 ' + days + ' 天，先到先得');
+      D.save(); ok('招工单贴出去了，有人接了就开工');
     });
-    if ((m = p.match(/^\/api\/g2\/jobs\/([^/]+)\/(take|quit|fire)$/)) && method === 'POST') {
+    if ((m = p.match(/^\/api\/g2\/jobs\/([^/]+)\/take$/)) && method === 'POST') {
       const j = db().jobs.find((x) => x.id === m[1]);
-      if (!j) return bad('这份工没了', 404);
-      if (m[2] === 'take') {
-        if (j.employer === me.id) return bad('不能给自己打工');
-        if (j.worker) return bad('已经有人干了');
-        if (db().jobs.filter((x) => x.worker === me.id).length >= 3) return bad('最多同时打 3 份工');
-        j.worker = me.id;
-        D.townNote(me.name + ' 去给 ' + nameOf(j.employer) + ' 打工了');
-      } else if (m[2] === 'quit') {
-        if (j.worker !== me.id) return bad('你没干这份工');
-        j.worker = null;
-      } else {
-        if (j.employer !== me.id) return bad('不是你的工', 403);
-        j.worker = null;
-      }
-      D.save(); return ok(m[2] === 'take' ? '接下了' : '好了');
+      if (!j) return bad('慢了一步，这单被人接走了', 404);
+      if (j.employer === me.id) return bad('不能接自己的单');
+      const B = D.Biz(), boss = userOf(j.employer);
+      const mine = users().reduce((n, u) => n + (u.staff || []).filter((s) => s.who === me.id).length, 0);
+      if (mine >= JOB.maxGigs) return bad('最多同时给 ' + JOB.maxGigs + ' 家帮工');
+      if ((boss.staff || []).some((s) => s.who === me.id)) return bad('你已经在他家帮工了');
+      if ((boss.gold || 0) < j.wage) { db().jobs = db().jobs.filter((x) => x !== j); D.save(); return bad('老板钱不够付工钱，这单作废了'); }
+      db().jobs = db().jobs.filter((x) => x !== j);
+      const dk = D.dateKey(now);
+      boss.staff = boss.staff || [];
+      boss.staff.push({ id: D.uid('s_'), role: j.role, since: now, who: me.id, wage: j.wage, left: j.days - 1, paidDay: dk, got: j.wage });
+      boss.gold -= j.wage; book(boss, 'out', 'wage', j.wage, '街坊' + B.STAFF[j.role].name + '工钱');
+      me.gold = (me.gold || 0) + j.wage; book(me, 'in', 'wage', j.wage, '帮 ' + boss.name + ' 干活');
+      D.townNote(me.name + ' 接了 ' + boss.name + ' 的招工');
+      D.save(); return ok('接下了，今天的工钱 ' + j.wage + ' 已到手。活自动干，每天上线一次就有工钱');
     }
     if ((m = p.match(/^\/api\/g2\/jobs\/([^/]+)$/)) && method === 'DELETE') {
       const j = db().jobs.find((x) => x.id === m[1]);
-      if (!j || j.employer !== me.id) return bad('不是你的工', 403);
+      if (!j || j.employer !== me.id) return bad('不是你的单', 403);
       db().jobs = db().jobs.filter((x) => x !== j);
       D.save(); return ok('撤了');
     }
-    if (p === '/api/g2/work' && method === 'POST') return body((b) => {
-      const spot = anchorOf(b.x, b.y);
-      if (!spot || !spot.owner) return bad('这块地没人');
-      const boss = userOf(spot.owner);
-      const kind = spot.kind === 'shop' ? 'shop' : 'farm';
-      const j = db().jobs.find((x) => x.employer === boss.id && x.worker === me.id && x.kind === kind);
-      if (!j) return bad('你没在这儿干活');
-      if (detained(boss, now)) return bad('老板被拘留了，暂停营业');
-      if ((boss.gold || 0) < j.wage) return bad('老板没钱付工钱了');
-      let msg;
-      if (kind === 'farm') {
-        if (!spot.crop || !(spot.readyAt <= now)) return bad('还没熟');
-        const got = harvestOne(boss, spot);
-        msg = '帮 ' + boss.name + ' 收了 ' + got + ' 个';
-      } else {
-        // 看店：从老板仓库补货上架（口粮留 5 份），再收账
-        const B = D.Biz(), us = B.useOf(spot);
-        let put = 0;
-        ((us && us.sells) || []).forEach((k) => {
-          const have = (boss.bag || {})[k] || 0, keep = D.CROPS[k] ? 5 : 0;
-          if (have > keep) put += B.stockFrom(boss, spot, k, have - keep);
-        });
-        const net = collectOne(boss, spot);
-        if (!net && !put) return bad('没货可补，也没进账');
-        msg = '帮 ' + boss.name + (put ? ' 上架 ' + put + ' 个' : '') + (net ? (put ? '，' : ' ') + '收了 ' + net + ' 金币' : '');
-      }
-      boss.gold -= j.wage; book(boss, 'out', 'wage', j.wage, '街坊帮工');
-      me.gold = (me.gold || 0) + j.wage; book(me, 'in', 'wage', j.wage, '帮工报酬');
-      j.done = (j.done || 0) + 1;
-      D.save(); ok(msg + '，工钱 +' + j.wage);
+    if (p === '/api/g2/jobs/quit' && method === 'POST') return body((b) => {
+      const boss = users().find((u) => (u.staff || []).some((s) => s.id === b.id && s.who === me.id));
+      if (!boss) return bad('你没在这家帮工');
+      boss.staff = boss.staff.filter((s) => !(s.id === b.id && s.who === me.id));
+      D.townNote(me.name + ' 不给 ' + boss.name + ' 帮工了');
+      D.save(); ok('不干了');
     });
 
     /* ---- 商会 ---- */

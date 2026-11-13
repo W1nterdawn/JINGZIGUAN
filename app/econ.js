@@ -480,7 +480,8 @@ module.exports = function (D) {
     return (db().users || []).filter((u) => (u.activeDay && u.activeDay >= cut) || (u.staff || []).length).length;
   }
   function basePop() {
-    const staff = (db().users || []).reduce((a, u) => a + ((u.staff || []).length), 0);
+    // 街坊伙计本来就是镇上的人，不重复算
+    const staff = (db().users || []).reduce((a, u) => a + ((u.staff || []).filter((s) => !s.who).length), 0);
     return ECON.basePop + ECON.perPlayer * activePlayers() + ECON.perStaff * staff;   // 伙计也是镇上的人，也吃饭买东西
   }
   // 小镇住得下多少人：大家盖的民房、院落越多越多

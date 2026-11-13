@@ -411,27 +411,29 @@
 
   /* ================= 伙计（仓库里） ================= */
   function staffHTML() {
-    var M = BZ().me || {}, R = BZ().staffRule || {}, list = M.staff || [], room = M.lodging || 0;
-    var head = '<div class="bz-stats"><div><em>住处</em><b>' + list.length + '/' + room + '</b></div><div><em>工钱</em><b>' + gold(M.wages || 0) + '/天</b></div><div><em>能管 地 / 店</em><b>'
+    var M = BZ().me || {}, R = BZ().staffRule || {}, list = M.staff || [], room = M.lodging || 0, sys = M.sysCount != null ? M.sysCount : list.length;
+    var head = '<div class="bz-stats"><div><em>住处</em><b>' + sys + '/' + room + '</b></div><div><em>工钱</em><b>' + gold(M.wages || 0) + '/天</b></div><div><em>能管 地 / 店</em><b>'
       + (list.filter(function (s) { return s.role === 'farm'; }).length * ((R.farm || {}).cap || 8)) + ' / ' + (list.filter(function (s) { return s.role === 'shop'; }).length * ((R.shop || {}).cap || 1)) + '</b></div></div>';
     var rows = list.length ? '<div class="t2-list">' + list.map(function (s, i) {
       var r = R[s.role] || {};
-      return '<div class="t2-row">' + K.ic(s.role === 'farm' ? 'harvest' : 'grocery') + '<span>' + (r.name || '') + ' ' + (i + 1) + '<em>' + r.wage + '/天</em></span>'
+      return '<div class="t2-row">' + K.ic(s.role === 'farm' ? 'harvest' : 'grocery') + '<span>' + (s.who ? '街坊 ' + esc(s.who) + ' · ' + (r.name || '') : (r.name || '') + ' ' + (i + 1)) + '<em>' + (s.wage || r.wage) + '/天' + (s.who ? ' · 不占住处 · ' + (s.left ? '还有 ' + s.left + ' 天' : '今天到期') : '') + '</em></span>'
         + '<button class="t2-btn ghost" data-sr="' + s.id + '" data-to="' + (s.role === 'farm' ? 'shop' : 'farm') + '">改做' + ((R[s.role === 'farm' ? 'shop' : 'farm'] || {}).name || '') + '</button><button class="t2-btn ghost" data-sf="' + s.id + '">辞退</button></div>';
     }).join('') + '</div>' : K.empty(room ? '还没雇人' : '先盖一座住宅', room ? '人不在线也照样干活' : '每格瓦房住 1 个伙计');
     var hire = '<div class="bz-hire">' + ['farm', 'shop'].map(function (k) {
       var r = R[k] || {};
-      return '<button data-hire="' + k + '"' + (list.length >= room ? ' disabled' : '') + '>' + K.ic(k === 'farm' ? 'harvest' : 'grocery') + '<b>雇' + r.name + '</b><span>' + r.wage + '/天 · 管 ' + r.cap + (k === 'farm' ? ' 块地' : ' 家店') + '</span></button>';
+      return '<button data-hire="' + k + '"' + (sys >= room ? ' disabled' : '') + '>' + K.ic(k === 'farm' ? 'harvest' : 'grocery') + '<b>雇' + r.name + '</b><span>' + r.wage + '/天 · 管 ' + r.cap + (k === 'farm' ? ' 块地' : ' 家店') + '</span></button>';
     }).join('') + '</div>';
     var last = M.last ? '<p class="sub">上次 ' + hm(M.last.at) + '：种 ' + M.last.plant + ' 块 · 上架 ' + M.last.stock
       + (M.last.harvest ? ' · 收获 ' + M.last.harvest + ' 块' : '') + (M.last.buy ? ' · 集市进货 ' + M.last.buy : '') + (M.last.imp ? ' · 进口 ' + M.last.imp : '') + (M.last.sold ? ' · 出口 ' + M.last.sold : '') + (M.last.made ? ' · 作坊出货 ' + M.last.made : '') + (M.last.price ? ' · 调价 ' + M.last.price + ' 次' : '')
       + (M.last.skipCash ? ' · <b class="out">' + M.last.skipCash + ' 块钱不够留底，先空着</b>' : '') + '</p>' : '';
-    return head + rows + hire + last;
+    var jb = '<button class="ghost bz-line" data-jobs>' + K.ic('user') + ' 招街坊当伙计 · 不占住处</button>';
+    return head + rows + hire + jb + last;
   }
   function hm(ts) { var d = new Date(ts); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
   function bindStaff(root) {
     root.querySelectorAll('[data-hire]').forEach(function (b) { b.addEventListener('click', function () { var k = b.getAttribute('data-hire'), r = (BZ().staffRule || {})[k] || {}; if (confirm('雇一个' + r.name + '？每天 ' + r.wage + ' 工钱，今天的先付。')) call('/api/biz/staff', { op: 'hire', role: k }); }); });
     root.querySelectorAll('[data-sf]').forEach(function (b) { b.addEventListener('click', function () { if (confirm('辞退这个伙计？今天的工钱不退。')) call('/api/biz/staff', { op: 'fire', id: b.getAttribute('data-sf') }); }); });
+    root.querySelectorAll('[data-jobs]').forEach(function (b) { b.addEventListener('click', function () { if (window.Town2 && Town2.jobs) Town2.jobs(); }); });
     root.querySelectorAll('[data-sr]').forEach(function (b) { b.addEventListener('click', function () { call('/api/biz/staff', { op: 'role', id: b.getAttribute('data-sr'), role: b.getAttribute('data-to') }); }); });
   }
   // 别人请我合伙
