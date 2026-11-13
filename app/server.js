@@ -1164,7 +1164,7 @@ function guestWorldPayload() {
     delete v.boughtAt; delete v.builtAt; delete v.starter; delete v.plantedAt;
     return v;
   });
-  return {
+  return markTown({
     ok: true, guest: true, gold: 0, bag: {}, plots: plots, mine: [],
     stats: { plots: 0, limit: world.MAX_PLOTS, daily: 0, pending: 0, growing: 0, food: 0, hunger: 100, deaths: 0, eatPerDay: world.HUNGER_NEED, starving: false },
     market: [], rank: [], log: [],
@@ -1174,7 +1174,7 @@ function guestWorldPayload() {
     econ: Econ.board(),
     cfg: townCfg(),
     now: now
-  };
+  });
 }
 
 let othersAt = 0;
@@ -1459,6 +1459,11 @@ function api(req, res, url) {
   const method = req.method;
   const me = currentUser(req);
   if (me) { res._tdUid = me.id; res._tdBase = String(req.headers['x-town-base'] || '').slice(0, 40); }
+  else {
+    // 游客也走差量：浏览器每个标签页一个随机号，按它存底稿（总数有上限，见 townEncode）
+    const gid = String(req.headers['x-town-gid'] || '');
+    if (/^[a-z0-9]{8,24}$/.test(gid)) { res._tdUid = 'g:' + gid; res._tdBase = String(req.headers['x-town-base'] || '').slice(0, 40); }
+  }
   if (p !== '/api/health' && rateLimited(req, me, method !== 'GET')) return json(res, 429, { error: '太快了，歇一下再点' });
   // 记一下今天来过（算活跃玩家，基础需求跟着涨）；一天只写一次
   if (me && !me.tourist) { const dk = dateKey(Date.now()); if (me.activeDay !== dk) { me.activeDay = dk; save(); } }

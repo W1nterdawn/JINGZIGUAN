@@ -980,6 +980,14 @@
     .pg-side{position:sticky;top:76px}
   }
   .bz-page .pg-main>.ghost[data-close]{display:none}
+  .adm-link{display:block;margin:-4px 0 10px auto;border:0;background:none;padding:4px 2px;font:inherit;font-size:12.5px;font-weight:700;color:#2f8a68;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+  .adm-qr{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(30,24,18,.55);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);animation:fadeIn .2s ease}
+  .adm-card{position:relative;width:100%;max-width:320px;padding:24px 22px 20px;border-radius:24px;background:#fffdf8;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.3);animation:in .26s cubic-bezier(.2,.8,.3,1)}
+  .adm-card b{display:block;font-size:18px;color:#3a2a1c;font-family:var(--serif,inherit);letter-spacing:1px}
+  .adm-card span{display:block;margin-top:6px;font-size:13px;color:#8b7b66}
+  .adm-card img{display:block;width:240px;height:240px;max-width:100%;margin:16px auto 10px;border-radius:14px;background:#fff;padding:10px;box-shadow:inset 0 0 0 1px #efe3cb;-webkit-touch-callout:default}
+  .adm-card em{display:block;font-style:normal;font-size:11.5px;color:#b0a28a}
+  .adm-x{position:absolute;top:12px;right:12px;width:34px;height:34px;border-radius:50%;border:0;background:#f4eee2;color:#6b5a3e;font-size:14px;cursor:pointer}
   /* 城隍庙签、福签池、货运单、街坊告示 */
   .lm-sign{display:flex;align-items:center;gap:14px;margin:12px 0;padding:16px;border-radius:18px;background:linear-gradient(135deg,#fff3dc,#f6dcb0);border:1px solid #ead2a2;box-shadow:inset 0 1px 0 #fff}
   .lm-sign>i .ti{width:54px;height:54px}
@@ -2198,6 +2206,14 @@
     return { take: take, base: base, reset: reset };
   })();
   /*TOWNDELTA-END*/
+  // 游客差量用的随机号：每个标签页一个
+  var GID = '';
+  function guestGid() {
+    if (GID) return GID;
+    try { GID = sessionStorage.getItem('jzg-gid') || ''; } catch (e) {}
+    if (!/^[a-z0-9]{8,24}$/.test(GID)) { GID = (Math.random().toString(36).slice(2) + Date.now().toString(36)).slice(0, 16); try { sessionStorage.setItem('jzg-gid', GID); } catch (e) {} }
+    return GID;
+  }
   function api(path, body, method, opt) {
     var m = method || (body ? 'POST' : 'GET'), isAct = m !== 'GET' && m !== 'HEAD';
     if (isAct) { actEpoch++; actBusy++; }
@@ -2205,7 +2221,7 @@
     return fetch(path, {
       method: m,
       headers: Object.assign(body ? { 'Content-Type': 'application/json' } : {}, opt && opt.townOnly ? { 'X-Town-Only': '1' } : {},
-        !(opt && opt.fullTown) && TownDelta.base() ? { 'X-Town-Base': TownDelta.base() } : {}),
+        !(opt && opt.fullTown) && TownDelta.base() ? { 'X-Town-Base': TownDelta.base() } : {}, !state ? { 'X-Town-Gid': guestGid() } : {}),
       credentials: 'same-origin',
       body: body ? JSON.stringify(body) : undefined,
       signal: opt && opt.signal
@@ -2290,6 +2306,18 @@
     $('app').classList.remove('hidden');
   }
 
+  // 联系管理员：微信二维码弹窗（盖在登录框上面）
+  function showAdminQR() {
+    var old = $('admQR'); if (old) old.remove();
+    var w = document.createElement('div');
+    w.id = 'admQR'; w.className = 'adm-qr'; w.setAttribute('role', 'dialog'); w.setAttribute('aria-label', '联系管理员');
+    w.innerHTML = '<div class="adm-card"><button type="button" class="adm-x" aria-label="关闭">✕</button><b>联系管理员</b><span>微信扫码加好友，备注「荆紫关」要邀请码</span>'
+      + '<img src="/assets/admin-qr.png" alt="管理员微信二维码" width="240" height="240"><em>手机上：长按二维码识别，或截图后用微信扫一扫</em></div>';
+    var close = function () { w.remove(); };
+    w.addEventListener('click', function (e) { if (e.target === w || e.target.closest('.adm-x')) close(); });
+    document.addEventListener('keydown', function esc(e) { if (e.key === 'Escape') { close(); document.removeEventListener('keydown', esc); } });
+    document.body.appendChild(w);
+  }
   function authError(msg) {
     var el = $('authErr');
     el.textContent = msg || '';
@@ -2326,7 +2354,7 @@
         (claimable.length
           ? '<label class="field"><span>身份</span><select class="sel" id="rgClaim"><option value="">我是新成员</option>' + opts + '</select></label>'
           : '')
-        + (setupInfo && setupInfo.invite ? '<label class="field"><span>邀请码</span><input id="rgInvite" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="找管理员要，6 位" style="letter-spacing:3px;text-transform:uppercase"></label>' : '')
+        + (setupInfo && setupInfo.invite ? '<label class="field"><span>邀请码</span><input id="rgInvite" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="找管理员要，6 位" style="letter-spacing:3px;text-transform:uppercase"></label><button type="button" class="adm-link" id="rgAdmin">没有邀请码？加管理员微信</button>' : '')
         + '<label class="field"><span>昵称</span><input id="rgName" maxlength="14" placeholder="群里怎么称呼你"></label>'
         + '<label class="field"><span>用户名</span><input id="rgUser" autocomplete="username" placeholder="3-20 位字母或数字"></label>'
         + '<label class="field"><span>密码</span><input id="rgPass" type="password" autocomplete="new-password" placeholder="至少 6 位"></label>'
@@ -2334,6 +2362,7 @@
 
       $('authNote').innerHTML = first ? '第一个注册的账号将成为管理员' : '';
       $('rgBtn').addEventListener('click', doRegister);
+      if ($('rgAdmin')) $('rgAdmin').addEventListener('click', showAdminQR);
       $('rgPass').addEventListener('keydown', function (e) { if (e.key === 'Enter') doRegister(); });
 
       if (claimable.length) {
@@ -2381,7 +2410,7 @@
     if (!/^[a-zA-Z0-9_]{3,20}$/.test(u)) return authError('用户名需 3-20 位字母、数字或下划线');
     if (p.length < 6) return authError('密码至少 6 位');
     var inv = $('rgInvite') ? $('rgInvite').value.trim().toUpperCase() : '';
-    if ($('rgInvite') && inv.length < 6) return authError('要填邀请码，找管理员要');
+    if ($('rgInvite') && inv.length < 6) { authError('要填邀请码，扫码加管理员微信要'); return showAdminQR(); }
 
     var btn = $('rgBtn');
     btn.disabled = true;
@@ -3773,8 +3802,9 @@
     var lead = acts.find(function (a) { return !a[2] && a[4] === 'go'; }) || acts.find(function (a) { return !a[2] && !a[3]; }) || (acts.length === 1 && !acts[0][2] ? acts[0] : null);
     // 盖了房的地：左边换成这栋楼的实景小图，右上角「展开」进大页面
     var built = o.p && o.p.kind === 'shop' && o.p.owner && window.TownBiz, bigAct = built ? (o.p.owner === me ? 'manage' : 'shop-view') : '';
-    var thumb = built ? heroOf(o.p) : '';
-    box.innerHTML = (thumb ? '<button type="button" class="tc-thumb" data-act="' + bigAct + '" aria-label="展开"' + (own ? ' style="box-shadow:0 0 0 2.5px ' + esc(own) + '"' : '') + '><img src="' + thumb + '" alt=""><i>⤢</i></button>'
+    // 实景小图要多渲染一帧：先出卡片，下一帧再补图，点下去马上有反应
+    var thumb = built ? 'pending' : '';
+    box.innerHTML = (thumb ? '<button type="button" class="tc-thumb" data-act="' + bigAct + '" aria-label="展开"' + (own ? ' style="box-shadow:0 0 0 2.5px ' + esc(own) + '"' : '') + '><img alt=""><i>⤢</i></button>'
       : '<div class="tc-ico"' + (own ? ' style="box-shadow:inset 0 0 0 2.5px ' + esc(own) + '"' : '') + '>' + tagHTML(ico, 'lg') + '</div>')
       + '<div class="tc-main"><b id="tc-title">' + esc(title) + '</b><div class="tc-meta"><span class="tc-status">' + esc(sub) + '</span>'
       + (ownerLink ? '<button type="button" class="tc-owner" data-act="villager">地主 ' + esc(ownerLink) + '</button>' : '') + '</div>' + bar + '</div>'
@@ -3786,6 +3816,7 @@
         return '<button type="button" data-act="' + a[1] + '"' + (a === lead ? ' class="tc-primary"' : '') + (a[2] ? ' disabled' : '') + '>'
           + (ic ? '<span class="ti sm">' + TownIcon(ic) + '</span>' : '') + esc(a[0]) + '</button>';
       }).join('') + '</div>' : '');
+    if (built) { var tp = o.p; setTimeout(function () { var im = box.querySelector('.tc-thumb img'); if (im && box.classList.contains('on')) { var u = heroOf(tp); if (u) im.src = u; } }, 60); }
     box.setAttribute('aria-labelledby', 'tc-title');
     box.classList.add('on');
     $('townDock').classList.add('off');
@@ -5821,7 +5852,8 @@
   function polling() {
     if (document.visibilityState !== 'visible') return;
     // 游客：只刷小镇（街坊买地盖房要能看到）
-    if (!state) { if (view === 'town') bgRefresh(false); return; }
+    // 游客：只刷小镇，30 秒一次就够（只看不玩）
+    if (!state) { if (view === 'town' && Date.now() - (polling.g || 0) > 29000) { polling.g = Date.now(); bgRefresh(false); } return; }
     if (document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) return;
     if (modal.classList.contains('open')) return;
     bgRefresh(true);
