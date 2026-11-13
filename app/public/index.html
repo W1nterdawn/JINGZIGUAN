@@ -2221,7 +2221,7 @@
     return fetch(path, {
       method: m,
       headers: Object.assign(body ? { 'Content-Type': 'application/json' } : {}, opt && opt.townOnly ? { 'X-Town-Only': '1' } : {},
-        !(opt && opt.fullTown) && TownDelta.base() ? { 'X-Town-Base': TownDelta.base() } : {}, !state ? { 'X-Town-Gid': guestGid() } : {}),
+        !(opt && opt.fullTown) && TownDelta.base() ? { 'X-Town-Base': TownDelta.base() } : {}, typeof state !== 'undefined' && !state ? { 'X-Town-Gid': guestGid() } : {}),
       credentials: 'same-origin',
       body: body ? JSON.stringify(body) : undefined,
       signal: opt && opt.signal
