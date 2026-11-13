@@ -516,13 +516,36 @@
     var u = Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / L));
     return [a[0] + dx * u, a[1] + dy * u];
   }
+  // 折线的分格索引：每段登记到它外扩 NR 格范围内的格子里。查点只看所在那格的段；
+  // 那格没有段 = 离这条路超过 NR，直接回「很远」。以前每次都扫全部段，开场建图要好几秒
+  var NC = 2, NR = 6.5;
+  function gridOf(pts) {
+    var g = pts._g;
+    if (g && g.n === pts.length) return g;
+    g = { n: pts.length, m: {} };
+    for (var i = 1; i < pts.length; i++) {
+      var a = pts[i - 1], b = pts[i];
+      var x0 = Math.floor((Math.min(a[0], b[0]) - NR) / NC), x1 = Math.floor((Math.max(a[0], b[0]) + NR) / NC);
+      var y0 = Math.floor((Math.min(a[1], b[1]) - NR) / NC), y1 = Math.floor((Math.max(a[1], b[1]) + NR) / NC);
+      for (var gx = x0; gx <= x1; gx++) for (var gy = y0; gy <= y1; gy++) { var k = gx * 4096 + gy; (g.m[k] || (g.m[k] = [])).push(i); }
+    }
+    Object.defineProperty(pts, '_g', { value: g, configurable: true, writable: true, enumerable: false });
+    return g;
+  }
   function nearestOn(pts, px, py) {
     var best = null, bd = 1e9;
     var bi = 1;
-    for (var i = 1; i < pts.length; i++) {
+    var list = pts.length > 8 ? gridOf(pts).m[Math.floor(px / NC) * 4096 + Math.floor(py / NC)] : null;
+    if (pts.length > 8 && !list) return { p: [px, py], d: 1e9, t: [1, 0] };   // 这条路离得远
+    if (list) for (var j = 0; j < list.length; j++) {
+      var ii = list[j], qq = segNear(px, py, pts[ii - 1], pts[ii]), dd = Math.hypot(qq[0] - px, qq[1] - py);
+      if (dd < bd) { bd = dd; best = qq; bi = ii; }
+    }
+    else for (var i = 1; i < pts.length; i++) {
       var q = segNear(px, py, pts[i - 1], pts[i]), d = Math.hypot(q[0] - px, q[1] - py);
       if (d < bd) { bd = d; best = q; bi = i; }
     }
+    if (list && bd > NR) return { p: [px, py], d: 1e9, t: [1, 0] };
     var a = pts[bi - 1] || pts[0], b = pts[bi] || pts[0], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
     return { p: best, d: bd, t: [(b[0] - a[0]) / L, (b[1] - a[1]) / L] };
   }
