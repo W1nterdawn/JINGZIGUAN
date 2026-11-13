@@ -139,6 +139,9 @@ const Cards = require('./cards.js')({
   contraband: (k) => !!(Econ.ITEMS[k] && Econ.ITEMS[k].contraband)
 });
 
+// 邮箱验证：注册验证、老用户绑定、找回密码，走 Resend。见 email.js
+const Email = require('./email.js')({ getDb: () => db, save: () => save(), dateKey: (t) => dateKey(t) });
+
 // 测试用：把生长时间整体缩放（生产不设这个变量，等于 1）
 (function () {
   const s = Number(process.env.GROW_SCALE);
@@ -862,6 +865,8 @@ function selfUser(u) {
   p.strike = u.strike || 0;
   p.muteCount = u.muteCount || 0;
   p.restoreVotes = (u.restoreVotes || []).slice();
+  p.email = u.email || '';
+  p.emailAt = u.emailAt || 0;
   return p;
 }
 
@@ -1365,6 +1370,16 @@ function register(req, res, body) {
     }
   }
 
+  // 邮箱：邮件系统跑通以后必须验证；还没跑通时填了也照样核对，不填也能注册
+  const email = Email.norm(body.email);
+  if (Email.required() || email) {
+    if (!email) return json(res, 400, { error: '要填邮箱，收验证码用' });
+    if (!Email.valid(email)) return json(res, 400, { error: '邮箱格式不对' });
+    if (Email.owner(email)) return json(res, 409, { error: '这个邮箱已经绑定了别的账号' });
+    const ck = Email.check('reg', email, body.emailCode);
+    if (ck.error) return json(res, 400, { error: ck.error });
+  }
+
   if (!user) {
     const name = clean(body.name, 14);
     if (!name) return json(res, 400, { error: '昵称不能为空' });
@@ -1401,6 +1416,7 @@ function register(req, res, body) {
   user.passHash = ph.passHash;
   user.claimed = true;
   if (firstEver) user.isAdmin = true;
+  if (email) { user.email = email; user.emailAt = Date.now(); }
 
   save();
   setCookie(res, signToken(user.id), SESSION_MS, req);
@@ -1489,6 +1505,7 @@ function api(req, res, url) {
     return json(res, 200, {
       first: !db.users.some((u) => u.claimed),
       invite: db.users.some((u) => u.claimed),
+      email: { on: Email.on(), required: Email.required() },
       claimable: db.users.filter((u) => !u.claimed).map((u) => ({ id: u.id, name: u.name })),
       me: me ? selfUser(me) : null,
       state: me ? statePayload(me) : null
@@ -1499,6 +1516,41 @@ function api(req, res, url) {
   }
   if (method === 'POST' && p === '/api/auth/login') {
     return withBody(req, res, (b) => login(req, res, b));
+  }
+  // 发验证码：注册（先核对邀请码，免得被人拿来乱发信）、找回密码
+  if (method === 'POST' && p === '/api/auth/email-code') {
+    return withBody(req, res, (b) => {
+      const email = Email.norm(b.email), purpose = b.purpose === 'reset' ? 'reset' : 'reg';
+      if (!Email.valid(email)) return json(res, 400, { error: '邮箱格式不对' });
+      if (purpose === 'reg') {
+        if (db.users.some((u) => u.claimed) && !inviteOk(b.invite)) return json(res, 403, { error: b.invite ? '邀请码不对，或者已经过期了' : '先填邀请码' });
+        if (Email.owner(email)) return json(res, 409, { error: '这个邮箱已经绑定了别的账号，直接登录或找回密码' });
+      } else if (!Email.owner(email)) {
+        // 找回密码：不告诉别人这个邮箱有没有注册过
+        return json(res, 200, { ok: true, msg: '如果这个邮箱绑定过账号，验证码已经发出' });
+      }
+      Email.send(purpose, email, { ip: clientIp(req) }).then((r) => {
+        if (r.error) return json(res, r.status || 400, { error: r.error });
+        json(res, 200, { ok: true, msg: purpose === 'reset' ? '如果这个邮箱绑定过账号，验证码已经发出' : '验证码已发到邮箱，10 分钟内有效' });
+      }).catch(() => json(res, 500, { error: '验证邮件没发出去，稍后再试' }));
+    });
+  }
+  // 找回密码：邮箱 + 验证码 + 新密码，改完直接登录
+  if (method === 'POST' && p === '/api/auth/reset') {
+    return withBody(req, res, (b) => {
+      const email = Email.norm(b.email), pw = String(b.password || '');
+      if (pw.length < 6) return json(res, 400, { error: '新密码至少 6 位' });
+      const u = Email.owner(email);
+      if (!u || !u.claimed) return json(res, 400, { error: '验证码不对' });
+      const ck = Email.check('reset', email, b.code);
+      if (ck.error) return json(res, 400, { error: ck.error });
+      const ph = makePass(pw);
+      u.salt = ph.salt; u.passHash = ph.passHash;
+      fails.delete(clientIp(req));
+      save();
+      setCookie(res, signToken(u.id), SESSION_MS, req);
+      return json(res, 200, { ok: true, me: selfUser(u), state: statePayload(u) });
+    });
   }
   if (method === 'POST' && p === '/api/auth/logout') {
     setCookie(res, '', 0, req);
@@ -1621,6 +1673,35 @@ function api(req, res, url) {
           me.coverAt = Date.now();
         } else return json(res, 400, { error: '封面格式不支持' });
       }
+      save();
+      return json(res, 200, { ok: true, me: selfUser(me), state: statePayload(me) });
+    });
+  }
+
+  /* 绑定 / 换邮箱：先发码到新邮箱，再填码确认。已经绑过的，换邮箱要输当前密码 */
+  if (method === 'POST' && p === '/api/me/email-code') {
+    return withBody(req, res, (b) => {
+      const email = Email.norm(b.email);
+      if (!Email.valid(email)) return json(res, 400, { error: '邮箱格式不对' });
+      if (me.email === email) return json(res, 400, { error: '已经绑定的就是这个邮箱' });
+      const o = Email.owner(email);
+      if (o && o.id !== me.id) return json(res, 409, { error: '这个邮箱已经绑定了别的账号' });
+      if (me.email && !checkPass(String(b.password || ''), me)) return json(res, 400, { error: '换邮箱要先输对当前密码' });
+      Email.send('bind', email, { uid: me.id, ip: clientIp(req) }).then((r) => {
+        if (r.error) return json(res, r.status || 400, { error: r.error });
+        json(res, 200, { ok: true, msg: '验证码已发到 ' + email + '，10 分钟内有效' });
+      }).catch(() => json(res, 500, { error: '验证邮件没发出去，稍后再试' }));
+    });
+  }
+  if (method === 'POST' && p === '/api/me/email') {
+    return withBody(req, res, (b) => {
+      const email = Email.norm(b.email);
+      if (!Email.valid(email)) return json(res, 400, { error: '邮箱格式不对' });
+      const o = Email.owner(email);
+      if (o && o.id !== me.id) return json(res, 409, { error: '这个邮箱已经绑定了别的账号' });
+      const ck = Email.check('bind', email, b.code, me.id);
+      if (ck.error) return json(res, 400, { error: ck.error });
+      me.email = email; me.emailAt = Date.now();
       save();
       return json(res, 200, { ok: true, me: selfUser(me), state: statePayload(me) });
     });
@@ -2488,6 +2569,9 @@ function api(req, res, url) {
       return wdDailyRun('manual').then((r) => json(res, 200, { ok: !!r, report: r }));
     }
 
+    if (method === 'GET' && p === '/api/admin/email') {
+      return json(res, 200, Object.assign({ ok: true }, Email.status()));
+    }
     if (method === 'GET' && p === '/api/admin/invite') {
       return json(res, 200, Object.assign({ ok: true }, inviteNow()));
     }
@@ -2511,6 +2595,7 @@ function api(req, res, url) {
           isAdmin: !!u.isAdmin,
           claimed: !!u.claimed,
           createdAt: u.createdAt,
+          email: Email.mask(u.email || ''),
           posts: db.posts.filter((x) => x.userId === u.id).length,
           checkins: Object.keys(db.checkins).filter((k) => (db.checkins[k] || []).indexOf(u.id) > -1).length
         }))

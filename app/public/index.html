@@ -1114,6 +1114,60 @@
   .ct2-b.sm{flex:0 0 auto;padding:0 16px;background:rgba(255,255,255,.14);color:#f3ead6;font-size:14px}
   .ct2-st{flex:1;min-width:0;font-size:14px;color:#e6dcc0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-left:4px}
   @media(min-width:640px){.ct2{padding:12px 20px 8px}.ct2-bar{padding:12px 20px}.ct2-av{width:54px;height:54px}.ct2-av>span{width:46px;height:46px;font-size:19px}.cx.md{--cw:44px;width:44px;height:62px;margin-right:-20px}}
+  /* 我的账号 */
+  .acct-hero{position:relative;border-radius:22px;padding:18px 16px 14px;background:linear-gradient(135deg,#f6ead0,#ead7b0);background-size:cover;background-position:center;color:#3a2a1c;box-shadow:0 8px 22px rgba(60,40,20,.12);margin:2px 0 12px}
+  .acct-hero.has-cover{color:#fff}
+  .acct-id{display:flex;align-items:center;gap:14px}
+  .acct-id .av{box-shadow:0 0 0 3px rgba(255,255,255,.85),0 6px 16px rgba(0,0,0,.18);flex:0 0 auto}
+  .acct-id>div{min-width:0}
+  .acct-id b{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:19px;font-weight:900;line-height:1.3}
+  .acct-id b .adm-tag{display:inline-block;width:auto;margin:0;font-size:11px;padding:2px 8px;border-radius:999px;vertical-align:middle}
+  .acct-id span{display:block;font-size:12.5px;opacity:.8;margin-top:3px}
+  .acct-bio{margin:12px 0 0;font-size:13.5px;line-height:1.6}.acct-bio.ph{opacity:.65}
+  .acct-acts{display:flex;gap:8px;margin-top:12px}
+  .acct-acts button{flex:1;height:38px;border:0;border-radius:12px;background:rgba(255,255,255,.75);color:#5a3a22;font:inherit;font-weight:800;font-size:13.5px;cursor:pointer;backdrop-filter:blur(6px)}
+  .acct-hero.has-cover .acct-acts button{background:rgba(255,255,255,.22);color:#fff}
+  .acct-nudge{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:16px;background:#eef7f2;box-shadow:inset 0 0 0 1px #cfe6d9;margin:0 0 6px}
+  .acct-nudge div{flex:1;min-width:0}.acct-nudge b{display:block;font-size:14.5px;color:#1f5a44}.acct-nudge span{display:block;font-size:12px;color:#5b7f6e;margin-top:2px}
+  .acct-nudge button{flex:0 0 auto;height:36px;padding:0 16px;border:0;border-radius:999px;background:#1f7457;color:#fff;font:inherit;font-weight:800;cursor:pointer}
+  .acct-h{margin:16px 4px 8px;font-size:12.5px;color:#8b7b66;font-weight:700;letter-spacing:.5px}
+  .acct-group{border-radius:18px;background:#fbf6ea;box-shadow:inset 0 0 0 1px #efe2c6;overflow:hidden}
+  .acct-row{display:flex;align-items:center;gap:12px;width:100%;min-height:54px;padding:8px 14px;border:0;background:transparent;font:inherit;text-align:left;cursor:pointer;color:#3a2a1c}
+  .acct-row+.acct-row{box-shadow:inset 0 1px 0 #efe2c6}
+  .acct-row:disabled{cursor:default;opacity:1;color:#3a2a1c}
+  .acct-row:not(:disabled):active{background:#f4ead6}
+  .acct-ic{width:30px;height:30px;flex:0 0 auto;border-radius:9px;display:grid;place-items:center;color:#fff;font-style:normal;font-weight:900;font-size:14px}
+  .acct-l{flex:0 0 auto;font-size:14.5px;font-weight:700}
+  .acct-v{flex:1;min-width:0;text-align:right;font-size:13px;color:#8b7b66;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .acct-v.warn{color:#c2563a;font-weight:700}
+  .acct-go{flex:0 0 auto;font-style:normal;color:#c9b998;font-size:20px;line-height:1}
+  .acct-out{display:block;width:100%;height:48px;margin:18px 0 6px;border:0;border-radius:16px;background:#fdf0ec;color:#c2563a;font:inherit;font-weight:800;font-size:15px;cursor:pointer}
+  .acct-cur{display:flex;justify-content:space-between;gap:10px;padding:12px 14px;border-radius:14px;background:#fbf6ea;margin:4px 0 6px}
+  .acct-cur em{font-style:normal;font-size:12.5px;color:#8b7b66}.acct-cur b{font-size:14px;color:#3a2a1c;overflow:hidden;text-overflow:ellipsis}
+  .acct-steps{margin:0;padding:0 0 0 20px;font-size:13px;line-height:1.75;color:#5a4630}.acct-steps li{margin-bottom:6px}
+  /* 验证码输入：输入框 + 发送按钮一行 */
+  .code-row{display:flex;gap:8px;align-items:stretch}
+  .code-row input{flex:1;min-width:0;letter-spacing:4px;font-weight:800}
+  .code-row input::placeholder{letter-spacing:0;font-weight:400}
+  .code-btn{flex:0 0 auto;min-width:104px;padding:0 12px;border:0;border-radius:12px;background:#1f7457;color:#fff;font:inherit;font-weight:800;font-size:13.5px;cursor:pointer}
+  .code-btn:disabled{background:#d9d2c3;color:#7d7262;cursor:default}
+  .code-row.pg .fi{margin:0}
+  .field span .opt{font-style:normal;margin-left:6px;color:#a8977c;font-size:11.5px}
+  .auth-forgot{margin:10px auto 0;text-align:center}
+  /* 编辑资料 */
+  .pe-cover{position:relative;height:132px;border-radius:18px;background:linear-gradient(135deg,#efe4cc,#d9cba9);background-size:cover;background-position:center;box-shadow:inset 0 0 0 1px rgba(0,0,0,.05)}
+  .pe-cover.plain{height:64px}
+  .pe-cops{position:absolute;right:10px;top:10px;display:flex;gap:6px}
+  .pe-chip{display:inline-flex;align-items:center;height:30px;padding:0 12px;border:0;border-radius:999px;background:rgba(30,22,14,.55);color:#fff;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;backdrop-filter:blur(4px)}
+  .pe-avrow{display:flex;align-items:flex-end;gap:12px;margin:-38px 0 8px 14px;position:relative}
+  .pe-av .av{box-shadow:0 0 0 4px #fffdf8,0 8px 18px rgba(0,0,0,.16)}
+  .pe-aops{display:flex;gap:6px;padding-bottom:4px;flex:1;min-width:0;flex-wrap:wrap}
+  .pe-btn{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;white-space:nowrap;width:auto;margin:0;height:32px;padding:0 12px;border:0;border-radius:10px;background:#1f7457;color:#fff;font:inherit;font-size:12.5px;font-weight:800;cursor:pointer}
+  .pe-btn.ghost{background:#f3ead6;color:#6b5a3e}
+  .pe-aops .pe-btn{width:auto!important;min-width:0;height:32px!important;padding:0 12px!important;margin:0!important;line-height:32px;font-size:12.5px!important;box-shadow:none}
+  .pe-aops{flex-wrap:nowrap}
+  .pe-bio{min-height:84px;resize:vertical;line-height:1.6}
+  .pe-cnt{text-align:right;font-size:11.5px;color:#a8977c;margin:-6px 2px 4px}
   /* 招工单 */
   .jb-list{display:grid;gap:8px}
   .jb-card{display:flex;align-items:center;gap:10px;padding:10px 10px 10px 12px;border-radius:16px;background:#fbf6ea;box-shadow:inset 0 0 0 1px #efe2c6}
@@ -2490,6 +2544,27 @@
     document.addEventListener('keydown', function esc(e) { if (e.key === 'Escape') { close(); document.removeEventListener('keydown', esc); } });
     document.body.appendChild(w);
   }
+  // 邮件服务开没开、注册要不要必须验证（来自 /api/setup）
+  function mailOn() { return !!(setupInfo && setupInfo.email && setupInfo.email.on); }
+  function mailReq() { return !!(setupInfo && setupInfo.email && setupInfo.email.required); }
+  // 「发送验证码」按钮：点了发，发成功后倒计时 60 秒才能再发
+  function codeButton(id, send, onErr) {
+    var b = $(id); if (!b) return;
+    var left = 0, timer = 0;
+    var tick = function () {
+      if (!document.body.contains(b)) { clearInterval(timer); return; }
+      left--;
+      if (left <= 0) { clearInterval(timer); b.disabled = false; b.textContent = '重新发送'; }
+      else b.textContent = left + ' 秒后重发';
+    };
+    b.addEventListener('click', function () {
+      if (b.disabled) return;
+      var pr = send(); if (!pr) return;
+      b.disabled = true; b.textContent = '发送中…';
+      pr.then(function () { left = 60; b.textContent = '60 秒后重发'; clearInterval(timer); timer = setInterval(tick, 1000); })
+        .catch(function (e) { b.disabled = false; b.textContent = '发送验证码'; (onErr || toast)(e.message); });
+    });
+  }
   function authError(msg) {
     var el = $('authErr');
     el.textContent = msg || '';
@@ -2505,13 +2580,41 @@
     });
     $('authErr').className = 'auth-err';
 
-    if (authMode === 'login') {
+    if (authMode === 'reset') {
+      $('authSub').textContent = '用绑定的邮箱找回密码';
+      $('authForm').innerHTML =
+        '<label class="field"><span>绑定的邮箱</span><input id="rsMail" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com"></label>'
+        + '<div class="field"><span>验证码</span><div class="code-row"><input id="rsCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6 位数字"><button type="button" class="code-btn" id="rsSend">发送验证码</button></div></div>'
+        + '<label class="field"><span>新密码</span><input id="rsPass" type="password" autocomplete="new-password" placeholder="至少 6 位"></label>'
+        + '<button class="primary" id="rsBtn">重设密码并登录</button>'
+        + '<button type="button" class="adm-link auth-forgot" id="rsBack">想起来了，回去登录</button>';
+      $('authNote').innerHTML = '没绑定过邮箱的账号，请找管理员重置密码';
+      codeButton('rsSend', function () {
+        var m = $('rsMail').value.trim();
+        if (!/^\S+@\S+\.\S+$/.test(m)) { authError('先填对邮箱'); return null; }
+        authError('');
+        return api('/api/auth/email-code', { email: m, purpose: 'reset' }).then(function (r) { toast(r.msg || '验证码已发出'); $('rsCode').focus(); });
+      }, authError);
+      $('rsBack').addEventListener('click', function () { switchAuth('login'); });
+      $('rsBtn').addEventListener('click', function () {
+        var m = $('rsMail').value.trim(), c = $('rsCode').value.trim(), pw = $('rsPass').value;
+        if (!/^\d{6}$/.test(c)) return authError('填邮件里的 6 位验证码');
+        if (pw.length < 6) return authError('新密码至少 6 位');
+        var btn = $('rsBtn'); btn.disabled = true; authError('');
+        api('/api/auth/reset', { email: m, code: c, password: pw }).then(function (data) {
+          applyState(data); showApp(); render(); enterAfterLogin(); afterAuth(); toast('密码已重设，欢迎回来');
+        }).catch(function (e) { authError(e.message); btn.disabled = false; });
+      });
+      setTimeout(function () { if ($('rsMail')) $('rsMail').focus(); }, 100);
+    } else if (authMode === 'login') {
       $('authSub').textContent = '群内打卡与广场';
       $('authForm').innerHTML =
         '<label class="field"><span>用户名</span><input id="lgUser" autocomplete="username" placeholder="输入用户名"></label>'
         + '<label class="field"><span>密码</span><input id="lgPass" type="password" autocomplete="current-password" placeholder="输入密码"></label>'
-        + '<button class="primary" id="lgBtn">登录</button>';
+        + '<button class="primary" id="lgBtn">登录</button>'
+        + (mailOn() ? '<button type="button" class="adm-link auth-forgot" id="lgForgot">忘记密码？用邮箱找回</button>' : '');
       $('authNote').innerHTML = first ? '首次使用请先注册，第一个账号为管理员' : '';
+      if ($('lgForgot')) $('lgForgot').addEventListener('click', function () { switchAuth('reset'); });
       $('lgBtn').addEventListener('click', doLogin);
       $('lgPass').addEventListener('keydown', function (e) { if (e.key === 'Enter') doLogin(); });
       $('lgUser').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('lgPass').focus(); });
@@ -2530,10 +2633,19 @@
         + '<label class="field"><span>昵称</span><input id="rgName" maxlength="14" placeholder="群里怎么称呼你"></label>'
         + '<label class="field"><span>用户名</span><input id="rgUser" autocomplete="username" placeholder="3-20 位字母或数字"></label>'
         + '<label class="field"><span>密码</span><input id="rgPass" type="password" autocomplete="new-password" placeholder="至少 6 位"></label>'
+        + (mailOn() ? '<label class="field"><span>邮箱' + (mailReq() ? '' : '<em class="opt">选填，忘记密码时找回</em>') + '</span><input id="rgMail" type="email" inputmode="email" autocomplete="email" placeholder="收验证码，也用来找回密码"></label>'
+          + '<div class="field"><span>邮箱验证码</span><div class="code-row"><input id="rgCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6 位数字"><button type="button" class="code-btn" id="rgSend">发送验证码</button></div></div>' : '')
         + '<button class="primary" id="rgBtn">注册</button>';
 
       $('authNote').innerHTML = first ? '第一个注册的账号将成为管理员' : '';
       $('rgBtn').addEventListener('click', doRegister);
+      if ($('rgSend')) codeButton('rgSend', function () {
+        var m = $('rgMail').value.trim(), inv = $('rgInvite') ? $('rgInvite').value.trim().toUpperCase() : '';
+        if (!/^\S+@\S+\.\S+$/.test(m)) { authError('先填对邮箱'); return null; }
+        if ($('rgInvite') && inv.length < 6) { authError('先填邀请码，再发验证码'); return null; }
+        authError('');
+        return api('/api/auth/email-code', { email: m, purpose: 'reg', invite: inv || undefined }).then(function (r) { toast(r.msg || '验证码已发出'); $('rgCode').focus(); });
+      }, authError);
       if ($('rgAdmin')) $('rgAdmin').addEventListener('click', showAdminQR);
       $('rgPass').addEventListener('keydown', function (e) { if (e.key === 'Enter') doRegister(); });
 
@@ -2583,11 +2695,14 @@
     if (p.length < 6) return authError('密码至少 6 位');
     var inv = $('rgInvite') ? $('rgInvite').value.trim().toUpperCase() : '';
     if ($('rgInvite') && inv.length < 6) { authError('要填邀请码，扫码加管理员微信要'); return showAdminQR(); }
+    var mail = $('rgMail') ? $('rgMail').value.trim() : '', code = $('rgCode') ? $('rgCode').value.trim() : '';
+    if (mailReq() && !mail) return authError('要填邮箱，收验证码用');
+    if (mail && !/^\d{6}$/.test(code)) return authError('先点「发送验证码」，填邮件里的 6 位数字');
 
     var btn = $('rgBtn');
     btn.disabled = true;
     authError('');
-    api('/api/auth/register', { username: u, password: p, name: name || undefined, claimId: claim || undefined, invite: inv || undefined })
+    api('/api/auth/register', { username: u, password: p, name: name || undefined, claimId: claim || undefined, invite: inv || undefined, email: mail || undefined, emailCode: code || undefined })
       .then(function (data) {
         applyState(data);
         showApp();
@@ -3706,6 +3821,7 @@
     api: function (a, b, c) { return api(a, b, c); }, act: function (a, b, c) { return townAct(a, b, c); },
     open: function (h) { openModal(h); }, close: function () { closeModal(); }, sheet: function () { return sheet; },
     page: function (h, o) { openPage(h, o); }, hero: function (p) { return heroOf(p); },
+    account: function () { if (state) openMenu(); }, mailNudge: function () { return mailOn() && !!(state && state.me && !state.me.email); },
     sub: function (open, label, restore) {
       var parent = townModalBack, scroll = sheet.scrollTop;
       townModalBack = { label: label, stable: sheet.classList.contains('town-sheet'), restore: function () {
@@ -4920,39 +5036,87 @@
     if (e.target.closest('[data-close]')) closeModal();
   });
 
-  /* 我的菜单 */
+  /* 我的账号：资料卡 + 账号与安全（用户名、邮箱、密码）+ 管理入口 + 退出 */
+  function acctRow(act, ic, color, label, value, opts) {
+    opts = opts || {};
+    return '<button class="acct-row' + (opts.danger ? ' danger' : '') + '"' + (act ? ' data-act="' + act + '"' : ' disabled') + '>'
+      + '<i class="acct-ic" style="background:' + color + '">' + ic + '</i><span class="acct-l">' + label + '</span>'
+      + '<span class="acct-v' + (opts.warn ? ' warn' : '') + '">' + (value || '') + '</span>' + (act ? '<em class="acct-go">›</em>' : '') + '</button>';
+  }
   function openMenu() {
-    var m = state.me;
-    var admin = m.isAdmin;
-    openModal(
-      '<div class="menu-head">' + avatarHTML(m, 50, 'sq')
-      + '<div><b>' + esc(m.name) + (admin ? ' <span class="adm-tag">管理</span>' : '') + '</b>'
-      + '<span>@' + esc(m.username || '') + '</span></div></div>'
-      + '<button class="mi" data-act="home">我的主页<span class="arrow">›</span></button>'
-      + '<button class="mi" data-act="profile">修改资料与简介<span class="arrow">›</span></button>'
-      + '<button class="mi" data-act="password">修改密码<span class="arrow">›</span></button>'
-      + (admin ? '<button class="mi" data-act="group">修改店名<span class="arrow">›</span></button>' : '')
-      + (admin ? '<button class="mi" data-act="admin">成员管理<span class="arrow">›</span></button>' : '')
-      + (admin ? '<button class="mi" data-act="invite">邀请码<span class="arrow">›</span></button>' : '')
-      + (admin ? '<button class="mi" data-act="backup">数据备份<span class="arrow">›</span></button>' : '')
-      + '<button class="mi danger" data-act="logout">退出登录<span class="arrow">›</span></button>'
-    );
+    var m = state.me, admin = m.isAdmin, mail = m.email || '';
+    var cover = m.cover ? ' style="background-image:linear-gradient(180deg,rgba(30,22,14,.15),rgba(30,22,14,.55)),url(\'' + m.cover + '\')"' : '';
+    var html = '<div class="acct-hero' + (m.cover ? ' has-cover' : '') + '"' + cover + '>'
+      + '<div class="acct-id">' + avatarHTML(m, 64, 'sq') + '<div><b>' + esc(m.name) + (admin ? ' <span class="adm-tag">管理</span>' : '') + '</b>'
+      + '<span>@' + esc(m.username || '') + (m.createdAt ? ' · ' + fmtJoin(m.createdAt) + '加入' : '') + '</span></div></div>'
+      + '<p class="acct-bio' + (m.bio ? '' : ' ph') + '">' + esc(m.bio || '还没写简介，点「编辑资料」写一句') + '</p>'
+      + '<div class="acct-acts"><button data-act="profile">编辑资料</button><button data-act="home">我的主页</button></div></div>'
+      + (mailOn() && !mail ? '<div class="acct-nudge"><div><b>绑定邮箱</b><span>忘记密码时，可以用邮箱收验证码自己找回</span></div><button data-act="email">去绑定</button></div>' : '')
+      + '<h4 class="acct-h">账号与安全</h4><div class="acct-group">'
+      + acctRow('', '号', '#8a7c60', '用户名', '@' + esc(m.username || ''))
+      + (mailOn() || mail ? acctRow('email', '邮', '#2f8a68', '邮箱', mail ? esc(mail) : '未绑定', { warn: !mail }) : '')
+      + acctRow('password', '密', '#c2563a', '密码', '修改')
+      + '</div>'
+      + (admin ? '<h4 class="acct-h">管理</h4><div class="acct-group">'
+        + acctRow('admin', '员', '#5b7fb0', '成员管理', '')
+        + acctRow('invite', '邀', '#b9822a', '邀请码', '')
+        + acctRow('mailsys', '信', '#2f8a68', '邮件服务', mailOn() ? (mailReq() ? '已开通' : '待验证') : '未开通', { warn: !mailReq() })
+        + acctRow('group', '店', '#a3536b', '店名', esc((state.group || {}).name || ''))
+        + acctRow('backup', '备', '#6b5a3e', '数据备份', '')
+        + '</div>' : '')
+      + '<button class="acct-out" data-act="logout">退出登录</button>';
+    openPage(html, { title: '我的账号' });
+    var on = function (act, fn) { var el = sheet.querySelector('[data-act="' + act + '"]'); if (el) el.addEventListener('click', fn); };
+    on('profile', function () { openProfileEditor(m.id); });
+    on('home', function () { closeModal(); openProfile(m.id, true); });
+    sheet.querySelectorAll('[data-act="email"]').forEach(function (el) { el.addEventListener('click', openEmailBind); });
+    on('password', openPasswordEditor);
+    on('logout', doLogout);
+    on('group', openGroupName);
+    on('invite', openInvite);
+    on('admin', openAdmin);
+    on('backup', openBackup);
+    on('mailsys', openMailSys);
+  }
 
-    sheet.querySelector('[data-act="profile"]').addEventListener('click', function () { openProfileEditor(m.id); });
-    sheet.querySelector('[data-act="home"]').addEventListener('click', function () { closeModal(); openProfile(m.id, true); });
-    sheet.querySelector('[data-act="password"]').addEventListener('click', openPasswordEditor);
-    sheet.querySelector('[data-act="logout"]').addEventListener('click', doLogout);
+  /* 绑定 / 换邮箱：填邮箱 → 发码 → 填码确认；已经绑过的，换邮箱要输当前密码 */
+  function openEmailBind() {
+    var m = state.me, cur = m.email || '';
+    openPage('<p class="sub keep">' + (cur ? '换成新的邮箱，验证码发到新邮箱。' : '绑定后，忘记密码可以用邮箱收验证码自己找回。') + '邮箱只有你自己看得到。</p>'
+      + (cur ? '<div class="acct-cur"><em>现在绑定的</em><b>' + esc(cur) + '</b></div>' : '')
+      + '<label class="fl">' + (cur ? '新邮箱' : '邮箱') + '</label><input class="fi" id="emNew" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com">'
+      + (cur ? '<label class="fl">当前密码</label><input class="fi" id="emPw" type="password" autocomplete="current-password" placeholder="换邮箱要先验证密码">' : '')
+      + '<label class="fl">验证码</label><div class="code-row pg"><input class="fi" id="emCode" data-fx="1" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6 位数字"><button type="button" class="code-btn" id="emSend">发送验证码</button></div>'
+      + '<button class="pri pg-cta" id="emGo">' + (cur ? '确认更换' : '确认绑定') + '</button>',
+      { title: cur ? '更换邮箱' : '绑定邮箱', back: openMenu });
+    codeButton('emSend', function () {
+      var e = $('emNew').value.trim();
+      if (!/^\S+@\S+\.\S+$/.test(e)) { toast('先填对邮箱'); return null; }
+      return api('/api/me/email-code', { email: e, password: $('emPw') ? $('emPw').value : undefined }).then(function (r) { toast(r.msg || '验证码已发出'); $('emCode').focus(); });
+    });
+    $('emGo').addEventListener('click', function () {
+      var e = $('emNew').value.trim(), c = $('emCode').value.trim();
+      if (!/^\d{6}$/.test(c)) return toast('填邮件里的 6 位验证码');
+      var btn = $('emGo'); btn.disabled = true;
+      api('/api/me/email', { email: e, code: c }).then(function (data) {
+        applyState(data); render(); toast('邮箱已绑定'); openMenu();
+      }).catch(function (er) { toast(er.message); btn.disabled = false; });
+    });
+  }
 
-    var g = sheet.querySelector('[data-act="group"]');
-    if (g) g.addEventListener('click', openGroupName);
-
-    var iv = sheet.querySelector('[data-act="invite"]');
-    if (iv) iv.addEventListener('click', openInvite);
-    var a = sheet.querySelector('[data-act="admin"]');
-    if (a) a.addEventListener('click', openAdmin);
-
-    var bk = sheet.querySelector('[data-act="backup"]');
-    if (bk) bk.addEventListener('click', openBackup);
+  /* 管理员：邮件服务状态（不显示任何人的邮箱） */
+  function openMailSys() {
+    api('/api/admin/email').then(function (st) {
+      var steps = '<ol class="acct-steps"><li>在 Resend 后台 Domains 添加 <b>jingziguan.vip</b>，把它给的 DNS 记录加到 Cloudflare（或者把记录发给 Claude 代加），等状态变成 Verified</li>'
+        + '<li>Cloudflare → Workers → jingziguan → 设置 → 变量和机密，加机密 <b>RESEND_API_KEY</b>（只能发信的 Key 就够）</li>'
+        + '<li>回到这里，自己去「我的账号 → 邮箱」绑定一次：第一封信发成功后，新用户注册就必须验证邮箱</li></ol>';
+      openPage('<div class="bz-stats"><div><em>状态</em><b>' + (st.required ? '已开通' : st.on ? '待验证' : '未开通') + '</b></div><div><em>今天 / 本月</em><b>' + st.today + ' / ' + st.month + '</b></div><div><em>已绑定</em><b>' + st.bound + ' / ' + st.users + ' 人</b></div></div>'
+        + '<p class="sub keep">' + (st.required ? '新用户注册必须验证邮箱；老用户可以在「我的账号」里绑定，绑了就能自己找回密码。' : st.on ? 'Key 已配好，还没有一封信发成功过：现在注册不强制验证邮箱。' : '还没配好：注册照常，不要求邮箱。') + '</p>'
+        + '<p class="sub keep">发件人：' + esc(st.from || '未设置') + '<br>免费额度：每天封顶 ' + st.perDay + ' 封、每月 ' + st.perMonth + ' 封' + (st.lastOk ? '<br>上次发信成功：' + new Date(st.lastOk).toLocaleString() : '') + '</p>'
+        + (st.lastErr ? '<p class="sub warn">上次发信失败（' + new Date(st.lastErr.at).toLocaleString() + '）：' + esc(st.lastErr.status + ' ' + (st.lastErr.msg || '')) + '</p>' : '')
+        + (st.required ? '' : '<h4 class="acct-h">开通步骤</h4>' + steps),
+        { title: '邮件服务', back: openMenu });
+    }).catch(function (e) { toast(e.message); });
   }
 
   function doLogout() {
@@ -4975,37 +5139,34 @@
     pendingAvatar = undefined;   // 未改动时不提交头像字段
     pendingCover = undefined;
     var coverStyle = target.cover ? "background-image:url('" + target.cover + "')" : '';
-    openModal('<h3>' + (self ? '修改资料' : '编辑 ' + esc(target.name)) + '</h3>'
-      + '<div class="ava-edit"><span id="edAv">' + avatarHTML(target, 64, 'sq') + '</span>'
-      + '<div class="col"><label class="upload">上传头像<input type="file" accept="image/*" id="edFile" hidden></label>'
-      + '<button class="link-btn" id="edClear">移除头像</button></div></div>'
-      + (self
-        ? '<div class="field"><span>主页封面</span><div class="cover-edit" id="edCoverBox" style="' + coverStyle + '"></div>'
-          + '<div class="cover-ops"><label class="upload sm">上传封面<input type="file" accept="image/*" id="edCoverFile" hidden></label>'
-          + '<button class="link-btn" id="edCoverClear">移除封面</button></div></div>'
-        : '')
-      + '<label class="field"><span>简介</span>'
-      + (self ? '<textarea id="edBio" maxlength="90" placeholder="一句话介绍自己，比如：专剪刘海二十年">' + esc(target.bio || '') + '</textarea><div class="cnt" id="bioCnt">0/90</div>'
-        : '<input id="edBio" value="' + esc(target.bio || '') + '" disabled>')
-      + '</label>'
-      + '<label class="field"><span>名字</span><input id="edName" maxlength="14" value="' + esc(target.name) + '"></label>'
+    var fromAcct = self && !profileId;
+    openPage(
+      (self
+        ? '<div class="pe-cover" id="edCoverBox" style="' + coverStyle + '"><div class="pe-cops"><label class="pe-chip">换封面<input type="file" accept="image/*" id="edCoverFile" hidden></label><button type="button" class="pe-chip" id="edCoverClear">移除</button></div></div>'
+        : '<div class="pe-cover plain"></div>')
+      + '<div class="pe-avrow"><span class="pe-av" id="edAv">' + avatarHTML(target, 76, 'sq') + '</span>'
+      + '<div class="pe-aops"><label class="pe-btn">换头像<input type="file" accept="image/*" id="edFile" hidden></label><button type="button" class="pe-btn ghost" id="edClear">移除头像</button></div></div>'
+      + '<label class="fl">名字</label><input class="fi" id="edName" maxlength="14" value="' + esc(target.name) + '" placeholder="群里怎么称呼你">'
+      + '<label class="fl">简介</label>'
+      + (self ? '<textarea class="fi pe-bio" id="edBio" maxlength="90" placeholder="一句话介绍自己，比如：专剪刘海二十年">' + esc(target.bio || '') + '</textarea><div class="pe-cnt" id="bioCnt">0/90</div>'
+        : '<input class="fi" id="edBio" value="' + esc(target.bio || '') + '" disabled>')
       + (!self && state.me.isAdmin
         ? '<label class="chk"><input type="checkbox" id="edAdmin"' + (target.isAdmin ? ' checked' : '') + '> 设为管理员</label>'
         : '')
-      + '<button class="primary" id="edSave">保存</button>'
-      + '<button class="ghost" data-close>取消</button>');
+      + '<button class="pri pg-cta" id="edSave">保存</button>',
+      { title: self ? '编辑资料' : '编辑 ' + target.name, back: fromAcct ? openMenu : undefined });
 
     $('edFile').addEventListener('change', function (e) {
       var f = e.target.files && e.target.files[0];
       if (!f) return;
       compress(f, 220, 0.85, function (dataUrl) {
         pendingAvatar = dataUrl;
-        $('edAv').innerHTML = '<span class="av sq" style="width:64px;height:64px;background-image:url(\'' + dataUrl + '\')"></span>';
+        $('edAv').innerHTML = '<span class="av sq" style="width:76px;height:76px;background-image:url(\'' + dataUrl + '\')"></span>';
       });
     });
     $('edClear').addEventListener('click', function () {
       pendingAvatar = null;
-      $('edAv').innerHTML = avatarHTML({ name: $('edName').value || '?', avatar: null, bg: '#eee', fg: '#999' }, 64, 'sq');
+      $('edAv').innerHTML = avatarHTML({ name: $('edName').value || '?', avatar: null, bg: '#eee', fg: '#999' }, 76, 'sq');
     });
 
     if ($('edCoverFile')) {
@@ -5050,7 +5211,7 @@
 
       req.then(function (data) {
         applyState(data);
-        closeModal();
+        if (fromAcct) openMenu(); else closeModal();
         render();
         if (profileId) loadProfile(profileId);
         toast('已保存');
@@ -5059,18 +5220,17 @@
   }
 
   function openPasswordEditor() {
-    openModal('<h3>修改密码</h3>'
-      + '<label class="field" style="margin-top:18px"><span>当前密码</span><input id="pwOld" type="password" autocomplete="current-password"></label>'
-      + '<label class="field"><span>新密码</span><input id="pwNew" type="password" autocomplete="new-password" placeholder="至少 6 位"></label>'
-      + '<button class="primary" id="pwSave">保存</button>'
-      + '<button class="ghost" data-close>取消</button>');
+    openPage('<label class="fl">当前密码</label><input class="fi" id="pwOld" type="password" autocomplete="current-password">'
+      + '<label class="fl">新密码</label><input class="fi" id="pwNew" type="password" autocomplete="new-password" placeholder="至少 6 位">'
+      + (mailOn() ? '<p class="sub keep">忘了当前密码？退出登录后在登录页点「忘记密码」，用绑定的邮箱找回。</p>' : '')
+      + '<button class="pri pg-cta" id="pwSave">保存新密码</button>', { title: '修改密码', back: openMenu });
     $('pwSave').addEventListener('click', function () {
       var o = $('pwOld').value, n = $('pwNew').value;
       if (n.length < 6) return toast('新密码至少 6 位');
       var btn = $('pwSave');
       btn.disabled = true;
       api('/api/me/password', { oldPassword: o, newPassword: n })
-        .then(function () { closeModal(); toast('密码已更新'); })
+        .then(function () { toast('密码已更新'); openMenu(); })
         .catch(function (e) { toast(e.message); btn.disabled = false; });
     });
   }

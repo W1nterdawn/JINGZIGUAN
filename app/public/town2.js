@@ -1057,6 +1057,7 @@
         + tool('data-ec="board"', 'chart', '行情牌')
         + tool('data-ec="dock"', 'boat', '码头', !!M.trip) + tool('data-ec="defend"', 'lock', '自动守地', !!(M.autoDefend || {}).on)
         + tool('data-ec="sellplan"', 'sell', '余货出口', !!((BM.sellPlan || {}).on)) + tool('data-h="fertbuy"', 'fert', '买化肥') + tool('data-h="market"', 'market', '集市')
+        + (UI.account ? tool('data-acct="1"', 'user', '我的账号', !!(UI.mailNudge && UI.mailNudge())) : '')
         + '</div>';
     } else if (page === 'overview') {
       html += navHead('家底详情', '') + UI.asset(d) + '<div class="t2-rows">'
@@ -1186,6 +1187,7 @@
     html += '<button class="ghost" data-close>关闭</button>';
     pane.innerHTML = html;
     bindFolds(pane);
+    pane.querySelectorAll('[data-acct]').forEach(function (b) { b.addEventListener('click', function () { UI.account(); }); });
     UI.bindMine(pane, UI.manage);
     if (window.TownBiz && page === 'staff') { TownBiz.bindStaff(pane); TownBiz.bindOffers(pane); }
     if (window.TownEcon) { TownEcon.bindMine(pane); if (page === 'book') TownEcon.bindBook(pane); }

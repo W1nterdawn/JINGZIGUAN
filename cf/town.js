@@ -19,6 +19,9 @@ export class Town extends DurableObject {
       process.env.CF_DEPLOY = '1';
       // 一人付 API Key：Worker 机密 opcpay_api_key，只在服务端用
       if (env.opcpay_api_key) process.env.opcpay_api_key = env.opcpay_api_key;
+      // Resend 发信：Worker 机密 RESEND_API_KEY + 变量 EMAIL_FROM（发件人），两个都有才开邮箱验证
+      if (env.RESEND_API_KEY) process.env.RESEND_API_KEY = env.RESEND_API_KEY;
+      if (env.EMAIL_FROM) process.env.EMAIL_FROM = env.EMAIL_FROM;
       // 首页模板要给 server.js 读（注入分享码、分享页 meta）
       for (const f of ['index.html', 'manifest.webmanifest']) {
         try {

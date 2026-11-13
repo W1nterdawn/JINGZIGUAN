@@ -47,6 +47,8 @@ binding = "AI"
 
 [vars]
 SITE_ORIGIN = "https://jingziguan.vip"
+# 邮箱验证码的发件人（域名要先在 Resend 验证）；API Key 是机密 RESEND_API_KEY，在 Cloudflare 后台加，不写在这里
+EMAIL_FROM = "荆紫关 <noreply@jingziguan.vip>"
 
 [observability]
 enabled = true
