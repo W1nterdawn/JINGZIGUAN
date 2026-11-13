@@ -378,7 +378,7 @@
 
   /* ================= 邮局 ================= */
   function openPost() {
-    UI.api('/api/lm/mail').then(function (r) {
+    UI.cached('/api/lm/mail', function (r) {
       var bag = D().bag || {}, items = Object.keys(bag).filter(function (k) { return bag[k] > 0; }), R = r.rule || {};
       var html = '<h3>' + K.ic('transfer') + ' 邮局</h3><p class="sub keep">把仓库里的货寄给街坊，马上到。每件邮费 ' + R.fee + ' 金币，今天寄了 ' + r.sent + '/' + R.perDay + ' 件。</p>'
         + (items.length && r.to.length ? '<label class="fl">寄给谁</label><select class="fi" id="pmTo">' + r.to.map(function (u) { return '<option value="' + esc(u.id) + '">' + esc(u.name) + '</option>'; }).join('') + '</select>'

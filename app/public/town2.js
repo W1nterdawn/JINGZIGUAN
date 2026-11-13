@@ -325,7 +325,7 @@
   }
   function openSchool() {
     UI.open('<h3>' + ic('school') + ' 第一小学</h3><p class="sub">加载中…</p><button class="ghost" data-close>关闭</button>');
-    UI.api('/api/lm/donors').then(function (r) {
+    UI.cached('/api/lm/donors', function (r) {
       if (!UI.sheet()) return;
       var top = r.top || [];
       UI.open('<h3>' + ic('school') + ' 捐资助学</h3><div class="bz-stats"><div><em>我已捐</em><b>' + gold(r.mine || 0) + '</b></div><div><em>身上金币</em><b>' + gold(UI.data().gold || 0) + '</b></div></div>'
@@ -365,7 +365,7 @@
   }
   /* ---------- 庙会福签：券只能靠玩得到 ---------- */
   function openFu() {
-    UI.api('/api/lm/fu').then(function (r) {
+    UI.cached('/api/lm/fu', function (r) {
       var sp = r.split || [0.5, 0.15, 0.15], last = r.last;
       var html = '<h3>' + ic('lucky') + ' 庙会福签</h3>'
         + '<div class="lm-pool"><em>本周福签池</em><b>' + gold(r.pool) + '</b><span>每周一 0 点开签 · 还有 ' + left(r.next) + '</span></div>'
@@ -384,7 +384,7 @@
   function itemName(k) { var c = (UI.data() || {}).cfg || {}; return ((c.crops || {})[k] || (c.goods || {})[k] || (c.items || {})[k] || {}).name || k; }
   function buOf(k) { return window.TownEcon ? TownEcon.bu(k) : '个'; }
   function openFreight() {
-    UI.api('/api/lm/freight').then(function (r) {
+    UI.cached('/api/lm/freight', function (r) {
       var html = '<h3>' + ic('cargo') + ' 车站货运单</h3><p class="sub keep">外地客商订货，按行情 1.3 倍收，谁先交谁拿。交满一单再得 2 张福签券。' + left(r.ends) + '后换一批。</p>'
         + '<div class="lm-orders">' + (r.orders || []).map(function (o) {
           var done = o.qty - o.left, pc = Math.round(done / o.qty * 100), can = Math.min(o.left, o.have);

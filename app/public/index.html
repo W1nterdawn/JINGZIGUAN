@@ -2398,21 +2398,6 @@
 <script src="/townicons.js"></script>
 <script src="/townmusic.js"></script>
 <script>
-/* 旧手机浏览器兼容（老版微信、老安卓自带浏览器）：缺什么补什么，免得一句不认识的写法让按钮失灵 */
-(function () {
-  if (typeof Promise !== 'undefined' && !Promise.prototype.finally) {
-    Promise.prototype.finally = function (fn) {
-      var P = this.constructor || Promise;
-      return this.then(function (v) { return P.resolve(fn && fn()).then(function () { return v; }); },
-        function (e) { return P.resolve(fn && fn()).then(function () { throw e; }); });
-    };
-  }
-  if (!Object.values) Object.values = function (o) { return Object.keys(o).map(function (k) { return o[k]; }); };
-  if (!Array.from) Array.from = function (a) { return Array.prototype.slice.call(a); };
-  if (window.NodeList && !NodeList.prototype.forEach) NodeList.prototype.forEach = Array.prototype.forEach;
-})();
-</script>
-<script>
 (function () {
   'use strict';
 
@@ -2486,23 +2471,6 @@
   }
   window.addEventListener('error', function (e) { if (e && e.message) clientLog('error', e.message, (e.filename || '').replace(/^.*\//, '') + ':' + (e.lineno || 0) + ':' + (e.colno || 0)); });
   window.addEventListener('unhandledrejection', function (e) { var r = e && e.reason; if (r && r.status == null) clientLog('promise', (r && (r.message || r)) || 'unknown', (r && r.stack ? String(r.stack).split('\n')[1] || '' : '')); });
-  // 查「点不动」：手指在按钮上点下抬起（没滑动），浏览器却没发 click（iPhone Safari 偶尔吞点击）。记下点的是什么、当时有没有请求在等
-  var TAP = { el: null, at: 0, x: 0, y: 0 };
-  function tapDesc(el) {
-    var t = (el.getAttribute('data-act') || el.getAttribute('data-op') || el.getAttribute('data-pane') || el.id || (typeof el.className === 'string' ? el.className.split(' ')[0] : '') || el.tagName);
-    return t + ' 「' + String(el.textContent || '').replace(/\s+/g, '').slice(0, 12) + '」';
-  }
-  function pendingDesc() { var k = Object.keys(NETP); return k.length ? k.length + ' 个请求在等（最久 ' + Math.round((Date.now() - Math.min.apply(null, k.map(function (x) { return NETP[x]; }))) / 1000) + ' 秒）' : '没有请求在等'; }
-  document.addEventListener('touchstart', function (e) { var t = e.touches && e.touches[0]; if (t) { TAP.x = t.clientX; TAP.y = t.clientY; } }, { capture: true, passive: true });
-  document.addEventListener('touchend', function (e) {
-    var t = e.changedTouches && e.changedTouches[0];
-    if (!t || e.touches.length || Math.abs(t.clientX - TAP.x) + Math.abs(t.clientY - TAP.y) > 12) return;
-    var b = e.target && e.target.closest && e.target.closest('button,[data-act]');
-    if (!b || b.disabled) return;
-    TAP.el = b; TAP.at = Date.now();
-    setTimeout(function () { if (TAP.el === b) { TAP.el = null; clientLog('noclick', tapDesc(b), pendingDesc()); } }, 800);
-  }, { capture: true, passive: true });
-  document.addEventListener('click', function () { TAP.el = null; }, true);
   // 点了底部按钮 2 秒还没打开面板：记一条（帮着查「点不动」）
   document.addEventListener('click', function (e) {
     var b = e.target && e.target.closest && e.target.closest('#townDock [data-pane]');
@@ -2605,6 +2573,24 @@
   function waitOnline(ms) {
     if (navigator.onLine !== false) return new Promise(function (r) { setTimeout(r, ms); });
     return new Promise(function (r) { var t = setTimeout(go, Math.max(ms, 15000)); function go() { clearTimeout(t); window.removeEventListener('online', go); setTimeout(r, 300); } window.addEventListener('online', go); });
+  }
+  // 点开就要数据的页面（福签、货运单、邮局、捐资）：有上次的数据先直接显示，后台再取最新的，有变化才重画；
+  // 进小镇后空闲时先把这几页预取一遍，第一次点开也不用等网
+  var GCACHE = {}, PREFETCH = ['/api/lm/fu', '/api/lm/freight', '/api/lm/mail', '/api/lm/donors'];
+  function cachedGet(path, fn) {
+    var c = GCACHE[path], shown = c ? JSON.stringify(c) : null;
+    if (c) fn(c);
+    return api(path).then(function (r) {
+      GCACHE[path] = r;
+      if (c && (JSON.stringify(r) === shown || !modal.classList.contains('open'))) return;
+      fn(r);
+    }, function (e) { if (!c) throw e; });
+  }
+  function prefetchPages() {
+    if (prefetchPages.done || !state) return;
+    prefetchPages.done = true;
+    var i = 0;
+    (function next() { var p = PREFETCH[i++]; if (!p) return; if (GCACHE[p] || !state) return next(); api(p).then(function (r) { GCACHE[p] = r; }, function () {}).then(function () { setTimeout(next, 400); }); })();
   }
   function api(path, body, method, opt) {
     var m = method || (body ? 'POST' : 'GET'), isAct = m !== 'GET' && m !== 'HEAD';
@@ -4080,7 +4066,7 @@
 
   var townScripts = null, townScriptsOK = false;   // 七个脚本全部执行成功才算好；有一个失败就不建地图
   window.TownUI = {
-    api: function (a, b, c) { return api(a, b, c); }, act: function (a, b, c) { return townAct(a, b, c); },
+    api: function (a, b, c) { return api(a, b, c); }, cached: function (p, fn) { return cachedGet(p, fn); }, act: function (a, b, c) { return townAct(a, b, c); },
     open: function (h) { openModal(h); }, close: function () { closeModal(); }, sheet: function () { return sheet; },
     page: function (h, o) { openPage(h, o); }, hero: function (p) { return heroOf(p); },
     account: function () { if (state) openMenu(); }, mailNudge: function () { return mailOn() && !!(state && state.me && !state.me.email); },
@@ -4228,6 +4214,7 @@
     MapView.setWorld(d, townMe());
     var ld = $('townLoad');
     if (ld && !ld.classList.contains('off')) requestAnimationFrame(function () { ld.classList.add('off'); });
+    if (state && !prefetchPages.done) setTimeout(prefetchPages, 4000);
     if (tileSel) refreshTile();
     return true;
   }
@@ -5374,7 +5361,7 @@
   /* 管理员：前端问题上报（页面报错、请求超时、点了没反应），最新的在上 */
   function openClientLog() {
     api('/api/admin/clientlog').then(function (r) {
-      var K = { error: '报错', promise: '报错', timeout: '超时', deadclick: '点不动', noclick: '点击没送到' };
+      var K = { error: '报错', promise: '报错', timeout: '超时', deadclick: '点不动' };
       var list = r.list || [];
       openPage((list.length ? '<div class="t2-list">' + list.map(function (x) {
         var dt = new Date(x.at), ua = x.ua || '', dev = /MicroMessenger/.test(ua) ? '微信' : /iPhone|iPad/.test(ua) ? 'iPhone' : /Android/.test(ua) ? '安卓' : '电脑';
