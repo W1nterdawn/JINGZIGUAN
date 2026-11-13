@@ -89,7 +89,7 @@
         var b2 = B[st.bld], u2 = U[st.use], total = (b2.cost + u2.fit) * n;
         html += '<div class="bz-sum">' + K.ic(USE_ICON[st.use], 'lg') + '<div><b>' + b2.name + ' · ' + u2.name + '</b><span>' + n + ' 格 · 建筑 ' + gold(b2.cost * n) + (u2.fit ? ' · 装修 ' + gold(u2.fit * n) : '') + '</span></div><strong>' + gold(total) + '</strong></div>'
           + '<label class="fl">招牌（可不填，最多 8 个字）</label><input class="fi" id="bzName" maxlength="8" placeholder="' + (u2.res ? '比如：听雨轩' : '比如：老街' + u2.name) + '" value="' + esc(st.name) + '">'
-          + '<label class="fl">外观 <small>点一下，左边实景马上换</small></label>' + looksHTML(st.look)
+          + '<label class="fl">外观 <small>点一下，实景马上换</small></label>' + looksHTML(st.look)
           + (have < total ? '<p class="sub warn">还差 ' + gold(total - have) + '</p>' : '')
           + '<button class="pri pg-cta" id="bzGo"' + (have < total ? ' disabled' : '') + '>' + K.ic('build') + ' 开工，花 ' + gold(total) + '</button>';
       }
