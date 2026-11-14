@@ -217,35 +217,30 @@ test('炸金花 NPC：牌力百分位合理；斗地主 NPC 叫分看牌好坏',
   assert.ok(T.ddzBidSmart(good) >= 2); assert.equal(T.ddzBidSmart(bad), 0);
 });
 
-test('防刷：有 NPC 的桌底注最多 20；每天从 NPC 手里最多赢 1000 筐', () => {
+test('防刷：有 NPC 的桌底注最多 20；炸金花赢 NPC 多了，NPC 拿好牌的概率变高（赢了照付）', () => {
   const f = fixture(1), me = f.users[0];
   me.bag.radish = 10000;
   f.call(me, { op: 'create', game: 'zjh', item: 'radish', stake: 1000 });
   const t = f.db.cards.tables[0];
   assert.equal(f.call(me, { op: 'fill', id: t.id }).status, 400, '大底注不让补 NPC');
-  // 已经开着的大底注 NPC 桌：下一局自动降到 20
   t.seats.push({ npc: true, name: '王掌柜' }); t.stake = 1000;
   f.C._t.startHand(t, Date.now());
-  assert.equal(t.stake, 20);
-  // 从 NPC 赢：今天已经赢了 990 筐，再连打 10 局、每局真人都拿豹子 A，最多再多 10 筐
+  assert.equal(t.stake, 20, '已开的大底注 NPC 桌下一局降到 20');
+  // 真人拿到全桌最好那手的比例：没赢过 ≈ 1/3；今天已从 NPC 赢了 1500 筐 → 很少
   const g = fixture(1), u = g.users[0];
-  g.call(u, { op: 'create', game: 'zjh', item: 'radish', stake: 20, n: 3 });
+  g.call(u, { op: 'create', game: 'zjh', item: 'radish', stake: 1, n: 3 });
   const t2 = g.db.cards.tables[0];
   t2.seats.push({ npc: true, name: '王掌柜' }, { npc: true, name: '刘船工' });
-  u.cardDay = { d: new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10), npcWin: 990, net: 0 };
-  const r0 = u.bag.radish;
-  for (let k = 0; k < 10; k++) {
-    g.C._t.startHand(t2, Date.now());
-    t2.hands[0] = [R(14, 0), R(14, 1), R(14, 2)]; t2.hands[1] = [R(3, 0), R(5, 1), R(7, 2)]; t2.hands[2] = [R(4, 0), R(6, 1), R(9, 2)];
-    t2.turn = 0; t2.seen[0] = true;
-    let guard = 0;
-    while (t2.state === 'play' && guard++ < 10) {
-      const j = t2.out.findIndex((o, i) => !o && i !== 0);
-      if (t2.turn !== 0) { t2.turn = 0; }
-      g.call(u, { op: 'compare', id: t2.id, with: j });
+  const T = g.C._t, rate = (won) => {
+    u.cardDay = { d: new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10), npcWin: won, net: 0 };
+    let best = 0;
+    for (let k = 0; k < 600; k++) {
+      u.bag.radish = 1000; T.startHand(t2, Date.now());
+      if (T.zjhCmp(t2.hands[0], t2.hands[1]) > 0 && T.zjhCmp(t2.hands[0], t2.hands[2]) > 0) best++;
     }
-  }
-  assert.equal(u.cardDay.npcWin, 1000, '到上限为止');
-  assert.ok(u.bag.radish - r0 <= 10, '仓库多了 ' + (u.bag.radish - r0));
-  assert.ok(u.bag.radish - r0 > 0, '上限前还能赢一点');
+    return best / 600;
+  };
+  const fair = rate(0), tilted = rate(1500);
+  assert.ok(fair > 0.25 && fair < 0.42, '公平时约 1/3：' + fair);
+  assert.ok(tilted < 0.06, '赢多了以后很少拿到最好的：' + tilted);
 });

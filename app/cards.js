@@ -305,7 +305,8 @@ module.exports = function (D) {
     const dd = today(u);
     // NPC 的筹码是凭空来的：每人每天从 NPC 手里最多赢 npcWinDay 筐，超出的不给（真人之间的输赢照常）
     let give = n;
-    if (fromNpc > 0) {
+    if (fromNpc > 0 && t.game === 'zjh') dd.npcWin = (dd.npcWin || 0) + Math.min(fromNpc, n);   // 炸金花：照付，只记账（发牌那边会变难）
+    else if (fromNpc > 0) {
       const room = Math.max(0, RULE.npcWinDay - (dd.npcWin || 0)), fromN = Math.min(fromNpc, n), ok = Math.min(fromN, room);
       give = n - (fromN - ok);
       dd.npcWin = (dd.npcWin || 0) + ok;
@@ -331,11 +332,29 @@ module.exports = function (D) {
     } else {
       const n = t.seats.length, d = deck(52);
       t.hands = t.seats.map((_, i) => zjhSort(d.slice(i * 3, i * 3 + 3)));
+      zjhTilt(t);
       t.phase = 'bet'; t.pot = 0; t.npcPot = 0; t.put = t.seats.map(() => 0); t.cur = t.stake; t.seen = t.seats.map(() => false); t.out = t.seats.map(() => false); t.acted = 0;
       t.seats.forEach((s, i) => { zjhBet(t, i, t.stake); });
       t.turn = (t.dealer = ((t.dealer == null ? -1 : t.dealer) + 1) % n, (t.dealer + 1) % n);
     }
     t.state = 'play'; t.turnAt = now; t.deadline = now + (t.phase === 'bid' ? RULE.bidMs : RULE.turnMs);
+  }
+  // 炸金花对 NPC 的「手气」：今天从 NPC 手里赢得越多，NPC 越容易拿到全桌最好的牌（700 筐以下完全公平，
+  // 700→1000 筐升到 80%，再往上 95%）。只换牌、不动钱：赢了照付。斗地主不用这个（有每日上限）
+  function zjhTilt(t) {
+    const npcs = t.seats.map((x, i) => (x.npc ? i : -1)).filter((i) => i >= 0);
+    if (!npcs.length) return;
+    let best = 0;
+    for (let i = 1; i < t.hands.length; i++) if (zjhCmp(t.hands[i], t.hands[best]) > 0) best = i;
+    const s0 = t.seats[best];
+    if (s0.npc) return;
+    const u = userOf(s0.uid); if (!u) return;
+    const won = (u.cardDay && u.cardDay.d === D.dateKey(Date.now()) ? u.cardDay.npcWin : 0) || 0;
+    const p = won < 700 ? 0 : won < 1000 ? 0.8 * (won - 700) / 300 : 0.95;
+    if (p > 0 && Math.random() < p) {
+      const j = npcs[Math.floor(Math.random() * npcs.length)], tmp = t.hands[best];
+      t.hands[best] = t.hands[j]; t.hands[j] = tmp;
+    }
   }
   const say = (t, text) => { t.log.push({ at: Date.now(), text: text }); if (t.log.length > 30) t.log.shift(); };
   const nameAt = (t, i) => t.seats[i].name;
