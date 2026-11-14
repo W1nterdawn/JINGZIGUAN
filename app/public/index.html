@@ -470,6 +470,7 @@
   .tc-status{min-width:0;overflow-wrap:anywhere}
   .tc-owner{border:0;background:transparent;padding:2px 0;color:#795224;font:inherit;font-weight:700;text-decoration:underline;text-underline-offset:2px;cursor:pointer;max-width:100%;overflow-wrap:anywhere}
   .tc-bar{height:6px;border-radius:3px;background:#eee4cf;overflow:hidden;margin-top:6px}
+  .tc-facts{margin-top:4px;font-size:12px;line-height:1.5;color:#8b7b66}
   .tc-bar i{display:block;height:100%;background:linear-gradient(90deg,#f0c75e,#dfa53f);border-radius:3px;transition:width 1s linear}
   .tc-acts{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:stretch;gap:10px}
   .tc-acts button{display:inline-flex;flex:1 1 100px;justify-content:center;align-items:center;gap:6px;max-width:100%;min-height:46px;margin:0;border:1px solid #8dbda4;border-radius:13px;
@@ -4205,6 +4206,19 @@
     if (p.front) return p.front;
     return p.terrain === 'hill' ? '西山坡' : '田间';
   }
+  // 地块细节（空地卡片下面一行）：多大、每格多少钱、在哪一带、靠不靠路和江、适合干什么
+  function plotFacts(p) {
+    var n = p.n || 1, out = [n + ' 格 · 约 ' + (Math.round(n * 3.75 * 10) / 10) + ' 亩'];
+    if (p.price && n > 1) out.push('每格 ' + fmtGold(Math.round(p.price / n)));
+    var cx = p.ax != null ? p.ax : p.x, cy = p.ay != null ? p.ay : p.y, near = null, nd = 1e9;
+    ((townData && townData.cfg && townData.cfg.places) || []).forEach(function (pl) { var d = Math.hypot(pl.x - cx, pl.y - cy); if (d < nd) { nd = d; near = pl; } });
+    if (near && nd < 14) out.push('近' + near.name);
+    var water = false;
+    for (var dy = -3; dy <= 3 && !water; dy++) for (var dx = -3; dx <= 3 && !water; dx++) { var q = plotAt(cx + dx, cy + dy); if (q && (q.terrain === 'water' || q.terrain === 'dock')) water = true; }
+    if (p.front) out.push('临' + p.front); else if (water) out.push('靠丹江');
+    out.push(p.terrain === 'lot' ? (p.shopRate > 1 ? '旺铺地段，开铺子客多' : '能开铺子、盖房') : p.terrain === 'hill' ? '山坡地，种地盖房都行' : '适合种地、养殖');
+    return out.join(' · ');
+  }
 
   var townScripts = null, townScriptsOK = false;   // 七个脚本全部执行成功才算好；有一个失败就不建地图
   window.TownUI = {
@@ -4442,7 +4456,7 @@
     if (!box) return;
     var me = townMe();
     var s = townData.stats || {};
-    var ico = '', own = '', title = '', sub = '', bar = '', acts = [];
+    var ico = '', own = '', title = '', sub = '', bar = '', acts = [], facts = '';
     var ownerLink = state && window.Town2 && window.TownBiz && o.p && o.p.owner && o.p.owner !== me ? o.p.ownerName : '';
 
     if (o.info) {
@@ -4481,6 +4495,7 @@
         if (!state) { sub = fmtGold(p.price) + ' 金币' + (p.shopRate > 1 ? ' · 开铺子 ×' + p.shopRate : ''); acts.push(['登录后买地', 'login', false, false, 'go']); }
         else if (!free && !full && townData.gold < p.price) acts.push(['还差 ' + fmtGold(p.price - townData.gold), 'buy', true]);
         else acts.push([free ? '免费拿' : '买下', 'buy', full]);
+        facts = plotFacts(p);
       } else if (p.owner !== me) {
         title = p.title || (p.ownerName + (p.home ? '家' : '的' + (p.kind === 'shop' ? p.name : (p.crop ? p.name : '地'))));
         if (p.title && !ownerLink) sub = p.ownerName + ' · ';
@@ -4519,7 +4534,7 @@
     box.innerHTML = (thumb ? '<button type="button" class="tc-thumb" data-act="' + bigAct + '" aria-label="展开"' + (own ? ' style="box-shadow:0 0 0 2.5px ' + esc(own) + '"' : '') + '><img alt=""><i>⤢</i></button>'
       : '<div class="tc-ico"' + (own ? ' style="box-shadow:inset 0 0 0 2.5px ' + esc(own) + '"' : '') + '>' + tagHTML(ico, 'lg') + '</div>')
       + '<div class="tc-main"><b id="tc-title">' + esc(title) + '</b><div class="tc-meta"><span class="tc-status">' + esc(sub) + '</span>'
-      + (ownerLink ? '<button type="button" class="tc-owner" data-act="villager">地主 ' + esc(ownerLink) + '</button>' : '') + '</div>' + bar + '</div>'
+      + (ownerLink ? '<button type="button" class="tc-owner" data-act="villager">地主 ' + esc(ownerLink) + '</button>' : '') + '</div>' + (facts ? '<div class="tc-facts">' + esc(facts) + '</div>' : '') + bar + '</div>'
       + '<div class="tc-controls">' + (o.p && o.p.owner && o.p.owner === me ? '<button type="button" class="tc-pen" aria-label="改名" title="改名"><span class="ti sm">' + TownIcon('rename') + '</span></button>' : '')
       + (bigAct ? '<button type="button" class="tc-big" data-act="' + bigAct + '" aria-label="展开大页面" title="展开">⤢</button>' : '')
       + '<button type="button" class="tc-x" aria-label="关闭">×</button></div>'

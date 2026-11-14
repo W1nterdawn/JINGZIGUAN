@@ -1844,6 +1844,11 @@
   function emptyPlot(B, x, y, X, gy, Z, t, c) {
     c = c || {};
     var first = c.anchor !== false;
+    // 没主的地也画一圈细田埂（块内部不画）：一眼看出哪几格是一块，相邻两块颜色再像也分得开
+    if (first && (t === 'field' || t === 'lot') && c.pid != null) {
+      var rb = pbox(c);
+      fenceRing(B, rb, t === 'field' ? 0x8d7a55 : 0xc2ad84, 0, rb.top - 0.012, -1, true);
+    }
     if (t === 'lot') {
       // 临街空地：浅黄土；地块四角立石墩，一块地竖一块「待售」木牌（大块的牌子大一点）
       plate(B, c, x, y, X, gy, Z, inCore(c.ax != null ? c.ax : x, c.ay != null ? c.ay : y) ? 0xf0e4c4 : 0xdfd2a6, 0.018);
