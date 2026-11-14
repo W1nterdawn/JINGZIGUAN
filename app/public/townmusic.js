@@ -1,37 +1,73 @@
-/* 小镇背景音乐：肖邦钢琴曲（Musopen「The Complete Chopin Collection」，CC0 公有领域，可自由使用）。
- * 文件放在 R2 的 music/ 目录，经 /music/xxx.mp3 播放（国内访问不用连国外）。
- * 随机顺序轮流放，不连着重复同一首；曲子之间 4 秒交叉淡入淡出，一直有声音。
- * 夜里（北京时间 20 点到 5 点）音量放低。进小镇点按以后才开始下载（不点不耗流量）。
- * 用法：TownMusic.start() / stop() / toggle()；必须在用户点按里第一次 start（浏览器自动播放限制）。
+/* 小镇背景音乐：跟着天气、时间、集市挑曲子，大多安静、轻柔、伤感，偶尔热闹。
+ * 曲子两部分：① 肖邦钢琴曲（Musopen，CC0 公有领域）兜底；② 管理员在「我的账号 → 管理 → 背景音乐」传的曲子
+ *（Pixabay 等免费可商用曲库），每首带一个场景：calm 晴天轻柔 / sad 伤感雨天 / night 夜晚安静 / lively 热闹集市。
+ * 选曲：按当时的情况给四种场景配权重，抽一个场景，再从这个场景里洗牌放（不连着重复）。
+ *   下雨（连阴雨）：伤感 70、轻柔 20、夜晚 10；夜里（20 点到 5 点）：夜晚 50、伤感 35、轻柔 15；
+ *   白天：轻柔 55、伤感 35、热闹 10；集市开市时白天：轻柔 40、伤感 30、热闹 30
+ * 文件放在 R2 的 music/ 目录，经 /music/xxx.mp3 播放。曲子之间 4 秒交叉淡入淡出；夜里音量放低。
+ * 用法：TownMusic.start() / stop() / toggle() / setMood({ rain, fair })；必须在用户点按里第一次 start（浏览器自动播放限制）。
  */
 (function () {
   'use strict';
-  var TRACKS = [
-    { src: '/music/chopin-1.mp3', name: '夜曲 Op.9 No.2' },
-    { src: '/music/chopin-2.mp3', name: '夜曲 Op.15 No.1' },
-    { src: '/music/chopin-3.mp3', name: '夜曲 Op.32 No.1' },
-    { src: '/music/chopin-4.mp3', name: '夜曲 Op.55 No.2' },
-    { src: '/music/chopin-5.mp3', name: '圆舞曲 Op.69 No.1' },
-    { src: '/music/chopin-6.mp3', name: '前奏曲「雨滴」Op.28 No.15' }
+  var BASE = [
+    { src: '/music/chopin-1.mp3', name: '肖邦 · 夜曲 Op.9 No.2', scene: 'night' },
+    { src: '/music/chopin-2.mp3', name: '肖邦 · 夜曲 Op.15 No.1', scene: 'sad' },
+    { src: '/music/chopin-3.mp3', name: '肖邦 · 夜曲 Op.32 No.1', scene: 'night' },
+    { src: '/music/chopin-4.mp3', name: '肖邦 · 夜曲 Op.55 No.2', scene: 'sad' },
+    { src: '/music/chopin-5.mp3', name: '肖邦 · 圆舞曲 Op.69 No.1', scene: 'calm' },
+    { src: '/music/chopin-6.mp3', name: '肖邦 · 前奏曲「雨滴」', scene: 'sad' }
   ];
+  var TRACKS = BASE.slice(), MOOD = { rain: false, fair: false }, loaded = false;
+  // 拿管理员传的曲子（拿不到就只放肖邦）
+  function loadList(cb) {
+    if (loaded) return cb && cb();
+    loaded = true;
+    try {
+      fetch('/api/music', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (d) {
+        var up = ((d && d.tracks) || []).filter(function (t) { return t && t.src; });
+        // 有自己传的曲子就少放肖邦：肖邦只留作兜底，权重低一些（每首传的曲子算 2 份）
+        TRACKS = up.length ? up.concat(up).concat(BASE) : BASE.slice();
+        order = {};
+        if (cb) cb();
+      }).catch(function () { if (cb) cb(); });
+    } catch (e) { if (cb) cb(); }
+  }
   var FADE = 4;                                // 交叉淡入淡出（秒）
   var AC = window.AudioContext || window.webkitAudioContext;
   var ctx = null, master = null, running = false, timer = null;
-  var cur = null, last = -1, order = [];
+  var cur = null, last = -1, order = {};
 
   function night() {
     var h = new Date(Date.now() + 8 * 3600000).getUTCHours();
     return h >= 20 || h < 5;
   }
   function level() { return night() ? 0.45 : 0.7; }
-  // 洗一副牌，轮完再洗；新一轮的第一首不和上一首重复
+  // 这会儿该放哪种：按天气、时间、集市给权重，抽一个；这一类没有曲子就退到有的
+  function weights() {
+    if (MOOD.rain) return { sad: 70, calm: 20, night: 10 };
+    if (night()) return { night: 50, sad: 35, calm: 15 };
+    return MOOD.fair ? { calm: 40, sad: 30, lively: 30 } : { calm: 55, sad: 35, lively: 10 };
+  }
+  function pickScene() {
+    var w = weights(), have = {}, sum = 0;
+    TRACKS.forEach(function (t) { have[t.scene] = 1; });
+    Object.keys(w).forEach(function (k) { if (!have[k]) delete w[k]; else sum += w[k]; });
+    if (!sum) return null;
+    var r = Math.random() * sum;
+    for (var k in w) { if ((r -= w[k]) < 0) return k; }
+    return Object.keys(w)[0];
+  }
+  // 每种场景一副牌，轮完再洗；不和上一首重复
   function nextIndex() {
-    if (!order.length) {
-      order = TRACKS.map(function (_, i) { return i; });
-      for (var i = order.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), t = order[i]; order[i] = order[j]; order[j] = t; }
-      if (order[0] === last && order.length > 1) { var s = order[0]; order[0] = order[1]; order[1] = s; }
+    var sc = pickScene(), idx = TRACKS.map(function (t, i) { return (!sc || t.scene === sc) ? i : -1; }).filter(function (i) { return i >= 0; });
+    var key = sc || 'all', deck = order[key];
+    if (!deck || !deck.length) {
+      deck = order[key] = idx.slice();
+      for (var i = deck.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), t = deck[i]; deck[i] = deck[j]; deck[j] = t; }
     }
-    return (last = order.shift());
+    var n = deck.shift();
+    if (TRACKS[n] && last >= 0 && TRACKS[last] && TRACKS[n].src === TRACKS[last].src && deck.length) { deck.push(n); n = deck.shift(); }
+    return (last = n);
   }
 
   // 一首：<audio> 流式播放，接到 WebAudio 的增益上做淡入淡出（iPhone 上 audio.volume 不起作用）
@@ -100,7 +136,7 @@
   var TownMusic = {
     supported: typeof Audio !== 'undefined',
     playing: function () { return running; },
-    nowPlaying: function () { return cur ? TRACKS[cur.idx].name : ''; },
+    nowPlaying: function () { return cur && TRACKS[cur.idx] ? TRACKS[cur.idx].name : ''; },
     start: function () {
       if (!TownMusic.supported) return false;
       if (AC && !ctx) {
@@ -109,6 +145,7 @@
       if (ctx && ctx.state === 'suspended') ctx.resume();
       if (running) return true;
       running = true;
+      if (!loaded && !cur) { loadList(function () { if (running && !cur) crossTo(nextIndex()); }); clearInterval(timer); timer = setInterval(function () { if (running && cur) fade(cur, level(), 3); }, 60000); return true; }
       if (cur && cur.a.src && !cur.done) {
         // 暂停过：接着放
         var p = cur.a.play(); if (p && p.catch) p.catch(function () { running = false; });
@@ -127,7 +164,10 @@
       fade(v, 0.0001, 0.8);
       setTimeout(function () { if (!running && v) { try { v.a.pause(); } catch (e) {} } if (!running && ctx) ctx.suspend(); }, 900);
     },
-    toggle: function () { if (running) TownMusic.stop(); else TownMusic.start(); return running; }
+    toggle: function () { if (running) TownMusic.stop(); else TownMusic.start(); return running; },
+    // 天气、集市变了：下一首按新的情况挑（不打断正在放的）
+    setMood: function (m) { m = m || {}; MOOD.rain = !!m.rain; MOOD.fair = !!m.fair; },
+    reload: function () { loaded = false; loadList(); }
   };
   window.TownMusic = TownMusic;
 })();

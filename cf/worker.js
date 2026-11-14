@@ -166,6 +166,24 @@ async function uploadVideo(request, env) {
   return json(200, { ok: true, id: id, needPoster: true });
 }
 
+// 背景音乐上传（只有管理员）：mp3 原样存进 R2 的 music/，再到 Town 登记场景和名字
+async function uploadMusic(request, env, url) {
+  let me;
+  try { me = await rpc(env, (t) => t.who(request.headers.get('cookie') || '')); } catch (e) { return json(503, { error: '小镇刚更新，过一分钟再传' }); }
+  if (!me) return json(401, { error: '请先登录' });
+  if (!me.admin) return json(403, { error: '只有管理员能传背景音乐' });
+  const len = Number(request.headers.get('content-length') || 0);
+  if (!len) return json(411, { error: '上传失败，请重试' });
+  if (len > 15 * 1024 * 1024) return json(413, { error: '曲子超过 15MB' });
+  if (len < 2048) return json(400, { error: '这个文件没有内容' });
+  const hex = Array.from(crypto.getRandomValues(new Uint8Array(8))).map((b) => b.toString(16).padStart(2, '0')).join('');
+  const id = 'u-' + hex;
+  await env.MEDIA.put('music/' + id + '.mp3', request.body, { httpMetadata: { contentType: 'audio/mpeg' } });
+  const ok = await rpc(env, (t) => t.musicAdd(id, url.searchParams.get('scene') || '', url.searchParams.get('name') || '', me.id));
+  if (!ok) { await env.MEDIA.delete('music/' + id + '.mp3'); return json(403, { error: '登记失败' }); }
+  return json(200, { ok: true, id: id });
+}
+
 // 视频封面：手机浏览器截第一帧传上来
 async function uploadPoster(request, env, id) {
   let me;
@@ -217,6 +235,7 @@ export default {
     const p = url.pathname;
     if (p === '/__export' && request.method === 'GET') return exportData(request, env);
     if (request.method === 'POST' && p === '/api/upload/video' && env.MEDIA) return uploadVideo(request, env);
+    if (request.method === 'POST' && p === '/api/upload/music' && env.MEDIA) return uploadMusic(request, env, url);
     const pm = /^\/api\/upload\/video\/(v_[a-f0-9]{16})\/poster$/.exec(p);
     if (pm && request.method === 'POST' && env.MEDIA) return uploadPoster(request, env, pm[1]);
     const mu = /^\/music\/([a-z0-9-]{1,40}\.mp3)$/.exec(p);

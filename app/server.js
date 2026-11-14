@@ -1609,6 +1609,25 @@ function api(req, res, url) {
   if (method === 'GET' && p === '/api/health') {
     return json(res, 200, { ok: true, users: db.users.length, posts: db.posts.length });
   }
+  // 背景音乐：管理员传上来的曲子（带场景标签），谁都能拿到列表；文件在 /music/ 下
+  if (method === 'GET' && p === '/api/music') {
+    return json(res, 200, { ok: true, tracks: (db.music || []).map((t) => ({ id: t.id, src: '/music/' + t.id + '.mp3', name: t.name, scene: t.scene })) });
+  }
+  // 本机（不在 Cloudflare 上）：管理员上传曲子存进 public/music；Cloudflare 上由 Worker 存 R2
+  if (method === 'POST' && p === '/api/upload/music' && !process.env.CF_DEPLOY) {
+    if (!me || !me.isAdmin) return json(res, 403, { error: '只有管理员能传背景音乐' });
+    const chunks = []; let size = 0, over = false;
+    req.on('data', (c) => { size += c.length; if (size > MUSIC_MAX) over = true; else chunks.push(c); });
+    req.on('end', () => {
+      if (over) return json(res, 413, { error: '曲子超过 15MB' });
+      if (size < 2048) return json(res, 400, { error: '这个文件没有内容' });
+      const id = 'u-' + crypto.randomBytes(8).toString('hex');
+      fs.writeFileSync(path.join(PUBLIC_DIR, 'music', id + '.mp3'), Buffer.concat(chunks));
+      musicAdd(id, url.searchParams.get('scene'), url.searchParams.get('name'), me.id);
+      json(res, 200, { ok: true, id: id });
+    });
+    return;
+  }
   if (method === 'GET' && p === '/api/setup') {
     return json(res, 200, {
       first: !db.users.some((u) => u.claimed),
@@ -2695,6 +2714,15 @@ function api(req, res, url) {
       return wdDailyRun('manual').then((r) => json(res, 200, { ok: !!r, report: r }));
     }
 
+    if (method === 'DELETE' && p.startsWith('/api/admin/music/')) {
+      const id = p.slice('/api/admin/music/'.length);
+      const before = (db.music || []).length;
+      db.music = (db.music || []).filter((t) => t.id !== id);
+      if (db.music.length === before) return json(res, 404, { error: '没有这首' });
+      if (!process.env.CF_DEPLOY) fs.unlink(path.join(PUBLIC_DIR, 'music', id + '.mp3'), () => {});
+      save();
+      return json(res, 200, { ok: true, msg: '删掉了' });
+    }
     if (method === 'GET' && p === '/api/admin/clientlog') {
       const nameOf = (id) => { const u = id && db.users.find((x) => x.id === id); return u ? u.name : (id ? '?' : '游客'); };
       return json(res, 200, { ok: true, list: (db.clientLog || []).slice(0, 150).map((x) => Object.assign({}, x, { u: nameOf(x.u) })) });
@@ -3130,9 +3158,22 @@ function serveVideo(req, res, name) {
 }
 
 // Cloudflare：视频不转码，Worker 把文件直接存进 R2，再用这几个钩子在这里登记
+// 背景音乐登记：场景只认这四种（晴天轻柔 / 伤感雨天 / 夜晚安静 / 热闹集市）
+const MUSIC_MAX = 15 * 1024 * 1024, MUSIC_SCENES = ['calm', 'sad', 'night', 'lively'];
+function musicAdd(id, scene, name, uid) {
+  db.music = db.music || [];
+  db.music.push({ id: id, scene: MUSIC_SCENES.indexOf(scene) >= 0 ? scene : 'calm', name: clean(name || '', 40) || '未命名', by: uid, at: Date.now() });
+  save();
+  return true;
+}
+globalThis.__salonMusicAdd = function (id, scene, name, uid) {
+  const u = db.users.find((x) => x.id === uid);
+  if (!u || !u.isAdmin) return false;
+  return musicAdd(id, scene, name, uid);
+};
 globalThis.__salonWho = function (cookie) {
   const u = currentUser({ headers: { cookie: cookie || '' } });
-  return u ? { id: u.id, muted: isMuted(u) } : null;
+  return u ? { id: u.id, muted: isMuted(u), admin: !!u.isAdmin } : null;
 };
 globalThis.__salonVideoAdd = function (id, uid, size) {
   videoJobs.set(id, { state: 'done', at: Date.now(), by: uid, name: id + '.mp4', poster: null, size: size || 0, duration: 0 });

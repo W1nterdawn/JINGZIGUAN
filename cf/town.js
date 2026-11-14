@@ -122,6 +122,11 @@ export class Town extends DurableObject {
     globalThis.__salonVideoAdd(id, uid, size);
     return true;
   }
+  // Worker 把背景音乐存进 R2 后来登记（只认管理员）
+  async musicAdd(id, scene, name, uid) {
+    await this.ready;
+    return globalThis.__salonMusicAdd ? globalThis.__salonMusicAdd(id, scene, name, uid) : false;
+  }
   async videoPoster(id, uid) {
     await this.ready;
     return globalThis.__salonVideoPoster(id, uid);

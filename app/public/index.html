@@ -2156,6 +2156,17 @@
   .rk-v{flex:0 0 auto;min-width:3.2em;text-align:right;font-size:14px;font-weight:800;color:#3a2a1c;font-variant-numeric:tabular-nums}
   .rk-v em{font-style:normal;font-size:11px;font-weight:600;color:#a8977c;margin-left:2px}
   .rk-v .neg{color:#8b7b66}
+  /* 背景音乐管理 */
+  .bz-stats.mu-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .mu-form{padding:12px;display:grid;gap:10px}
+  .mu-file{display:block;padding:14px;border-radius:12px;border:1.5px dashed #d9c8a4;background:#fffdf8;text-align:center;font-size:13.5px;color:#8b7b66;cursor:pointer}
+  .mu-file input{display:none}
+  .mu-sc{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .mu-sc button{height:38px;border:0;border-radius:10px;font:inherit;font-weight:700;font-size:13.5px;background:#f6eedf;color:#5a4630;cursor:pointer}
+  .mu-sc button.on{background:var(--c);color:#fff}
+  .mu-row .acct-l{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mu-row .acct-l em{display:block;font-style:normal;font-size:11.5px;color:#8b7b66;font-weight:600}
+  .mu-b{flex:0 0 auto;height:30px;padding:0 12px;border:0;border-radius:9px;font:inherit;font-size:12.5px;font-weight:700;background:#f1e6cf;color:#5a4630;cursor:pointer}
+  .mu-b.del{background:#f8e7e0;color:#b8432e}
   /* 集市事件 */
   .fa-top{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:16px;background:linear-gradient(180deg,#fff1e6,#fbdfcc);box-shadow:inset 0 0 0 1.5px #efc3a6;margin-bottom:10px}
   .fa-badge{width:42px;height:42px;flex:0 0 auto;border-radius:12px;display:grid;place-items:center;background:linear-gradient(180deg,#ef8a5a,#c8502e);color:#fff;font-weight:900;font-size:14px;letter-spacing:1px}
@@ -4044,6 +4055,7 @@
     if (window.Town2) Town2.after(d);
     if (view === 'town') startTownTick();
     noticePopup(d);
+    if (window.TownMusic && TownMusic.setMood) TownMusic.setMood({ rain: !!(d.econ && d.econ.event && d.econ.event.type === 'rain'), fair: !!(d.fair && d.fair.on) });
     // 每天第一次进小镇：邮局有信就提一句（公告弹窗没开时）
     try {
       var lt = d.letters, dk = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
@@ -5419,6 +5431,7 @@
         + acctRow('mailsys', '信', '#2f8a68', '邮件服务', mailOn() ? (mailReq() ? '已开通' : '待验证') : '未开通', { warn: !mailReq() })
         + acctRow('group', '店', '#a3536b', '店名', esc((state.group || {}).name || ''))
         + acctRow('backup', '备', '#6b5a3e', '数据备份', '')
+        + acctRow('music', '乐', '#3f86a3', '背景音乐', '按天气、集市换曲')
         + acctRow('clientlog', '报', '#8a5a3a', '问题上报', '页面报错、卡住')
         + '</div>' : '')
       + '<button class="acct-out" data-act="logout">退出登录</button>';
@@ -5435,6 +5448,7 @@
     on('backup', openBackup);
     on('mailsys', openMailSys);
     on('clientlog', openClientLog);
+    on('music', openMusicAdmin);
   }
 
   /* 绑定 / 换邮箱：填邮箱 → 发码 → 填码确认；已经绑过的，换邮箱要输当前密码 */
@@ -5475,6 +5489,56 @@
         { title: '问题上报', back: openMenu });
     }).catch(function (e) { toast(e.message); });
   }
+
+  /* 管理员：背景音乐。从 Pixabay 等免费可商用曲库下好 mp3，在这里传上来并选场景；小镇按天气、时间、集市挑着放 */
+  var MUSIC_SC = { calm: ['晴天轻柔', '#e9b33c'], sad: ['伤感雨天', '#5b7fb0'], night: ['夜晚安静', '#4f5a62'], lively: ['热闹集市', '#d8623a'] };
+  function openMusicAdmin() {
+    api('/api/music').then(function (r) {
+      var list = r.tracks || [], cnt = {};
+      list.forEach(function (t) { cnt[t.scene] = (cnt[t.scene] || 0) + 1; });
+      var html = '<div class="bz-stats mu-stats">' + Object.keys(MUSIC_SC).map(function (k) { return '<div><em>' + MUSIC_SC[k][0] + '</em><b>' + (cnt[k] || 0) + ' 首</b></div>'; }).join('') + '</div>'
+        + '<p class="sub keep">平时大多放「晴天轻柔」「伤感雨天」，夜里多放「夜晚安静」，下雨天多放伤感，集市开市时偶尔放「热闹集市」。没有传曲子的场景用肖邦钢琴曲（公有领域）顶上。</p>'
+        + '<h4 class="acct-h">传一首</h4><div class="acct-group mu-form">'
+        + '<label class="mu-file"><input type="file" id="muFile" accept="audio/mpeg,.mp3"><span id="muFileT">选一个 mp3 文件（15MB 以内）</span></label>'
+        + '<input class="fi" id="muName" maxlength="40" placeholder="曲名，比如：Rainy Keys">'
+        + '<div class="mu-sc">' + Object.keys(MUSIC_SC).map(function (k, i) { return '<button type="button" data-sc="' + k + '" class="' + (i ? '' : 'on') + '" style="--c:' + MUSIC_SC[k][1] + '">' + MUSIC_SC[k][0] + '</button>'; }).join('') + '</div>'
+        + '<button class="pri" id="muGo">上传</button></div>'
+        + '<p class="sub keep">只传能免费商用的曲子（Pixabay 下载的 mp3 就行）。热门歌曲有版权，不要传。</p>'
+        + '<h4 class="acct-h">已上传 ' + list.length + ' 首</h4>'
+        + (list.length ? '<div class="acct-group">' + list.map(function (t) {
+          var sc = MUSIC_SC[t.scene] || MUSIC_SC.calm;
+          return '<div class="acct-row mu-row"><i class="acct-ic" style="background:' + sc[1] + '">' + sc[0].slice(0, 1) + '</i><span class="acct-l">' + esc(t.name) + '<em>' + sc[0] + '</em></span>'
+            + '<button class="mu-b" data-play="' + esc(t.src) + '">试听</button><button class="mu-b del" data-del="' + esc(t.id) + '">删</button></div>';
+        }).join('') + '</div>' : '<p class="sub">还没传。现在小镇放的是肖邦钢琴曲。</p>');
+      openPage(html, { title: '背景音乐', back: openMenu, onLeave: function () { if (muAudio) { muAudio.pause(); muAudio = null; } } });
+      var sc = 'calm';
+      sheet.querySelectorAll('[data-sc]').forEach(function (b) { b.addEventListener('click', function () { sc = b.getAttribute('data-sc'); sheet.querySelectorAll('[data-sc]').forEach(function (x) { x.classList.toggle('on', x === b); }); }); });
+      $('muFile').addEventListener('change', function () {
+        var f = this.files[0]; if (!f) return;
+        $('muFileT').textContent = f.name + ' · ' + (f.size / 1048576).toFixed(1) + 'MB';
+        if (!$('muName').value) $('muName').value = f.name.replace(/\.mp3$/i, '').replace(/[-_]+/g, ' ').slice(0, 40);
+      });
+      $('muGo').addEventListener('click', function () {
+        var f = $('muFile').files[0], b = this;
+        if (!f) return toast('先选一个 mp3');
+        if (f.size > 15 * 1048576) return toast('超过 15MB 了');
+        b.disabled = true; b.textContent = '上传中…';
+        fetch('/api/upload/music?scene=' + sc + '&name=' + encodeURIComponent($('muName').value.trim()), { method: 'POST', body: f, credentials: 'same-origin', headers: { 'Content-Type': 'audio/mpeg' } })
+          .then(function (x) { return x.json().then(function (d) { if (!x.ok) throw new Error(d.error || '上传失败'); return d; }); })
+          .then(function () { toast('传好了，小镇里马上能放到'); if (window.TownMusic && TownMusic.reload) TownMusic.reload(); openMusicAdmin(); })
+          .catch(function (e) { b.disabled = false; b.textContent = '上传'; toast(e.message); });
+      });
+      sheet.querySelectorAll('[data-play]').forEach(function (b) { b.addEventListener('click', function () {
+        if (muAudio) { muAudio.pause(); if (muAudio._b === b) { muAudio = null; b.textContent = '试听'; return; } muAudio._b.textContent = '试听'; }
+        muAudio = new Audio(b.getAttribute('data-play')); muAudio._b = b; muAudio.play(); b.textContent = '停';
+      }); });
+      sheet.querySelectorAll('[data-del]').forEach(function (b) { b.addEventListener('click', function () {
+        if (!confirm('删掉这首？')) return;
+        api('/api/admin/music/' + encodeURIComponent(b.getAttribute('data-del')), null, 'DELETE').then(function () { toast('删掉了'); if (window.TownMusic && TownMusic.reload) TownMusic.reload(); openMusicAdmin(); }).catch(function (e) { toast(e.message); });
+      }); });
+    }).catch(function (e) { toast(e.message); });
+  }
+  var muAudio = null;
 
   /* 管理员：邮件服务状态（不显示任何人的邮箱） */
   function openMailSys() {
@@ -5976,7 +6040,7 @@
     try { localStorage.setItem('jzg-music', on ? 'on' : 'off'); } catch (e) {}
     setMusicIcon(on);
     toast(on ? '音乐开' : '音乐关');
-    if (on) setTimeout(function () { var n = TownMusic.nowPlaying && TownMusic.nowPlaying(); if (n) toast('正在放：肖邦 ' + n); }, 1200);
+    if (on) setTimeout(function () { var n = TownMusic.nowPlaying && TownMusic.nowPlaying(); if (n) toast('正在放：' + n); }, 1200);
   });
   var viewIdx = 0;
   $('mtView').addEventListener('click', function () {
