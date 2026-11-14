@@ -28,7 +28,7 @@
         + '<span class="rk-n">' + esc(x.name) + (x.me ? '<em>我</em>' : '') + '</span><span class="rk-bar"><i style="width:' + w + '%;background:linear-gradient(90deg,#e0a46f,#b8432e)"></i></span>'
         + '<span class="rk-v">' + val(x) + '</span></div>';
     }).join('') : '<div class="rk-empty">' + (tab === 'today' ? '今天还没人上榜' : '还没人上榜') + '</div>';
-    return '<h4 class="pay-s">' + title + '</h4><div class="rank-tabs" data-rkk="' + key + '"><button data-rkt="today" class="' + (tab === 'today' ? 'on' : '') + '">今日</button><button data-rkt="all" class="' + (tab === 'all' ? 'on' : '') + '">总榜</button></div>' + rows;
+    return (title ? '<h4 class="pay-s">' + title + '</h4>' : '') + '<div class="rank-tabs" data-rkk="' + key + '"><button data-rkt="today" class="' + (tab === 'today' ? 'on' : '') + '">今日</button><button data-rkt="all" class="' + (tab === 'all' ? 'on' : '') + '">总榜</button></div><div class="gm-rank">' + rows + '</div>';
   }
   function bindRank(root, key, redraw) {
     root.querySelectorAll('[data-rkk="' + key + '"] [data-rkt]').forEach(function (b) { b.addEventListener('click', function () { RK[key] = b.getAttribute('data-rkt'); redraw(); }); });
@@ -37,8 +37,31 @@
   function drawFishRank(r) {
     if (r) FR = r;
     var box = $('fsRank'); if (!box || !FR) return;
-    box.innerHTML = rankBlock('fish', FR, '钓鱼排行', function (x) { return x.v + '<em>斤</em>'; });
+    box.innerHTML = rankBlock('fish', FR, '', function (x) { return x.v + '<em>斤</em>'; });
     bindRank(box, 'fish', function () { drawFishRank(); });
+  }
+  function fishMenuValue() { var v = $('fsRankV'); if (v && FR) v.textContent = myRank(FR, ' 斤'); }
+  // 钓鱼的二级页：鱼谱、排行、玩法；返回回到钓鱼
+  function fishSub(kind) {
+    var L = (D().lm || {}).fish || { log: {}, kinds: [] }, R = (((D().lm || {}).rule) || {}).fish || { bait: 3, basket: 10 };
+    var back = { title: '', back: function () { FSG.shownAt = Date.now(); openFish(); } };
+    if (kind === 'book') {
+      var log = L.log || {}, kinds = (L.kinds || []).filter(function (x) { return x.k !== 'shoe'; });
+      back.title = '鱼谱';
+      UI.page('<div class="fs-book">' + kinds.map(function (x) {
+        var g = log[x.k];
+        return '<div class="' + (g ? 'on' : '') + '"><b>' + (g ? esc(x.name) : '？？') + '</b><em>' + (g ? g.n + ' 条 · 最大 ' + g.max + ' 斤' : '还没钓到') + '</em></div>';
+      }).join('') + '</div><p class="sub keep">每种鱼记钓过几条、最大的一条。</p>', back);
+    } else if (kind === 'rank') {
+      back.title = '钓鱼排行';
+      UI.page('<div id="fsRank"></div><p class="sub keep">按钓上来的斤数排。总榜从 11 月 14 日起算。</p>', back);
+      drawFishRank();
+      UI.cached('/api/lm/fishrank', drawFishRank).catch(function () {});
+    } else {
+      back.title = '怎么钓';
+      UI.page('<div class="gm-rule"><h4>' + K.ic('fish') + ' 三步</h4><p>① 抛竿，盯着浮漂。<br>② 浮漂往下一沉，马上「提竿」，晚了鱼就跑了。<br>③ 按住「收线」往回拉；拉力到红线会断线，鱼猛冲时先松一松。</p>'
+        + '<h4>' + K.ic('fish') + ' 鱼篓</h4><p>每竿鱼饵 ' + R.bait + ' 金币。钓上来的鱼进鱼篓，攒满 ' + R.basket + ' 斤换一筐鲜鱼进仓库，可以卖、可以吃。</p></div>', back);
+    }
   }
   function openFish(last) {
     var L = (D().lm || {}).fish || { today: 0, basket: 0, log: {}, kinds: [] }, R = (((D().lm || {}).rule) || {}).fish || { bait: 3, basket: 10 };
@@ -48,10 +71,6 @@
       ? '<div class="fs-card' + (last.best ? ' best' : '') + (last.k === 'big' ? ' big' : '') + '">' + K.ic('fish') + '<span><b>' + esc(last.fish) + '</b><em>' + (last.jin ? last.jin + ' 斤' : '白忙一场') + (last.best ? ' · 新纪录' : '') + '</em></span>'
         + (last.full ? '<i>鱼篓满了，换了一筐鲜鱼</i>' : '') + '</div>'
       : '<div class="fs-card miss">' + K.ic('fish') + '<span><b>' + (last.why === 'snap' ? '断线了' : '鱼跑了') + '</b><em>' + (last.why === 'snap' ? '拉力别冲到红线，鱼冲的时候先松手' : last.why === 'miss' ? '浮漂一沉就要提竿，别等太久' : '下一竿再来') + '</em></span></div>';
-    var book = kinds.length ? '<h4 class="pay-s">鱼谱</h4><div class="fs-book">' + kinds.map(function (x) {
-      var g = log[x.k];
-      return '<div class="' + (g ? 'on' : '') + '"><b>' + (g ? esc(x.name) : '？？') + '</b><em>' + (g ? g.n + ' 条 · 最大 ' + g.max + ' 斤' : '还没钓到') + '</em></div>';
-    }).join('') + '</div>' : '';
     var html = '<div class="fs-scene" id="fsScene"><div class="fs-sky"></div><div class="fs-water"><i class="fs-wave a"></i><i class="fs-wave b"></i></div>'
       + '<div class="fs-line" id="fsLine"></div><div class="fs-bob" id="fsBob"><i></i></div><div class="fs-ripple" id="fsRip"></div>'
       + '<div class="fs-tip" id="fsTip">' + (last ? '再来一竿？' : '抛竿，等浮漂往下一沉就提竿') + '</div></div>'
@@ -59,14 +78,16 @@
       + card
       + '<div class="bz-stats"><div><em>今天钓了</em><b id="fsLeft">' + (L.today || 0) + ' 竿</b></div><div><em>鱼篓</em><b id="fsBasket">' + L.basket + ' / ' + R.basket + ' 斤</b></div><div><em>鱼饵</em><b>' + R.bait + ' 金币</b></div></div>'
       + '<button class="pri pg-cta fs-btn" id="fsGo">' + K.ic('fish') + (last ? ' 再来一竿' : ' 抛竿') + '</button>'
-      + book
-      + '<div id="fsRank"></div>'
-      + '<p class="sub keep">咬钩后按住「收线」往回拉，拉力到红线会断线；鱼猛冲时先松一松。鱼篓攒满 ' + R.basket + ' 斤换一筐鲜鱼进仓库。</p>';
+      + '<div class="acct-group gm-menu">'
+      + menuRow('book', 'fish', '#e3eef2', '鱼谱', '钓到 ' + kinds.filter(function (x) { return log[x.k]; }).length + ' / ' + kinds.length + ' 种')
+      + '<button class="acct-row" data-gm="rank"><i class="acct-ic gm-ic" style="background:#fbe9c8">' + K.ic('trophy') + '</i><span class="acct-l">钓鱼排行</span><span class="acct-v" id="fsRankV">' + (FR ? myRank(FR, ' 斤') : '') + '</span><em class="acct-go">›</em></button>'
+      + menuRow('how', 'guide', '#e8eef0', '怎么钓', '')
+      + '</div>';
     UI.page(html, { title: '丹江钓鱼', onLeave: function () { UI.sheet().classList.remove('no-sel'); var f = stopFish(); if (f && f.tok && f.stage !== 'wait') UI.api('/api/lm/fish', { op: 'land', tok: f.tok, ok: false, why: 'leave' }, 'POST').catch(function () {}); } });
     UI.sheet().classList.add('no-sel');   // 长按不弹系统的选词、复制菜单
     bind('fsGo', onBtn);
-    drawFishRank();
-    UI.cached('/api/lm/fishrank', drawFishRank).catch(function () {});
+    UI.sheet().querySelectorAll('[data-gm]').forEach(function (b) { b.addEventListener('click', function () { if (FS) return UI.toast('先把这一竿收了'); fishSub(b.getAttribute('data-gm')); }); });
+    UI.cached('/api/lm/fishrank', function (r) { FR = r; fishMenuValue(); }).catch(function () {});
   }
   function setTip(t, cls) { var e = $('fsTip'); if (e) { e.textContent = t; e.className = 'fs-tip ' + (cls || ''); } }
   // 一个按钮按阶段做一件事：idle 抛竿 → wait 等鱼 → bite 提竿 → reel 按住收线 → done 收竿中
@@ -163,47 +184,86 @@
     stop();
     UI.api('/api/cards').then(function (r) { if (r.at) { CT.id = r.at; return openTable(); } lobby(r); }).catch(err);
   }
-  // 大厅：上面一条自己的萝卜和今天输赢；等人的桌（点了就坐）；开一桌（选玩法 + 底注）。5 秒刷新一次桌子
-  var LB = { game: 'ddz', stake: 1 };
+  // 大厅只放要紧的：上面一条萝卜和今天输赢、等人的桌、「开一桌」按钮；排行和玩法收进二级页。5 秒刷新一次桌子
+  var LB = { game: 'ddz', stake: 1, r: null };
+  function menuRow(act, icon, tint, label, value) {
+    return '<button class="acct-row" data-gm="' + act + '"><i class="acct-ic gm-ic" style="background:' + tint + '">' + K.ic(icon) + '</i><span class="acct-l">' + label + '</span><span class="acct-v">' + (value || '') + '</span><em class="acct-go">›</em></button>';
+  }
+  function myRank(rank, unit) {
+    var mine = ((rank && rank.today) || []).find(function (x) { return x.me; });
+    return mine && mine.v > 0 ? '今日第 ' + mine.i + ' · ' + mine.v + unit : '今日还没上榜';
+  }
+  function teaR() { return LB.r || {}; }
   function lobby(r) {
-    var have = (D().bag || {}).radish || 0, R = r.rule || {}, day = r.day || {}, mul = R.seatMul || 6, max = Math.floor(have / mul), net = day.net || 0;
+    if (r) LB.r = r; r = teaR();
+    var have = (D().bag || {}).radish || 0, R = r.rule || {}, day = r.day || {}, mul = R.seatMul || 6, net = day.net || 0;
     var list = (r.tables || []).filter(function (t) { return t.state === 'wait' || t.in; });
-    LB.stake = Math.max(1, Math.min(LB.stake, max || 1));
-    var chips = [1, 2, 5, 10, 20, 50, 100].filter(function (v) { return v <= max; });
     var dots = function (t) { var h = ''; for (var i = 0; i < t.max; i++) h += '<i class="' + (i < t.seats ? 'on' : '') + '"></i>'; return h; };
     var html = '<div class="tl-top"><div><em>仓库白萝卜</em><b>' + have + ' 筐</b></div><div><em>今天输赢</em><b class="' + (net > 0 ? 'in' : net < 0 ? 'out' : '') + '">' + (net > 0 ? '+' : '') + net + '</b></div><div><em>茶位费</em><b>' + R.fee + ' 金币/局</b></div></div>'
-      + '<h4 class="pay-s">等人的桌</h4>' + (list.length ? '<div class="tl-list">' + list.map(function (t) {
+      + (list.length ? '<h4 class="pay-s">等人的桌</h4><div class="tl-list">' + list.map(function (t) {
         return '<button class="tl-t ' + t.game + '" data-jn="' + t.id + '"><span class="tl-g">' + (t.game === 'ddz' ? '斗' : '炸') + '</span>'
           + '<span class="tl-m"><b>' + esc(t.host) + ' 的' + (t.game === 'ddz' ? '斗地主' : '炸金花') + '</b><em>底注 ' + t.stake + ' 筐 · 要 ' + t.stake * mul + ' 筐入座</em><span class="tl-dots">' + dots(t) + '</span></span>'
           + '<span class="tl-go">' + (t.in ? '回桌' : t.stake * mul > have ? '萝卜不够' : '入座') + '</span></button>';
-      }).join('') + '</div>' : '<div class="tl-empty">还没人开桌，自己开一桌等街坊来</div>')
-      + '<h4 class="pay-s">开一桌</h4>'
-      + (max >= 1 ? '<div class="tl-games">'
-          + '<button class="tl-pick' + (LB.game === 'ddz' ? ' on' : '') + '" data-g="ddz"><span class="tl-g">斗</span><b>斗地主</b><em>3 人 · 叫分抢地主</em></button>'
-          + '<button class="tl-pick' + (LB.game === 'zjh' ? ' on' : '') + '" data-g="zjh"><span class="tl-g">炸</span><b>炸金花</b><em>2~5 人 · 比三张</em></button></div>'
-        + '<label class="fl">底注（筐白萝卜）</label><div class="tl-chips">' + chips.map(function (v) { return '<button class="' + (LB.stake === v ? 'on' : '') + '" data-st="' + v + '">' + v + '</button>'; }).join('')
-        + '<input class="tl-own' + (chips.indexOf(LB.stake) < 0 ? ' on' : '') + '" id="ctS" type="number" min="1" max="' + max + '" placeholder="自定" inputmode="numeric" value="' + (chips.indexOf(LB.stake) < 0 ? LB.stake : '') + '"></div>'
-        + '<p class="sub keep" id="ctNote">入座要 ' + LB.stake * mul + ' 筐（' + mul + ' 倍底注），你最多开 ' + max + ' 筐的桌</p>'
-        + '<button class="pri pg-cta" id="ctNew">开桌 · 底注 ' + LB.stake + ' 筐</button>'
-        : '<div class="tl-empty">入座至少要 ' + mul + ' 筐白萝卜，仓库只有 ' + have + ' 筐。先去种点或去集市买</div>')
-      + (r.rank ? '<div id="tlRank">' + rankBlock('tea', r.rank, '赢萝卜排行', function (x) { return '<span class="' + (x.v < 0 ? 'neg' : '') + '">' + (x.v > 0 ? '+' : '') + x.v + '</span><em>筐</em>'; }) + '</div>' : '');
+      }).join('') + '</div>' : '<div class="tl-empty">现在没人等桌，开一桌等街坊来</div>')
+      + '<div class="acct-group gm-menu">'
+      + menuRow('rank', 'trophy', '#fbe9c8', '赢萝卜排行', myRank(r.rank, ' 筐'))
+      + menuRow('rule', 'guide', '#e8eef0', '玩法说明', '斗地主 · 炸金花')
+      + '</div>'
+      + '<button class="pri pg-cta gm-cta" id="ctOpen">开一桌</button>';
     var keep = UI.sheet().querySelector('.tl-top') ? UI.sheet().scrollTop : 0;
     UI.page(html, { title: '茶馆', onLeave: stop });
     var sh = UI.sheet(); if (keep) sh.scrollTop = keep;
     sh.querySelectorAll('[data-jn]').forEach(function (b) { b.addEventListener('click', function () { act({ op: 'join', id: b.getAttribute('data-jn') }, b.getAttribute('data-jn')); }); });
-    sh.querySelectorAll('[data-g]').forEach(function (b) { b.addEventListener('click', function () { LB.game = b.getAttribute('data-g'); lobby(r); }); });
-    sh.querySelectorAll('[data-st]').forEach(function (b) { b.addEventListener('click', function () { LB.stake = +b.getAttribute('data-st'); lobby(r); }); });
-    var own = $('ctS');
-    if (own) own.addEventListener('change', function () { var v = Math.floor(Number(own.value) || 0); if (v >= 1) { LB.stake = Math.min(v, max); lobby(r); } });
-    bind('ctNew', function () { act({ op: 'create', game: LB.game, item: 'radish', stake: LB.stake }); });
-    bindRank(sh, 'tea', function () { lobby(r); });
-    // 5 秒看一眼有没有新桌（只在大厅里，且没在输自定底注时）
+    bind('ctOpen', openNewTable);
+    sh.querySelectorAll('[data-gm]').forEach(function (b) { b.addEventListener('click', function () { var a = b.getAttribute('data-gm'); if (a === 'rank') teaRank(); else teaRule(); }); });
+    // 5 秒看一眼有没有新桌（只在大厅里）
     stop();
     CT.poll = setTimeout(function () {
-      if (!onPage('ctNew') && !UI.sheet().querySelector('.tl-top')) return;
-      if (document.activeElement === $('ctS')) { CT.poll = 0; return; }
-      UI.api('/api/cards').then(function (x) { if (!UI.sheet().querySelector('.tl-top')) return; if (x.at) { CT.id = x.at; return openTable(); } lobby(x); }).catch(function () {});
+      if (!onPage('ctOpen')) return;
+      UI.api('/api/cards').then(function (x) { if (!onPage('ctOpen')) return; if (x.at) { CT.id = x.at; return openTable(); } lobby(x); }).catch(function () {});
     }, 5000);
+  }
+  // 二级：开一桌（选玩法 + 底注）
+  function openNewTable() {
+    stop();
+    var r = teaR(), have = (D().bag || {}).radish || 0, mul = (r.rule || {}).seatMul || 6, max = Math.floor(have / mul);
+    LB.stake = Math.max(1, Math.min(LB.stake, max || 1));
+    var chips = [1, 2, 5, 10, 20, 50, 100].filter(function (v) { return v <= max; });
+    var html = max >= 1 ? '<div class="tl-games">'
+          + '<button class="tl-pick' + (LB.game === 'ddz' ? ' on' : '') + '" data-g="ddz"><span class="tl-g">斗</span><b>斗地主</b><em>3 人 · 叫分抢地主</em></button>'
+          + '<button class="tl-pick' + (LB.game === 'zjh' ? ' on' : '') + '" data-g="zjh"><span class="tl-g">炸</span><b>炸金花</b><em>2~5 人 · 比三张</em></button></div>'
+        + '<label class="fl">底注（筐白萝卜）</label><div class="tl-chips">' + chips.map(function (v) { return '<button class="' + (LB.stake === v ? 'on' : '') + '" data-st="' + v + '">' + v + '</button>'; }).join('')
+        + '<input class="tl-own' + (chips.indexOf(LB.stake) < 0 ? ' on' : '') + '" id="ctS" type="number" min="1" max="' + max + '" placeholder="自定" inputmode="numeric" value="' + (chips.indexOf(LB.stake) < 0 ? LB.stake : '') + '"></div>'
+        + '<p class="sub keep">入座要 ' + LB.stake * mul + ' 筐（' + mul + ' 倍底注），仓库 ' + have + ' 筐，最多开 ' + max + ' 筐的桌</p>'
+        + '<button class="pri pg-cta" id="ctNew">开桌 · ' + (LB.game === 'ddz' ? '斗地主' : '炸金花') + ' · 底注 ' + LB.stake + ' 筐</button>'
+      : '<div class="tl-empty">入座至少要 ' + mul + ' 筐白萝卜，仓库只有 ' + have + ' 筐。先去种点或去集市买</div>';
+    UI.page(html, { title: '开一桌', back: function () { lobby(); } });
+    var sh = UI.sheet();
+    sh.querySelectorAll('[data-g]').forEach(function (b) { b.addEventListener('click', function () { LB.game = b.getAttribute('data-g'); openNewTable(); }); });
+    sh.querySelectorAll('[data-st]').forEach(function (b) { b.addEventListener('click', function () { LB.stake = +b.getAttribute('data-st'); openNewTable(); }); });
+    var own = $('ctS');
+    if (own) own.addEventListener('change', function () { var v = Math.floor(Number(own.value) || 0); if (v >= 1) { LB.stake = Math.min(v, max); openNewTable(); } });
+    bind('ctNew', function () { act({ op: 'create', game: LB.game, item: 'radish', stake: LB.stake }); });
+  }
+  // 二级：赢萝卜排行（今日 / 总榜）
+  function teaRank() {
+    stop();
+    var draw1 = function () {
+      UI.page('<div id="tlRank">' + rankBlock('tea', teaR().rank, '', function (x) { return '<span class="' + (x.v < 0 ? 'neg' : '') + '">' + (x.v > 0 ? '+' : '') + x.v + '</span><em>筐</em>'; }) + '</div>'
+        + '<p class="sub keep">按净赢的白萝卜排（赢的减去下的注），只排赢了的。总榜从 11 月 14 日起算。</p>', { title: '赢萝卜排行', back: function () { lobby(); } });
+      bindRank(UI.sheet(), 'tea', draw1);
+    };
+    draw1();
+    UI.api('/api/cards').then(function (x) { LB.r = x; if (onPage('tlRank')) draw1(); }).catch(function () {});
+  }
+  // 二级：玩法说明
+  function teaRule() {
+    stop();
+    var R = teaR().rule || {};
+    UI.page('<div class="gm-rule"><h4>' + K.ic('guide') + ' 怎么玩</h4><p>拿白萝卜当筹码。入座要 ' + (R.seatMul || 6) + ' 倍底注的萝卜，每局交 ' + (R.fee || 0) + ' 金币茶位费。人不够可以补街坊 NPC。</p>'
+      + '<h4><span class="tl-g sm">斗</span> 斗地主</h4><p>3 人，叫分抢地主，地主一家对两家农民。<br>输赢 = 底注 × 叫分 × 倍数，炸弹、王炸翻倍。</p>'
+      + '<h4><span class="tl-g sm zj">炸</span> 炸金花</h4><p>2~5 人，每人先下底注，轮流跟或加；看过牌的跟注翻倍。<br>牌型：豹子 > 顺金 > 金花 > 顺子 > 对子 > 单张。<br>点数 A 最大、2 最小；顺子 AKQ > A23 > KQJ > … > 234。<br>对子先比对子再比单张；单张从大到小逐张比；完全一样时，主动比牌的输。</p></div>',
+      { title: '玩法说明', back: function () { lobby(); } });
   }
   function act(body, id) {
     if (CT.busy) return; CT.busy = true;
