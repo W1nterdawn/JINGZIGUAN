@@ -9,9 +9,9 @@
  */
 const RULE = {
   item: 'radish', seatMul: 6, fee: 5, npcFloor: 20000,   // 金库低于 npcFloor 金币时 NPC 不陪打
-  // 和 NPC 打，一开始真人拿到全桌最好那手时就有这么大概率换给 NPC，真人每局胜率在一半以下
-  // （模拟：斗地主约 41%，炸金花两人约 47%、三人约 29%）
-  tiltBase: { ddz: 0.2, zjh: 0.1 },
+  // 底注超过 tiltStake 的 NPC 桌：真人拿到全桌最好那手时有这么大概率换给 NPC，真人每局胜率在一半以下
+  // （模拟：斗地主约 41%，炸金花两人约 47%、三人约 29%）。底注不超过 tiltStake 的照旧公平
+  tiltBase: { ddz: 0.2, zjh: 0.1 }, tiltStake: 500,
   turnMs: 25000, bidMs: 15000, npcMs: 1200, showMs: 6000, idleMs: 120000,
   ddz: { seats: 3, multCap: 4 },
   zjh: { min: 2, max: 5, capMul: 4, rounds: 8 }
@@ -376,10 +376,10 @@ module.exports = function (D) {
     }
     t.state = 'play'; t.turnAt = now; t.deadline = now + (t.phase === 'bid' ? RULE.bidMs : RULE.turnMs);
   }
-  // 今天从 NPC 手里赢了多少 → NPC 拿好牌的概率（700 筐以下 tiltBase，700→1000 升到 0.8，再往上 0.95）
-  function tiltOdds(u, game) {
+  // 今天从 NPC 手里赢了多少 → NPC 拿好牌的概率（700 筐以下：底注超过 tiltStake 才有 tiltBase，否则 0；700→1000 升到 0.8，再往上 0.95）
+  function tiltOdds(u, game, stake) {
     const won = (u && u.cardDay && u.cardDay.d === D.dateKey(Date.now()) ? u.cardDay.npcWin : 0) || 0;
-    const tb = RULE.tiltBase || {}, b = (typeof tb === 'number' ? tb : tb[game]) || 0;
+    const tb = RULE.tiltBase || {}, b = stake > RULE.tiltStake ? ((typeof tb === 'number' ? tb : tb[game]) || 0) : 0;
     return won < 700 ? b : won < 1000 ? b + (0.8 - b) * (won - 700) / 300 : 0.95;
   }
   // 斗地主：最好的一手在真人手里，就按概率和一个 NPC 换（底牌不动；叫地主照常按手里的牌叫）
@@ -389,13 +389,13 @@ module.exports = function (D) {
     const pw = t.hands.map(ddzPower);
     let best = 0; for (let i = 1; i < 3; i++) if (pw[i] > pw[best]) best = i;
     const s0 = t.seats[best]; if (s0.npc) return;
-    const u = userOf(s0.uid), p = tiltOdds(u, 'ddz');
+    const u = userOf(s0.uid), p = tiltOdds(u, 'ddz', t.stake);
     if (p > 0 && Math.random() < p) {
       const j = npcs.sort((a, b) => pw[b] - pw[a])[0], tmp = t.hands[best];
       t.hands[best] = t.hands[j]; t.hands[j] = tmp;
     }
   }
-  // 炸金花对 NPC 的「手气」：今天从 NPC 手里赢得越多，NPC 越容易拿到全桌最好的牌（700 筐以下只有 tiltBase，
+  // 炸金花对 NPC 的「手气」：今天从 NPC 手里赢得越多，NPC 越容易拿到全桌最好的牌（700 筐以下：底注超过 tiltStake 才有一点，否则公平；
   // 700→1000 筐升到 80%，再往上 95%）。只换牌、不动钱：赢了照付。斗地主不用这个（有每日上限）
   function zjhTilt(t) {
     const npcs = t.seats.map((x, i) => (x.npc ? i : -1)).filter((i) => i >= 0);
@@ -405,7 +405,7 @@ module.exports = function (D) {
     const s0 = t.seats[best];
     if (s0.npc) return;
     const u = userOf(s0.uid); if (!u) return;
-    const p = tiltOdds(u, 'zjh');
+    const p = tiltOdds(u, 'zjh', t.stake);
     if (p > 0 && Math.random() < p) {
       const j = npcs[Math.floor(Math.random() * npcs.length)], tmp = t.hands[best];
       t.hands[best] = t.hands[j]; t.hands[j] = tmp;

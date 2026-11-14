@@ -244,7 +244,7 @@ test('NPC 桌可以大底注，只看金库撑不撑得住最坏一局；炸金�
     return best / 600;
   };
   const fair = rate(0), tilted = rate(1500);
-  assert.ok(fair > 0.22 && fair < 0.38, '一开始略低于 1/3：' + fair);
+  assert.ok(fair > 0.25 && fair < 0.42, '小底注公平，约 1/3：' + fair);
   assert.ok(tilted < 0.06, '赢多了以后很少拿到最好的：' + tilted);
 });
 
@@ -264,7 +264,7 @@ test('防刷：斗地主赢 NPC 多了，NPC 拿好牌的概率变高（赢了�
     return best / 400;
   };
   const fair = rate(0), tilted = rate(1500);
-  assert.ok(fair > 0.18 && fair < 0.36, '一开始略低于 1/3：' + fair);
+  assert.ok(fair > 0.22 && fair < 0.45, '小底注公平，约 1/3：' + fair);
   assert.ok(tilted < 0.08, '赢多了以后很少拿到最好的：' + tilted);
 });
 
@@ -291,4 +291,12 @@ test('NPC 输赢走金库：真人净赢多少筐，金库按行情付多少；�
   g.db.gov.treasury = 5000;
   g.call(u, { op: 'create', game: 'ddz', item: 'radish', stake: 10 });
   assert.equal(g.call(u, { op: 'fill', id: g.db.cards.tables[0].id }).status, 400, '金库不够不补 NPC');
+});
+
+test('底注超过 500 的 NPC 桌一开始就压胜率；500 及以下照旧', () => {
+  const f = fixture(1), u = f.users[0], T = f.C._t;
+  assert.equal(T.tiltOdds(u, 'ddz', 500), 0);
+  assert.equal(T.tiltOdds(u, 'zjh', 20), 0);
+  assert.equal(T.tiltOdds(u, 'ddz', 501), 0.2);
+  assert.equal(T.tiltOdds(u, 'zjh', 1000), 0.1);
 });
