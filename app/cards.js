@@ -278,7 +278,10 @@ module.exports = function (D) {
     const act = zjhActive(t);
     if (act.length <= 1) return zjhEnd(t, act[0], now);
     if (t.acted >= RULE.zjh.rounds * t.seats.length) {   // 轮数到了：剩下的人一起开牌
-      const best = act.slice().sort((a, b) => zjhCmp(t.hands[b], t.hands[a]))[0];
+      // 按出手顺序依次开牌，后开的跟当前最大的比，一样大后开的输（同「主动比牌者负」）
+      const n = t.seats.length, order = act.slice().sort((a, b) => ((a - t.turn - 1 + n) % n) - ((b - t.turn - 1 + n) % n));
+      let best = order[0];
+      order.slice(1).forEach((k) => { if (zjhCmp(t.hands[k], t.hands[best]) > 0) best = k; });
       say(t, '轮数到了，一起开牌');
       return zjhEnd(t, best, now, true);
     }
