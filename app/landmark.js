@@ -461,5 +461,5 @@ module.exports = function (D) {
     delete s.fu.tickets[uid];
   }
 
-  return { route, payload, onDelete, tick, RULE, HALLS, weekKey, drawFu, rentDay, freight };
+  return { route, payload, onDelete, tick, RULE, HALLS, weekKey, drawFu, rentDay, freight, addTickets };
 };

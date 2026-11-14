@@ -469,20 +469,98 @@
   }
 
   /* ================= 邮局 ================= */
+  // 邮局：上面是街坊来信（今天要办的事），下面三行入口：寄东西、收到的包裹、人情簿
+  var LT = { r: null };
+  function npcAv(n) { return '<i class="lt-av">' + esc(String(n || '').slice(0, 1)) + '</i>'; }
+  function dueText(ms) { if (ms <= 0) return '已过期'; var h = Math.floor(ms / 3600000); return h < 24 ? '今天内' : h < 48 ? '明天前' : Math.ceil(ms / 86400000) + ' 天内'; }
+  function letterCard(l) {
+    var short = (l.want || []).filter(function (w) { return w.have < w.n; });
+    var wants = l.want ? '<div class="lt-want">' + l.want.map(function (w) {
+      var ok = w.have >= w.n;
+      return '<span class="' + (ok ? 'ok' : '') + '">' + K.ic(w.k) + '<b>' + esc(itemName(w.k)) + ' ' + w.n + ' ' + bu(w.k) + '</b><em>' + (l.state === 'open' ? (ok ? '够了' : '有 ' + w.have) : '') + '</em></span>';
+    }).join('') + '</div>' : '';
+    var reward = l.state === 'done' ? (l.pay ? '收了 ' + l.pay + ' 金币' : '办完了') : l.want ? '给 ' + l.pay + ' 金币 · 人情 +1' : (l.gift ? l.gift + ' · 人情' : '');
+    var btn = l.state !== 'open' ? '' : l.want
+      ? '<button class="lt-go' + (short.length ? ' short' : '') + '" data-lt="' + l.id + '">' + (short.length ? '还差 ' + short.map(function (w) { return (w.n - w.have) + bu(w.k) + itemName(w.k); }).join('、') : '送去') + '</button>'
+      : '<button class="lt-go gift" data-lt="' + l.id + '">' + esc(l.act || '收下') + '</button>';
+    return '<div class="lt-card ' + l.state + (l.chain ? ' chain' : '') + '">'
+      + '<div class="lt-h">' + npcAv(l.npc) + '<span><b>' + esc(l.npc) + '</b><em>' + (l.chain ? esc(l.title) + ' · 第 ' + (l.step + 1) + '/' + l.steps + ' 封' : '来信') + '</em></span>'
+      + '<i class="lt-due">' + (l.state === 'open' ? dueText(l.left) : l.state === 'done' ? '办完了' : '过期了') + '</i></div>'
+      + '<p class="lt-text">' + esc(l.text) + '</p>' + wants
+      + (l.note ? '<p class="lt-note">' + esc(l.note) + '</p>' : '')
+      + '<div class="lt-f"><span class="lt-pay">' + reward + '</span>' + btn + '</div></div>';
+  }
   function openPost() {
+    var draw = function (r) {
+      LT.r = r;
+      var open = (r.list || []).filter(function (l) { return l.state === 'open'; }), done = (r.list || []).filter(function (l) { return l.state !== 'open'; });
+      var mail = ((D().lm || {}).mail) || 0;
+      var html = '<div class="lt-top" id="ltTop">' + K.ic('transfer') + '<span><b>街坊来信</b><em>' + (open.length ? '有 ' + open.length + ' 封等你办，按时送到给钱、攒人情' : '今天的信都办完了，明天还有') + '</em></span></div>'
+        + (open.length ? '<div class="lt-list">' + open.map(letterCard).join('') + '</div>' : '<div class="tl-empty">都办完了。明天邮差还会送信来</div>')
+        + '<div class="acct-group gm-menu">'
+        + menuRow('send', 'transfer', '#e3eef2', '寄东西', '把货寄给街坊')
+        + menuRow('inbox', 'cargo', '#f1e6cf', '收到的包裹', mail ? mail + ' 件新的' : '')
+        + menuRow('rq', 'people', '#fbe9c8', '人情簿', r.chain ? esc(r.chain.title) + ' 进行中' : '')
+        + (done.length ? menuRow('done', 'scroll', '#ece6dc', '办完的信', done.length + ' 封') : '')
+        + '</div>';
+      UI.page(html, { title: '邮局' });
+      bindLetters();
+      UI.sheet().querySelectorAll('[data-gm]').forEach(function (b) { b.addEventListener('click', function () { postSub(b.getAttribute('data-gm')); }); });
+    };
+    // 有上次的先画出来，后台取最新的；变了、且还停在邮局页才重画
+    var had = LT.r;
+    if (had) draw(had);
+    UI.api('/api/lm/letters').then(function (r) {
+      if (!had) return draw(r);
+      if (onPage('ltTop') && JSON.stringify(r.list) !== JSON.stringify(had.list)) draw(r); else LT.r = r;
+    }).catch(function (e) { if (!had) err(e); });
+  }
+  function bindLetters() {
+    UI.sheet().querySelectorAll('[data-lt]').forEach(function (b) { b.addEventListener('click', function () {
+      if (b.classList.contains('short')) return UI.toast('仓库里的货不够。可以去种、去作坊做，或者去集市找街坊买');
+      b.disabled = true;
+      UI.api('/api/lm/letters', { id: b.getAttribute('data-lt') }, 'POST').then(function (x) {
+        if (x.town) UI.render(x.town);
+        UI.toast(x.msg);
+        if (LT.r) LT.r.list = x.list;
+        openPost();
+      }).catch(function (e) { b.disabled = false; err(e); });
+    }); });
+  }
+  function postSub(kind) {
+    var back = { back: function () { openPost(); } };
+    if (kind === 'done') {
+      var done = ((LT.r || {}).list || []).filter(function (l) { return l.state !== 'open'; });
+      UI.page('<div class="lt-list">' + done.map(letterCard).join('') + '</div>', Object.assign({ title: '办完的信' }, back));
+      return;
+    }
+    if (kind === 'rq') {
+      var r = LT.r || {}, st = { ok: '做成了', miss: '没赶上', on: '进行中', '': '还没来' };
+      UI.page('<h4 class="pay-s">街坊的故事</h4><div class="acct-group">' + (r.stories || []).map(function (x) {
+          return '<div class="acct-row"><i class="acct-ic gm-ic lt-av">' + esc(x.npc.slice(0, 1)) + '</i><span class="acct-l">' + esc(x.title) + '</span><span class="acct-v' + (x.state === 'on' ? ' warn' : '') + '">' + st[x.state || ''] + '</span></div>';
+        }).join('') + '</div>'
+        + '<h4 class="pay-s">人情</h4>' + ((r.rq || []).length ? '<div class="acct-group">' + r.rq.map(function (x) {
+          return '<div class="acct-row"><i class="acct-ic gm-ic lt-av">' + esc(x.npc.slice(0, 1)) + '</i><span class="acct-l">' + esc(x.npc) + '</span><span class="acct-v">人情 ' + x.n + ' · 来信按行情 ' + x.mult + ' 倍给</span></div>';
+        }).join('') + '</div>' : '<div class="tl-empty">还没给街坊帮过忙</div>')
+        + '<p class="sub keep">帮一次忙人情 +1，故事最后一封 +2。人情越多，这位街坊来信给的钱越多（最多 1.6 倍行情）。</p>', Object.assign({ title: '人情簿' }, back));
+      return;
+    }
     UI.cached('/api/lm/mail', function (r) {
       var bag = D().bag || {}, items = Object.keys(bag).filter(function (k) { return bag[k] > 0; }), R = r.rule || {};
-      var html = '<h3>' + K.ic('transfer') + ' 邮局</h3><p class="sub keep">把仓库里的货寄给街坊，马上到。每件邮费 ' + R.fee + ' 金币，今天寄了 ' + r.sent + '/' + R.perDay + ' 件。</p>'
+      if (kind === 'inbox') {
+        UI.page((r.inbox || []).length ? '<div class="t2-list">' + r.inbox.map(function (m) {
+          return '<div class="t2-row">' + K.ic(m.item) + '<span><b>' + esc(m.from) + ' 寄来 ' + m.n + ' ' + bu(m.item) + esc(itemName(m.item)) + '</b><em>' + (m.note ? esc(m.note) + ' · ' : '') + UI.span(Date.now() - m.at) + '前</em></span></div>';
+        }).join('') + '</div>' : K.empty('还没收到过', ''), Object.assign({ title: '收到的包裹' }, back));
+        return;
+      }
+      var html = '<p class="sub keep">把仓库里的货寄给街坊，马上到。每件邮费 ' + R.fee + ' 金币，今天寄了 ' + r.sent + '/' + R.perDay + ' 件。</p>'
         + (items.length && r.to.length ? '<label class="fl">寄给谁</label><select class="fi" id="pmTo">' + r.to.map(function (u) { return '<option value="' + esc(u.id) + '">' + esc(u.name) + '</option>'; }).join('') + '</select>'
           + '<label class="fl">寄什么</label><select class="fi" id="pmI">' + items.map(function (k) { return '<option value="' + k + '">' + esc(itemName(k)) + '（有 ' + bag[k] + ' ' + bu(k) + '）</option>'; }).join('') + '</select>'
-          + '<label class="fl">几' + '件</label><input class="fi" id="pmN" type="number" min="1" value="1" inputmode="numeric">'
+          + '<label class="fl">几件</label><input class="fi" id="pmN" type="number" min="1" value="1" inputmode="numeric">'
           + '<label class="fl">附言 <small>可不填</small></label><input class="fi" id="pmNote" maxlength="' + (R.note || 30) + '" placeholder="比如：自家种的，尝尝">'
           + '<button class="pri pg-cta" id="pmGo">' + K.ic('transfer') + ' 寄出去</button>'
-          : '<p class="sub">' + (items.length ? '镇上还没有别人' : '仓库是空的') + '</p>')
-        + '<h4 class="pay-s">收到的</h4>' + ((r.inbox || []).length ? '<div class="t2-list">' + r.inbox.map(function (m) {
-          return '<div class="t2-row">' + K.ic(m.item) + '<span><b>' + esc(m.from) + ' 寄来 ' + m.n + ' ' + bu(m.item) + esc(itemName(m.item)) + '</b><em>' + (m.note ? esc(m.note) + ' · ' : '') + UI.span(Date.now() - m.at) + '前</em></span></div>';
-        }).join('') + '</div>' : K.empty('还没收到过', ''));
-      UI.page(html, { title: '邮局' });
+          : '<p class="sub">' + (items.length ? '镇上还没有别人' : '仓库是空的') + '</p>');
+      UI.page(html, Object.assign({ title: '寄东西' }, back));
       bind('pmGo', function () {
         var n = Math.floor(Number($('pmN').value) || 0); if (n < 1) return UI.toast('至少 1 件');
         UI.api('/api/lm/mail', { to: $('pmTo').value, item: $('pmI').value, n: n, note: $('pmNote').value }, 'POST').then(function (x) { if (x.town) UI.render(x.town); UI.toast(x.msg); openPost(); }).catch(err);
@@ -530,5 +608,5 @@
     }); });
   }
 
-  window.TownGames = { fish: openFish, tea: openTea, post: openPost, mine: openMine };
+  window.TownGames = { fish: openFish, tea: openTea, post: openPost, mine: openMine, letters: openPost };
 })();

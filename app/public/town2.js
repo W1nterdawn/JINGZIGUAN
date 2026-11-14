@@ -76,7 +76,7 @@
       if (id === 'school') { acts.push(['捐资', 'lm-school', false, false, 'go']); return { sub: L.donated ? '已捐 ' + gold(L.donated) : '捐资助学 · 功德榜' }; }
       if (id === 'station') { var wl = ((R.work || {}).perDay || 3) - (L.work || 0); acts.push(['货运单', 'lm-freight', false, false, 'go']); acts.push([wl > 0 ? '打零工' : '零工满了', 'lm-work', wl <= 0]); return { sub: '今天 ' + (L.fr == null ? 4 : L.fr) + ' 张货运单 · 零工还剩 ' + Math.max(0, wl) + ' 趟' }; }
       if (id === 'sanshengbei') { acts.push([L.sign ? '已打卡' : '打卡', 'lm-sign', !!L.sign, false, 'go']); return { sub: L.signDays ? '已打卡 ' + L.signDays + ' 天' : '豫 · 鄂 · 陕三省交界' }; }
-      if (id === 'post') { acts.push(['寄东西', 'lm-post', false, false, 'go']); return { sub: L.mail ? L.mail + ' 件新包裹' : '把货寄给街坊' }; }
+      if (id === 'post') { var LTc = (UI.data() || {}).letters || {}; acts.push([LTc.open ? '看信 · ' + LTc.open + ' 封' : '进邮局', 'lm-post', false, false, 'go']); return { sub: (LTc.open ? LTc.open + ' 封街坊来信' + (LTc.ready ? '，' + LTc.ready + ' 封现在就能送' : '') : '今天的信办完了') + (L.mail ? ' · ' + L.mail + ' 件新包裹' : '') }; }
       if (id === 'teahouse') { acts.push(['进茶馆', 'lm-tea', false, false, 'go']); return { sub: '棋牌 · 拿作物当筹码' }; }
       if (HALLS[id]) { acts.push(['街坊告示', 'lm-board', false, false, 'go']); return { sub: L.unread ? L.unread + ' 条新回复' : '求购、出售、招人、闲聊' }; }
       return null;
@@ -1049,6 +1049,8 @@
       if (mine.length || offers.length) ents.push(ent('staff', staff.length ? staff.length + ' 个 · ' + gold(BM.wages || 0) + '/天' : '没雇', offers.length && offers.length + ' 人请你入伙'));
       ents.push(ent('book', bk.d ? '今天 <i class="' + (net >= 0 ? '' : 'w') + '">' + (net >= 0 ? '+' : '−') + gold(Math.abs(net)) + '</i>' : '今天没进出'));
       ents.push(ent('money', '存款 ' + gold(M.bank || 0)));
+      var LTm = d.letters || {};
+      if (LTm.open) html += '<button class="lt-entry" data-letters="1">' + ic('transfer') + '<span><b>街坊来信 · ' + LTm.open + ' 封</b><em>' + (LTm.ready ? LTm.ready + ' 封现在就能送，按时送到给钱、攒人情' : '看看街坊要什么，备好货送去') + '</em></span><i>›</i></button>';
       html += '<h5 class="t2-h5">我的产业</h5><div class="t2-ents t2-industries">' + ents.join('') + '</div>';
       // 工具：图标格，开着的打个绿点
       var tool = function (attr, icon, name, on) { return '<button class="t2-tool" ' + attr + '>' + (on ? '<i class="t2-dot"></i>' : '') + ic(icon) + '<span>' + name + '</span></button>'; };
@@ -1188,6 +1190,7 @@
     pane.innerHTML = html;
     bindFolds(pane);
     pane.querySelectorAll('[data-acct]').forEach(function (b) { b.addEventListener('click', function () { UI.account(); }); });
+    pane.querySelectorAll('[data-letters]').forEach(function (b) { b.addEventListener('click', function () { if (window.TownGames) TownGames.letters(); }); });
     UI.bindMine(pane, UI.manage);
     if (window.TownBiz && page === 'staff') { TownBiz.bindStaff(pane); TownBiz.bindOffers(pane); }
     if (window.TownEcon) { TownEcon.bindMine(pane); if (page === 'book') TownEcon.bindBook(pane); }

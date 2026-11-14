@@ -2147,6 +2147,36 @@
   .rk-v{flex:0 0 auto;min-width:3.2em;text-align:right;font-size:14px;font-weight:800;color:#3a2a1c;font-variant-numeric:tabular-nums}
   .rk-v em{font-style:normal;font-size:11px;font-weight:600;color:#a8977c;margin-left:2px}
   .rk-v .neg{color:#8b7b66}
+  /* 街坊来信 */
+  .lt-top{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:16px;background:linear-gradient(180deg,#fff8e6,#f6ead0);box-shadow:inset 0 0 0 1px #ecdfc4;margin-bottom:10px}
+  .lt-top .ti{width:30px;height:30px}.lt-top b{display:block;font-size:15.5px;color:#3a2a1c}.lt-top em{display:block;font-style:normal;font-size:12.5px;color:#8b7b66;margin-top:2px}
+  .lt-list{display:grid;gap:10px}
+  .lt-card{position:relative;padding:12px 14px 12px;border-radius:16px;background:#fffdf8;box-shadow:inset 0 0 0 1px #ecdfc4,0 2px 8px rgba(90,60,20,.06)}
+  .lt-card.chain{background:linear-gradient(180deg,#fffaf0,#fffdf8);box-shadow:inset 0 0 0 1.5px #e9c98a,0 2px 8px rgba(90,60,20,.08)}
+  .lt-card.done,.lt-card.late{opacity:.72}
+  .lt-h{display:flex;align-items:center;gap:10px}.lt-h>span{flex:1;min-width:0}
+  .lt-h b{display:block;font-size:14.5px;color:#3a2a1c}.lt-h em{display:block;font-style:normal;font-size:12px;color:#a0784a;margin-top:1px}
+  .lt-av{width:34px;height:34px;flex:0 0 auto;border-radius:50%;display:grid;place-items:center;background:linear-gradient(180deg,#f6ead0,#e3cfa6);color:#6b3a20;font-weight:900;font-size:15px;font-style:normal}
+  .acct-ic.lt-av{width:30px;height:30px;border-radius:9px;font-size:14px}
+  .lt-due{flex:0 0 auto;font-style:normal;font-size:11.5px;font-weight:800;padding:3px 9px;border-radius:999px;background:#f8e7e0;color:#b8432e}
+  .lt-card.done .lt-due{background:#e3f2ea;color:#1f7457}.lt-card.late .lt-due{background:#eee8dc;color:#8b7b66}
+  .lt-text{margin:10px 0 8px;padding:10px 12px;border-radius:12px;background:#f8f1e2;font-size:14px;line-height:1.75;color:#4a3a28;font-family:"Songti SC","STSong","Noto Serif SC",serif}
+  .lt-note{margin:-2px 0 8px;font-size:12.5px;color:#8b7b66}
+  .lt-want{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+  .lt-want span{display:flex;align-items:center;gap:5px;padding:4px 10px 4px 5px;border-radius:999px;background:#f6eedf;box-shadow:inset 0 0 0 1px #ead9b8}
+  .lt-want span.ok{background:#eaf6ee;box-shadow:inset 0 0 0 1px #b9dcc6}
+  .lt-want .ti{width:20px;height:20px}.lt-want b{font-size:13px;color:#3a2a1c}.lt-want em{font-style:normal;font-size:11.5px;color:#a0784a}.lt-want .ok em{color:#2f8a57}
+  .lt-f{display:flex;align-items:center;gap:10px}
+  .lt-pay{flex:1;min-width:0;font-size:13px;font-weight:800;color:#b8432e}
+  .lt-go{flex:0 0 auto;height:38px;padding:0 18px;border:0;border-radius:12px;font:inherit;font-weight:800;font-size:14px;color:#fff;background:linear-gradient(180deg,#3bb08a,#2a9370);box-shadow:0 3px 0 #1f7457;cursor:pointer}
+  .lt-go.gift{background:linear-gradient(180deg,#ef8a5a,#d8623a);box-shadow:0 3px 0 #a9472a}
+  .lt-go.short{background:#f1e6cf;color:#8b7b66;box-shadow:none;font-size:12.5px;max-width:58%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .lt-go:disabled{opacity:.5}
+  .lt-entry{display:flex;align-items:center;gap:12px;width:100%;margin:2px 0 12px;padding:12px 14px;border:0;border-radius:16px;font:inherit;text-align:left;cursor:pointer;
+    background:linear-gradient(180deg,#fff3dc,#fbe6c0);box-shadow:inset 0 0 0 1.5px #e9c98a}
+  .lt-entry .ti{width:30px;height:30px;flex:0 0 auto}.lt-entry span{flex:1;min-width:0}
+  .lt-entry b{display:block;font-size:15px;color:#3a2a1c}.lt-entry em{display:block;font-style:normal;font-size:12.5px;color:#8a5a10;margin-top:2px}
+  .lt-entry>i{font-style:normal;color:#c9a35a;font-size:22px}
   /* 小游戏二级入口：图标行（茶馆、钓鱼） */
   .gm-menu{margin-top:14px}
   .gm-ic{display:grid;place-items:center}.gm-ic .ti{width:20px;height:20px}
@@ -3969,6 +3999,14 @@
     if (window.Town2) Town2.after(d);
     if (view === 'town') startTownTick();
     noticePopup(d);
+    // 每天第一次进小镇：邮局有信就提一句（公告弹窗没开时）
+    try {
+      var lt = d.letters, dk = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+      if (lt && lt.open && localStorage.getItem('jzg-lt-day') !== dk && !document.querySelector('.np-mask')) {
+        localStorage.setItem('jzg-lt-day', dk);
+        setTimeout(function () { toast('邮局来了 ' + lt.open + ' 封街坊的信，去「我的」看看'); }, 1500);
+      }
+    } catch (e) {}
   }
 
   /* 公告弹窗：每次打开网站弹一次最新公告（管理员手动发的；执法公示、财政拨款这类自动公示不弹）；

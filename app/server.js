@@ -131,6 +131,13 @@ const Lm = require('./landmark.js')({
   items: () => Object.keys(Econ.ITEMS).filter((k) => !Econ.ITEMS[k].noRetail),
   contraband: (k) => !!(Econ.ITEMS[k] && Econ.ITEMS[k].contraband)
 });
+// 街坊来信：邮局每天给每人送几封信（故事线 + 日常），自己交货拿钱攒人情。见 letters.js
+const Letters = require('./letters.js')({
+  getDb: () => db, save: () => save(), json: (a, b, c) => json(a, b, c), withBody: (a, b, c) => withBody(a, b, c),
+  book: (u, d, c, n, t) => G2.book(u, d, c, n, t), ledger: (k, n, t) => G2.ledger(k, n, t), treasury: () => (db.gov && db.gov.treasury) || 0,
+  dateKey: (t) => dateKey(t), itemName: (k) => G2.itemName(k), price: (k) => Econ.price(k), bu: (k) => (Econ.ITEMS[k] || {}).bu || '份',
+  addTickets: (u, n) => Lm.addTickets(u, n), townNote: (t) => townNote(t), worldPayload: (me) => worldPayload(me)
+});
 // 茶馆牌桌：斗地主、炸金花，作物当筹码。见 cards.js
 const Cards = require('./cards.js')({
   getDb: () => db, save: () => save(), json: (a, b, c) => json(a, b, c), withBody: (a, b, c) => withBody(a, b, c),
@@ -1384,7 +1391,7 @@ function worldPayload(me) {
     log: db.townLog.slice(0, 40),
     g2: G2.payload(me),
     biz: Biz.payload(me),
-    lm: Lm.payload(me),
+    lm: Lm.payload(me), letters: me && !me.tourist ? Letters.count(me) : null,
     econ: Econ.board(),
     cfg: townCfg(),
     now: now
@@ -1678,6 +1685,7 @@ function api(req, res, url) {
   if (blocked) return json(res, 403, { error: blocked });
   if (p.startsWith('/api/g2/')) return G2.route(req, res, p, method, me);
   if (p.startsWith('/api/pay/')) return Pay.route(req, res, p, method, me);
+  if (p === '/api/lm/letters') return Letters.route(req, res, p, method, me);
   if (p.startsWith('/api/lm/')) return Lm.route(req, res, p, method, me);
   if (p === '/api/cards') return Cards.route(req, res, p, method, me);
   if (p.startsWith('/api/biz/')) return Biz.route(req, res, p, method, me);
