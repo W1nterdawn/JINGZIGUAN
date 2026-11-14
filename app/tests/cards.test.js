@@ -217,15 +217,18 @@ test('炸金花 NPC：牌力百分位合理；斗地主 NPC 叫分看牌好坏',
   assert.ok(T.ddzBidSmart(good) >= 2); assert.equal(T.ddzBidSmart(bad), 0);
 });
 
-test('防刷：有 NPC 的桌底注最多 20；炸金花赢 NPC 多了，NPC 拿好牌的概率变高（赢了照付）', () => {
+test('NPC 桌可以大底注，只看金库撑不撑得住最坏一局；炸金花赢 NPC 多了，NPC 拿好牌的概率变高（赢了照付）', () => {
   const f = fixture(1), me = f.users[0];
-  me.bag.radish = 10000;
-  f.call(me, { op: 'create', game: 'zjh', item: 'radish', stake: 1000 });
+  me.bag.radish = 100000;
+  f.call(me, { op: 'create', game: 'zjh', item: 'radish', stake: 1000, n: 3 });
   const t = f.db.cards.tables[0];
-  assert.equal(f.call(me, { op: 'fill', id: t.id }).status, 400, '大底注不让补 NPC');
-  t.seats.push({ npc: true, name: '王掌柜' }); t.stake = 1000;
-  f.C._t.startHand(t, Date.now());
-  assert.equal(t.stake, 20, '已开的大底注 NPC 桌下一局降到 20');
+  assert.equal(f.call(me, { op: 'fill', id: t.id }).status, 200, '金库够，大底注照样补 NPC');
+  assert.equal(t.stake, 1000);
+  const h = fixture(1), v = h.users[0];
+  v.bag.radish = 100000; h.db.gov.treasury = 100000;
+  h.call(v, { op: 'create', game: 'zjh', item: 'radish', stake: 1000, n: 3 });
+  const r = h.call(v, { op: 'fill', id: h.db.cards.tables[0].id });
+  assert.equal(r.status, 400); assert.match(r.data.error || r.data.msg || '', /最多 104 筐/);
   // 真人拿到全桌最好那手的比例：没赢过 ≈ 1/3；今天已从 NPC 赢了 1500 筐 → 很少
   const g = fixture(1), u = g.users[0];
   g.call(u, { op: 'create', game: 'zjh', item: 'radish', stake: 1, n: 3 });
@@ -241,7 +244,7 @@ test('防刷：有 NPC 的桌底注最多 20；炸金花赢 NPC 多了，NPC 拿
     return best / 600;
   };
   const fair = rate(0), tilted = rate(1500);
-  assert.ok(fair > 0.25 && fair < 0.42, '公平时约 1/3：' + fair);
+  assert.ok(fair > 0.22 && fair < 0.38, '一开始略低于 1/3：' + fair);
   assert.ok(tilted < 0.06, '赢多了以后很少拿到最好的：' + tilted);
 });
 
@@ -261,7 +264,7 @@ test('防刷：斗地主赢 NPC 多了，NPC 拿好牌的概率变高（赢了�
     return best / 400;
   };
   const fair = rate(0), tilted = rate(1500);
-  assert.ok(fair > 0.22 && fair < 0.45, '公平时约 1/3：' + fair);
+  assert.ok(fair > 0.18 && fair < 0.36, '一开始略低于 1/3：' + fair);
   assert.ok(tilted < 0.08, '赢多了以后很少拿到最好的：' + tilted);
 });
 
