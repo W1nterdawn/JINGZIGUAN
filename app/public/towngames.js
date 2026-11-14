@@ -18,6 +18,28 @@
   var FS = null;   // 当前这一竿
   function buzz(p) { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) {} }
   // last：刚收竿的结果（钓上/跑了），显示成渔获卡，按钮变「再来一竿」
+  // 排行块（茶馆赢萝卜、钓鱼斤数共用）：今日 / 总榜两个页签，前 10 名 + 我
+  var RK = { tea: 'today', fish: 'today' };
+  function rankBlock(key, data, title, val) {
+    var tab = RK[key], list = (data && data[tab]) || [], peak = Math.max.apply(null, list.map(function (x) { return x.v; }).concat([1]));
+    var rows = list.length ? list.map(function (x, k) {
+      var w = x.v > 0 ? Math.max(6, Math.round(x.v / peak * 100)) : 0, top = x.i <= 3 && x.v > 0 ? ' top' + x.i : '';
+      return (k > 0 && x.i !== list[k - 1].i + 1 ? '<div class="rk-gap"></div>' : '') + '<div class="rk-row' + top + (x.me ? ' me' : '') + '"><span class="rk-i">' + (x.v > 0 ? x.i : '—') + '</span>'
+        + '<span class="rk-n">' + esc(x.name) + (x.me ? '<em>我</em>' : '') + '</span><span class="rk-bar"><i style="width:' + w + '%;background:linear-gradient(90deg,#e0a46f,#b8432e)"></i></span>'
+        + '<span class="rk-v">' + val(x) + '</span></div>';
+    }).join('') : '<div class="rk-empty">' + (tab === 'today' ? '今天还没人上榜' : '还没人上榜') + '</div>';
+    return '<h4 class="pay-s">' + title + '</h4><div class="rank-tabs" data-rkk="' + key + '"><button data-rkt="today" class="' + (tab === 'today' ? 'on' : '') + '">今日</button><button data-rkt="all" class="' + (tab === 'all' ? 'on' : '') + '">总榜</button></div>' + rows;
+  }
+  function bindRank(root, key, redraw) {
+    root.querySelectorAll('[data-rkk="' + key + '"] [data-rkt]').forEach(function (b) { b.addEventListener('click', function () { RK[key] = b.getAttribute('data-rkt'); redraw(); }); });
+  }
+  var FR = null;   // 钓鱼排行最近一份
+  function drawFishRank(r) {
+    if (r) FR = r;
+    var box = $('fsRank'); if (!box || !FR) return;
+    box.innerHTML = rankBlock('fish', FR, '钓鱼排行', function (x) { return x.v + '<em>斤</em>'; });
+    bindRank(box, 'fish', function () { drawFishRank(); });
+  }
   function openFish(last) {
     var L = (D().lm || {}).fish || { today: 0, basket: 0, log: {}, kinds: [] }, R = (((D().lm || {}).rule) || {}).fish || { bait: 3, basket: 10 };
     var log = L.log || {}, kinds = (L.kinds || []).filter(function (x) { return x.k !== 'shoe'; });
@@ -38,10 +60,13 @@
       + '<div class="bz-stats"><div><em>今天钓了</em><b id="fsLeft">' + (L.today || 0) + ' 竿</b></div><div><em>鱼篓</em><b id="fsBasket">' + L.basket + ' / ' + R.basket + ' 斤</b></div><div><em>鱼饵</em><b>' + R.bait + ' 金币</b></div></div>'
       + '<button class="pri pg-cta fs-btn" id="fsGo">' + K.ic('fish') + (last ? ' 再来一竿' : ' 抛竿') + '</button>'
       + book
+      + '<div id="fsRank"></div>'
       + '<p class="sub keep">咬钩后按住「收线」往回拉，拉力到红线会断线；鱼猛冲时先松一松。鱼篓攒满 ' + R.basket + ' 斤换一筐鲜鱼进仓库。</p>';
     UI.page(html, { title: '丹江钓鱼', onLeave: function () { UI.sheet().classList.remove('no-sel'); var f = stopFish(); if (f && f.tok && f.stage !== 'wait') UI.api('/api/lm/fish', { op: 'land', tok: f.tok, ok: false, why: 'leave' }, 'POST').catch(function () {}); } });
     UI.sheet().classList.add('no-sel');   // 长按不弹系统的选词、复制菜单
     bind('fsGo', onBtn);
+    drawFishRank();
+    UI.cached('/api/lm/fishrank', drawFishRank).catch(function () {});
   }
   function setTip(t, cls) { var e = $('fsTip'); if (e) { e.textContent = t; e.className = 'fs-tip ' + (cls || ''); } }
   // 一个按钮按阶段做一件事：idle 抛竿 → wait 等鱼 → bite 提竿 → reel 按住收线 → done 收竿中
@@ -160,7 +185,8 @@
         + '<input class="tl-own' + (chips.indexOf(LB.stake) < 0 ? ' on' : '') + '" id="ctS" type="number" min="1" max="' + max + '" placeholder="自定" inputmode="numeric" value="' + (chips.indexOf(LB.stake) < 0 ? LB.stake : '') + '"></div>'
         + '<p class="sub keep" id="ctNote">入座要 ' + LB.stake * mul + ' 筐（' + mul + ' 倍底注），你最多开 ' + max + ' 筐的桌</p>'
         + '<button class="pri pg-cta" id="ctNew">开桌 · 底注 ' + LB.stake + ' 筐</button>'
-        : '<div class="tl-empty">入座至少要 ' + mul + ' 筐白萝卜，仓库只有 ' + have + ' 筐。先去种点或去集市买</div>');
+        : '<div class="tl-empty">入座至少要 ' + mul + ' 筐白萝卜，仓库只有 ' + have + ' 筐。先去种点或去集市买</div>')
+      + (r.rank ? '<div id="tlRank">' + rankBlock('tea', r.rank, '赢萝卜排行', function (x) { return '<span class="' + (x.v < 0 ? 'neg' : '') + '">' + (x.v > 0 ? '+' : '') + x.v + '</span><em>筐</em>'; }) + '</div>' : '');
     var keep = UI.sheet().querySelector('.tl-top') ? UI.sheet().scrollTop : 0;
     UI.page(html, { title: '茶馆', onLeave: stop });
     var sh = UI.sheet(); if (keep) sh.scrollTop = keep;
@@ -170,6 +196,7 @@
     var own = $('ctS');
     if (own) own.addEventListener('change', function () { var v = Math.floor(Number(own.value) || 0); if (v >= 1) { LB.stake = Math.min(v, max); lobby(r); } });
     bind('ctNew', function () { act({ op: 'create', game: LB.game, item: 'radish', stake: LB.stake }); });
+    bindRank(sh, 'tea', function () { lobby(r); });
     // 5 秒看一眼有没有新桌（只在大厅里，且没在输自定底注时）
     stop();
     CT.poll = setTimeout(function () {

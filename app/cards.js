@@ -166,6 +166,21 @@ module.exports = function (D) {
   const userOf = (id) => db().users.find((u) => u.id === id);
   const rid = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   function today(u) { const dk = D.dateKey(Date.now()); if (!u.cardDay || u.cardDay.d !== dk) u.cardDay = { d: dk, npcWin: 0, net: 0 }; return u.cardDay; }
+  // 总输赢（排行用）：第一次记的时候把今天已有的输赢带上，之前的没记录
+  function addAll(u, v) { if (u.cardAll == null) u.cardAll = (today(u).net || 0) - v; u.cardAll += v; }
+  // 赢萝卜排行：今日 / 总榜，按净赢多少排；前 10 名 + 我自己
+  function rankOf2(me) {
+    const dk = D.dateKey(Date.now()), us = db().users.filter((u) => !u.tourist);
+    const mk = (val) => {
+      const all = us.map((u) => ({ u: u, v: val(u) })).filter((x) => x.v).sort((a, b) => b.v - a.v);
+      // 榜上只排赢了的；我输了也给我看自己那一行
+      const out = all.filter((x) => x.v > 0).slice(0, 10).map((x, i) => ({ i: i + 1, name: x.u.name, v: x.v, me: x.u.id === me.id }));
+      const mi = all.findIndex((x) => x.u.id === me.id);
+      if (mi >= 0 && !out.some((x) => x.me)) out.push({ i: mi + 1, name: me.name, v: all[mi].v, me: true });
+      return out;
+    };
+    return { today: mk((u) => (u.cardDay && u.cardDay.d === dk ? u.cardDay.net : 0)), all: mk((u) => u.cardAll || 0) };
+  }
   const have = (u, k) => ((u && u.bag) || {})[k] || 0;
 
   /* 筹码进出：真人从仓库扣/加；NPC 有无限筹码，但真人赢 NPC 的每天有上限 */
@@ -175,7 +190,7 @@ module.exports = function (D) {
     const u = userOf(s.uid); if (!u) return 0;
     const got = Math.min(n, have(u, t.item));
     u.bag[t.item] = have(u, t.item) - got; if (!u.bag[t.item]) delete u.bag[t.item];
-    today(u).net -= got;
+    today(u).net -= got; addAll(u, -got);
     return got;
   }
   function payIn(t, seat, n, fromNpc) {   // 给这个座位 n（fromNpc：其中有多少来自 NPC）
@@ -186,7 +201,7 @@ module.exports = function (D) {
     const give = n;
     if (fromNpc > 0) dd.npcWin += Math.min(fromNpc, n);
     u.bag = u.bag || {}; u.bag[t.item] = have(u, t.item) + give;
-    dd.net += give;
+    dd.net += give; addAll(u, give);
   }
 
   /* ---------------- 开局 ---------------- */
@@ -412,7 +427,7 @@ module.exports = function (D) {
       const q = new URL(req.url, 'http://x').searchParams.get('id');
       if (q) { const t = st.tables.find((x) => x.id === q); if (!t) return bad('这桌散了', 404); t.touched = now; return json(res, 200, { ok: true, table: view(t, me) }); }
       const mineT = st.tables.find((t) => t.seats.some((s) => s.uid === me.id));
-      return json(res, 200, { ok: true, tables: lobby(me), at: mineT ? mineT.id : null, rule: RULE, day: today(me), bag: me.bag || {} });
+      return json(res, 200, { ok: true, tables: lobby(me), at: mineT ? mineT.id : null, rule: RULE, day: today(me), bag: me.bag || {}, rank: rankOf2(me) });
     }
     if (p !== '/api/cards' || method !== 'POST') return bad('not found', 404);
     return D.withBody(req, res, (b) => {

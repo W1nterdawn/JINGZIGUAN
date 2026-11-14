@@ -273,6 +273,18 @@ module.exports = function (D) {
       json(res, 200, { ok: true, msg: '留言了' });
     });
 
+    // 钓鱼排行：今日 / 总榜，按斤数排；前 10 名 + 我自己
+    if (p === '/api/lm/fishrank' && method === 'GET') {
+      const dk = D.dateKey(now), us = db().users.filter((u) => !u.tourist);
+      const mk = (val) => {
+        const all = us.map((u) => { const x = val(u); return { u: u, v: x ? x.jin : 0, n: x ? x.n : 0 }; }).filter((x) => x.v > 0).sort((a, b) => b.v - a.v || b.n - a.n);
+        const out = all.slice(0, 10).map((x, i) => ({ i: i + 1, name: x.u.name, v: x.v, n: x.n, me: x.u.id === me.id }));
+        const mi = all.findIndex((x) => x.u.id === me.id);
+        if (mi >= 10) out.push({ i: mi + 1, name: me.name, v: all[mi].v, n: all[mi].n, me: true });
+        return out;
+      };
+      return json(res, 200, { ok: true, today: mk((u) => (u.fishDay && u.fishDay.d === dk ? u.fishDay : null)), all: mk((u) => u.fishAll) });
+    }
     /* 丹江钓鱼：抛竿 → 等浮漂下沉 → 提竿 → 遛鱼（拉力别过线）→ 上岸。鱼进鱼篓，攒满 10 斤换一筐鲜鱼 */
     if (p === '/api/lm/fish' && method === 'POST') return D.withBody(req, res, (b) => {
       const R = RULE.fish;
@@ -302,6 +314,10 @@ module.exports = function (D) {
           if (full) { me.bag = me.bag || {}; me.bag.fish = (me.bag.fish || 0) + full; msg += '，鱼篓满了，+' + full + ' 筐鲜鱼进仓库'; }
           if (f.k === 'big' && D.townNote) D.townNote('丹江边有人钓上一条 ' + fx.jin + ' 斤的大青鱼');
         }
+        // 钓鱼排行：今天 / 累计钓了多少斤（从排行上线起算）
+        { const dk = D.dateKey(now); if (!me.fishDay || me.fishDay.d !== dk) me.fishDay = { d: dk, jin: 0, n: 0 };
+          me.fishDay.jin = Math.round((me.fishDay.jin + (fx.jin || 0)) * 10) / 10; me.fishDay.n++;
+          me.fishAll = me.fishAll || { jin: 0, n: 0 }; me.fishAll.jin = Math.round((me.fishAll.jin + (fx.jin || 0)) * 10) / 10; me.fishAll.n++; }
         // 鱼谱：每种鱼记最大的一条和钓过几条
         me.fishLog = me.fishLog || {};
         const lg = me.fishLog[f.k] = me.fishLog[f.k] || { n: 0, max: 0 };
