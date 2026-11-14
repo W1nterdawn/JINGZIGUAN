@@ -640,6 +640,33 @@ try {
 // Cloudflare 上导入数据后热加载（Node 上用不到）：重新读 data.json，返回人数
 // 后台时钟：没人上线也照常结算（伙计干活、合同交货、收购到期、拘留到期、铺子卖货）。
 // Cloudflare 上由 Durable Object 的定时唤醒每 5 分钟调一次；本机用 setInterval。
+// 异常收入监测（防以后的新漏洞）：每次后台结算看一眼每个人的身家（金币 + 存款 + 仓库按行情折算），
+// 比当天零点涨了超过 ALERT_GAIN 就记一条给管理员看（每人每天一条）。不拦、不扣，只提醒
+const ALERT_GAIN = 50000;
+function wealthOf(u) {
+  let w = (u.gold || 0) + (u.bank || 0);
+  Object.keys(u.bag || {}).forEach((k) => { const q = u.bag[k] || 0; if (q > 0) { let pr = 0; try { pr = Econ.price(k) || 0; } catch (e) {} w += q * pr; } });
+  return Math.round(w);
+}
+function watchWealth(now) {
+  const dk = dateKey(now);
+  let ch = false;
+  db.users.forEach((u) => {
+    if (!u.claimed) return;
+    const w = wealthOf(u);
+    if (!u.wd || u.wd.d !== dk) { u.wd = { d: dk, w: w }; ch = true; return; }
+    const gain = w - u.wd.w;
+    if (gain > ALERT_GAIN && !u.wd.flag) {
+      u.wd.flag = true; ch = true;
+      db.alerts = db.alerts || [];
+      // 今天进账最多的几项（账本里的分类），帮着看是从哪来的
+      const inn = ((u.book || {}).in) || {}, top = Object.keys(inn).sort((a, b) => inn[b] - inn[a]).slice(0, 3).map((k) => k + ' ' + Math.round(inn[k]));
+      db.alerts.unshift({ at: now, uid: u.id, d: dk, w0: u.wd.w, w: w, gain: gain, top: top, radish: (u.bag || {}).radish || 0 });
+      if (db.alerts.length > 100) db.alerts.length = 100;
+    }
+  });
+  return ch;
+}
 globalThis.__salonTick = function () {
   const now = Date.now();
   const before = econSig();
@@ -647,7 +674,8 @@ globalThis.__salonTick = function () {
   if (Econ.run(now, true)) changed = true;
   if (Lm.tick(now)) changed = true;
   if (Cards.tick(now)) changed = true;
-  if (Fair.tick(now)) changed = true;   // 集市：游客逛摊、收市发奖   // 牌桌：托管、开下一局、清空桌   // 庙会福签开签、NPC 交租
+  if (Fair.tick(now)) changed = true;   // 集市：游客逛摊、收市发奖
+  if (watchWealth(now)) changed = true;   // 异常收入监测   // 牌桌：托管、开下一局、清空桌   // 庙会福签开签、NPC 交租
   (db.world.plots || []).forEach(function (p, i) {
     if (!p || !p.owner || p.kind !== 'shop') return;
     if (db.world.part && db.world.part[i] >= 0 && db.world.part[i] !== i) return;
@@ -2742,6 +2770,10 @@ function api(req, res, url) {
       if (!process.env.CF_DEPLOY) fs.unlink(path.join(PUBLIC_DIR, 'music', id + '.mp3'), () => {});
       save();
       return json(res, 200, { ok: true, msg: '删掉了' });
+    }
+    if (method === 'GET' && p === '/api/admin/alerts') {
+      const nameOf = (id) => { const u = db.users.find((x) => x.id === id); return u ? u.name : '已注销'; };
+      return json(res, 200, { ok: true, line: ALERT_GAIN, list: (db.alerts || []).map((x) => Object.assign({}, x, { name: nameOf(x.uid) })) });
     }
     if (method === 'GET' && p === '/api/admin/clientlog') {
       const nameOf = (id) => { const u = id && db.users.find((x) => x.id === id); return u ? u.name : (id ? '?' : '游客'); };

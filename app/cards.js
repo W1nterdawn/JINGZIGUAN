@@ -8,7 +8,7 @@
  *       每局每个真人交茶位费进金库。
  */
 const RULE = {
-  item: 'radish', seatMul: 6, fee: 5, npcStakeMax: 20, npcWinDay: 1000,   // 有 NPC 的桌底注最多 20；每人每天从 NPC 手里最多赢 1000 筐
+  item: 'radish', seatMul: 6, fee: 5, npcStakeMax: 20,   // 有 NPC 的桌底注最多 20（NPC 的萝卜是凭空来的）；赢 NPC 多了发牌偏向 NPC，见 tiltOdds
   turnMs: 25000, bidMs: 15000, npcMs: 1200, showMs: 6000, idleMs: 120000,
   ddz: { seats: 3, multCap: 4 },
   zjh: { min: 2, max: 5, capMul: 4, rounds: 8 }
@@ -197,11 +197,14 @@ function ddzSmart(hand, ctx) {
   if (enemyMin <= 5 || ddzTurns(without(hand, bomb.cs)) <= 2 || ctx.last.r >= 15) return bomb.cs;
   return null;
 }
-function ddzBidSmart(hand) {
+// 斗地主一手牌有多好（越大越好）：大牌、炸弹、王炸、能几手出完
+function ddzPower(hand) {
   const rs = hand.map(rankOf), twos = rs.filter((r) => r === 15).length, jokers = rs.filter((r) => r >= 16).length;
   const bombs = Object.values(rs.reduce((m, r) => (m[r] = (m[r] || 0) + 1, m), {})).filter((v) => v === 4).length;
-  const turns = ddzTurns(hand);
-  let score = twos * 1.2 + jokers * 1.5 + bombs * 2.5 + (rs.includes(16) && rs.includes(17) ? 1.5 : 0) + Math.max(0, 9 - turns) * 0.8;
+  return twos * 1.2 + jokers * 1.5 + bombs * 2.5 + (rs.includes(16) && rs.includes(17) ? 1.5 : 0) + Math.max(0, 9 - ddzTurns(hand)) * 0.8;
+}
+function ddzBidSmart(hand) {
+  const score = ddzPower(hand);
   return score >= 8 ? 3 : score >= 6 ? 2 : score >= 4.5 ? 1 : 0;
 }
 /* ---------- 加强版 NPC（炸金花）：按「这手牌能赢一副随机牌的概率」决定 ---------- */
@@ -303,15 +306,9 @@ module.exports = function (D) {
     if (s.npc) return;
     const u = userOf(s.uid); if (!u) return;
     const dd = today(u);
-    // NPC 的筹码是凭空来的：每人每天从 NPC 手里最多赢 npcWinDay 筐，超出的不给（真人之间的输赢照常）
-    let give = n;
-    if (fromNpc > 0 && t.game === 'zjh') dd.npcWin = (dd.npcWin || 0) + Math.min(fromNpc, n);   // 炸金花：照付，只记账（发牌那边会变难）
-    else if (fromNpc > 0) {
-      const room = Math.max(0, RULE.npcWinDay - (dd.npcWin || 0)), fromN = Math.min(fromNpc, n), ok = Math.min(fromN, room);
-      give = n - (fromN - ok);
-      dd.npcWin = (dd.npcWin || 0) + ok;
-      if (ok < fromN) t.capHit = (t.capHit || 0) + (fromN - ok);
-    }
+    // NPC 的筹码是凭空来的：赢了照付，记下今天从 NPC 赢了多少（发牌那边据此变难，见 tiltOdds）
+    const give = n;
+    if (fromNpc > 0) dd.npcWin = (dd.npcWin || 0) + Math.min(fromNpc, n);
     u.bag = u.bag || {}; u.bag[t.item] = have(u, t.item) + give;
     dd.net += give; addAll(u, give);
   }
@@ -326,6 +323,7 @@ module.exports = function (D) {
     if (t.game === 'ddz') {
       const d = deck(54);
       t.hands = [0, 1, 2].map((i) => d.slice(i * 17, i * 17 + 17).sort(byRank));
+      ddzTilt(t);
       t.bottom = d.slice(51).sort(byRank);
       t.phase = 'bid'; t.bid = 0; t.bidder = -1; t.bids = 0; t.turn = Math.floor(Math.random() * 3); t.lord = -1;
       t.last = null; t.lastBy = -1; t.passes = 0; t.mult = 1; t.played = [0, 0, 0]; t.gone = [];
@@ -339,6 +337,24 @@ module.exports = function (D) {
     }
     t.state = 'play'; t.turnAt = now; t.deadline = now + (t.phase === 'bid' ? RULE.bidMs : RULE.turnMs);
   }
+  // 今天从 NPC 手里赢了多少 → NPC 拿好牌的概率（700 筐以下 0，700→1000 升到 0.8，再往上 0.95）
+  function tiltOdds(u) {
+    const won = (u && u.cardDay && u.cardDay.d === D.dateKey(Date.now()) ? u.cardDay.npcWin : 0) || 0;
+    return won < 700 ? 0 : won < 1000 ? 0.8 * (won - 700) / 300 : 0.95;
+  }
+  // 斗地主：最好的一手在真人手里，就按概率和一个 NPC 换（底牌不动；叫地主照常按手里的牌叫）
+  function ddzTilt(t) {
+    const npcs = [0, 1, 2].filter((i) => t.seats[i] && t.seats[i].npc);
+    if (!npcs.length) return;
+    const pw = t.hands.map(ddzPower);
+    let best = 0; for (let i = 1; i < 3; i++) if (pw[i] > pw[best]) best = i;
+    const s0 = t.seats[best]; if (s0.npc) return;
+    const u = userOf(s0.uid), p = tiltOdds(u);
+    if (p > 0 && Math.random() < p) {
+      const j = npcs.sort((a, b) => pw[b] - pw[a])[0], tmp = t.hands[best];
+      t.hands[best] = t.hands[j]; t.hands[j] = tmp;
+    }
+  }
   // 炸金花对 NPC 的「手气」：今天从 NPC 手里赢得越多，NPC 越容易拿到全桌最好的牌（700 筐以下完全公平，
   // 700→1000 筐升到 80%，再往上 95%）。只换牌、不动钱：赢了照付。斗地主不用这个（有每日上限）
   function zjhTilt(t) {
@@ -349,8 +365,7 @@ module.exports = function (D) {
     const s0 = t.seats[best];
     if (s0.npc) return;
     const u = userOf(s0.uid); if (!u) return;
-    const won = (u.cardDay && u.cardDay.d === D.dateKey(Date.now()) ? u.cardDay.npcWin : 0) || 0;
-    const p = won < 700 ? 0 : won < 1000 ? 0.8 * (won - 700) / 300 : 0.95;
+    const p = tiltOdds(u);
     if (p > 0 && Math.random() < p) {
       const j = npcs[Math.floor(Math.random() * npcs.length)], tmp = t.hands[best];
       t.hands[best] = t.hands[j]; t.hands[j] = tmp;
@@ -491,7 +506,6 @@ module.exports = function (D) {
   }
 
   function finish(t, rows, now, extra) {
-    if (t.capHit) { say(t, '今天从 NPC 那赢的萝卜到上限（' + RULE.npcWinDay + ' 筐）了，这局多出的 ' + t.capHit + ' 筐不给'); extra = Object.assign({}, extra, { capped: t.capHit }); t.capHit = 0; }
     t.state = 'done'; t.phase = 'done'; t.doneAt = now; t.result = Object.assign({ rows: rows }, extra);
     t.reveal = t.hands.map((h) => h.slice());
     D.save();
@@ -672,5 +686,5 @@ module.exports = function (D) {
     });
   }
   function onDelete(uid) { const st = store(); st.tables = st.tables.filter((t) => { t.seats = t.seats.filter((s) => s.uid !== uid); return t.seats.some((s) => !s.npc); }); }
-  return { route, tick, onDelete, RULE, _t: { ddzType, ddzBeats, ddzMoves, ddzAI, ddzSmart, ddzTurns, ddzBidSmart, zjhPct, zjhCmp, zjhClass, zjhLabel, zjhSort, rankOf, step, startHand } };
+  return { route, tick, onDelete, RULE, _t: { ddzType, ddzBeats, ddzMoves, ddzAI, ddzSmart, ddzTurns, ddzBidSmart, ddzPower, zjhPct, zjhCmp, zjhClass, zjhLabel, zjhSort, rankOf, step, startHand } };
 };

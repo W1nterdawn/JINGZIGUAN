@@ -5473,6 +5473,7 @@
         + acctRow('group', '店', '#a3536b', '店名', esc((state.group || {}).name || ''))
         + acctRow('backup', '备', '#6b5a3e', '数据备份', '')
         + acctRow('music', '乐', '#3f86a3', '背景音乐', '按天气、集市换曲')
+        + acctRow('alerts', '警', '#c2563a', '异常收入', '一天涨得特别快的人')
         + acctRow('clientlog', '报', '#8a5a3a', '问题上报', '页面报错、卡住')
         + '</div>' : '')
       + '<button class="acct-out" data-act="logout">退出登录</button>';
@@ -5489,6 +5490,7 @@
     on('backup', openBackup);
     on('mailsys', openMailSys);
     on('clientlog', openClientLog);
+    on('alerts', openAlerts);
     on('music', openMusicAdmin);
   }
 
@@ -5518,6 +5520,20 @@
   }
 
   /* 管理员：前端问题上报（页面报错、请求超时、点了没反应），最新的在上 */
+  // 管理员：异常收入（一天身家涨超过一条线的人，帮着发现新漏洞）
+  function openAlerts() {
+    api('/api/admin/alerts').then(function (r) {
+      var list = r.list || [];
+      openPage('<p class="sub keep">每 5 分钟看一次每个人的身家（金币 + 存款 + 仓库按行情折算），比当天零点涨了超过 ' + fmtGold(r.line) + ' 就记一条。不拦、不扣，只提醒你去看看是不是有漏洞。</p>'
+        + (list.length ? '<div class="t2-list">' + list.map(function (x) {
+          var dt = new Date(x.at);
+          return '<div class="t2-row"><span style="min-width:0"><b style="white-space:normal">' + esc(x.name) + ' · 今天涨了 ' + fmtGold(x.gain) + '</b><em style="white-space:normal">'
+            + (dt.getMonth() + 1) + '/' + dt.getDate() + ' ' + ('0' + dt.getHours()).slice(-2) + ':' + ('0' + dt.getMinutes()).slice(-2) + ' · 零点 ' + fmtGold(x.w0) + ' → ' + fmtGold(x.w)
+            + (x.top && x.top.length ? ' · 今天进账最多：' + esc(x.top.join('、')) : '') + (x.radish > 5000 ? ' · 白萝卜 ' + x.radish + ' 筐' : '') + '</em></span></div>';
+        }).join('') + '</div>' : '<p class="sub">还没有。有人一天涨得特别快会记在这里</p>'),
+        { title: '异常收入', back: openMenu });
+    }).catch(function (e) { toast(e.message); });
+  }
   function openClientLog() {
     api('/api/admin/clientlog').then(function (r) {
       var K = { error: '报错', promise: '报错', timeout: '超时', deadclick: '点不动' };

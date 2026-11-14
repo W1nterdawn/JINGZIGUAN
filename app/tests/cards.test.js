@@ -244,3 +244,23 @@ test('防刷：有 NPC 的桌底注最多 20；炸金花赢 NPC 多了，NPC 拿
   assert.ok(fair > 0.25 && fair < 0.42, '公平时约 1/3：' + fair);
   assert.ok(tilted < 0.06, '赢多了以后很少拿到最好的：' + tilted);
 });
+
+test('防刷：斗地主赢 NPC 多了，NPC 拿好牌的概率变高（赢了照付、不提示上限）', () => {
+  const g = fixture(1), u = g.users[0], T = g.C._t;
+  g.call(u, { op: 'create', game: 'ddz', item: 'radish', stake: 1 });
+  const t = g.db.cards.tables[0];
+  t.seats.push({ npc: true, name: '王掌柜' }, { npc: true, name: '刘船工' });
+  const rate = (won) => {
+    u.cardDay = { d: new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10), npcWin: won, net: 0 };
+    let best = 0;
+    for (let k = 0; k < 400; k++) {
+      u.bag.radish = 1000; T.startHand(t, Date.now());
+      const pw = t.hands.map(T.ddzPower);
+      if (pw[0] > pw[1] && pw[0] > pw[2]) best++;
+    }
+    return best / 400;
+  };
+  const fair = rate(0), tilted = rate(1500);
+  assert.ok(fair > 0.22 && fair < 0.45, '公平时约 1/3：' + fair);
+  assert.ok(tilted < 0.08, '赢多了以后很少拿到最好的：' + tilted);
+});

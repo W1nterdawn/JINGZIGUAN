@@ -16,7 +16,7 @@ const RULE = {
   rent: { shop: 6, farm: 2 },                      // NPC 每天交租：古街老铺 6、镇外农舍 2（每块地）
   post: { len: 80, reply: 60, perDay: 5, replyDay: 30, keep: 200, cats: { buy: '求购', sell: '出售', job: '招人', chat: '闲聊' } },
   freight: { orders: 4, mark: 1.3, tickets: 2 },   // 货运单：每天 4 张，按行情 1.3 倍收；交满一单得 2 张福签券
-  fish: { bait: 3, basket: 10 },                   // 钓鱼：鱼饵 3 金币（进金库），不限竿数；鱼篓攒满 10 斤换一筐鲜鱼进仓库
+  fish: { bait: 3, basket: 10, easeJin: 300 },                   // 钓鱼：鱼饵 3 金币（进金库），不限竿数；鱼篓攒满 10 斤换一筐鲜鱼进仓库
   mail: { fee: 10, perDay: 20, note: 30, keep: 30 }   // 邮局：每件邮费 10（进金库），每人每天寄 20 件，附言 30 字，收件箱留 30 条
 };
 // 丹江的鱼：w 权重，jin 斤数范围，pull 挣扎力度（0~1），ms 至少要遛多久
@@ -307,6 +307,9 @@ module.exports = function (D) {
         const f = FISH.find((x) => x.k === fx.k), spent = now - fx.at;
         if (!b.ok) { D.save(); return json(res, 200, { ok: true, got: false, msg: b.why === 'snap' ? '线断了，' + f.name + '跑了' : '鱼脱钩了' }); }
         if (spent < fx.wait + f.ms * 0.8 || spent > fx.wait + 120000) { D.save(); return json(res, 200, { ok: true, got: false, msg: '鱼脱钩了' }); }
+        // 防脚本刷鱼：今天钓得越多，鱼越容易脱钩（300 斤以内不影响，到 900 斤时脱钩八成五）。不提示上限
+        const fd = me.fishDay && me.fishDay.d === D.dateKey(now) ? me.fishDay.jin : 0;
+        if (fx.jin && fd > RULE.fish.easeJin && Math.random() < Math.min(0.85, (fd - RULE.fish.easeJin) / 700)) { D.save(); return json(res, 200, { ok: true, got: false, msg: '鱼脱钩了' }); }
         let msg = '钓到一条 ' + f.name + (fx.jin ? '，' + fx.jin + ' 斤' : ''), full = 0;
         if (fx.jin) {
           me.fishJin = Math.round(((me.fishJin || 0) + fx.jin) * 10) / 10;
