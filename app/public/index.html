@@ -372,6 +372,7 @@
   .hud-fair[hidden]{display:none}
   .hud-fair b{font-size:13.5px;font-weight:900;color:#b8432e}.hud-fair em{font-style:normal;font-size:12px;color:#8b7b66}
   .hf-dot{width:8px;height:8px;border-radius:50%;background:#c9b998}
+  .hud-fair.off{box-shadow:0 3px 10px rgba(60,40,20,.12),inset 0 0 0 1px #e6d6b4;opacity:.92}.hud-fair.off b{color:#6b5a46;font-size:12.5px}
   .hud-fair.on .hf-dot{background:#d8452a;box-shadow:0 0 0 0 rgba(216,69,42,.5);animation:hfPing 1.8s ease-out infinite}
   @keyframes hfPing{0%{box-shadow:0 0 0 0 rgba(216,69,42,.5)}70%{box-shadow:0 0 0 8px rgba(216,69,42,0)}100%{box-shadow:0 0 0 0 rgba(216,69,42,0)}}
   .hud-brand{display:flex;align-items:center;gap:7px;background:rgba(255,251,242,.94);border:1px solid rgba(205,186,146,.8);
@@ -2204,6 +2205,7 @@
   .lt-entry .ti{width:30px;height:30px;flex:0 0 auto}.lt-entry span{flex:1;min-width:0}
   .lt-entry b{display:block;font-size:15px;color:#3a2a1c}.lt-entry em{display:block;font-style:normal;font-size:12.5px;color:#8a5a10;margin-top:2px}
   .lt-entry>i{font-style:normal;color:#c9a35a;font-size:22px}
+  .fa-entry{margin:0 0 10px;background:linear-gradient(180deg,#fdf6ea,#f6ead0);box-shadow:inset 0 0 0 1px #e6d6b4}.fa-entry.on{background:linear-gradient(180deg,#fff1e6,#fbdfcc);box-shadow:inset 0 0 0 1.5px #efc3a6}
   /* 小游戏二级入口：图标行（茶馆、钓鱼） */
   .gm-menu{margin-top:14px}
   .gm-ic{display:grid;place-items:center}.gm-ic .ti{width:20px;height:20px}
@@ -3674,12 +3676,16 @@
     // 集市事件横幅：开市中 / 今天几点开；点了进集市
     var hf = $('hudFair'), fi = d.fair;
     if (hf) {
-      var showF = !!(state && fi && (fi.on || fi.soon));
+      // 一直显示：开市中红点闪；今天还没开写几点开；今天没有就灰着写下一场
+      var nx = fi && fi.next, showF = !!(state && fi && (fi.on || fi.soon || nx));
       hf.hidden = !showF;
       if (showF) {
         hf.classList.toggle('on', !!fi.on);
-        $('hudFairT').textContent = fi.name;
-        $('hudFairS').textContent = fi.on ? '还剩 ' + Math.max(1, Math.ceil((fi.end - Date.now()) / 3600000)) + ' 小时 · ' + fi.stalls + ' 个摊' : new Date(fi.start + 8 * 3600000).getUTCHours() + ' 点开市';
+        hf.classList.toggle('off', !(fi.on || fi.soon));
+        $('hudFairT').textContent = fi.on || fi.soon ? fi.name : '下一场 ' + nx.name;
+        $('hudFairS').textContent = fi.on ? '还剩 ' + Math.max(1, Math.ceil((fi.end - Date.now()) / 3600000)) + ' 小时 · ' + fi.stalls + ' 个摊'
+          : fi.soon ? '今天 ' + new Date(fi.start + 8 * 3600000).getUTCHours() + ' 点开市'
+          : (nx.days === 1 ? '明天 ' : nx.days + ' 天后 ') + new Date(nx.start + 8 * 3600000).getUTCHours() + ' 点';
       }
     }
     var h = Math.max(0, Math.min(100, Math.round(s.hunger || 0)));

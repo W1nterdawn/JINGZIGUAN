@@ -68,7 +68,7 @@
     }
     if (!o.p && o.lm) {
       if (o.lm.id === 'gov') { acts.push(['镇务', 'gov', false, false, 'go']); return { sub: '财政 · 钱庄 · 商会' }; }
-      if (o.lm.id === 'market' && UI.state()) { var fz = (UI.data() || {}).fair; if (fz && (fz.on || fz.soon)) acts.unshift([fz.on ? '逛' + fz.name : fz.name + '预告', 'fair', false, false, 'go']); acts.push(['行情', 'board', false, true]); }
+      if (o.lm.id === 'market' && UI.state()) { var fz = (UI.data() || {}).fair || {}; acts.unshift([fz.on ? '逛' + fz.name : '集市活动', 'fair', false, false, 'go']); acts.push(['行情', 'board', false, true]); }
       // 地标互动：每个地标一件事
       var L = lm(), id = o.lm.id, R = L.rule || {};
       if (id === 'chenghuang') { acts.push([L.pray ? '看签' : '求签', 'lm-pray', false, false, 'go']); acts.push(['庙会福签', 'lm-fu']); return { sub: L.luck ? '今日 ' + L.luck.name + ' · ' + L.luck.text : '求签得当天好运 · 香火 ' + ((R.pray || {}).cost || 20) }; }
@@ -755,6 +755,13 @@
     var nK = (((d.biz || {}).contracts) || []).filter(function (c) { return c.state === 'open' && !c.mineBuyer; }).length;
     pane.innerHTML = tabs('t2mTabs', [['goods', '挂单', 'market'], ['shelf', '货架', 'grocery'], ['contract', '合同' + (nK ? ' ' + nK : ''), 'scroll'], ['estate', '地产' + (nE ? ' ' + nE : ''), 'buy'], ['jobs', '招工' + (nJ ? ' ' + nJ : ''), 'user']], tab) + '<div id="t2mBody"></div>';
     bindTabs(pane, 't2mTabs', function (t) { setTab('market', t); });
+    // 集市活动卡：开市中 / 今天几点开 / 下一场
+    var fz = d.fair || {}, fnx = fz.next;
+    if (UI.state() && (fz.on || fz.soon || fnx)) {
+      var ftxt = fz.on ? '正在办，还剩 ' + Math.max(1, Math.ceil((fz.end - Date.now()) / 3600000)) + ' 小时 · ' + fz.stalls + ' 个摊，去摆摊、逛摊' : fz.soon ? '今天 ' + new Date(fz.start + 8 * 3600000).getUTCHours() + ' 点开市，先备好货' : '下一场' + (fnx.days === 1 ? '明天' : ' ' + fnx.days + ' 天后') + ' ' + new Date(fnx.start + 8 * 3600000).getUTCHours() + ' 点开市';
+      pane.insertAdjacentHTML('afterbegin', '<button class="lt-entry fa-entry' + (fz.on ? ' on' : '') + '" data-fair="1">' + ic('market') + '<span><b>' + (fz.on || fz.soon ? fz.name : '集市活动 · ' + fnx.name) + '</b><em>' + ftxt + '</em></span><i>›</i></button>');
+      pane.querySelector('[data-fair]').addEventListener('click', function () { if (window.TownGames) TownGames.fair(); });
+    }
     var body = $('t2mBody');
     if (tab === 'goods') { orig(d, body); body.insertAdjacentHTML('beforeend', '<button class="ghost" data-close>关闭</button>'); return; }
     if (tab === 'shelf' && window.TownEcon) { body.innerHTML = TownEcon.shelfMarketHTML(); TownEcon.bindShelfMarket(body); }
