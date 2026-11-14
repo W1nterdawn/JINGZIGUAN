@@ -515,6 +515,7 @@ function migrate(d) {
   welcome1113(d);
   teaFix1114(d);
   musicScene1114(d);
+  adj1115(d);
   return d;
 }
 
@@ -535,6 +536,15 @@ function teaFix1114(d) {
   try { G2.ledger('grant', -cost, '茶馆规则修正补偿 1 人 · 白萝卜 ' + N + ' 筐（按行情 ' + unit + '）', d.gov); }
   catch (e) { d.gov.treasury = Math.max(0, (d.gov.treasury || 0) - cost); }
   d.gov.teaFix1114 = { at: now, users: 1, radish: N, cost: cost };
+}
+// 一次性（管理员要求）：解封冬黎（m3）的作坊；金库余额调到 5 万。不发公告、不记流水
+function adj1115(d) {
+  if (!d.gov || d.gov.adj1115 || !d.world || !Array.isArray(d.world.plots)) return;
+  let n = 0;
+  d.world.plots.forEach((p) => { if (p && p.owner === 'm3' && p.shopType === 'workshop' && p.sealedUntil) { delete p.sealedUntil; n++; } });
+  const before = d.gov.treasury || 0;
+  if (before > 50000) d.gov.treasury = 50000;
+  d.gov.adj1115 = { at: Date.now(), unseal: n, before: before };
 }
 // 一次性：已传的背景音乐按曲风重新分类（伤感 3、夜晚 2、晴天 1、热闹 1）
 function musicScene1114(d) {
