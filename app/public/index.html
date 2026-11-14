@@ -366,6 +366,14 @@
 
   .hud-top{position:absolute;left:10px;right:10px;top:10px;z-index:4;display:flex;align-items:flex-start;gap:8px;pointer-events:none}
   .hud-top > *{pointer-events:auto}
+  /* 集市事件横幅：在左上角名字下面，开市时红点闪 */
+  .hud-fair{position:absolute;z-index:4;left:calc(10px + env(safe-area-inset-left,0px));top:calc(60px + env(safe-area-inset-top,0px));display:flex;align-items:center;gap:7px;
+    padding:7px 12px 7px 10px;border:0;border-radius:999px;font:inherit;cursor:pointer;background:#fffaf0;color:#3a2a1c;box-shadow:0 4px 12px rgba(60,40,20,.18),inset 0 0 0 1.5px #e9c98a}
+  .hud-fair[hidden]{display:none}
+  .hud-fair b{font-size:13.5px;font-weight:900;color:#b8432e}.hud-fair em{font-style:normal;font-size:12px;color:#8b7b66}
+  .hf-dot{width:8px;height:8px;border-radius:50%;background:#c9b998}
+  .hud-fair.on .hf-dot{background:#d8452a;box-shadow:0 0 0 0 rgba(216,69,42,.5);animation:hfPing 1.8s ease-out infinite}
+  @keyframes hfPing{0%{box-shadow:0 0 0 0 rgba(216,69,42,.5)}70%{box-shadow:0 0 0 8px rgba(216,69,42,0)}100%{box-shadow:0 0 0 0 rgba(216,69,42,0)}}
   .hud-brand{display:flex;align-items:center;gap:7px;background:rgba(255,251,242,.94);border:1px solid rgba(205,186,146,.8);
     border-radius:14px;padding:4px 11px 4px 4px;box-shadow:0 4px 12px rgba(90,70,30,.14)}
   .hud-brand img{width:30px;height:30px;border-radius:9px;display:block}
@@ -2147,6 +2155,25 @@
   .rk-v{flex:0 0 auto;min-width:3.2em;text-align:right;font-size:14px;font-weight:800;color:#3a2a1c;font-variant-numeric:tabular-nums}
   .rk-v em{font-style:normal;font-size:11px;font-weight:600;color:#a8977c;margin-left:2px}
   .rk-v .neg{color:#8b7b66}
+  /* 集市事件 */
+  .fa-top{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:16px;background:linear-gradient(180deg,#fff1e6,#fbdfcc);box-shadow:inset 0 0 0 1.5px #efc3a6;margin-bottom:10px}
+  .fa-badge{width:42px;height:42px;flex:0 0 auto;border-radius:12px;display:grid;place-items:center;background:linear-gradient(180deg,#ef8a5a,#c8502e);color:#fff;font-weight:900;font-size:14px;letter-spacing:1px}
+  .fa-top b{display:block;font-size:16px;color:#3a2a1c}.fa-top em{display:block;font-style:normal;font-size:12.5px;color:#8a5a3a;margin-top:2px}
+  .fa-theme{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0 2px;font-size:12.5px;color:#8b7b66}
+  .fa-theme span{display:inline-flex;align-items:center;gap:4px;padding:3px 9px 3px 4px;border-radius:999px;background:#fff3dc;color:#8a5a10;font-weight:700}.fa-theme .ti{width:18px;height:18px}
+  .fa-list{display:grid;gap:10px}
+  .fa-stall{padding:10px 12px;border-radius:16px;background:#fffdf8;box-shadow:inset 0 0 0 1px #ecdfc4,0 2px 8px rgba(90,60,20,.06)}
+  .fa-stall.me{box-shadow:inset 0 0 0 1.5px #e9c98a}
+  .fa-sh{display:flex;align-items:center;gap:8px;margin-bottom:4px}.fa-sh b{font-size:14px;color:#3a2a1c}.fa-sh .lt-av{width:28px;height:28px;font-size:13px}
+  .fa-line{display:flex;align-items:center;gap:8px;padding:8px 0}.fa-line+.fa-line{box-shadow:inset 0 1px 0 #f2eadb}
+  .fa-line>.ti{width:28px;height:28px;flex:0 0 auto}.fa-line>span{flex:1;min-width:0}
+  .fa-line b{display:block;font-size:14px;color:#3a2a1c}.fa-line em{display:block;font-style:normal;font-size:12px;color:#8b7b66}
+  .fa-hot{font-style:normal;font-size:10.5px;margin-left:5px;padding:1px 6px;border-radius:6px;background:#fde3d6;color:#b8432e;vertical-align:1px}
+  .fa-line strong{font-size:16px;font-weight:900;color:#b8432e;white-space:nowrap}.fa-line strong small{font-size:11px;color:#a0784a;font-weight:600}
+  .fa-b{flex:0 0 auto;height:34px;padding:0 12px;border:0;border-radius:10px;font:inherit;font-weight:800;font-size:13px;color:#fff;background:linear-gradient(180deg,#3bb08a,#2a9370);box-shadow:0 2px 0 #1f7457;cursor:pointer}
+  .fa-b.alt{background:#f1e6cf;color:#5a4630;box-shadow:0 2px 0 #e2d2b0}
+  .fa-line>span{flex:1 1 auto;min-width:4em}.fa-theme .ti,.fa-line .ti{flex:0 0 auto}
+  .fa-b:disabled{opacity:.5}
   /* 街坊来信 */
   .lt-top{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:16px;background:linear-gradient(180deg,#fff8e6,#f6ead0);box-shadow:inset 0 0 0 1px #ecdfc4;margin-bottom:10px}
   .lt-top .ti{width:30px;height:30px}.lt-top b{display:block;font-size:15.5px;color:#3a2a1c}.lt-top em{display:block;font-style:normal;font-size:12.5px;color:#8b7b66;margin-top:2px}
@@ -2376,6 +2403,7 @@
               <div class="chip food" id="hudFood" title="饱食度"><span class="ti sm" data-icon="bowl"></span><i class="fbar"><i id="hudFoodBar"></i></i><b id="hudFoodNum">100</b></div>
             </div>
           </div>
+          <button class="hud-fair" id="hudFair" hidden><i class="hf-dot"></i><b id="hudFairT">集市</b><em id="hudFairS"></em></button>
           <div class="map-tools">
             <button id="mtIn" aria-label="放大">+</button>
             <button id="mtOut" aria-label="缩小">−</button>
@@ -3643,6 +3671,17 @@
     var s = d.stats || {};
     // 充值按钮（音乐下面）：登录且服务端开通了一人付才显示
     var pb = $('mtPay'); if (pb) pb.hidden = !(state && d.g2 && d.g2.payOn);
+    // 集市事件横幅：开市中 / 今天几点开；点了进集市
+    var hf = $('hudFair'), fi = d.fair;
+    if (hf) {
+      var showF = !!(state && fi && (fi.on || fi.soon));
+      hf.hidden = !showF;
+      if (showF) {
+        hf.classList.toggle('on', !!fi.on);
+        $('hudFairT').textContent = fi.name;
+        $('hudFairS').textContent = fi.on ? '还剩 ' + Math.max(1, Math.ceil((fi.end - Date.now()) / 3600000)) + ' 小时 · ' + fi.stalls + ' 个摊' : new Date(fi.start + 8 * 3600000).getUTCHours() + ' 点开市';
+      }
+    }
     var h = Math.max(0, Math.min(100, Math.round(s.hunger || 0)));
     var chip = $('hudFood');
     if (chip) {
@@ -5920,6 +5959,7 @@
   document.querySelectorAll('[data-icon]').forEach(function (el) {
     if (window.TownIcon) el.innerHTML = TownIcon(el.getAttribute('data-icon'));
   });
+  $('hudFair').addEventListener('click', function () { if (!state) return askLogin('town', '登录后去集市摆摊、逛摊'); if (window.TownGames && TownGames.fair) TownGames.fair(); });
   $('mtPay').addEventListener('click', function () {
     if (!state) return askLogin('town', '登录后充值');
     if (window.TownEcon && TownEcon.pay) TownEcon.pay();

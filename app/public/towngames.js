@@ -19,7 +19,7 @@
   function buzz(p) { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) {} }
   // last：刚收竿的结果（钓上/跑了），显示成渔获卡，按钮变「再来一竿」
   // 排行块（茶馆赢萝卜、钓鱼斤数共用）：今日 / 总榜两个页签，前 10 名 + 我
-  var RK = { tea: 'today', fish: 'today' };
+  var RK = { tea: 'today', fish: 'today', fair: 'today' };
   function rankBlock(key, data, title, val) {
     var tab = RK[key], list = (data && data[tab]) || [], peak = Math.max.apply(null, list.map(function (x) { return x.v; }).concat([1]));
     var rows = list.length ? list.map(function (x, k) {
@@ -568,6 +568,111 @@
     }).catch(err);
   }
 
+  /* ================= 集市事件：摆摊、逛摊、排行 ================= */
+  var FA = { r: null };
+  function hoursLeft(ms) { if (ms <= 0) return '收市了'; var h = Math.floor(ms / 3600000), m = Math.floor(ms % 3600000 / 60000); return h ? h + ' 小时 ' + m + ' 分' : m + ' 分钟'; }
+  function fairHead(c) {
+    var now = Date.now();
+    return '<div class="fa-top"><span class="fa-badge">' + esc(c.name.slice(0, 2)) + '</span><span><b>' + esc(c.name) + '</b><em>' + esc(c.text) + '</em></span></div>'
+      + '<div class="bz-stats"><div><em>' + (c.on ? '离收市' : '离开市') + '</em><b>' + hoursLeft(c.on ? c.end - now : c.start - now) + '</b></div><div><em>摊位</em><b>' + c.stalls.length + ' 个</b></div><div><em>我卖了 / 买了</em><b>' + c.mine.sold + ' / ' + c.mine.bought + '</b></div></div>'
+      + (c.items ? '<div class="fa-theme">游客专找：' + c.items.map(function (k) { return '<span>' + K.ic(k) + esc(itemName(k)) + '</span>'; }).join('') + '</div>' : '');
+  }
+  function stallCard(st, canBuy) {
+    return '<div class="fa-stall' + (st.me ? ' me' : '') + '"><div class="fa-sh">' + npcAv(st.name) + '<b>' + esc(st.name) + (st.me ? ' 的摊（我）' : ' 的摊') + '</b></div>'
+      + st.lines.map(function (l) {
+        return '<div class="fa-line">' + K.ic(l.k) + '<span><b>' + esc(itemName(l.k)) + (l.theme ? '<i class="fa-hot">抢手</i>' : '') + '</b><em>剩 ' + l.n + ' ' + bu(l.k) + ' · 行情 ' + l.ref + '</em></span>'
+          + '<strong>' + l.price + '<small>/' + bu(l.k) + '</small></strong>'
+          + (st.me ? '<button class="fa-b alt" data-ftake="' + l.id + '">收回</button>'
+            : canBuy ? '<button class="fa-b" data-fbuy="' + st.uid + ':' + l.id + ':1">买 1</button>' + (l.n > 1 ? '<button class="fa-b alt" data-fbuy="' + st.uid + ':' + l.id + ':' + l.n + '">全买</button>' : '') : '')
+          + '</div>';
+      }).join('') + '</div>';
+  }
+  function openFair() {
+    var draw = function (r) {
+      FA.r = r;
+      var c = r.cur, html;
+      if (!c) {
+        var nx = (r.info || {}).next;
+        html = '<div class="fa-top"><span class="fa-badge">集市</span><span><b>今天没有集市</b><em>' + (nx ? '下一场：' + esc(nx.name) + '，' + (nx.days === 1 ? '明天' : nx.days + ' 天后') + ' ' + new Date(nx.start + 8 * 3600000).getUTCHours() + ' 点开市' : '过两天再来') + '</em></span></div>'
+          + '<div class="acct-group gm-menu">' + menuRow('rank', 'trophy', '#fbe9c8', '上一场排行', r.last ? esc(r.last.name) : '还没办过') + menuRow('rule', 'guide', '#e8eef0', '怎么玩', '') + '</div>';
+      } else {
+        var others = c.stalls.filter(function (s) { return !s.me; }), mine = c.stalls.find(function (s) { return s.me; });
+        html = fairHead(c)
+          + '<h4 class="pay-s">逛摊</h4>' + (others.length ? '<div class="fa-list">' + others.map(function (s) { return stallCard(s, c.on); }).join('') + '</div>'
+            : '<div class="tl-empty">' + (c.on ? '还没有街坊摆摊，你先摆一个，游客也会来买' : '还没开市') + '</div>')
+          + '<div class="acct-group gm-menu">'
+          + menuRow('stall', 'market', '#fde3d6', '我的摊', mine ? mine.lines.length + ' 样在卖' : (c.on ? '还没摆' : ''))
+          + menuRow('rank', 'trophy', '#fbe9c8', '排行和奖励', '摊主榜 · 逛摊榜')
+          + menuRow('rule', 'guide', '#e8eef0', '怎么玩', '')
+          + '</div>';
+      }
+      UI.page(html, { title: '集市' });
+      var sh = UI.sheet();
+      sh.querySelectorAll('[data-gm]').forEach(function (b) { b.addEventListener('click', function () { fairSub(b.getAttribute('data-gm')); }); });
+      bindFair(sh);
+    };
+    var had = FA.r;
+    if (had) draw(had);
+    UI.api('/api/fair').then(function (r) { if (!had || onPage('faTopMark') || UI.sheet().querySelector('.fa-top')) draw(r); }).catch(function (e) { if (!had) err(e); });
+  }
+  function fairAct(body, after) {
+    return UI.api('/api/fair', body, 'POST').then(function (x) {
+      if (x.town) UI.render(x.town);
+      UI.toast(x.msg);
+      if (FA.r) FA.r.cur = x.cur;
+      (after || openFair)();
+    }).catch(err);
+  }
+  function bindFair(sh) {
+    sh.querySelectorAll('[data-fbuy]').forEach(function (b) { b.addEventListener('click', function () { var a = b.getAttribute('data-fbuy').split(':'); b.disabled = true; fairAct({ op: 'buy', uid: a[0], id: a[1], n: +a[2] }); }); });
+    sh.querySelectorAll('[data-ftake]').forEach(function (b) { b.addEventListener('click', function () { b.disabled = true; fairAct({ op: 'take', id: b.getAttribute('data-ftake') }, function () { fairSub('stall'); }); }); });
+  }
+  function fairSub(kind) {
+    var r = FA.r || {}, c = r.cur, back = { back: function () { openFair(); } };
+    if (kind === 'rule') {
+      var R = r.rule || {};
+      UI.page('<div class="gm-rule"><h4>' + K.ic('market') + ' 什么时候</h4><p>隔一两天镇上办一场：逢集、月季花会、美食节、丰收集、渔获节。当天 ' + (R.open || 9) + ' 点到 ' + (R.close || 21) + ' 点，地图左上角会出现横幅。</p>'
+        + '<h4>' + K.ic('sell') + ' 摆摊</h4><p>从仓库拿货、自己定价摆出来，一个摊最多 ' + (R.lines || 4) + ' 样。街坊能直接买，游客每 5 分钟也来逛一轮：主题货出价到行情 1.3 倍，别的 1.1 倍。收市没卖完的自动退回仓库。</p>'
+        + '<h4>' + K.ic('buy') + ' 逛摊</h4><p>街坊的摊上直接买，成交抽 5% 摊位费进金库。</p>'
+        + '<h4>' + K.ic('trophy') + ' 排行和奖励</h4><p>摊主榜按卖了多少钱，逛摊榜按在街坊摊上买了多少钱。收市发奖：摊主榜前三 600 / 400 / 200 金币 + 3 / 2 / 1 张福签券；逛摊榜前三 150 / 100 / 50 金币 + 2 / 1 / 1 张。</p></div>', Object.assign({ title: '怎么玩' }, back));
+      return;
+    }
+    if (kind === 'rank') {
+      var drawR = function () {
+        var src = c ? { today: c.sellers, all: c.buyers } : r.last ? { today: r.last.sellers.map(function (x, i) { return { i: i + 1, name: x.name, v: x.v, me: x.me }; }), all: r.last.buyers.map(function (x, i) { return { i: i + 1, name: x.name, v: x.v, me: x.me }; }) } : { today: [], all: [] };
+        var html = '<div id="faRank">' + rankBlock('fair', src, '', function (x) { return x.v + '<em>金币</em>'; }) + '</div>'
+          + '<p class="sub keep">' + (c ? '左边摊主榜（卖了多少），右边逛摊榜（在街坊摊上买了多少）。收市时前三名发奖。' : (r.last ? '上一场「' + esc(r.last.name) + '」的结果：' + r.last.stalls + ' 个摊成交 ' + r.last.deals + ' 单。' : '')) + '</p>';
+        UI.page(html, Object.assign({ title: c ? '排行和奖励' : '上一场排行' }, back));
+        var tabs = UI.sheet().querySelectorAll('[data-rkk="fair"] [data-rkt]');
+        if (tabs[0]) tabs[0].textContent = '摊主榜'; if (tabs[1]) tabs[1].textContent = '逛摊榜';
+        bindRank(UI.sheet(), 'fair', drawR);
+      };
+      drawR();
+      return;
+    }
+    // 我的摊：在卖的 + 再摆一样
+    if (!c) return openFair();
+    var mine = c.stalls.find(function (s) { return s.me; }), bag = D().bag || {}, items = Object.keys(bag).filter(function (k) { return bag[k] > 0 && ['fert', 'tobacco', 'smokes'].indexOf(k) < 0; });
+    var html = (mine ? stallCard(mine, false) : '<div class="tl-empty">摊上还空着</div>')
+      + (c.on ? (items.length && (!mine || mine.lines.length < 4)
+        ? '<h4 class="pay-s">摆一样上去</h4><label class="fl">摆什么</label><select class="fi" id="faK">' + items.map(function (k) { return '<option value="' + k + '">' + esc(itemName(k)) + '（有 ' + bag[k] + ' ' + bu(k) + '）' + (c.items && c.items.indexOf(k) >= 0 ? ' · 抢手' : '') + '</option>'; }).join('') + '</select>'
+          + '<div class="t2-two"><div><label class="fl">几' + '份</label><input class="fi" id="faN" type="number" min="1" inputmode="numeric"></div><div><label class="fl">单价</label><input class="fi" id="faP" type="number" min="1" inputmode="numeric"></div></div>'
+          + '<p class="sub keep" id="faHint"></p><button class="pri pg-cta" id="faPut">摆上去</button>'
+        : '<div class="tl-empty">' + (items.length ? '一个摊最多 4 样' : '仓库是空的') + '</div>') : '<div class="tl-empty">还没开市，' + new Date(c.start + 8 * 3600000).getUTCHours() + ' 点开</div>');
+    UI.page(html, Object.assign({ title: '我的摊' }, back));
+    bindFair(UI.sheet());
+    var sel = $('faK');
+    var hint = function () {
+      if (!sel) return;
+      var k = sel.value, ref = Math.round((((window.TownEcon && TownEcon.price) ? TownEcon.price(k) : 0)) || 0), theme = c.items ? c.items.indexOf(k) >= 0 : true, cap = c.items ? (theme ? 1.3 : 1.1) : 1.15;
+      $('faN').value = bag[k] || 1;
+      if (ref) $('faP').value = Math.max(1, Math.floor(ref * cap));
+      $('faHint').textContent = ref ? '行情 ' + ref + '。游客最多出到 ' + Math.floor(ref * cap) + '（' + (theme ? (c.items ? '抢手货 1.3 倍' : '逢集 1.15 倍') : '1.1 倍') + '）；定高了只有街坊会买' : '';
+    };
+    if (sel) { sel.addEventListener('change', hint); hint(); }
+    bind('faPut', function () { fairAct({ op: 'put', k: sel.value, n: Math.floor(Number($('faN').value) || 0), price: Math.floor(Number($('faP').value) || 0) }, function () { fairSub('stall'); }); });
+  }
+
   /* ================= 我的地：一眼找到某块地 ================= */
   var MF = 'all';
   function myPlots() {
@@ -608,5 +713,5 @@
     }); });
   }
 
-  window.TownGames = { fish: openFish, tea: openTea, post: openPost, mine: openMine, letters: openPost };
+  window.TownGames = { fish: openFish, tea: openTea, post: openPost, mine: openMine, letters: openPost, fair: openFair };
 })();

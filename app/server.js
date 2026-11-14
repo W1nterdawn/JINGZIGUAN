@@ -138,6 +138,14 @@ const Letters = require('./letters.js')({
   dateKey: (t) => dateKey(t), itemName: (k) => G2.itemName(k), price: (k) => Econ.price(k), bu: (k) => (Econ.ITEMS[k] || {}).bu || '份',
   addTickets: (u, n) => Lm.addTickets(u, n), townNote: (t) => townNote(t), worldPayload: (me) => worldPayload(me)
 });
+// 集市事件：隔一两天办一场，摆摊、逛摊、游客来买，收市按榜发奖。见 fair.js
+const Fair = require('./fair.js')({
+  getDb: () => db, save: () => save(), json: (a, b, c) => json(a, b, c), withBody: (a, b, c) => withBody(a, b, c),
+  book: (u, d, c, n, t) => G2.book(u, d, c, n, t), ledger: (k, n, t) => G2.ledger(k, n, t), treasury: () => (db.gov && db.gov.treasury) || 0,
+  dateKey: (t) => dateKey(t), itemName: (k) => G2.itemName(k), price: (k) => Econ.price(k), bu: (k) => (Econ.ITEMS[k] || {}).bu || '份',
+  items: () => Object.keys(Econ.ITEMS).filter((k) => !Econ.ITEMS[k].noRetail),
+  addTickets: (u, n) => Lm.addTickets(u, n), townNote: (t) => townNote(t), worldPayload: (me) => worldPayload(me)
+});
 // 茶馆牌桌：斗地主、炸金花，作物当筹码。见 cards.js
 const Cards = require('./cards.js')({
   getDb: () => db, save: () => save(), json: (a, b, c) => json(a, b, c), withBody: (a, b, c) => withBody(a, b, c),
@@ -628,7 +636,8 @@ globalThis.__salonTick = function () {
   let changed = G2.tick(now);
   if (Econ.run(now, true)) changed = true;
   if (Lm.tick(now)) changed = true;
-  if (Cards.tick(now)) changed = true;   // 牌桌：托管、开下一局、清空桌   // 庙会福签开签、NPC 交租
+  if (Cards.tick(now)) changed = true;
+  if (Fair.tick(now)) changed = true;   // 集市：游客逛摊、收市发奖   // 牌桌：托管、开下一局、清空桌   // 庙会福签开签、NPC 交租
   (db.world.plots || []).forEach(function (p, i) {
     if (!p || !p.owner || p.kind !== 'shop') return;
     if (db.world.part && db.world.part[i] >= 0 && db.world.part[i] !== i) return;
@@ -1391,7 +1400,7 @@ function worldPayload(me) {
     log: db.townLog.slice(0, 40),
     g2: G2.payload(me),
     biz: Biz.payload(me),
-    lm: Lm.payload(me), letters: me && !me.tourist ? Letters.count(me) : null,
+    lm: Lm.payload(me), letters: me && !me.tourist ? Letters.count(me) : null, fair: Fair.info(),
     econ: Econ.board(),
     cfg: townCfg(),
     now: now
@@ -1686,6 +1695,7 @@ function api(req, res, url) {
   if (p.startsWith('/api/g2/')) return G2.route(req, res, p, method, me);
   if (p.startsWith('/api/pay/')) return Pay.route(req, res, p, method, me);
   if (p === '/api/lm/letters') return Letters.route(req, res, p, method, me);
+  if (p === '/api/fair') return Fair.route(req, res, p, method, me);
   if (p.startsWith('/api/lm/')) return Lm.route(req, res, p, method, me);
   if (p === '/api/cards') return Cards.route(req, res, p, method, me);
   if (p.startsWith('/api/biz/')) return Biz.route(req, res, p, method, me);

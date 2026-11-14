@@ -68,7 +68,7 @@
     }
     if (!o.p && o.lm) {
       if (o.lm.id === 'gov') { acts.push(['镇务', 'gov', false, false, 'go']); return { sub: '财政 · 钱庄 · 商会' }; }
-      if (o.lm.id === 'market' && UI.state()) acts.push(['行情', 'board', false, true]);
+      if (o.lm.id === 'market' && UI.state()) { var fz = (UI.data() || {}).fair; if (fz && (fz.on || fz.soon)) acts.unshift([fz.on ? '逛' + fz.name : fz.name + '预告', 'fair', false, false, 'go']); acts.push(['行情', 'board', false, true]); }
       // 地标互动：每个地标一件事
       var L = lm(), id = o.lm.id, R = L.rule || {};
       if (id === 'chenghuang') { acts.push([L.pray ? '看签' : '求签', 'lm-pray', false, false, 'go']); acts.push(['庙会福签', 'lm-fu']); return { sub: L.luck ? '今日 ' + L.luck.name + ' · ' + L.luck.text : '求签得当天好运 · 香火 ' + ((R.pray || {}).cost || 20) }; }
@@ -150,6 +150,7 @@
       case 'lm-post': if (needLogin()) return true; if (window.TownGames) TownGames.post(); return true;
       case 'lm-tea': if (needLogin()) return true; if (window.TownGames) TownGames.tea(); return true;
       case 'fish': if (needLogin()) return true; if (window.TownGames) TownGames.fish(); return true;
+      case 'fair': if (needLogin()) return true; if (window.TownGames) TownGames.fair(); return true;
       case 'more': openMore(p); return true;
       case 'tk-respond': openRespond(p); return true;
       case 'dock': if (window.TownEcon) { TownEcon.dock(); return true; } return false;
