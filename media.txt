@@ -8,9 +8,11 @@ avatars/u_mw36dx8l747b36.webp
 avatars/u_mw39brqhb1ebf6.jpg
 avatars/u_mwejapqeeef2a9.jpg
 avatars/u_mwenw7s0de5730.webp
+avatars/u_mwgj4l6u2a5e30.jpg
 covers/m1.jpg
 covers/m5.jpg
 covers/m6.jpg
+covers/u_mwgj4l6u2a5e30.jpg
 uploads/p_mw0745e8e82273.jpg
 uploads/p_mw07506daea603.jpg
 uploads/p_mw07yhad035bb2.jpg
@@ -51,3 +53,5 @@ uploads/p_mwevb841d81cda.jpg
 uploads/p_mwf22vnl1c2534.webp
 uploads/p_mwfqyr5e1020a7.jpg
 uploads/p_mwfsy4gj6ca6af.jpg
+uploads/p_mwgcic5tf132a6.jpg
+uploads/p_mwgew024aa8af2.jpg
