@@ -8,7 +8,8 @@
  *       每局每个真人交茶位费进金库。
  */
 const RULE = {
-  item: 'radish', seatMul: 6, fee: 5, turnMs: 25000, bidMs: 15000, npcMs: 1200, showMs: 6000, idleMs: 120000,
+  item: 'radish', seatMul: 6, fee: 5, npcStakeMax: 20, npcWinDay: 150,   // 有 NPC 的桌底注最多 20；每人每天从 NPC 手里最多赢 150 筐
+  turnMs: 25000, bidMs: 15000, npcMs: 1200, showMs: 6000, idleMs: 120000,
   ddz: { seats: 3, multCap: 4 },
   zjh: { min: 2, max: 5, capMul: 4, rounds: 8 }
 };
@@ -287,14 +288,22 @@ module.exports = function (D) {
     if (s.npc) return;
     const u = userOf(s.uid); if (!u) return;
     const dd = today(u);
-    const give = n;
-    if (fromNpc > 0) dd.npcWin += Math.min(fromNpc, n);
+    // NPC 的筹码是凭空来的：每人每天从 NPC 手里最多赢 npcWinDay 筐，超出的不给（真人之间的输赢照常）
+    let give = n;
+    if (fromNpc > 0) {
+      const room = Math.max(0, RULE.npcWinDay - (dd.npcWin || 0)), fromN = Math.min(fromNpc, n), ok = Math.min(fromN, room);
+      give = n - (fromN - ok);
+      dd.npcWin = (dd.npcWin || 0) + ok;
+      if (ok < fromN) t.capHit = (t.capHit || 0) + (fromN - ok);
+    }
     u.bag = u.bag || {}; u.bag[t.item] = have(u, t.item) + give;
     dd.net += give; addAll(u, give);
   }
 
   /* ---------------- 开局 ---------------- */
   function startHand(t, now, redeal) {
+    // 有 NPC 的桌底注不能太大（NPC 的萝卜是凭空来的）：已经开着的桌也降下来
+    if (t.seats.some((x) => x.npc) && t.stake > RULE.npcStakeMax) { t.stake = RULE.npcStakeMax; }
     const human = t.seats.filter((s) => !s.npc);
     if (!redeal) human.forEach((s) => { const u = userOf(s.uid); if (u && (u.gold || 0) >= RULE.fee) { u.gold -= RULE.fee; D.book(u, 'out', 'other', RULE.fee, '茶馆茶位费'); D.ledger('fee', RULE.fee, '茶馆茶位费'); } });
     t.hand = (t.hand || 0) + 1; t.log = []; t.result = null; t.seats.forEach((s) => { s.auto = false; });
@@ -447,6 +456,7 @@ module.exports = function (D) {
   }
 
   function finish(t, rows, now, extra) {
+    if (t.capHit) { say(t, '今天从 NPC 那赢的萝卜到上限（' + RULE.npcWinDay + ' 筐）了，这局多出的 ' + t.capHit + ' 筐不给'); extra = Object.assign({}, extra, { capped: t.capHit }); t.capHit = 0; }
     t.state = 'done'; t.phase = 'done'; t.doneAt = now; t.result = Object.assign({ rows: rows }, extra);
     t.reveal = t.hands.map((h) => h.slice());
     D.save();
@@ -591,6 +601,7 @@ module.exports = function (D) {
       }
       if (op === 'fill') {   // 缺人补 NPC，马上开
         if (t.host !== me.id) return bad('桌主才能补人');
+        if (t.stake > RULE.npcStakeMax) return bad('补 NPC 的桌底注最多 ' + RULE.npcStakeMax + ' 筐；想打大的，等街坊真人入座');
         if (t.state === 'play') return bad('正在打');
         const want = t.game === 'ddz' ? 3 : Math.max(RULE.zjh.min, t.max || 3);   // 炸金花补到开桌时选的人数
         const used = new Set(t.seats.map((s) => s.name));
