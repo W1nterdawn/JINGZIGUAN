@@ -1513,13 +1513,21 @@
       box(B, f, 0, 0.38, 0.185, 0.82, 0.06, 0.012, P.woodLight);
       [-0.36, -0.12, 0.12, 0.36].forEach(function (px) { box(B, f, px, 0.32, 0.185, 0.022, 0.12, 0.022, P.wood); });
       [-0.22, 0, 0.22].forEach(function (px) { box(B, f, px, 0.42, 0.135, 0.12, 0.12, 0.01, 0x5b4a3a); });
+      // 二层茶楼：比周围铺子高一截，远处就能看见
+      box(B, f, 0, 0.58, -0.12, 0.66, 0.26, 0.4, 0xc89a68);
+      box(B, f, 0, 0.62, 0.085, 0.66, 0.14, 0.012, 0x5b4a3a);
+      [-0.22, 0, 0.22].forEach(function (px) { box(B, f, px, 0.64, 0.092, 0.14, 0.1, 0.008, 0xf2d48a); });
       roof(B, f, 0, 0.58, -0.1, 0.96, 0.66, 0.22, P.tileDark, 0.1);
+      roof(B, f, 0, 0.86, -0.12, 0.82, 0.56, 0.26, P.tileDark, 0.12);
+      [-0.32, 0.32].forEach(function (px) { cyl(B, f, px, 0.7, 0.12, 0.04, 0.08, 0xe0453a, 8); });
       box(B, f, 0, 0.25, 0.2, 0.36, 0.06, 0.02, 0x3b2a1e);
       box(B, f, 0, 0.258, 0.212, 0.28, 0.04, 0.008, P.gold);
       [-0.3, 0.3].forEach(function (px) { cyl(B, f, px, 0.2, 0.22, 0.035, 0.07, 0xe0453a, 8); });
-      cyl(B, f, 0.42, 0, 0.36, 0.014, 0.75, P.wood, 4);
-      box(B, f, 0.35, 0.5, 0.36, 0.13, 0.22, 0.014, 0x2f6b4a);
-      box(B, f, 0.35, 0.53, 0.368, 0.07, 0.07, 0.006, 0xf2e6c8);
+      // 门口高杆挂大红幌子
+      cyl(B, f, 0.44, 0, 0.38, 0.02, 1.45, P.wood, 4);
+      box(B, f, 0.33, 1.02, 0.38, 0.22, 0.42, 0.016, 0xc8352a);
+      box(B, f, 0.33, 1.08, 0.39, 0.12, 0.12, 0.006, 0xf6e7c4);
+      box(B, f, 0.33, 0.8, 0.38, 0.22, 0.03, 0.02, P.gold);
       [[-0.2, 0.36], [0.08, 0.38]].forEach(function (t) { box(B, f, t[0], 0.06, t[1], 0.14, 0.015, 0.14, P.wood); cyl(B, f, t[0], 0, t[1], 0.012, 0.06, P.wood, 4); });
     },
     // 小马顶点理发店：两层门脸，玻璃橱窗，红招牌，门口转灯
@@ -2582,6 +2590,22 @@
       S.labels.push({ el: el, p: new T.Vector3(cellX(mx), groundY(mx, my) + 0.9, cellZ(my)), min: 0, on: false });
     }
   }
+  // 茶馆招牌：楼小不好找，立一块可点的牌子，点了和点茶馆一样
+  function teaSign(lm) {
+    var el = document.createElement('button');
+    el.className = 't3-label lm dock-sign tea-sign';
+    el.innerHTML = '<i class="tea-ic">茶</i><span>茶馆 · 棋牌</span>';
+    el.setAttribute('aria-label', '茶馆：斗地主、炸金花');
+    el.addEventListener('click', function (e) {
+      e.stopPropagation();
+      Town3D.focus(lm.x, lm.y);
+      selectLm(lm);
+      if (S.opts.onLandmark) S.opts.onLandmark(lm);
+    });
+    el.style.display = 'none';
+    S.labelBox.appendChild(el);
+    S.labels.push({ el: el, p: new T.Vector3(cellX(lm.x) + (lm.w - 1) / 2, groundY(lm.x, lm.y) + 1.7, cellZ(lm.y) + (lm.h - 1) / 2), min: 0, on: false });
+  }
   function buildLabels() {
     var segs = {};
     for (var y = 0; y < S.H; y++) for (var x = 0; x < S.W; x++) {
@@ -2606,6 +2630,7 @@
       addLabel(k, cellX(s.xs[best]), groundY(s.xs[best], s.ys[best]) + 0.3, cellZ(s.ys[best]), cls, /桥$/.test(k) ? 0.7 : 0.9);
     });
     (S.data.cfg.landmarks || []).forEach(function (lm) {
+      if (lm.id === 'teahouse') return teaSign(lm);
       addLabel(lm.name, cellX(lm.x) + (lm.w - 1) / 2, groundY(lm.x, lm.y) + (lm.id === 'market' ? 0.9 : 1.3), cellZ(lm.y) + (lm.h - 1) / 2, 'lm' + (lm.id === 'market' ? ' hot' : ''), 0);
     });
     // 江名放在江心：沿中线取上下两处

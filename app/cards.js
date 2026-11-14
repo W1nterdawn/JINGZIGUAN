@@ -112,6 +112,95 @@ function ddzAI(hand, last, lastIsMate) {
   // 只有炸弹能压：对方手牌少才炸
   return hand.length <= 6 || last.r >= 14 ? ok.sort((a, b) => a.ty.r - b.ty.r)[0].cs : null;
 }
+/* ---------- 加强版 NPC（斗地主）----------
+ * 手牌拆成组合，估「还要几手出完」（越少越好）；出头时挑出完后手数最少的组合，跟牌时挑压得住又不拆好牌的；
+ * 炸弹、王炸、2 留着关键时刻用；对手快出完了就什么都上；队友在赢就让。 */
+function ddzTurns(hand) {
+  const cnt = {}; hand.forEach((c) => { const r = rankOf(c); cnt[r] = (cnt[r] || 0) + 1; });
+  let turns = 0;
+  if (cnt[16] && cnt[17]) { turns++; delete cnt[16]; delete cnt[17]; }
+  Object.keys(cnt).forEach((r) => { if (cnt[r] === 4) { turns++; delete cnt[r]; } });
+  // 顺子：从 3 往上找连着的单张，够 5 张就拆出来（尽量长）
+  for (let guard = 0; guard < 4; guard++) {
+    let best = null;
+    for (let st = 3; st <= 10; st++) {
+      let e = st; while (e <= 14 && cnt[e] >= 1) e++;
+      if (e - st >= 5 && (!best || e - st > best[1] - best[0])) best = [st, e];
+    }
+    if (!best) break;
+    // 拆了顺子会多出来散牌的不拆（三张、对子留着）
+    let breaks = 0; for (let r = best[0]; r < best[1]; r++) if (cnt[r] >= 2) breaks++;
+    if (breaks > 2) break;
+    for (let r = best[0]; r < best[1]; r++) { cnt[r]--; if (!cnt[r]) delete cnt[r]; }
+    turns++;
+  }
+  let tri = 0, pair = 0, single = 0;
+  Object.keys(cnt).forEach((r) => { if (cnt[r] === 3) tri++; else if (cnt[r] === 2) pair++; else if (cnt[r] === 1) single++; });
+  // 三张可以带一张或一对，带走的不再单独算一手
+  let carry = tri;
+  const s1 = Math.min(single, carry); single -= s1; carry -= s1;
+  const p1 = Math.min(pair, carry); pair -= p1;
+  return turns + tri + pair + single;
+}
+function without(hand, cs) { const out = hand.slice(); cs.forEach((c) => { const i = out.indexOf(c); if (i >= 0) out.splice(i, 1); }); return out; }
+// ctx: { last, mate: 上一手是队友出的, enemyMin: 对手里最少还剩几张, lord: 我是不是地主 }
+function ddzSmart(hand, ctx) {
+  const ms = ddzMoves(hand);
+  const isBomb = (m) => m.ty.t === 'bomb' || m.ty.t === 'rocket';
+  const all = ms.find((m) => m.cs.length === hand.length);
+  const enemyMin = ctx.enemyMin == null ? 17 : ctx.enemyMin, danger = enemyMin <= 2;
+  // 用了大牌（2、王）或炸弹要扣分：留着收尾
+  const cost = (m) => { const left = without(hand, m.cs); let c = ddzTurns(left) * 10; if (isBomb(m)) c += danger ? 0 : 25; m.cs.forEach((x) => { if (rankOf(x) >= 15) c += danger ? 0 : 4; }); return c + m.ty.r * 0.1; };
+  if (!ctx.last) {
+    if (all) return all.cs;
+    let pool = ms.filter((m) => !isBomb(m));
+    if (!pool.length) pool = ms;
+    // 对手只剩一张：别出单张（除非是最大的单张），先出对子、连的
+    if (enemyMin === 1) { const ns = pool.filter((m) => m.ty.t !== 'single'); if (ns.length) pool = ns; else pool = pool.slice().sort((a, b) => b.ty.r - a.ty.r).slice(0, 1); }
+    if (enemyMin === 2) { const np = pool.filter((m) => m.ty.t !== 'pair'); if (np.length) pool = np; }
+    pool.sort((a, b) => cost(a) - cost(b) || b.cs.length - a.cs.length);
+    return pool[0].cs;
+  }
+  // 跟牌
+  const ok = ms.filter((m) => ddzBeats(m.ty, ctx.last));
+  if (!ok.length) return null;
+  if (all && ok.indexOf(all) >= 0) return all.cs;
+  if (ctx.mate) {
+    // 队友出的：一般让；队友出得很小、自己能顺手走掉一大块才接
+    return null;
+  }
+  const base = ddzTurns(hand) * 10;
+  let pick = ok.filter((m) => !isBomb(m)).sort((a, b) => cost(a) - cost(b))[0];
+  if (pick) {
+    // 不急的时候，压这一手会把好牌拆散（多出 2 手以上）就先不要
+    if (!danger && enemyMin > 6 && cost(pick) - base > 20 && Math.random() < 0.7) return null;
+    return pick.cs;
+  }
+  // 只剩炸弹能压：对手快走完、或炸完自己也快走完、或对方出的是大牌才炸
+  const bomb = ok.slice().sort((a, b) => a.ty.r - b.ty.r)[0];
+  if (enemyMin <= 5 || ddzTurns(without(hand, bomb.cs)) <= 2 || ctx.last.r >= 15) return bomb.cs;
+  return null;
+}
+function ddzBidSmart(hand) {
+  const rs = hand.map(rankOf), twos = rs.filter((r) => r === 15).length, jokers = rs.filter((r) => r >= 16).length;
+  const bombs = Object.values(rs.reduce((m, r) => (m[r] = (m[r] || 0) + 1, m), {})).filter((v) => v === 4).length;
+  const turns = ddzTurns(hand);
+  let score = twos * 1.2 + jokers * 1.5 + bombs * 2.5 + (rs.includes(16) && rs.includes(17) ? 1.5 : 0) + Math.max(0, 9 - turns) * 0.8;
+  return score >= 8 ? 3 : score >= 6 ? 2 : score >= 4.5 ? 1 : 0;
+}
+/* ---------- 加强版 NPC（炸金花）：按「这手牌能赢一副随机牌的概率」决定 ---------- */
+let ZJH_PCT = null;
+function zjhPct(cards) {
+  if (!ZJH_PCT) {
+    const all = [];
+    for (let a = 0; a < 52; a++) for (let b = a + 1; b < 52; b++) for (let c = b + 1; c < 52; c++) all.push(zjhScore([a, b, c]) + zjhClass([a, b, c]) * 1e9);
+    ZJH_PCT = Float64Array.from(all).sort();
+  }
+  const v = zjhScore(cards) + zjhClass(cards) * 1e9;
+  let lo = 0, hi = ZJH_PCT.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (ZJH_PCT[m] < v) lo = m + 1; else hi = m; }
+  return lo / ZJH_PCT.length;
+}
 function ddzBidAI(hand) {
   const rs = hand.map(rankOf), big = rs.filter((r) => r >= 15).length, bombs = Object.values(rs.reduce((m, r) => (m[r] = (m[r] || 0) + 1, m), {})).filter((v) => v === 4).length;
   const score = big + bombs * 2 + (rs.includes(16) && rs.includes(17) ? 2 : 0);
@@ -366,22 +455,40 @@ module.exports = function (D) {
   /* ---------------- 推进：NPC、超时托管、下一局、清理 ---------------- */
   function aiMove(t, i, now) {
     if (t.game === 'ddz') {
-      if (t.phase === 'bid') return ddzBid(t, i, ddzBidAI(t.hands[i]) > t.bid ? ddzBidAI(t.hands[i]) : 0, now);
+      if (t.phase === 'bid') { const bv = ddzBidSmart(t.hands[i]); return ddzBid(t, i, bv > t.bid ? bv : 0, now); }
       const lead = !t.last || t.lastBy === i;
       const mate = !lead && t.lord !== i && t.lastBy !== t.lord;
-      const cs = ddzAI(t.hands[i], lead ? null : t.last, mate);
+      // 对手是谁：我是地主就是两个农民，我是农民就是地主
+      const enemies = t.seats.map((_, k) => k).filter((k) => k !== i && (i === t.lord || k === t.lord));
+      const enemyMin = Math.min.apply(null, enemies.map((k) => t.hands[k].length));
+      const cs = ddzSmart(t.hands[i], { last: lead ? null : t.last, mate: mate, enemyMin: enemyMin, lord: i === t.lord });
       const err = ddzPlay(t, i, cs || [], now);
       if (err) ddzPlay(t, i, [t.hands[i][0]], now);   // 兜底：出头时规则不让过，就出最小一张
       return;
     }
-    // 炸金花 NPC：看牌型决定；没看过先看
+    // 炸金花 NPC：算这手牌赢一副随机牌的概率 p；要赢过还在的每一家，大约是 p 的（人数-1）次方
+    const act = zjhActive(t), others = act.filter((k) => k !== i), n = act.length, cap = t.stake * RULE.zjh.capMul;
+    const late = t.acted > t.seats.length * 3, r = Math.random();
+    // 前一两圈偶尔不看牌「闷着跟」（跟注只要一半），显得不好猜
+    if (!t.seen[i] && t.acted < t.seats.length * 2 && r < 0.35) return zjhAct(t, i, { op: 'call' }, now);
     if (!t.seen[i]) { t.seen[i] = true; say(t, nameAt(t, i) + ' 看了牌'); }
-    const c = zjhClass(t.hands[i]), act = zjhActive(t), rs = t.hands[i].map(rankOf);
-    const high = Math.max(...rs.map((r) => (r === 15 ? 2 : r)));
-    if (c === 1 && high < 13 && Math.random() < 0.7) return zjhAct(t, i, { op: 'fold' }, now);
-    if (act.length === 2 && (c >= 3 || (c === 2 && Math.random() < 0.6))) { const j = act.find((k) => k !== i); return zjhAct(t, i, { op: 'compare', with: j }, now); }
-    if (c >= 4 && t.cur < t.stake * RULE.zjh.capMul) return zjhAct(t, i, { op: 'raise' }, now);
-    if (t.acted > t.seats.length * 3 && c <= 2 && Math.random() < 0.5) return zjhAct(t, i, { op: 'fold' }, now);
+    const p = zjhPct(t.hands[i]), win = Math.pow(p, Math.max(1, n - 1));
+    const bluff = Math.random() < 0.08;
+    // 两个人了：牌好就加注把底池做大，到顶了就比；牌差就弃（偶尔诈一下）
+    if (n === 2) {
+      const j = others[0];
+      if (p > 0.82 && t.cur < cap && r < 0.7) return zjhAct(t, i, { op: 'raise' }, now);
+      if (p > 0.6 && (late || t.cur >= cap || r < 0.35)) return zjhAct(t, i, { op: 'compare', with: j }, now);
+      if (p < 0.35 && !bluff) return zjhAct(t, i, { op: (late || r < 0.6) ? 'fold' : 'call' }, now);
+      if (late && p >= 0.45) return zjhAct(t, i, { op: 'compare', with: j }, now);
+      return zjhAct(t, i, { op: 'call' }, now);
+    }
+    // 人多：要赢过所有人才行
+    if (win > 0.55 && t.cur < cap) return zjhAct(t, i, { op: 'raise' }, now);
+    if (win < 0.12 && !bluff) return zjhAct(t, i, { op: 'fold' }, now);
+    if (late && win < 0.3 && r < 0.6) return zjhAct(t, i, { op: 'fold' }, now);
+    // 拖久了、手里牌不错：找一家看过牌的比，减少人
+    if (late && p > 0.7) { const j = others.find((k) => t.seen[k]) ?? others[0]; return zjhAct(t, i, { op: 'compare', with: j }, now); }
     return zjhAct(t, i, { op: 'call' }, now);
   }
   function step(t, now) {
@@ -457,7 +564,9 @@ module.exports = function (D) {
         if (!(stake >= 1)) return bad('底注至少 1 筐');
         if (have(me, item) < stake * RULE.seatMul) return bad('入座要有 ' + stake * RULE.seatMul + ' ' + D.itemName(item));
         if ((me.gold || 0) < RULE.fee) return bad('茶位费 ' + RULE.fee + ' 金币');
-        const nt = { id: rid('c'), game: game, item: item, stake: stake, host: me.id, at: now, touched: now, state: 'wait', max: game === 'ddz' ? 3 : RULE.zjh.max, seats: [{ uid: me.id, name: me.name }] };
+        // 炸金花可以选几个人（2~5），斗地主固定 3 人
+        const seatsN = game === 'ddz' ? 3 : Math.max(RULE.zjh.min, Math.min(RULE.zjh.max, Math.floor(Number(b.n) || 3)));
+        const nt = { id: rid('c'), game: game, item: item, stake: stake, host: me.id, at: now, touched: now, state: 'wait', max: seatsN, seats: [{ uid: me.id, name: me.name }] };
         st.tables.push(nt);
         D.save(); return json(res, 200, { ok: true, msg: '开好桌了，等人入座', table: view(nt, me) });
       }
@@ -469,7 +578,7 @@ module.exports = function (D) {
         if (t.seats.length >= t.max) return bad('满座了');
         if (have(me, t.item) < t.stake * RULE.seatMul) return bad('入座要有 ' + t.stake * RULE.seatMul + ' ' + D.itemName(t.item));
         t.seats.push({ uid: me.id, name: me.name });
-        if (t.game === 'ddz' && t.seats.length === 3) startHand(t, now);
+        if (t.seats.length >= t.max) { startHand(t, now); step(t, now); return done('坐满了，开局'); }   // 坐满自动开
         return done('入座了');
       }
       if (seat < 0) return bad('你不在这桌');
@@ -483,15 +592,16 @@ module.exports = function (D) {
       if (op === 'fill') {   // 缺人补 NPC，马上开
         if (t.host !== me.id) return bad('桌主才能补人');
         if (t.state === 'play') return bad('正在打');
-        const want = t.game === 'ddz' ? 3 : Math.max(RULE.zjh.min + 1, Math.min(4, t.seats.length + 1));
+        const want = t.game === 'ddz' ? 3 : Math.max(RULE.zjh.min, t.max || 3);   // 炸金花补到开桌时选的人数
         const used = new Set(t.seats.map((s) => s.name));
-        while (t.seats.length < want) { const nm = NPC_NAMES.filter((x) => !used.has(x))[Math.floor(Math.random() * 4)] || ('伙计' + t.seats.length); used.add(nm); t.seats.push({ npc: true, name: nm }); }
+        while (t.seats.length < want) { const free = NPC_NAMES.filter((x) => !used.has(x)), nm = free[Math.floor(Math.random() * free.length)] || ('伙计' + t.seats.length); used.add(nm); t.seats.push({ npc: true, name: nm }); }
         startHand(t, now); step(t, now);
         return done('开局');
       }
       if (op === 'start') {
         if (t.game !== 'zjh') return bad('斗地主坐满三人自动开');
         if (t.host !== me.id) return bad('桌主才能开局');
+        if (t.state === 'play') return done('已经开局了');   // 坐满时已经自动开了，不能再开一次（会重复扣底注）
         if (t.seats.length < RULE.zjh.min) return bad('至少两个人');
         startHand(t, now); step(t, now); return done('开局');
       }
@@ -514,5 +624,5 @@ module.exports = function (D) {
     });
   }
   function onDelete(uid) { const st = store(); st.tables = st.tables.filter((t) => { t.seats = t.seats.filter((s) => s.uid !== uid); return t.seats.some((s) => !s.npc); }); }
-  return { route, tick, onDelete, RULE, _t: { ddzType, ddzBeats, ddzMoves, ddzAI, zjhCmp, zjhClass, zjhLabel, zjhSort, rankOf, step, startHand } };
+  return { route, tick, onDelete, RULE, _t: { ddzType, ddzBeats, ddzMoves, ddzAI, ddzSmart, ddzTurns, ddzBidSmart, zjhPct, zjhCmp, zjhClass, zjhLabel, zjhSort, rankOf, step, startHand } };
 };

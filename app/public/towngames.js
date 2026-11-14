@@ -185,7 +185,7 @@
     UI.api('/api/cards').then(function (r) { if (r.at) { CT.id = r.at; return openTable(); } lobby(r); }).catch(err);
   }
   // 大厅只放要紧的：上面一条萝卜和今天输赢、等人的桌、「开一桌」按钮；排行和玩法收进二级页。5 秒刷新一次桌子
-  var LB = { game: 'ddz', stake: 1, r: null };
+  var LB = { game: 'ddz', stake: 1, n: 3, r: null };
   function menuRow(act, icon, tint, label, value) {
     return '<button class="acct-row" data-gm="' + act + '"><i class="acct-ic gm-ic" style="background:' + tint + '">' + K.ic(icon) + '</i><span class="acct-l">' + label + '</span><span class="acct-v">' + (value || '') + '</span><em class="acct-go">›</em></button>';
   }
@@ -231,19 +231,21 @@
     var chips = [1, 2, 5, 10, 20, 50, 100].filter(function (v) { return v <= max; });
     var html = max >= 1 ? '<div class="tl-games">'
           + '<button class="tl-pick' + (LB.game === 'ddz' ? ' on' : '') + '" data-g="ddz"><span class="tl-g">斗</span><b>斗地主</b><em>3 人 · 叫分抢地主</em></button>'
-          + '<button class="tl-pick' + (LB.game === 'zjh' ? ' on' : '') + '" data-g="zjh"><span class="tl-g">炸</span><b>炸金花</b><em>2~5 人 · 比三张</em></button></div>'
+          + '<button class="tl-pick' + (LB.game === 'zjh' ? ' on' : '') + '" data-g="zjh"><span class="tl-g">炸</span><b>炸金花</b><em>2~5 人自己选 · 比三张</em></button></div>'
+        + (LB.game === 'zjh' ? '<label class="fl">几个人（不够的补街坊 NPC）</label><div class="tl-chips">' + [2, 3, 4, 5].map(function (v) { return '<button class="' + (LB.n === v ? 'on' : '') + '" data-pn="' + v + '">' + v + ' 人</button>'; }).join('') + '</div>' : '<p class="sub keep">斗地主固定 3 人</p>')
         + '<label class="fl">底注（筐白萝卜）</label><div class="tl-chips">' + chips.map(function (v) { return '<button class="' + (LB.stake === v ? 'on' : '') + '" data-st="' + v + '">' + v + '</button>'; }).join('')
         + '<input class="tl-own' + (chips.indexOf(LB.stake) < 0 ? ' on' : '') + '" id="ctS" type="number" min="1" max="' + max + '" placeholder="自定" inputmode="numeric" value="' + (chips.indexOf(LB.stake) < 0 ? LB.stake : '') + '"></div>'
         + '<p class="sub keep">入座要 ' + LB.stake * mul + ' 筐（' + mul + ' 倍底注），仓库 ' + have + ' 筐，最多开 ' + max + ' 筐的桌</p>'
-        + '<button class="pri pg-cta" id="ctNew">开桌 · ' + (LB.game === 'ddz' ? '斗地主' : '炸金花') + ' · 底注 ' + LB.stake + ' 筐</button>'
+        + '<button class="pri pg-cta" id="ctNew">开桌 · ' + (LB.game === 'ddz' ? '斗地主' : '炸金花 ' + LB.n + ' 人') + ' · 底注 ' + LB.stake + ' 筐</button>'
       : '<div class="tl-empty">入座至少要 ' + mul + ' 筐白萝卜，仓库只有 ' + have + ' 筐。先去种点或去集市买</div>';
     UI.page(html, { title: '开一桌', back: function () { lobby(); } });
     var sh = UI.sheet();
     sh.querySelectorAll('[data-g]').forEach(function (b) { b.addEventListener('click', function () { LB.game = b.getAttribute('data-g'); openNewTable(); }); });
     sh.querySelectorAll('[data-st]').forEach(function (b) { b.addEventListener('click', function () { LB.stake = +b.getAttribute('data-st'); openNewTable(); }); });
+    sh.querySelectorAll('[data-pn]').forEach(function (b) { b.addEventListener('click', function () { LB.n = +b.getAttribute('data-pn'); openNewTable(); }); });
     var own = $('ctS');
     if (own) own.addEventListener('change', function () { var v = Math.floor(Number(own.value) || 0); if (v >= 1) { LB.stake = Math.min(v, max); openNewTable(); } });
-    bind('ctNew', function () { act({ op: 'create', game: LB.game, item: 'radish', stake: LB.stake }); });
+    bind('ctNew', function () { act({ op: 'create', game: LB.game, item: 'radish', stake: LB.stake, n: LB.game === 'zjh' ? LB.n : 3 }); });
   }
   // 二级：赢萝卜排行（今日 / 总榜）
   function teaRank() {

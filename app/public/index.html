@@ -637,6 +637,10 @@
   .t3-label.dock-sign:active{filter:brightness(.92)}
   @keyframes dockPing{0%{box-shadow:0 0 0 0 rgba(63,134,163,.55)}70%{box-shadow:0 0 0 10px rgba(63,134,163,0)}100%{box-shadow:0 0 0 0 rgba(63,134,163,0)}}
   #townMap.night .t3-label.dock-sign{text-shadow:none}
+  .t3-label.tea-sign{background:linear-gradient(180deg,#d8623a,#a9381f);box-shadow:0 0 0 2px #fffaf0,0 4px 10px rgba(90,30,10,.35)}
+  .t3-label.tea-sign::after{animation-name:teaPing}
+  .t3-label.tea-sign .tea-ic{width:20px;height:20px;border-radius:50%;background:#fffaf0;color:#a9381f;display:grid;place-items:center;font-style:normal;font-weight:900;font-size:12px;padding:0}
+  @keyframes teaPing{0%{box-shadow:0 0 0 0 rgba(216,98,58,.55)}70%{box-shadow:0 0 0 10px rgba(216,98,58,0)}100%{box-shadow:0 0 0 0 rgba(216,98,58,0)}}
   .t3-label.home.named{font-size:10.5px;padding:2px 7px;opacity:.95}
 
   /* 指南 */

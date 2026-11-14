@@ -82,9 +82,9 @@ test('炸金花：三个真人轮流行动、比牌、结算；赢家拿走底�
     let now = realNow(); Date.now = () => now;
     f.call(a, { op: 'create', game: 'zjh', item: 'radish', stake: 3 });
     const id = f.db.cards.tables[0].id;
-    f.call(b, { op: 'join', id: id }); f.call(c, { op: 'join', id: id });
     const before = a.bag.radish + b.bag.radish + c.bag.radish;
-    assert.equal(f.call(a, { op: 'start', id: id }).status, 200);
+    f.call(b, { op: 'join', id: id }); f.call(c, { op: 'join', id: id });   // 3 人桌坐满自动开局
+    assert.equal(f.call(a, { op: 'start', id: id }).status, 200, '已经开了再点开局：提示一下，不重开');
     const t = f.db.cards.tables[0];
     assert.equal(t.pot, 9);
     assert.equal(f.call(f.users[(t.turn + 1) % 3], { op: 'call', id: id }).status, 400, '没轮到不能动');
@@ -177,4 +177,42 @@ test('炸金花孤注一掷：萝卜不够跟，全押后和大家比，大就�
     assert.equal(t.state, strong ? 'done' : t.state);
     if (!strong) assert.equal(t.out[0], true);
   }
+});
+
+test('炸金花可以选人数：开 4 人桌，补 NPC 补到 4 人；斗地主固定 3 人', () => {
+  const f = fixture(1), me = f.users[0];
+  f.call(me, { op: 'create', game: 'zjh', item: 'radish', stake: 2, n: 4 });
+  const t = f.db.cards.tables[0];
+  assert.equal(t.max, 4);
+  f.call(me, { op: 'fill', id: t.id });
+  assert.equal(t.seats.length, 4); assert.equal(t.state, 'play');
+  const g = fixture(1), u = g.users[0];
+  g.call(u, { op: 'create', game: 'ddz', item: 'radish', stake: 2, n: 5 });
+  assert.equal(g.db.cards.tables[0].max, 3);
+});
+
+test('斗地主 NPC：出头挑出完最快的组合；能一手走完就走；对手剩一张不出单张', () => {
+  const { C } = fixture(), T = C._t;
+  const h = (rs) => rs.map((r, i) => R(r, i % 4));
+  // 顺子 3-7 加一对 9：先出顺子（剩一手）
+  const lead = T.ddzSmart(h([3, 4, 5, 6, 7, 9, 9]), { last: null, enemyMin: 10 }).map((c) => Math.floor(c / 4) + 3).sort((a, b) => a - b);
+  assert.deepEqual(lead, [3, 4, 5, 6, 7]);
+  // 一对能走完
+  assert.equal(T.ddzSmart(h([8, 8]), { last: null, enemyMin: 10 }).length, 2);
+  // 对手剩 1 张：手里有对子就不出单张
+  const m = T.ddzSmart(h([3, 5, 5, 9]), { last: null, enemyMin: 1 });
+  assert.notEqual(m.length, 1);
+  // 跟牌：对手快走完（剩 2 张）能炸就炸
+  const bomb = h([6, 6, 6, 6, 3]);
+  const last = T.ddzType([R(14, 0), R(14, 1)]);
+  assert.equal(T.ddzSmart(bomb, { last: last, enemyMin: 2 }).length, 4);
+});
+
+test('炸金花 NPC：牌力百分位合理；斗地主 NPC 叫分看牌好坏', () => {
+  const { C } = fixture(), T = C._t;
+  assert.ok(T.zjhPct([R(14, 0), R(14, 1), R(14, 2)]) > 0.999);
+  assert.ok(T.zjhPct([R(5, 0), R(3, 1), R(15, 2)]) < 0.01);
+  const good = [52, 53, R(15, 0), R(15, 1), R(15, 2), R(14, 0), R(14, 1), R(13, 0), R(13, 1), R(3, 0), R(4, 1), R(5, 2), R(6, 3), R(7, 0), R(9, 1), R(10, 2), R(11, 3)];
+  const bad = [R(3, 0), R(4, 1), R(6, 2), R(8, 3), R(9, 0), R(10, 1), R(12, 2), R(3, 3), R(5, 0), R(7, 1), R(9, 2), R(11, 3), R(4, 0), R(6, 1), R(8, 2), R(10, 3), R(12, 0)];
+  assert.ok(T.ddzBidSmart(good) >= 2); assert.equal(T.ddzBidSmart(bad), 0);
 });
