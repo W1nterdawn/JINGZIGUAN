@@ -305,6 +305,22 @@ module.exports = function (D) {
     t.turn = k; nextTurn(t, now); return null;
   }
   function zjhBet(t, i, amt) { const g = payOut(t, i, amt); t.pot += g; if (t.put) t.put[i] += g; if (t.seats[i].npc) t.npcPot += g; return g >= amt; }
+  // 孤注一掷：萝卜不够跟/比，就把剩下的全押上，马上和还在的每一家比牌；全都比赢就赢下整个底池，有一家没比过就出局
+  // （以前是钱扣走了还直接判弃牌，等于白交）
+  function zjhAllIn(t, i, now) {
+    const others = zjhActive(t).filter((k) => k !== i);
+    t.shown = t.shown || {}; t.shown[i] = t.shown[i] || [];
+    let lostTo = -1;
+    others.forEach((k) => { t.shown[i].push(k); t.shown[k] = t.shown[k] || []; t.shown[k].push(i); if (lostTo < 0 && zjhCmp(t.hands[i], t.hands[k]) <= 0) lostTo = k; });
+    if (lostTo < 0) {
+      others.forEach((k) => { t.out[k] = true; });
+      say(t, nameAt(t, i) + ' 萝卜不够，孤注一掷，和大家比牌：全比赢了');
+    } else {
+      t.out[i] = true;
+      say(t, nameAt(t, i) + ' 萝卜不够，孤注一掷，比牌输给了 ' + nameAt(t, lostTo));
+    }
+    return zjhNext(t, now);
+  }
   function zjhAct(t, i, b, now) {
     const op = b.op, mul = t.seen[i] ? 2 : 1;
     if (op === 'look') { if (t.seen[i]) return '已经看过了'; t.seen[i] = true; say(t, nameAt(t, i) + ' 看了牌'); return null; }
@@ -313,7 +329,7 @@ module.exports = function (D) {
     if (op === 'call' || op === 'raise') {
       if (op === 'raise') t.cur = Math.min(t.stake * RULE.zjh.capMul, t.cur * 2);
       const need = t.cur * mul;
-      if (!zjhBet(t, i, need)) { t.out[i] = true; say(t, nameAt(t, i) + ' 筹码不够，弃牌'); return zjhNext(t, now); }
+      if (!zjhBet(t, i, need)) return zjhAllIn(t, i, now);
       say(t, nameAt(t, i) + (op === 'raise' ? ' 加到 ' : ' 跟 ') + need);
       return zjhNext(t, now);
     }
@@ -321,7 +337,7 @@ module.exports = function (D) {
       const j = Math.floor(Number(b.with));
       if (!(j >= 0 && j < t.seats.length) || j === i || t.out[j]) return '选一个还在的人比';
       const need = t.cur * mul * 2;
-      if (!zjhBet(t, i, need)) { t.out[i] = true; say(t, nameAt(t, i) + ' 筹码不够，弃牌'); return zjhNext(t, now); }
+      if (!zjhBet(t, i, need)) return zjhAllIn(t, i, now);
       const d = zjhCmp(t.hands[i], t.hands[j]), win = d > 0;
       t.out[win ? j : i] = true;
       t.shown = t.shown || {}; t.shown[i] = t.shown[i] || []; t.shown[i].push(j); t.shown[j] = t.shown[j] || []; t.shown[j].push(i);

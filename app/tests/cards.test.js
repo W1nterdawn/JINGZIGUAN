@@ -155,3 +155,26 @@ test('炸金花：对子先比对子再比单张；单张逐张比；完全一�
   assert.ok(T.zjhCmp([c(13, 0), c(9, 1), c(4, 2)], [c(13, 1), c(9, 2), c(3, 0)]) > 0);   // 前两张一样比第三张
   assert.equal(T.zjhCmp([c(13, 0), c(9, 1), c(4, 2)], [c(13, 1), c(9, 2), c(4, 0)]), 0); // 点数完全一样 = 平（比牌时算发起人输）
 });
+
+test('炸金花孤注一掷：萝卜不够跟，全押后和大家比，大就赢底池、小就出局（不再白交后判弃牌）', () => {
+  for (const strong of [true, false]) {
+    const f = fixture(1), me = f.users[0];
+    f.call(me, { op: 'create', game: 'zjh', item: 'radish', stake: 20 });
+    const id = f.db.cards.tables[0].id;
+    f.call(me, { op: 'fill', id: id });
+    const t = f.db.cards.tables[0];
+    // 我：金花 7 4 3；NPC：单张 K / 单张 10（strong=false 时 NPC 拿豹子）
+    t.hands[0] = [R(7, 0), R(4, 0), R(3, 0)];
+    for (let k = 1; k < t.seats.length; k++) t.hands[k] = strong ? [R(13, 1), R(4, 2), R(15, 3)].map((c, n) => c + 0 * n) : [R(9, 1), R(9, 2), R(9, 3)];
+    if (strong && t.seats.length > 2) t.hands[2] = [R(10, 1), R(9, 2), R(15, 2)];
+    t.turn = 0; t.seen[0] = true; t.cur = 40;
+    me.bag.radish = 30;                        // 跟注要 80，只有 30
+    const pot0 = t.pot;
+    const res = f.call(me, { op: 'call', id: id });
+    assert.equal(res.status, 200);
+    assert.equal(me.bag.radish || 0, strong ? pot0 + 30 : 0, strong ? '比赢了拿走整个底池' : '比输了押上的就没了');
+    assert.ok(t.log.some((l) => /孤注一掷/.test(l.text)));
+    assert.equal(t.state, strong ? 'done' : t.state);
+    if (!strong) assert.equal(t.out[0], true);
+  }
+});

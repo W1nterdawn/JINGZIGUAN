@@ -262,7 +262,7 @@
     var R = teaR().rule || {};
     UI.page('<div class="gm-rule"><h4>' + K.ic('guide') + ' 怎么玩</h4><p>拿白萝卜当筹码。入座要 ' + (R.seatMul || 6) + ' 倍底注的萝卜，每局交 ' + (R.fee || 0) + ' 金币茶位费。人不够可以补街坊 NPC。</p>'
       + '<h4><span class="tl-g sm">斗</span> 斗地主</h4><p>3 人，叫分抢地主，地主一家对两家农民。<br>输赢 = 底注 × 叫分 × 倍数，炸弹、王炸翻倍。</p>'
-      + '<h4><span class="tl-g sm zj">炸</span> 炸金花</h4><p>2~5 人，每人先下底注，轮流跟或加；看过牌的跟注翻倍。<br>牌型：豹子 > 顺金 > 金花 > 顺子 > 对子 > 单张。<br>点数 A 最大、2 最小；顺子 AKQ > A23 > KQJ > … > 234。<br>对子先比对子再比单张；单张从大到小逐张比；完全一样时，主动比牌的输。</p></div>',
+      + '<h4><span class="tl-g sm zj">炸</span> 炸金花</h4><p>2~5 人，每人先下底注，轮流跟或加；看过牌的跟注翻倍。<br>牌型：豹子 > 顺金 > 金花 > 顺子 > 对子 > 单张。<br>点数 A 最大、2 最小；顺子 AKQ > A23 > KQJ > … > 234。<br>对子先比对子再比单张；单张从大到小逐张比；完全一样时，主动比牌的输。<br>萝卜不够跟时可以孤注一掷：剩下的全押上，和还在的每一家比牌，全比赢拿走底池，有一家没比过就出局。</p></div>',
       { title: '玩法说明', back: function () { lobby(); } });
   }
   function act(body, id) {
@@ -374,8 +374,13 @@
       if (ddz && t.phase === 'bid') btns = [0, 1, 2, 3].map(function (v) { return '<button class="ct2-b' + (v ? ' go' : '') + '" data-bid="' + v + '"' + (v && v <= t.bid ? ' disabled' : '') + '>' + (v ? v + ' 分' : '不叫') + '</button>'; }).join('');
       else if (ddz) btns = '<button class="ct2-b" data-op="pass"' + (t.lead ? ' disabled' : '') + '>不要</button><button class="ct2-b" data-op="hint">提示</button><button class="ct2-b go" data-op="play">出牌</button>';
       else if (CT.cmp) btns = (t.out || []).map(function (o, i) { return !o && i !== me ? '<button class="ct2-b go2" data-cmp="' + i + '">和' + esc(t.seats[i].name) + '比</button>' : ''; }).join('') + '<button class="ct2-b sm" data-op="nocmp">取消</button>';
-      else btns = '<button class="ct2-b warn" data-op="fold">弃牌</button><button class="ct2-b" data-op="cmp">比牌</button>'
-        + '<button class="ct2-b go2" data-op="raise"' + (t.cur >= t.cap ? ' disabled' : '') + '>加注</button><button class="ct2-b go" data-op="call">跟 ' + t.cur * (t.seen[me] ? 2 : 1) + '</button>';
+      else {
+        // 萝卜不够跟：按钮直接写「全押比牌」，点了就和还在的每家比（孤注一掷）
+        var hv = (t.seats[me] || {}).have, callN = t.cur * (t.seen[me] ? 2 : 1), short = hv != null && hv < callN;
+        btns = '<button class="ct2-b warn" data-op="fold">弃牌</button>'
+          + (short ? '<button class="ct2-b go" data-op="call">全押 ' + hv + ' 比牌</button>'
+            : '<button class="ct2-b" data-op="cmp">比牌</button><button class="ct2-b go2" data-op="raise"' + (t.cur >= t.cap ? ' disabled' : '') + '>加注</button><button class="ct2-b go" data-op="call">跟 ' + callN + '</button>');
+      }
     } else if (play) {
       var out = !ddz && t.out && t.out[me];
       btns = '<span class="ct2-st">' + (out ? '你已出局，等这局结束' : '等 ' + esc(t.seats[t.turn].name) + (t.phase === 'bid' ? ' 叫分' : ' 出牌')) + '</span>'
