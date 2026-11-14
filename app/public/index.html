@@ -1287,6 +1287,15 @@
   .lm-tabs button.on{background:#3a2a1c;border-color:#3a2a1c;color:#fff;font-weight:700}
   .lm-compose{display:grid;gap:8px}
   .lm-posts{display:grid;gap:10px;margin-top:12px}
+  .lm-post.sys{background:#fffaf0;border-color:#ecd9b0}
+  .lp-pin.sysb{background:#e8eef0;color:#4f5a62}
+  .lp-sys{display:flex;align-items:center;gap:10px;margin-top:8px}.lp-sys>.ti{width:30px;height:30px;flex:0 0 auto}.lp-sys>span{flex:1;min-width:0}
+  .lp-sys b{display:block;font-size:14.5px;color:#2e241a}.lp-sys em{display:block;font-style:normal;font-size:12.5px;color:#8b7b66}.lp-sys em i{font-style:normal;color:#2f8a57;font-weight:700}
+  .lp-go{flex:0 0 auto;height:34px;padding:0 16px;border:0;border-radius:10px;font:inherit;font-weight:800;font-size:13.5px;color:#fff;background:linear-gradient(180deg,#3bb08a,#2a9370);box-shadow:0 2px 0 #1f7457;cursor:pointer}
+  .lp-go:disabled{opacity:.5}
+  .lm-mkt{display:flex;align-items:center;gap:10px;width:100%;margin:2px 0 10px;padding:10px 12px;border:0;border-radius:14px;font:inherit;text-align:left;cursor:pointer;background:linear-gradient(180deg,#fdf6ea,#f6ead0);box-shadow:inset 0 0 0 1px #e6d6b4}
+  .lm-mkt .ti{width:26px;height:26px}.lm-mkt span{flex:1;min-width:0;text-align:left}.lm-mkt b{display:block;font-size:14px;color:#3a2a1c}.lm-mkt em{display:block;font-style:normal;font-size:12px;color:#8b7b66}.lm-mkt>i{font-style:normal;color:#c9a35a;font-size:20px}
+  .ps-kind{margin-bottom:8px}
   .lm-post{padding:12px 14px;border-radius:16px;border:1px solid #efe3cb;background:#fff}
   .lm-post.pin{border-color:#e8c77d;background:#fffaf0}
   .lp-h{display:flex;align-items:center;gap:7px;font-size:12px;color:#9a8a72}
@@ -4237,7 +4246,7 @@
     },
     // 按个人出口记录预估首批税前单价。
     expPrice: function (k) { return expShow(k); },
-    eat: function (k) { return townAct('/api/food/eat', { crop: k }); }, sellForm: function (k) { openSellForm(k); }, listForm: function (k) { openMarketForm(k); },
+    eat: function (k) { return townAct('/api/food/eat', { crop: k }); }, sellForm: function (k) { openSellForm(k); }, listForm: function (k) { openMarketForm(k); }, buyOrder: function (id) { openBuyOrder(id); },
     fx: function (t, x, y, k, dl) { townFx(t, x, y, k, dl); }, rename: function (p) { openRename(p); }
   };
   function loadTownScripts(done) {
