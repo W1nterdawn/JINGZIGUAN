@@ -119,12 +119,13 @@ function ddzBidAI(hand) {
 }
 
 /* ---------------- 炸金花牌型 ---------------- */
-// 52 张，A 最大（14），A23 算最小的顺子。返回可比较的分数（越大越大）
+// 52 张，点数 A > K > … > 3 > 2。顺子（含顺金）：AKQ 最大，A23 第二，再 KQJ、QJ10 … 234 最小。返回可比较的分数（越大越大）
 function zjhScore(cards) {
   const rs = cards.map(rankOf).map((r) => (r === 15 ? 2 : r)).sort((a, b) => b - a), su = cards.map((c) => c % 4);
   const flush = su[0] === su[1] && su[1] === su[2];
   let straight = rs[0] - rs[1] === 1 && rs[1] - rs[2] === 1, top = rs[0];
-  if (!straight && rs[0] === 14 && rs[1] === 3 && rs[2] === 2) { straight = true; top = 3; }
+  if (top === 14) top = 15;                                                          // AKQ 记 15，最大
+  if (!straight && rs[0] === 14 && rs[1] === 3 && rs[2] === 2) { straight = true; top = 14; }   // A23 记 14，排第二
   let cls, key;
   if (rs[0] === rs[1] && rs[1] === rs[2]) { cls = 6; key = [rs[0]]; }
   else if (straight && flush) { cls = 5; key = [top]; }
@@ -134,7 +135,7 @@ function zjhScore(cards) {
   else { cls = 1; key = rs; }
   return key.reduce((a, v) => a * 16 + v, cls * 4096) * (key.length === 1 ? 256 : key.length === 2 ? 16 : 1);
 }
-const ZJH_NAME = { 6: '豹子', 5: '同花顺', 4: '金花', 3: '顺子', 2: '对子', 1: '散牌' };
+const ZJH_NAME = { 6: '豹子', 5: '顺金', 4: '金花', 3: '顺子', 2: '对子', 1: '单张' };
 function zjhClass(cards) {
   const rs = cards.map(rankOf).map((r) => (r === 15 ? 2 : r)).sort((a, b) => b - a), su = cards.map((c) => c % 4);
   const flush = su[0] === su[1] && su[1] === su[2];

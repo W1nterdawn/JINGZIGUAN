@@ -255,7 +255,7 @@
     // 中间
     var mid = '';
     if (t.state === 'wait') mid = '<div class="ct2-info"><b>' + n + ' / ' + (ddz ? 3 : 5) + '</b><span>底注 ' + t.stake + ' 筐白萝卜 · 入座要 ' + t.stake * ((t.rule || {}).seatMul || 6) + ' 筐</span>'
-      + '<div class="ct2-rule">' + (ddz ? '叫分抢地主，地主一家对两家农民<br>输赢 = 底注 × 叫分 × 倍数，炸弹、王炸翻倍' : '每人先下底注，轮流跟或加，看过牌的跟注翻倍<br>豹子 > 同花顺 > 金花 > 顺子 > 对子 > 散牌') + '</div></div>';
+      + '<div class="ct2-rule">' + (ddz ? '叫分抢地主，地主一家对两家农民<br>输赢 = 底注 × 叫分 × 倍数，炸弹、王炸翻倍' : '每人先下底注，轮流跟或加，看过牌的跟注翻倍<br>豹子 > 顺金 > 金花 > 顺子 > 对子 > 单张<br>A 最大、2 最小；顺子 AKQ > A23 > KQJ > … > 234') + '</div></div>';
     else if (done) {
       var my = res(me), win = t.result && t.result.winner != null ? t.result.winner : null;
       mid = '<div class="ct2-result ' + (my > 0 ? 'win' : my < 0 ? 'lose' : '') + '"><b>' + (me < 0 ? '这局结束' : my > 0 ? '赢了 +' + my : my < 0 ? '输了 ' + my : '平') + '</b>'

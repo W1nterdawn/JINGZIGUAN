@@ -41,7 +41,7 @@ test('斗地主牌型', () => {
   assert.ok(!T.ddzBeats(ty([4, 5, 6, 7, 8, 9]), ty([3, 4, 5, 6, 7])), '长度不同不能压');
 });
 
-test('炸金花大小：豹子 > 同花顺 > 金花 > 顺子 > 对子 > 散牌，A23 最小顺子', () => {
+test('炸金花大小：豹子 > 顺金 > 金花 > 顺子 > 对子 > 单张；顺子 AKQ > A23 > KQJ > … > 234', () => {
   const { C } = fixture(), T = C._t;
   const h = (cs) => cs.map(([r, s]) => R(r, s));
   const bao = h([[5, 0], [5, 1], [5, 2]]), ths = h([[9, 1], [10, 1], [11, 1]]), jh = h([[3, 2], [8, 2], [13, 2]]);
@@ -49,7 +49,11 @@ test('炸金花大小：豹子 > 同花顺 > 金花 > 顺子 > 对子 > 散牌�
   [[bao, ths], [ths, jh], [jh, sz], [sz, dz], [dz, sp]].forEach(([a, b]) => assert.ok(T.zjhCmp(a, b) > 0));
   const a23 = h([[14, 0], [15, 1], [3, 2]]), s234 = h([[15, 0], [3, 1], [4, 2]]);
   assert.equal(T.zjhClass(a23), 3);
-  assert.ok(T.zjhCmp(s234, a23) > 0);
+  const akq = h([[14, 0], [13, 1], [12, 2]]), kqj = h([[13, 0], [12, 1], [11, 2]]);
+  assert.ok(T.zjhCmp(akq, a23) > 0); assert.ok(T.zjhCmp(a23, kqj) > 0); assert.ok(T.zjhCmp(kqj, s234) > 0); assert.ok(T.zjhCmp(a23, s234) > 0);
+  // 顺金同样排：A23 顺金大过 KQJ 顺金，小过 AKQ 顺金；任何顺金都大过金花
+  const fa23 = h([[14, 3], [15, 3], [3, 3]]), fkqj = h([[13, 3], [12, 3], [11, 3]]), fakq = h([[14, 2], [13, 2], [12, 2]]);
+  assert.ok(T.zjhCmp(fa23, fkqj) > 0); assert.ok(T.zjhCmp(fakq, fa23) > 0); assert.ok(T.zjhCmp(fa23, jh) > 0);
 });
 
 test('斗地主：一真人托管 + 两 NPC 打 200 局，每局都能打完，萝卜只在三家之间流动', () => {
@@ -134,10 +138,10 @@ test('炸金花：手牌 2 最小排在后面，牌型说明带点数', () => {
   const c = (r, s) => (r === 2 ? 15 : r) * 4 - 12 + s;   // 点数 → 牌号（2 记作 15）
   assert.deepEqual(T.zjhSort([c(2, 0), c(14, 1), c(5, 2)]).map(T.rankOf), [14, 5, 15]);
   assert.equal(T.zjhLabel([c(13, 0), c(13, 1), c(5, 2)]), '对子 · 对K');
-  assert.equal(T.zjhLabel([c(14, 0), c(9, 1), c(5, 2)]), '散牌 · A 大');
+  assert.equal(T.zjhLabel([c(14, 0), c(9, 1), c(5, 2)]), '单张 · A 大');
   assert.equal(T.zjhLabel([c(14, 0), c(2, 1), c(3, 2)]), '顺子 · A 2 3');
   assert.equal(T.zjhLabel([c(7, 0), c(7, 1), c(7, 2)]), '豹子 · 三个7');
-  assert.equal(T.zjhLabel([c(12, 1), c(13, 1), c(14, 1)]), '同花顺 · Q K A');
+  assert.equal(T.zjhLabel([c(12, 1), c(13, 1), c(14, 1)]), '顺金 · Q K A');
   // 对 2 是最小的对子
   assert.ok(T.zjhCmp([c(3, 0), c(3, 1), c(4, 2)], [c(2, 0), c(2, 1), c(14, 2)]) > 0);
 });
