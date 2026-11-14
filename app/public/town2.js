@@ -403,80 +403,111 @@
   }
   /* ---------- 街坊告示 ---------- */
   var PCAT = { buy: '求购', sell: '出售', job: '招人', chat: '闲聊' }, PS = { cat: '', open: {} };
+  // 主页只放：一行集市动态、分类、列表、底部「贴一条」。发帖在二级页。
+  // 数据拿一次存在 PS.r：切分类只在本地筛、只重画列表，不再请求、不整页重画；点赞回复只换那一张卡片
+  function postsFeed() {
+    var D0 = UI.data() || {}, G0 = D0.g2 || {}, list0 = (PS.r && PS.r.list) || [];
+    var sells = (D0.market || []).filter(function (m) { return !m.mine; }), jobs = (G0.jobs || []).filter(function (j) { return !j.mine; });
+    var feed = list0.filter(function (x) { return !PS.cat || x.cat === PS.cat; });
+    if (!PS.cat || PS.cat === 'sell') sells.forEach(function (m) { feed.push({ sys: 'sell', at: m.at || 0, m: m, id: 'm' + m.id }); });
+    if (!PS.cat || PS.cat === 'job') jobs.forEach(function (j) { feed.push({ sys: 'job', at: j.at || 0, j: j, id: 'j' + j.id }); });
+    return feed.sort(function (a, b) { return ((b.pin ? 1 : 0) - (a.pin ? 1 : 0)) || ((b.at || 0) - (a.at || 0)); });
+  }
+  function postCard(x) {
+    var r = PS.r || {}, bu = function (k) { return window.TownEcon ? TownEcon.bu(k) : '份'; };
+    if (x.sys === 'sell') {
+      var m = x.m, ref = Math.round((((window.TownEcon && TownEcon.price) ? TownEcon.price(m.crop) : 0)) || 0);
+      return '<div class="lm-post sys" data-pid="' + x.id + '"><div class="lp-h"><i class="lp-c c-sell">出售</i><b>' + esc(m.seller) + '</b><span>' + hm(m.at) + '</span></div>'
+        + '<div class="lp-sys">' + ic(m.crop) + '<span><b>' + esc(m.name) + ' ' + m.qty + ' ' + bu(m.crop) + '</b><em>每' + bu(m.crop) + ' ' + m.price + (ref ? ' · 行情 ' + ref + (m.price < ref ? ' · <i>便宜</i>' : '') : '') + '</em></span><button class="lp-go" data-mb="' + esc(m.id) + '">买</button></div></div>';
+    }
+    if (x.sys === 'job') {
+      var j = x.j;
+      return '<div class="lm-post sys" data-pid="' + x.id + '"><div class="lp-h"><i class="lp-c c-job">招人</i><b>' + esc(j.employer) + '</b><span>' + hm(j.at) + '</span></div>'
+        + '<div class="lp-sys">' + ic(j.role === 'shop' ? 'grocery' : 'harvest') + '<span><b>招' + (j.role === 'shop' ? '店伙计' : '农工') + ' · 日薪 ' + j.wage + '</b><em>干 ' + j.days + ' 天 · 共 ' + j.wage * j.days + '</em></span><button class="lp-go" data-jg="' + esc(j.id) + '">抢</button></div></div>';
+    }
+    var ref2 = x.ref ? (x.ref.item ? '<button class="lm-ref" data-ri="' + esc(x.ref.item) + '">' + ic(x.ref.item) + esc(itemName(x.ref.item)) + ' · 去集市</button>' : '<button class="lm-ref" data-rx="' + x.ref.x + ',' + x.ref.y + '">' + ic('pin') + '看地块</button>') : '';
+    var open = PS.open[x.id];
+    return '<div class="lm-post' + (x.pin ? ' pin' : '') + '" data-pid="' + x.id + '"><div class="lp-h"><i class="lp-c c-' + x.cat + '">' + (PCAT[x.cat] || '闲聊') + '</i>' + (x.pin ? '<i class="lp-pin">置顶</i>' : '') + '<b>' + esc(x.name) + '</b><span>' + hm(x.at) + '</span></div>'
+      + '<p>' + esc(x.text) + '</p>' + ref2
+      + '<div class="lp-a"><button data-lk="' + x.id + '" class="' + (x.liked ? 'on' : '') + '">♥ ' + (x.likes || '') + '</button><button data-op="' + x.id + '">回复' + (x.replies.length ? ' ' + x.replies.length : '') + '</button>'
+      + (r.admin ? '<button data-pn="' + x.id + '">' + (x.pin ? '取消置顶' : '置顶') + '</button>' : '') + (x.mine || r.admin ? '<button data-dl="' + x.id + '">删</button>' : '') + '</div>'
+      + (open ? '<div class="lp-r">' + x.replies.map(function (y) { return '<div><b>' + esc(y.name) + '</b>' + esc(y.text) + '<span>' + hm(y.at) + (y.mine || r.admin ? ' · <a data-dr="' + x.id + ':' + y.id + '">删</a>' : '') + '</span></div>'; }).join('')
+        + '<div class="t2-two"><input class="fi" id="rp_' + x.id + '" maxlength="60" placeholder="回一句"><button class="t2-btn" data-rp="' + x.id + '">回</button></div></div>' : '')
+      + '</div>';
+  }
+  // 只重画列表（切分类、点赞、回复都走这里）
+  function drawPostList() {
+    var box = $('lmList'); if (!box) return;
+    var feed = postsFeed();
+    box.innerHTML = feed.length ? feed.map(postCard).join('') : empty(PS.cat ? '这一类还没有' : '还没人贴', '点下面「贴一条」');
+    bindPostList(box);
+  }
+  function bindPostList(box) {
+    var refetch = function () { return UI.api('/api/lm/posts').then(function (r) { PS.r = r; drawPostList(); }); };
+    var post = function (body) { return UI.api('/api/lm/posts', body, 'POST').then(function (x) { if (x.msg && body.op !== 'like') UI.toast(x.msg); return refetch(); }).catch(function (e) { UI.toast(e.message); }); };
+    box.querySelectorAll('[data-lk]').forEach(function (b) { b.addEventListener('click', function () {
+      // 先在本地点亮，再告诉服务器：手感跟手
+      var x = ((PS.r || {}).list || []).find(function (y) { return y.id === b.getAttribute('data-lk'); });
+      if (x) { x.liked = !x.liked; x.likes = (x.likes || 0) + (x.liked ? 1 : -1); b.classList.toggle('on', x.liked); b.textContent = '♥ ' + (x.likes || ''); }
+      post({ op: 'like', id: b.getAttribute('data-lk') });
+    }); });
+    box.querySelectorAll('[data-op]').forEach(function (b) { b.addEventListener('click', function () { var id = b.getAttribute('data-op'); PS.open[id] = !PS.open[id]; drawPostList(); }); });
+    box.querySelectorAll('[data-pn]').forEach(function (b) { b.addEventListener('click', function () { post({ op: 'pin', id: b.getAttribute('data-pn') }); }); });
+    box.querySelectorAll('[data-dl]').forEach(function (b) { b.addEventListener('click', function () { if (confirm('删掉这条？')) post({ op: 'del', id: b.getAttribute('data-dl') }); }); });
+    box.querySelectorAll('[data-dr]').forEach(function (b) { b.addEventListener('click', function () { var v = b.getAttribute('data-dr').split(':'); post({ op: 'del', id: v[0], rid: v[1] }); }); });
+    box.querySelectorAll('[data-rp]').forEach(function (b) { b.addEventListener('click', function () { var id = b.getAttribute('data-rp'), t = String(($('rp_' + id) || {}).value || '').trim(); if (!t) return UI.toast('写点什么'); post({ op: 'reply', id: id, text: t }); }); });
+    box.querySelectorAll('[data-ri]').forEach(function (b) { b.addEventListener('click', function () { UI.close(); UI.pane('market'); }); });
+    box.querySelectorAll('[data-rx]').forEach(function (b) { b.addEventListener('click', function () { var v = b.getAttribute('data-rx').split(','); UI.close(); var q = UI.plotAt(+v[0], +v[1]); if (q) UI.focus(q); }); });
+    box.querySelectorAll('[data-mb]').forEach(function (b) { b.addEventListener('click', function () { if (UI.buyOrder) UI.buyOrder(b.getAttribute('data-mb')); }); });
+    box.querySelectorAll('[data-jg]').forEach(function (b) { b.addEventListener('click', function () { b.disabled = true; act('/api/g2/jobs/' + b.getAttribute('data-jg') + '/take', {}, 'POST').then(drawPostList); }); });
+  }
   function openPosts(cat) {
     if (cat !== undefined) PS.cat = cat;
-    UI.api('/api/lm/posts' + (PS.cat ? '?cat=' + PS.cat : '')).then(function (r) {
-      var bag = (UI.data() || {}).bag || {}, items = Object.keys(bag).filter(function (k) { return bag[k] > 0; });
-      var tabs = '<div class="lm-tabs">' + [['', '全部']].concat(Object.keys(PCAT).map(function (k) { return [k, PCAT[k]]; })).map(function (t) {
-        return '<button data-pc="' + t[0] + '" class="' + (PS.cat === t[0] ? 'on' : '') + '">' + t[1] + '</button>';
-      }).join('') + '</div>';
-      // 出售、招人：不写空话，直接去集市挂真单（挂好的单会作为卡片出现在告示里，能直接买、直接抢）
-      var pc = PS.compose || (PS.cat === 'sell' || PS.cat === 'job' ? PS.cat : (PS.cat || 'chat'));
-      var form = '<div class="lm-compose"><div class="lm-tabs ps-kind">' + Object.keys(PCAT).map(function (k) { return '<button data-pk="' + k + '" class="' + (pc === k ? 'on' : '') + '">' + PCAT[k] + '</button>'; }).join('') + '</div>'
-        + (pc === 'sell' ? (items.length ? '<select class="fi" id="psSell">' + items.map(function (k) { return '<option value="' + k + '">' + esc(itemName(k)) + '（有 ' + bag[k] + '）</option>'; }).join('') + '</select><button class="pri" id="psList">' + ic('market') + ' 挂到集市</button><p class="sub keep">挂好的单会出现在告示里，街坊点一下就能买。</p>' : '<p class="sub">仓库是空的，没东西可卖</p>')
-          : pc === 'job' ? '<button class="pri" id="psJob">' + ic('people') + ' 去贴招工单</button><p class="sub keep">招工单会出现在告示里，街坊点「抢」就接了。</p>'
-          : '<textarea class="fi" id="psT" maxlength="80" placeholder="' + (pc === 'buy' ? '想买什么、要多少、出什么价' : '说点什么') + '，80 字内"></textarea>'
-            + (items.length ? '<select class="fi" id="psI"><option value="">不附货物</option>' + items.map(function (k) { return '<option value="' + k + '">附上：' + esc(itemName(k)) + '</option>'; }).join('') + '</select>' : '')
-            + '<button class="pri" id="psGo">' + ic('chat') + ' 贴出去</button>')
-        + '</div>';
-      var D0 = UI.data() || {}, G0 = D0.g2 || {}, bu = function (k) { return window.TownEcon ? TownEcon.bu(k) : '份'; };
-      var sells = (D0.market || []).filter(function (m) { return !m.mine; }), jobs = (G0.jobs || []).filter(function (j) { return !j.mine; }), fz = D0.fair || {};
-      var feed = [];
-      if (!PS.cat || PS.cat === 'sell') sells.forEach(function (m) { feed.push({ sys: 'sell', at: m.at || 0, m: m }); });
-      if (!PS.cat || PS.cat === 'job') jobs.forEach(function (j) { feed.push({ sys: 'job', at: j.at || 0, j: j }); });
-      var list0 = r.list || [];
-      // 置顶的帖子在最上面，其余（帖子 + 挂单 + 招工）按时间倒排
-      var pinned = list0.filter(function (x) { return x.pin; }), rest = list0.filter(function (x) { return !x.pin; }).concat(feed).sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
-      var list = pinned.concat(rest);
-      var sysCard = function (x) {
-        if (x.sys === 'sell') {
-          var m = x.m, ref = Math.round((((window.TownEcon && TownEcon.price) ? TownEcon.price(m.crop) : 0)) || 0);
-          return '<div class="lm-post sys"><div class="lp-h"><i class="lp-c c-sell">出售</i><i class="lp-pin sysb">集市挂单</i><b>' + esc(m.seller) + '</b><span>' + hm(m.at) + '</span></div>'
-            + '<div class="lp-sys">' + ic(m.crop) + '<span><b>' + esc(m.name) + ' ' + m.qty + ' ' + bu(m.crop) + '</b><em>每' + bu(m.crop) + ' ' + m.price + (ref ? ' · 行情 ' + ref + (m.price < ref ? ' · <i>比行情便宜</i>' : '') : '') + '</em></span><button class="lp-go" data-mb="' + esc(m.id) + '">买</button></div></div>';
-        }
-        var j = x.j, nmj = j.role === 'shop' ? '店伙计' : '农工';
-        return '<div class="lm-post sys"><div class="lp-h"><i class="lp-c c-job">招人</i><i class="lp-pin sysb">招工单</i><b>' + esc(j.employer) + '</b><span>' + hm(j.at) + '</span></div>'
-          + '<div class="lp-sys">' + ic(j.role === 'shop' ? 'grocery' : 'harvest') + '<span><b>招' + nmj + ' · 日薪 ' + j.wage + '</b><em>干 ' + j.days + ' 天 · 共 ' + j.wage * j.days + '</em></span><button class="lp-go" data-jg="' + esc(j.id) + '">抢</button></div></div>';
-      };
-      var mk = '<button class="lm-mkt" data-tomkt="1">' + ic('market') + '<span><b>集市动态</b><em>' + sells.length + ' 单在卖 · ' + jobs.length + ' 份招工' + (fz.on ? ' · ' + esc(fz.name) + '进行中' : '') + '</em></span><i>›</i></button>';
-      var cards = list.length ? list.map(function (x) {
-        if (x.sys) return sysCard(x);
-        var ref = x.ref ? (x.ref.item ? '<button class="lm-ref" data-ri="' + esc(x.ref.item) + '">' + ic(x.ref.item) + esc(itemName(x.ref.item)) + ' · 去集市</button>' : '<button class="lm-ref" data-rx="' + x.ref.x + ',' + x.ref.y + '">' + ic('pin') + '看地块</button>') : '';
-        var open = PS.open[x.id];
-        return '<div class="lm-post' + (x.pin ? ' pin' : '') + '"><div class="lp-h"><i class="lp-c c-' + x.cat + '">' + (PCAT[x.cat] || '闲聊') + '</i>' + (x.pin ? '<i class="lp-pin">置顶</i>' : '') + '<b>' + esc(x.name) + '</b><span>' + hm(x.at) + '</span></div>'
-          + '<p>' + esc(x.text) + '</p>' + ref
-          + '<div class="lp-a"><button data-lk="' + x.id + '" class="' + (x.liked ? 'on' : '') + '">♥ ' + (x.likes || '') + '</button><button data-op="' + x.id + '">回复' + (x.replies.length ? ' ' + x.replies.length : '') + '</button>'
-          + (r.admin ? '<button data-pn="' + x.id + '">' + (x.pin ? '取消置顶' : '置顶') + '</button>' : '') + (x.mine || r.admin ? '<button data-dl="' + x.id + '">删</button>' : '') + '</div>'
-          + (open ? '<div class="lp-r">' + x.replies.map(function (y) { return '<div><b>' + esc(y.name) + '</b>' + esc(y.text) + '<span>' + hm(y.at) + (y.mine || r.admin ? ' · <a data-dr="' + x.id + ':' + y.id + '">删</a>' : '') + '</span></div>'; }).join('')
-            + '<div class="t2-two"><input class="fi" id="rp_' + x.id + '" maxlength="60" placeholder="回一句"><button class="t2-btn" data-rp="' + x.id + '">回</button></div></div>' : '')
-          + '</div>';
-      }).join('') : empty('还没人贴', '第一个贴出去吧');
-      var html = '<h3>' + ic('chat') + ' 街坊告示</h3>' + mk + tabs + fold('ps-new', 'rename', '贴一条', '每天 5 条', form, !list0.length) + '<div class="lm-posts">' + cards + '</div>';
-      var top = UI.sheet() && UI.sheet().classList.contains('bz-page') ? UI.sheet().scrollTop : 0;
-      if (UI.page) UI.page(html, { title: '街坊告示' }); else UI.open(html);
-      var sh = UI.sheet(); bindFolds(sh); if (top) sh.scrollTop = top;
-      var post = function (body) { return UI.api('/api/lm/posts', body, 'POST').then(function (x) { if (x.msg) UI.toast(x.msg); openPosts(); }).catch(function (e) { UI.toast(e.message); }); };
-      sh.querySelectorAll('[data-pc]').forEach(function (b) { b.addEventListener('click', function () { PS.compose = null; openPosts(b.getAttribute('data-pc')); }); });
-      sh.querySelectorAll('[data-pk]').forEach(function (b) { b.addEventListener('click', function () { PS.compose = b.getAttribute('data-pk'); openPosts(); }); });
-      sh.querySelectorAll('[data-mb]').forEach(function (b) { b.addEventListener('click', function () { if (UI.buyOrder) UI.buyOrder(b.getAttribute('data-mb')); }); });
-      sh.querySelectorAll('[data-jg]').forEach(function (b) { b.addEventListener('click', function () { b.disabled = true; act('/api/g2/jobs/' + b.getAttribute('data-jg') + '/take', {}, 'POST').then(function () { openPosts(); }); }); });
+    var draw = function () {
+      var D0 = UI.data() || {}, nS = (D0.market || []).filter(function (m) { return !m.mine; }).length, nJ = (((D0.g2 || {}).jobs) || []).filter(function (j) { return !j.mine; }).length, fz = D0.fair || {};
+      var html = '<button class="lm-mkt" data-tomkt="1">' + ic('market') + '<span>集市 ' + nS + ' 单在卖 · ' + nJ + ' 份招工' + (fz.on ? ' · ' + esc(fz.name) + '进行中' : '') + '</span><i>›</i></button>'
+        + '<div class="lm-tabs" id="lmTabs">' + [['', '全部']].concat(Object.keys(PCAT).map(function (k) { return [k, PCAT[k]]; })).map(function (t) {
+          return '<button data-pc="' + t[0] + '" class="' + (PS.cat === t[0] ? 'on' : '') + '">' + t[1] + '</button>';
+        }).join('') + '</div>'
+        + '<div class="lm-posts" id="lmList"></div>'
+        + '<button class="pri pg-cta" id="psNew">' + ic('rename') + ' 贴一条</button>';
+      UI.page(html, { title: '街坊告示' });
+      var sh = UI.sheet();
+      sh.querySelectorAll('[data-pc]').forEach(function (b) { b.addEventListener('click', function () {
+        PS.cat = b.getAttribute('data-pc');
+        sh.querySelectorAll('#lmTabs [data-pc]').forEach(function (x) { x.classList.toggle('on', x === b); });
+        drawPostList();
+      }); });
       sh.querySelectorAll('[data-tomkt]').forEach(function (b) { b.addEventListener('click', function () { UI.close(); cur.market = 'goods'; UI.pane('market', true); }); });
-      bind('psList', function () { var k = ($('psSell') || {}).value; if (k && UI.listForm) UI.listForm(k); });
-      bind('psJob', function () { UI.close(); cur.market = 'jobs'; UI.pane('market', true); });
-      bind('psGo', function () {
-        var t = String(($('psT') || {}).value || '').trim(); if (!t) return UI.toast('写点什么');
-        var it = ($('psI') || {}).value;
-        post({ cat: $('psC').value, text: t, ref: it ? { item: it } : null });
-      });
-      sh.querySelectorAll('[data-lk]').forEach(function (b) { b.addEventListener('click', function () { post({ op: 'like', id: b.getAttribute('data-lk') }); }); });
-      sh.querySelectorAll('[data-op]').forEach(function (b) { b.addEventListener('click', function () { var id = b.getAttribute('data-op'); PS.open[id] = !PS.open[id]; openPosts(); }); });
-      sh.querySelectorAll('[data-pn]').forEach(function (b) { b.addEventListener('click', function () { post({ op: 'pin', id: b.getAttribute('data-pn') }); }); });
-      sh.querySelectorAll('[data-dl]').forEach(function (b) { b.addEventListener('click', function () { if (confirm('删掉这条？')) post({ op: 'del', id: b.getAttribute('data-dl') }); }); });
-      sh.querySelectorAll('[data-dr]').forEach(function (b) { b.addEventListener('click', function () { var v = b.getAttribute('data-dr').split(':'); post({ op: 'del', id: v[0], rid: v[1] }); }); });
-      sh.querySelectorAll('[data-rp]').forEach(function (b) { b.addEventListener('click', function () { var id = b.getAttribute('data-rp'), t = String(($('rp_' + id) || {}).value || '').trim(); if (!t) return UI.toast('写点什么'); post({ op: 'reply', id: id, text: t }); }); });
-      sh.querySelectorAll('[data-ri]').forEach(function (b) { b.addEventListener('click', function () { UI.close(); UI.pane('market'); }); });
-      sh.querySelectorAll('[data-rx]').forEach(function (b) { b.addEventListener('click', function () { var v = b.getAttribute('data-rx').split(','); UI.close(); var q = UI.plotAt(+v[0], +v[1]); if (q) UI.focus(q); }); });
-    }).catch(function (e) { UI.toast(e.message); });
+      bind('psNew', postCompose);
+      drawPostList();
+    };
+    if (PS.r) draw();
+    UI.api('/api/lm/posts').then(function (r) { PS.r = r; if ($('lmList')) drawPostList(); else draw(); }).catch(function (e) { if (!PS.r) UI.toast(e.message); });
+  }
+  // 二级：贴一条。出售、招人直接去集市挂真单；求购、闲聊写文字
+  function postCompose() {
+    var bag = (UI.data() || {}).bag || {}, items = Object.keys(bag).filter(function (k) { return bag[k] > 0; });
+    var pc = PS.compose || (PS.cat || 'chat');
+    var html = '<div class="lm-tabs ps-kind">' + Object.keys(PCAT).map(function (k) { return '<button data-pk="' + k + '" class="' + (pc === k ? 'on' : '') + '">' + PCAT[k] + '</button>'; }).join('') + '</div>'
+      + (pc === 'sell' ? (items.length ? '<label class="fl">卖什么</label><select class="fi" id="psSell">' + items.map(function (k) { return '<option value="' + k + '">' + esc(itemName(k)) + '（有 ' + bag[k] + '）</option>'; }).join('') + '</select><p class="sub keep">挂到集市后，告示里会出现这张单，街坊点一下就能买。</p><button class="pri pg-cta" id="psList">' + ic('market') + ' 去挂单</button>' : '<div class="tl-empty">仓库是空的，没东西可卖</div>')
+        : pc === 'job' ? '<p class="sub keep">招工单会出现在告示里，街坊点「抢」就接了。</p><button class="pri pg-cta" id="psJob">' + ic('people') + ' 去贴招工单</button>'
+        : '<textarea class="fi" id="psT" maxlength="80" placeholder="' + (pc === 'buy' ? '想买什么、要多少、出什么价' : '说点什么') + '，80 字内"></textarea>'
+          + (items.length ? '<select class="fi" id="psI"><option value="">不附货物</option>' + items.map(function (k) { return '<option value="' + k + '">附上：' + esc(itemName(k)) + '</option>'; }).join('') + '</select>' : '')
+          + '<p class="sub keep">每天能贴 5 条。</p><button class="pri pg-cta" id="psGo">' + ic('chat') + ' 贴出去</button>');
+    UI.page('<div class="lm-compose">' + html + '</div>', { title: '贴一条', back: function () { PS.compose = null; openPosts(); } });
+    var sh = UI.sheet();
+    sh.querySelectorAll('[data-pk]').forEach(function (b) { b.addEventListener('click', function () { PS.compose = b.getAttribute('data-pk'); postCompose(); }); });
+    bind('psList', function () { var k = ($('psSell') || {}).value; if (k && UI.listForm) UI.listForm(k); });
+    bind('psJob', function () { UI.close(); cur.market = 'jobs'; UI.pane('market', true); });
+    bind('psGo', function () {
+      var t = String(($('psT') || {}).value || '').trim(); if (!t) return UI.toast('写点什么');
+      var it = ($('psI') || {}).value;
+      UI.api('/api/lm/posts', { cat: pc, text: t, ref: it ? { item: it } : null }, 'POST').then(function (x) {
+        if (x.msg) UI.toast(x.msg);
+        PS.compose = null; PS.cat = pc; PS.r = null; openPosts();
+      }).catch(function (e) { UI.toast(e.message); });
+    });
   }
   // 会馆留言墙（旧版，保留接口）
   function openBoard2(l) {
