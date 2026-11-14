@@ -221,6 +221,21 @@ async function githubOk(token) {
   const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
   return crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, b64u(parts[2]), new TextEncoder().encode(parts[0] + '.' + parts[1]));
 }
+// 高德 Web 服务转发（只给维护用：要带导入密钥）。高德的 key 不写在代码里：
+// 维护会话的网络代理在发往本站的请求里带上 X-Amap-Key，这里拼到高德的网址上转发。只放行查地点、地址、路线、行政区这类只读接口
+const AMAP_OK = /^\/(v3\/(place\/(text|around|detail)|geocode\/(geo|regeo)|direction\/(walking|driving)|config\/district)|v5\/place\/(text|around))$/;
+async function amapProxy(request, env, url) {
+  const key = request.headers.get('x-import-key');
+  if (!(env.IMPORT_KEY && key === env.IMPORT_KEY)) return new Response('forbidden', { status: 403 });
+  const ak = request.headers.get('x-amap-key') || '';
+  if (!ak) return json(400, { error: '没有高德 key' });
+  const sub = url.pathname.slice('/__amap'.length);
+  if (!AMAP_OK.test(sub)) return json(400, { error: '这个高德接口不放行' });
+  const q = new URLSearchParams(url.search); q.set('key', ak);
+  const r = await fetch('https://restapi.amap.com' + sub + '?' + q.toString());
+  return new Response(await r.text(), { status: r.status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
+}
+
 async function exportData(request, env) {
   const auth = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
   const key = request.headers.get('x-import-key');
@@ -234,6 +249,7 @@ export default {
     const url = new URL(request.url);
     const p = url.pathname;
     if (p === '/__export' && request.method === 'GET') return exportData(request, env);
+    if (p.startsWith('/__amap/') && request.method === 'GET') return amapProxy(request, env, url);
     if (request.method === 'POST' && p === '/api/upload/video' && env.MEDIA) return uploadVideo(request, env);
     if (request.method === 'POST' && p === '/api/upload/music' && env.MEDIA) return uploadMusic(request, env, url);
     const pm = /^\/api\/upload\/video\/(v_[a-f0-9]{16})\/poster$/.exec(p);
