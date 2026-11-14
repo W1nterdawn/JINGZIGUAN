@@ -3281,7 +3281,8 @@
       S.sel = buildSel();
       S.scene.add(S.sel);
       bindGestures(cv);
-      if (window.ResizeObserver) new ResizeObserver(function () { measure(); placeCam(); kick(); }).observe(S.el);
+      // 尺寸一变画布就被清空：马上补画一帧，不等下一轮（手机上往下拉、地址栏伸缩时不闪白）
+      if (window.ResizeObserver) new ResizeObserver(function () { measure(); placeCam(); if (S.active) { try { S.dirty = true; S.renderer.render(S.scene, S.cam); placeLabels(); } catch (e) {} } kick(); }).observe(S.el);
       return true;
     },
     setWorld: function (d, me) {

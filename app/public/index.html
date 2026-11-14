@@ -27,7 +27,7 @@
      变成 body 内滚动，鼠标滚轮/触控板就滚不动了 */
   html,body{margin:0;padding:0}
   body{overflow-x:hidden}
-  html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+  html{-webkit-text-size-adjust:100%;text-size-adjust:100%;background:var(--bg,#f4ecdf)}
   body{
     font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
     background:var(--bg);color:var(--ink);min-height:100vh;min-height:100dvh;
@@ -404,6 +404,9 @@
 
   /* 沉浸式：进小镇就铺满屏幕，顶栏、分页都藏到后面，避开刘海和底部横条 */
   body.town-on{overflow:hidden;overscroll-behavior:none}
+  /* 进小镇后整页不许回弹：iPhone 往下拉时整页橡皮筋会把 3D 地图那层临时藏掉，露出白底 */
+  html.town-on{overflow:hidden;overscroll-behavior:none;height:100%}
+  body.town-on #view-town .map-card{overscroll-behavior:none}
   body.town-on #view-town .map-card{position:fixed;inset:0;z-index:60;margin:0!important;border:none;border-radius:0;box-shadow:none;
     height:100vh;height:100dvh}
   body.town-on #view-town .stage{height:100%!important;min-height:0;max-height:none}
@@ -4944,7 +4947,7 @@
   }
   function enterTown() {
     if (document.body.classList.contains('town-on')) return;
-    document.body.classList.add('town-on');
+    document.body.classList.add('town-on'); document.documentElement.classList.add('town-on');
     // 背景音乐：进小镇这一下点按就算用户操作，浏览器允许出声
     if (window.TownMusic && TownMusic.supported && musicPref()) TownMusic.start();
     setMusicIcon(!!(window.TownMusic && TownMusic.playing()));
@@ -4959,7 +4962,7 @@
     }
   }
   function leaveTownUI() {
-    document.body.classList.remove('town-on');
+    document.body.classList.remove('town-on'); document.documentElement.classList.remove('town-on');
     if (window.TownMusic) TownMusic.stop();
     if (document.fullscreenElement && document.exitFullscreen) { try { document.exitFullscreen().catch(function () {}); } catch (e) {} }
     if (location.hash === '#/town') history.replaceState(null, '', location.pathname + location.search);
@@ -5962,6 +5965,38 @@
     };
     reader.readAsDataURL(file);
   }
+
+  // 小镇里手指拖动：落在能上下滚的面板、弹窗里就照常滚；落在地图、顶栏、底栏这些不能滚的地方，
+  // 拦下浏览器的整页拖动（iPhone 上会整页回弹、地图闪白）。地图自己的拖动走 pointer 事件，不受影响
+  function scrollableUp(el, dy) {
+    for (; el && el !== document.body; el = el.parentElement) {
+      if (el.scrollHeight > el.clientHeight + 1) {
+        var oy = getComputedStyle(el).overflowY;
+        if (oy === 'auto' || oy === 'scroll') {
+          if (dy > 0 && el.scrollTop <= 0) continue;                                   // 已经在顶上还往下拉：交给外层判断
+          if (dy < 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 1) continue; // 已经到底还往上推
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+  function scrollableX(el) {
+    for (; el && el !== document.body; el = el.parentElement) {
+      if (el.scrollWidth > el.clientWidth + 1) { var ox = getComputedStyle(el).overflowX; if (ox === 'auto' || ox === 'scroll') return true; }
+    }
+    return false;
+  }
+  var touchY0 = 0, touchX0 = 0;
+  document.addEventListener('touchstart', function (e) { if (e.touches[0]) { touchY0 = e.touches[0].clientY; touchX0 = e.touches[0].clientX; } }, { passive: true });
+  document.addEventListener('touchmove', function (e) {
+    if (!document.body.classList.contains('town-on') || e.touches.length !== 1) return;
+    var t = e.target;
+    if (t && t.closest && t.closest('input,textarea,select,#townMap')) return;   // 地图自己处理（touch-action:none）
+    var dy = e.touches[0].clientY - touchY0, dx = e.touches[0].clientX - touchX0;
+    if (Math.abs(dx) > Math.abs(dy) && scrollableX(t)) return;                    // 横着滑的标签、筹码那一排照常
+    if (!scrollableUp(t, dy)) e.preventDefault();
+  }, { passive: false });
 
   /* ---------------- 交互 ---------------- */
   $('punchBtn').addEventListener('click', function () {
