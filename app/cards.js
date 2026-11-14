@@ -143,6 +143,19 @@ function zjhClass(cards) {
   if (straight && flush) return 5; if (flush) return 4; if (straight) return 3;
   if (rs[0] === rs[1] || rs[1] === rs[2]) return 2; return 1;
 }
+// 炸金花里 2 最小、A 最大：手牌按这个从大到小排（对子挨在一起），免得 2 排在最右像最大的牌
+const zr = (c) => { const r = rankOf(c); return r === 15 ? 2 : r; };
+const zjhSort = (cs) => cs.slice().sort((a, b) => zr(b) - zr(a) || a - b);
+const ZF = { 11: 'J', 12: 'Q', 13: 'K', 14: 'A' };
+const zf = (r) => ZF[r] || String(r);
+// 牌型说明：对子说对几，散牌/金花说几大，顺子说哪三张
+function zjhLabel(cards) {
+  const c = zjhClass(cards), rs = cards.map(zr).sort((a, b) => b - a);
+  if (c === 6) return '豹子 · 三个' + zf(rs[0]);
+  if (c === 5 || c === 3) { const seq = rs.join() === '14,3,2' ? 'A 2 3' : rs.slice().reverse().map(zf).join(' '); return ZJH_NAME[c] + ' · ' + seq; }
+  if (c === 2) return '对子 · 对' + zf(rs[1]);
+  return ZJH_NAME[c] + ' · ' + zf(rs[0]) + ' 大';
+}
 function zjhCmp(a, b) { const ca = zjhClass(a), cb = zjhClass(b); return ca !== cb ? ca - cb : zjhScore(a) - zjhScore(b); }
 
 module.exports = function (D) {
@@ -188,7 +201,7 @@ module.exports = function (D) {
       t.last = null; t.lastBy = -1; t.passes = 0; t.mult = 1; t.played = [0, 0, 0];
     } else {
       const n = t.seats.length, d = deck(52);
-      t.hands = t.seats.map((_, i) => d.slice(i * 3, i * 3 + 3).sort(byRank));
+      t.hands = t.seats.map((_, i) => zjhSort(d.slice(i * 3, i * 3 + 3)));
       t.phase = 'bet'; t.pot = 0; t.npcPot = 0; t.put = t.seats.map(() => 0); t.cur = t.stake; t.seen = t.seats.map(() => false); t.out = t.seats.map(() => false); t.acted = 0;
       t.seats.forEach((s, i) => { zjhBet(t, i, t.stake); });
       t.turn = (t.dealer = ((t.dealer == null ? -1 : t.dealer) + 1) % n, (t.dealer + 1) % n);
@@ -290,10 +303,11 @@ module.exports = function (D) {
       if (!(j >= 0 && j < t.seats.length) || j === i || t.out[j]) return '选一个还在的人比';
       const need = t.cur * mul * 2;
       if (!zjhBet(t, i, need)) { t.out[i] = true; say(t, nameAt(t, i) + ' 筹码不够，弃牌'); return zjhNext(t, now); }
-      const win = zjhCmp(t.hands[i], t.hands[j]) > 0;
+      const d = zjhCmp(t.hands[i], t.hands[j]), win = d > 0;
       t.out[win ? j : i] = true;
       t.shown = t.shown || {}; t.shown[i] = t.shown[i] || []; t.shown[i].push(j); t.shown[j] = t.shown[j] || []; t.shown[j].push(i);
-      say(t, nameAt(t, i) + ' 和 ' + nameAt(t, j) + ' 比牌，' + nameAt(t, win ? i : j) + ' 大');
+      // 一样大：主动比牌的人输（炸金花通行规矩），写明白免得以为判错
+      say(t, nameAt(t, i) + ' 和 ' + nameAt(t, j) + ' 比牌，' + (d === 0 ? '一样大，' + nameAt(t, i) + ' 先开口算输' : nameAt(t, win ? i : j) + ' 大'));
       return zjhNext(t, now);
     }
     t.acted--; return '不认识的操作';
@@ -376,9 +390,9 @@ module.exports = function (D) {
       if (t.game === 'ddz') Object.assign(v, { bid: t.bid, lord: t.lord, bottom: t.lord >= 0 ? t.bottom : null, last: t.last ? { cards: t.lastCards, by: t.lastBy, t: t.last.t } : null, mult: t.mult, lead: !t.last || t.lastBy === t.turn });
       else Object.assign(v, { pot: t.pot, cur: t.cur, seen: t.seen, out: t.out, cap: t.stake * RULE.zjh.capMul,
         shown: mine >= 0 && t.shown && t.shown[mine] ? Object.fromEntries(t.shown[mine].map((j) => [j, t.hands[j]])) : null,
-        kind: mine >= 0 && (t.seen[mine] || done) ? ZJH_NAME[zjhClass(t.hands[mine])] : null });
+        kind: mine >= 0 && (t.seen[mine] || done) ? zjhLabel(t.hands[mine]) : null });
     }
-    if (done && t.game === 'zjh') v.kinds = t.reveal.map((h) => ZJH_NAME[zjhClass(h)]);
+    if (done && t.game === 'zjh') v.kinds = t.reveal.map((h) => zjhLabel(h));
     return v;
   }
   function lobby(me) {
@@ -465,5 +479,5 @@ module.exports = function (D) {
     });
   }
   function onDelete(uid) { const st = store(); st.tables = st.tables.filter((t) => { t.seats = t.seats.filter((s) => s.uid !== uid); return t.seats.some((s) => !s.npc); }); }
-  return { route, tick, onDelete, RULE, _t: { ddzType, ddzBeats, ddzMoves, ddzAI, zjhCmp, zjhClass, rankOf, step, startHand } };
+  return { route, tick, onDelete, RULE, _t: { ddzType, ddzBeats, ddzMoves, ddzAI, zjhCmp, zjhClass, zjhLabel, zjhSort, rankOf, step, startHand } };
 };

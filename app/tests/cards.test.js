@@ -128,3 +128,16 @@ test('炸金花：一真人托管 + NPC 打 200 局，每局都能打完', () =>
     assert.equal(hands, 200);
   } finally { Date.now = realNow; }
 });
+
+test('炸金花：手牌 2 最小排在后面，牌型说明带点数', () => {
+  const T = require('../cards')({ getDb: () => ({}), save() {}, json() {}, withBody() {}, itemName: () => '' })._t;
+  const c = (r, s) => (r === 2 ? 15 : r) * 4 - 12 + s;   // 点数 → 牌号（2 记作 15）
+  assert.deepEqual(T.zjhSort([c(2, 0), c(14, 1), c(5, 2)]).map(T.rankOf), [14, 5, 15]);
+  assert.equal(T.zjhLabel([c(13, 0), c(13, 1), c(5, 2)]), '对子 · 对K');
+  assert.equal(T.zjhLabel([c(14, 0), c(9, 1), c(5, 2)]), '散牌 · A 大');
+  assert.equal(T.zjhLabel([c(14, 0), c(2, 1), c(3, 2)]), '顺子 · A 2 3');
+  assert.equal(T.zjhLabel([c(7, 0), c(7, 1), c(7, 2)]), '豹子 · 三个7');
+  assert.equal(T.zjhLabel([c(12, 1), c(13, 1), c(14, 1)]), '同花顺 · Q K A');
+  // 对 2 是最小的对子
+  assert.ok(T.zjhCmp([c(3, 0), c(3, 1), c(4, 2)], [c(2, 0), c(2, 1), c(14, 2)]) > 0);
+});

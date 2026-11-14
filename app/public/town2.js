@@ -77,7 +77,7 @@
       if (id === 'station') { var wl = ((R.work || {}).perDay || 3) - (L.work || 0); acts.push(['货运单', 'lm-freight', false, false, 'go']); acts.push([wl > 0 ? '打零工' : '零工满了', 'lm-work', wl <= 0]); return { sub: '今天 ' + (L.fr == null ? 4 : L.fr) + ' 张货运单 · 零工还剩 ' + Math.max(0, wl) + ' 趟' }; }
       if (id === 'sanshengbei') { acts.push([L.sign ? '已打卡' : '打卡', 'lm-sign', !!L.sign, false, 'go']); return { sub: L.signDays ? '已打卡 ' + L.signDays + ' 天' : '豫 · 鄂 · 陕三省交界' }; }
       if (id === 'post') { acts.push(['寄东西', 'lm-post', false, false, 'go']); return { sub: L.mail ? L.mail + ' 件新包裹' : '把货寄给街坊' }; }
-      if (id === 'teahouse') { acts.push(['进茶馆', 'lm-tea', false, false, 'go']); return { sub: '斗地主 · 炸金花 · 作物当筹码' }; }
+      if (id === 'teahouse') { acts.push(['进茶馆', 'lm-tea', false, false, 'go']); return { sub: '棋牌 · 拿作物当筹码' }; }
       if (HALLS[id]) { acts.push(['街坊告示', 'lm-board', false, false, 'go']); return { sub: L.unread ? L.unread + ' 条新回复' : '求购、出售、招人、闲聊' }; }
       return null;
     }

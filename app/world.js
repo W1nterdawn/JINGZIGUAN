@@ -202,7 +202,7 @@ const LANDMARKS = {
   X: { id: 'school', name: '第一小学', desc: '荆紫关镇第一小学' },
   // 3.1 东扩新加：每个都有用处
   U: { id: 'post', name: '邮局', desc: '给街坊寄货' },
-  E: { id: 'teahouse', name: '茶馆', desc: '斗地主、炸金花，拿作物当筹码' }
+  E: { id: 'teahouse', name: '茶馆', desc: '棋牌，拿作物当筹码' }
 };
 
 // 点到线段的距离（格）
