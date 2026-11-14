@@ -2548,6 +2548,40 @@
     S.homeLabels.push({ el: el, p: new T.Vector3(X, gy + 1.1, Z), min: 0, max: 1.05, on: false });
   }
 
+  // 码头招牌：码头那几格以前没有任何标记，没人知道能点。每段码头（连在一起的算一段）中间立一块可点的牌子：船 + 「码头 · 钓鱼」，
+  // 点了和点码头那格一样（选中、弹出钓鱼 / 租船打鱼）
+  function dockSigns() {
+    var seen = {};
+    for (var y = 0; y < S.H; y++) for (var x = 0; x < S.W; x++) {
+      var c = cell(x, y);
+      if (!c || c.terrain !== 'dock' || seen[x + ',' + y]) continue;
+      var grp = [], st = [[x, y]]; seen[x + ',' + y] = 1;
+      while (st.length) {
+        var q = st.pop(); grp.push(q);
+        [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (d) {
+          var nx = q[0] + d[0], ny = q[1] + d[1], k = nx + ',' + ny, cc = cell(nx, ny);
+          if (!seen[k] && cc && cc.terrain === 'dock') { seen[k] = 1; st.push([nx, ny]); }
+        });
+      }
+      grp.sort(function (a, b) { return a[1] - b[1] || a[0] - b[0]; });
+      var m = grp[Math.floor(grp.length / 2)], mx = m[0], my = m[1];
+      var el = document.createElement('button');
+      el.className = 't3-label lm dock-sign';
+      el.innerHTML = (window.TownIcon ? '<i>' + TownIcon('boat') + '</i>' : '') + '<span>码头 · 钓鱼</span>';
+      el.setAttribute('aria-label', '码头：钓鱼、租船打鱼');
+      (function (px, py) {
+        el.addEventListener('click', function (e) {
+          e.stopPropagation();
+          Town3D.focus(px, py);
+          select(-1, -1);
+          if (S.opts.onPick) S.opts.onPick({ x: px, y: py, info: cell(px, py) });   // 和点码头那格一样走「地形」分支
+        });
+      })(mx, my);
+      el.style.display = 'none';
+      S.labelBox.appendChild(el);
+      S.labels.push({ el: el, p: new T.Vector3(cellX(mx), groundY(mx, my) + 0.9, cellZ(my)), min: 0, on: false });
+    }
+  }
   function buildLabels() {
     var segs = {};
     for (var y = 0; y < S.H; y++) for (var x = 0; x < S.W; x++) {
@@ -2584,6 +2618,7 @@
     (S.data.cfg.places || []).forEach(function (pl) {
       addLabel(pl.name, cellX(pl.x), groundY(Math.floor(pl.x), Math.floor(pl.y)) + 0.5, cellZ(pl.y), 'place ' + (pl.kind || ''), 0);
     });
+    dockSigns();
     addLabel('陕西', cellX(-3), 1.8, cellZ(1), 'prov', 0);
     addLabel('湖北', cellX(-3), 1.8, cellZ(14), 'prov', 0);
     addLabel('河南', cellX(S.W + 2), 1.8, cellZ(9), 'prov', 0);

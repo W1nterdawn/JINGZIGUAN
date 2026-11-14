@@ -497,10 +497,28 @@ function migrate(d) {
   refundInn1107(d);
   subsidy1113(d);
   welcome1113(d);
+  teaFix1114(d);
   return d;
 }
 
 // 一次性：发一条置顶的新人欢迎公告（和管理员在「公告 → 发公告」发的一样，发布人记管理员）。只发一次（gov.welcome1113）
+// 一次性：11 月 14 日炸金花「萝卜不够跟就扣光判弃牌」的 bug（已改成孤注一掷），那一局按新规则本该赢：
+// 补 564 筐白萝卜（这局 -284 → 应得 +280），金库按当时行情出钱，邮局给本人寄一份说明；茶馆排行同步改正
+function teaFix1114(d) {
+  if (!d.gov || d.gov.teaFix1114 || !Array.isArray(d.users)) return;
+  const UID = 'm5', N = 564, now = Date.now(), u = d.users.find((x) => x.id === UID);
+  if (!u) { d.gov.teaFix1114 = { at: now, skipped: true }; return; }
+  let unit = 12; try { unit = Econ.price('radish') || unit; } catch (e) {}
+  const cost = Math.round(N * unit);
+  u.bag = u.bag || {}; u.bag.radish = (u.bag.radish || 0) + N;
+  if (u.cardDay && u.cardDay.d === '2026-11-14') u.cardDay.net = (u.cardDay.net || 0) + N;
+  if (u.cardAll != null) u.cardAll += N;
+  u.mail = u.mail || []; u.mail.push({ from: 'gov', item: 'radish', n: N, note: '茶馆炸金花规则修正补偿：萝卜不够跟时改为孤注一掷，你那局金花本该赢', at: now });
+  u.mailUnread = (u.mailUnread || 0) + 1;
+  try { G2.ledger('grant', -cost, '茶馆规则修正补偿 1 人 · 白萝卜 ' + N + ' 筐（按行情 ' + unit + '）', d.gov); }
+  catch (e) { d.gov.treasury = Math.max(0, (d.gov.treasury || 0) - cost); }
+  d.gov.teaFix1114 = { at: now, users: 1, radish: N, cost: cost };
+}
 function welcome1113(d) {
   if (!d.gov || d.gov.welcome1113 || !Array.isArray(d.users)) return;
   if (!Array.isArray(d.notices)) d.notices = [];

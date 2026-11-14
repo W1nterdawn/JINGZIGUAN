@@ -143,7 +143,7 @@ module.exports = function (D) {
     if (!u.lm || u.lm.d !== dk) u.lm = { d: dk, signDays: (u.lm && u.lm.signDays) || 0 };
     return u.lm;
   }
-  const nameOf = (id) => { const u = db().users.find((x) => x.id === id); return u ? u.name : '已注销'; };
+  const nameOf = (id) => { if (id === 'gov') return '镇金库'; const u = db().users.find((x) => x.id === id); return u ? u.name : '已注销'; };
   // 从金库发钱：不够就不发
   function payFromTreasury(u, n, cat, note) {
     if (D.treasury() < n) return false;

@@ -613,6 +613,16 @@
   .t3-label.pin{pointer-events:auto;cursor:pointer;width:34px;height:34px;padding:5px;border:none;border-radius:50% 50% 50% 4px;
     background:#fffaf0;box-shadow:0 0 0 2.5px var(--c),0 4px 10px rgba(40,30,10,.3);display:grid;place-items:center}
   .t3-label.pin svg{width:100%;height:100%}
+  /* 码头招牌：可点，带船图标，外圈慢慢一闪提示能点 */
+  .t3-label.dock-sign{pointer-events:auto;cursor:pointer;border:0;font:inherit;font-size:12.5px;font-weight:800;letter-spacing:1px;color:#fff;
+    background:linear-gradient(180deg,#3f86a3,#2c6a85);padding:4px 10px 4px 5px;border-radius:999px;display:flex;align-items:center;gap:5px;
+    box-shadow:0 0 0 2px #fffaf0,0 4px 10px rgba(20,50,70,.35);text-shadow:none}
+  .t3-label.dock-sign i{width:20px;height:20px;border-radius:50%;background:#fffaf0;display:grid;place-items:center;padding:2px}
+  .t3-label.dock-sign i svg{width:100%;height:100%}
+  .t3-label.dock-sign::after{content:"";position:absolute;inset:-2px;border-radius:999px;box-shadow:0 0 0 0 rgba(63,134,163,.55);animation:dockPing 2.4s ease-out infinite;pointer-events:none}
+  .t3-label.dock-sign:active{filter:brightness(.92)}
+  @keyframes dockPing{0%{box-shadow:0 0 0 0 rgba(63,134,163,.55)}70%{box-shadow:0 0 0 10px rgba(63,134,163,0)}100%{box-shadow:0 0 0 0 rgba(63,134,163,0)}}
+  #townMap.night .t3-label.dock-sign{text-shadow:none}
   .t3-label.home.named{font-size:10.5px;padding:2px 7px;opacity:.95}
 
   /* 指南 */
