@@ -1,36 +1,25 @@
 /* 小镇背景音乐：跟着天气、时间、集市挑曲子，大多安静、轻柔、伤感，偶尔热闹。
- * 曲子两部分：① 肖邦钢琴曲（Musopen，CC0 公有领域）兜底；② 管理员在「我的账号 → 管理 → 背景音乐」传的曲子
- *（Pixabay 等免费可商用曲库），每首带一个场景：calm 晴天轻柔 / sad 伤感雨天 / night 夜晚安静 / lively 热闹集市。
- * 选曲：按当时的情况给四种场景配权重，抽一个场景，再从这个场景里洗牌放（不连着重复）。
- *   下雨（连阴雨）：伤感 70、轻柔 20、夜晚 10；夜里（20 点到 5 点）：夜晚 50、伤感 35、轻柔 15；
- *   白天：轻柔 55、伤感 35、热闹 10；集市开市时白天：轻柔 40、伤感 30、热闹 30
- * 文件放在 R2 的 music/ 目录，经 /music/xxx.mp3 播放。曲子之间 4 秒交叉淡入淡出；夜里音量放低。
- * 用法：TownMusic.start() / stop() / toggle() / setMood({ rain, fair })；必须在用户点按里第一次 start（浏览器自动播放限制）。
+ * 曲子都是管理员在「我的账号 → 管理 → 背景音乐」传的（Pixabay 等免费可商用曲库），每首带一个分类：
+ *   calm 晴天轻柔 / sad 伤感雨天 / night 夜晚安静 / lively 热闹集市
+ * 选曲：按天气、时间、集市给四类配权重抽一类，再从这一类里洗牌放；和上一首相同就换一首。
+ *   下雨：伤感 60、夜晚 25、轻柔 15；下雪：夜晚 45、伤感 40、轻柔 15；夜里：夜晚 50、伤感 35、轻柔 15
+ *   阴天白天：伤感 40、轻柔 35、夜晚 20、热闹 5；晴天白天：轻柔 40、伤感 30、夜晚 20、热闹 10；集市开市时热闹提到 25
+ * 文件在 R2 的 music/ 目录，经 /music/xxx.mp3 播放。曲子之间 4 秒交叉淡入淡出；夜里音量放低。
+ * 用法：TownMusic.start() / stop() / toggle() / setMood({ weather, fair })；必须在用户点按里第一次 start（浏览器自动播放限制）。
  */
 (function () {
   'use strict';
-  var BASE = [
-    { src: '/music/chopin-1.mp3', name: '肖邦 · 夜曲 Op.9 No.2', scene: 'night' },
-    { src: '/music/chopin-2.mp3', name: '肖邦 · 夜曲 Op.15 No.1', scene: 'sad' },
-    { src: '/music/chopin-3.mp3', name: '肖邦 · 夜曲 Op.32 No.1', scene: 'night' },
-    { src: '/music/chopin-4.mp3', name: '肖邦 · 夜曲 Op.55 No.2', scene: 'sad' },
-    { src: '/music/chopin-5.mp3', name: '肖邦 · 圆舞曲 Op.69 No.1', scene: 'calm' },
-    { src: '/music/chopin-6.mp3', name: '肖邦 · 前奏曲「雨滴」', scene: 'sad' }
-  ];
-  var TRACKS = BASE.slice(), MOOD = { rain: false, fair: false }, loaded = false;
-  // 拿管理员传的曲子（拿不到就只放肖邦）
+  var TRACKS = [], MOOD = { weather: 'sun', fair: false }, loaded = false;
   function loadList(cb) {
     if (loaded) return cb && cb();
     loaded = true;
     try {
       fetch('/api/music', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (d) {
-        var up = ((d && d.tracks) || []).filter(function (t) { return t && t.src; });
-        // 有自己传的曲子就少放肖邦：肖邦只留作兜底，权重低一些（每首传的曲子算 2 份）
-        TRACKS = up.length ? up.concat(up).concat(BASE) : BASE.slice();
+        TRACKS = ((d && d.tracks) || []).filter(function (t) { return t && t.src; });
         order = {};
         if (cb) cb();
-      }).catch(function () { if (cb) cb(); });
-    } catch (e) { if (cb) cb(); }
+      }).catch(function () { loaded = false; if (cb) cb(); });
+    } catch (e) { loaded = false; if (cb) cb(); }
   }
   var FADE = 4;                                // 交叉淡入淡出（秒）
   var AC = window.AudioContext || window.webkitAudioContext;
@@ -44,9 +33,13 @@
   function level() { return night() ? 0.45 : 0.7; }
   // 这会儿该放哪种：按天气、时间、集市给权重，抽一个；这一类没有曲子就退到有的
   function weights() {
-    if (MOOD.rain) return { sad: 70, calm: 20, night: 10 };
+    var w = MOOD.weather;
+    if (w === 'rain') return { sad: 60, night: 25, calm: 15 };
+    if (w === 'snow') return { night: 45, sad: 40, calm: 15 };
     if (night()) return { night: 50, sad: 35, calm: 15 };
-    return MOOD.fair ? { calm: 40, sad: 30, lively: 30 } : { calm: 55, sad: 35, lively: 10 };
+    var o = w === 'cloud' ? { sad: 40, calm: 35, night: 20, lively: 5 } : { calm: 40, sad: 30, night: 20, lively: 10 };
+    if (MOOD.fair) o.lively = 25;
+    return o;
   }
   function pickScene() {
     var w = weights(), have = {}, sum = 0;
@@ -57,16 +50,18 @@
     for (var k in w) { if ((r -= w[k]) < 0) return k; }
     return Object.keys(w)[0];
   }
-  // 每种场景一副牌，轮完再洗；不和上一首重复
-  function nextIndex() {
-    var sc = pickScene(), idx = TRACKS.map(function (t, i) { return (!sc || t.scene === sc) ? i : -1; }).filter(function (i) { return i >= 0; });
-    var key = sc || 'all', deck = order[key];
+  // 每类一副牌，轮完再洗；抽到的和上一首一样（不同类里重复的情况）就再抽一次
+  function draw() {
+    var sc = pickScene(), key = sc || 'all', deck = order[key];
     if (!deck || !deck.length) {
-      deck = order[key] = idx.slice();
+      deck = order[key] = TRACKS.map(function (t, i) { return (!sc || t.scene === sc) ? i : -1; }).filter(function (i) { return i >= 0; });
       for (var i = deck.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), t = deck[i]; deck[i] = deck[j]; deck[j] = t; }
     }
-    var n = deck.shift();
-    if (TRACKS[n] && last >= 0 && TRACKS[last] && TRACKS[n].src === TRACKS[last].src && deck.length) { deck.push(n); n = deck.shift(); }
+    return deck.shift();
+  }
+  function nextIndex() {
+    var n = draw();
+    for (var k = 0; k < 4 && TRACKS.length > 1 && TRACKS[n] && TRACKS[last] && TRACKS[n].src === TRACKS[last].src; k++) n = draw();
     return (last = n);
   }
 
@@ -145,7 +140,11 @@
       if (ctx && ctx.state === 'suspended') ctx.resume();
       if (running) return true;
       running = true;
-      if (!loaded && !cur) { loadList(function () { if (running && !cur) crossTo(nextIndex()); }); clearInterval(timer); timer = setInterval(function () { if (running && cur) fade(cur, level(), 3); }, 60000); return true; }
+      if (!cur && (!loaded || !TRACKS.length)) {
+        loadList(function () { if (!running || cur) return; if (!TRACKS.length) { running = false; return; } crossTo(nextIndex()); });
+        clearInterval(timer); timer = setInterval(function () { if (running && cur) fade(cur, level(), 3); }, 60000);
+        return true;
+      }
       if (cur && cur.a.src && !cur.done) {
         // 暂停过：接着放
         var p = cur.a.play(); if (p && p.catch) p.catch(function () { running = false; });
@@ -166,7 +165,8 @@
     },
     toggle: function () { if (running) TownMusic.stop(); else TownMusic.start(); return running; },
     // 天气、集市变了：下一首按新的情况挑（不打断正在放的）
-    setMood: function (m) { m = m || {}; MOOD.rain = !!m.rain; MOOD.fair = !!m.fair; },
+    setMood: function (m) { m = m || {}; MOOD.weather = m.weather || 'sun'; MOOD.fair = !!m.fair; },
+    count: function () { return TRACKS.length; },
     reload: function () { loaded = false; loadList(); }
   };
   window.TownMusic = TownMusic;

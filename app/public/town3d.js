@@ -3003,8 +3003,61 @@
     if (S.smoke) { S.smoke.material.opacity = 0.7 - glow * 0.5; S.smoke.material.color.setScalar(1 - glow * 0.6); }
     S.smokeGlow = glow;
     S.el.classList.toggle('night', glow > 0.6);
-    if (S.birds) S.birds.visible = glow < 0.3;
+    if (S.birds) S.birds.visible = glow < 0.3 && (S.wx === 'sun' || S.wx === 'cloud');
+    // 天气叠在时辰上：阴天、雨天太阳弱、天发灰，雪天偏冷白，雾近一些
+    var W = WXL[S.wx] || WXL.sun;
+    S.sun.intensity *= W.sun; S.hemi.intensity *= W.hemi;
+    if (W.grey) {
+      var gc = W.tint;
+      S.scene.fog.color.lerp(_c2.setHex(gc), W.grey);
+      S.hemi.color.lerp(_c2.setHex(gc), W.grey * 0.5);
+      if (W.ground) S.hemi.groundColor.lerp(_c2.setHex(W.ground), 0.45);
+      var sk = getComputedStyle(S.el);
+      S.el.style.setProperty('--sky-top', lerpCss(sk.getPropertyValue('--sky-top').trim() || '#dfe8e4', '#' + new T.Color(gc).getHexString(), W.grey));
+      S.el.style.setProperty('--sky-bot', lerpCss(sk.getPropertyValue('--sky-bot').trim() || '#e9e2cc', '#' + new T.Color(gc).getHexString(), W.grey * 0.8));
+    }
+    S.scene.fog.near = W.near; S.scene.fog.far = W.far;
+    S.el.setAttribute('data-wx', S.wx || 'sun');
     S.dirty = true;
+  }
+  var WXL = {
+    sun: { sun: 1, hemi: 1, grey: 0, near: 40, far: 120 },
+    cloud: { sun: 0.6, hemi: 0.96, grey: 0.28, tint: 0xc9cfd3, near: 38, far: 115 },
+    rain: { sun: 0.32, hemi: 0.84, grey: 0.5, tint: 0x9aa6ae, near: 26, far: 95 },
+    snow: { sun: 0.5, hemi: 1.02, grey: 0.42, tint: 0xe6ecf2, ground: 0xe8ebee, near: 30, far: 100 }
+  };
+
+  /* ---------------- 天气粒子：雨丝、雪花，跟着镜头走 ----------------
+   * 只在镜头周围一块范围里下（离镜头远的看不见也不画），雨 600 条、雪 500 片，手机也跑得动 */
+  var WXN = { rain: 1400, snow: 1000 };
+  function wxBuild(kind) {
+    if (S.wxObj) { S.scene.remove(S.wxObj); S.wxObj.geometry.dispose(); S.wxObj.material.dispose(); S.wxObj = null; }
+    if (kind !== 'rain' && kind !== 'snow') return;
+    var n = WXN[kind], g = new T.BufferGeometry(), R = 26, H = 16;
+    var pos = new Float32Array(n * (kind === 'rain' ? 6 : 3)), seed = [];
+    for (var i = 0; i < n; i++) seed.push([(Math.random() - 0.5) * R * 2, Math.random() * H, (Math.random() - 0.5) * R * 2, 0.7 + Math.random() * 0.6]);
+    g.setAttribute('position', new T.BufferAttribute(pos, 3));
+    var obj = kind === 'rain'
+      ? new T.LineSegments(g, new T.LineBasicMaterial({ color: 0xe4ecf2, transparent: true, opacity: 0.75, depthWrite: false, fog: false }))
+      : new T.Points(g, new T.PointsMaterial({ color: 0xffffff, size: 0.26, transparent: true, opacity: 0.95, depthWrite: false, fog: false }));
+    obj.frustumCulled = false; obj.renderOrder = 5;
+    obj.userData = { kind: kind, seed: seed, R: R, H: H };
+    S.wxObj = obj; S.scene.add(obj);
+  }
+  function wxStep(dt, t) {
+    var o = S.wxObj; if (!o) return;
+    var u = o.userData, a = o.geometry.attributes.position.array, cx = S.target.x, cz = S.target.z, rain = u.kind === 'rain';
+    var span = Math.min(1.6, Math.max(0.6, S.dist / 18));   // 拉远了范围跟着大一点
+    for (var i = 0; i < u.seed.length; i++) {
+      var sd = u.seed[i];
+      sd[1] -= dt * (rain ? 14 : 1.4) * sd[3];
+      if (rain) sd[0] -= dt * 1.5; else { sd[0] += Math.sin(t * 0.8 + i) * dt * 0.35; sd[2] += Math.cos(t * 0.6 + i * 1.3) * dt * 0.25; }
+      if (sd[1] < 0) { sd[1] += u.H; sd[0] = (Math.random() - 0.5) * u.R * 2; sd[2] = (Math.random() - 0.5) * u.R * 2; }
+      var x = cx + sd[0] * span, y = sd[1], z = cz + sd[2] * span;
+      if (rain) { var j = i * 6; a[j] = x; a[j + 1] = y; a[j + 2] = z; a[j + 3] = x + 0.1; a[j + 4] = y + 0.8; a[j + 5] = z; }
+      else { var k = i * 3; a[k] = x; a[k + 1] = y; a[k + 2] = z; }
+    }
+    o.geometry.attributes.position.needsUpdate = true;
   }
 
   // 灯笼光晕：一张径向渐变贴图，叠加混合，夜里才看得见
@@ -3061,6 +3114,7 @@
     raf = 0;
     if (!S.active) return;
     var t = ts / 1000;
+    if (S.wxObj) { wxStep(Math.min(0.05, S.wxT ? t - S.wxT : 0.016), t); S.wxT = t; S.dirty = true; }
     if (S.fly) {
       var fu = Math.min(1, (ts - S.fly.t0) / S.fly.ms), fe = ease(fu), fa = S.fly.from, fb = S.fly.to;
       S.target.set(fa.x + (fb.x - fa.x) * fe, 0, fa.z + (fb.z - fa.z) * fe);
@@ -3408,6 +3462,13 @@
 
   Town3D._s = S;   // 调试用：截图脚本里摆相机
   Town3D.setHour = function (h) { S.forceHour = h; daylight(); kick(); };
+  // 天气：sun / cloud / rain / snow；变了才重建粒子、重算光照
+  Town3D.setWeather = function (k, lock) {
+    if (lock != null) S.wxLock = !!lock;            // 调试、截图用：锁住后服务器的天气不再覆盖
+    else if (S.wxLock) return;
+    if (!S.renderer || !WXL[k] || S.wx === k) return;
+    S.wx = k; wxBuild(k); daylight(); kick();
+  };
   // 调试 / 截图用：把镜头放到某格，指定远近和俯仰
   Town3D.view = function (x, y, dist, pitch, yaw) {
     S.target.set(cellX(x), 0, cellZ(y)); if (dist) S.dist = dist; if (pitch != null) S.pitch = pitch; if (yaw != null) S.yaw = yaw;

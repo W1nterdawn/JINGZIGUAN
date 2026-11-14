@@ -138,6 +138,7 @@ const Letters = require('./letters.js')({
   dateKey: (t) => dateKey(t), itemName: (k) => G2.itemName(k), price: (k) => Econ.price(k), bu: (k) => (Econ.ITEMS[k] || {}).bu || '份',
   addTickets: (u, n) => Lm.addTickets(u, n), townNote: (t) => townNote(t), worldPayload: (me) => worldPayload(me)
 });
+const Weather = require('./weather.js');   // 小镇天气：每 4 小时一段，随季节随机
 // 集市事件：隔一两天办一场，摆摊、逛摊、游客来买，收市按榜发奖。见 fair.js
 const Fair = require('./fair.js')({
   getDb: () => db, save: () => save(), json: (a, b, c) => json(a, b, c), withBody: (a, b, c) => withBody(a, b, c),
@@ -513,6 +514,7 @@ function migrate(d) {
   subsidy1113(d);
   welcome1113(d);
   teaFix1114(d);
+  musicScene1114(d);
   return d;
 }
 
@@ -533,6 +535,14 @@ function teaFix1114(d) {
   try { G2.ledger('grant', -cost, '茶馆规则修正补偿 1 人 · 白萝卜 ' + N + ' 筐（按行情 ' + unit + '）', d.gov); }
   catch (e) { d.gov.treasury = Math.max(0, (d.gov.treasury || 0) - cost); }
   d.gov.teaFix1114 = { at: now, users: 1, radish: N, cost: cost };
+}
+// 一次性：已传的背景音乐按曲风重新分类（伤感 3、夜晚 2、晴天 1、热闹 1）
+function musicScene1114(d) {
+  if (!d.gov || d.gov.musicScene1114 || !Array.isArray(d.music)) return;
+  const M = { 'u-dd05c19c94c6d342': 'sad', 'u-2ef7c46d0ed6447e': 'sad', 'u-f93ad950d1877a32': 'sad', 'u-fa022c373e352047': 'night', 'u-7c1c48e89e3b2377': 'night', 'u-b08f8d5a3e852285': 'calm', 'u-d6ed63d6a2c4804c': 'lively' };
+  let n = 0;
+  d.music.forEach((t) => { if (M[t.id] && t.scene !== M[t.id]) { t.scene = M[t.id]; n++; } });
+  d.gov.musicScene1114 = { at: Date.now(), changed: n };
 }
 function welcome1113(d) {
   if (!d.gov || d.gov.welcome1113 || !Array.isArray(d.users)) return;
@@ -1296,6 +1306,7 @@ function guestWorldPayload() {
     biz: { buildings: Biz.BUILDINGS, uses: Biz.USES, prices: Biz.PRICES, contracts: [], farmshops: [], offers: [] },
     econ: Econ.board(),
     cfg: townCfg(),
+    weather: Weather.at(),
     now: now
   });
 }
@@ -1400,7 +1411,7 @@ function worldPayload(me) {
     log: db.townLog.slice(0, 40),
     g2: G2.payload(me),
     biz: Biz.payload(me),
-    lm: Lm.payload(me), letters: me && !me.tourist ? Letters.count(me) : null, fair: Fair.info(),
+    lm: Lm.payload(me), letters: me && !me.tourist ? Letters.count(me) : null, fair: Fair.info(), weather: Weather.at(),
     econ: Econ.board(),
     cfg: townCfg(),
     now: now
@@ -2714,6 +2725,15 @@ function api(req, res, url) {
       return wdDailyRun('manual').then((r) => json(res, 200, { ok: !!r, report: r }));
     }
 
+    if (method === 'POST' && p.startsWith('/api/admin/music/')) {
+      const id = p.slice('/api/admin/music/'.length), t = (db.music || []).find((x) => x.id === id);
+      if (!t) return json(res, 404, { error: '没有这首' });
+      return withBody(req, res, (b) => {
+        if (MUSIC_SCENES.indexOf(b.scene) < 0) return json(res, 400, { error: '分类不对' });
+        t.scene = b.scene; save();
+        json(res, 200, { ok: true, msg: '改好了' });
+      });
+    }
     if (method === 'DELETE' && p.startsWith('/api/admin/music/')) {
       const id = p.slice('/api/admin/music/'.length);
       const before = (db.music || []).length;

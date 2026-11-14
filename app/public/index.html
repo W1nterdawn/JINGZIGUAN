@@ -370,6 +370,8 @@
   .hud-fair{position:absolute;z-index:4;left:calc(10px + env(safe-area-inset-left,0px));top:calc(60px + env(safe-area-inset-top,0px));display:flex;align-items:center;gap:7px;
     padding:7px 12px 7px 10px;border:0;border-radius:999px;font:inherit;cursor:pointer;background:#fffaf0;color:#3a2a1c;box-shadow:0 4px 12px rgba(60,40,20,.18),inset 0 0 0 1.5px #e9c98a}
   .hud-fair[hidden]{display:none}
+  .hud-wx{margin-left:2px;padding:3px 9px;border:0;border-radius:999px;font:inherit;font-size:12.5px;font-weight:800;color:#5a4630;background:rgba(255,250,240,.85);box-shadow:inset 0 0 0 1px #e6d6b4;cursor:pointer;white-space:nowrap}
+  .hud-wx[data-k=rain]{color:#3f5a70;background:#e6eef3}.hud-wx[data-k=snow]{color:#4f6478;background:#f1f5f9}
   .hud-fair b{font-size:13.5px;font-weight:900;color:#b8432e}.hud-fair em{font-style:normal;font-size:12px;color:#8b7b66}
   .hf-dot{width:8px;height:8px;border-radius:50%;background:#c9b998}
   .hud-fair.off{box-shadow:0 3px 10px rgba(60,40,20,.12),inset 0 0 0 1px #e6d6b4;opacity:.92}.hud-fair.off b{color:#6b5a46;font-size:12.5px}
@@ -2170,6 +2172,7 @@
   .mu-row .acct-l{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mu-row .acct-l em{display:block;font-style:normal;font-size:11.5px;color:#8b7b66;font-weight:600}
   .mu-b{flex:0 0 auto;height:30px;padding:0 12px;border:0;border-radius:9px;font:inherit;font-size:12.5px;font-weight:700;background:#f1e6cf;color:#5a4630;cursor:pointer}
   .mu-b.del{background:#f8e7e0;color:#b8432e}
+  .mu-sel{flex:0 0 auto;height:30px;max-width:92px;border:0;border-radius:9px;padding:0 6px;font:inherit;font-size:12px;background:#f6eedf;color:#5a4630}
   /* 集市事件 */
   .fa-top{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:16px;background:linear-gradient(180deg,#fff1e6,#fbdfcc);box-shadow:inset 0 0 0 1.5px #efc3a6;margin-bottom:10px}
   .fa-badge{width:42px;height:42px;flex:0 0 auto;border-radius:12px;display:grid;place-items:center;background:linear-gradient(180deg,#ef8a5a,#c8502e);color:#fff;font-weight:900;font-size:14px;letter-spacing:1px}
@@ -2412,6 +2415,7 @@
               <button class="hud-back" id="townBack" aria-label="离开小镇">‹</button>
               <img src="/assets/jzg-mark.png" srcset="/assets/jzg-mark-2x.png 2x" alt="" width="30" height="30">
               <b>荆紫关</b>
+              <button class="hud-wx" id="hudWx" aria-label="天气">☀ 晴</button>
             </div>
             <div class="hud-res">
               <button class="chip login" id="hudLogin"><span class="ti sm" data-icon="user"></span><b>登录</b></button>
@@ -4058,7 +4062,13 @@
     if (window.Town2) Town2.after(d);
     if (view === 'town') startTownTick();
     noticePopup(d);
-    if (window.TownMusic && TownMusic.setMood) TownMusic.setMood({ rain: !!(d.econ && d.econ.event && d.econ.event.type === 'rain'), fair: !!(d.fair && d.fair.on) });
+    // 天气：地图下雨下雪、左上角显示、音乐跟着换
+    try {
+      var wx = d.weather || { k: 'sun', name: '晴', icon: '☀' };
+      if (mapReady && window.Town3D && Town3D.setWeather) Town3D.setWeather(wx.k);
+      var wxe = $('hudWx'); if (wxe) { wxe.textContent = wx.icon + ' ' + wx.name; wxe.setAttribute('data-k', wx.k); wxe._w = wx; }
+      if (window.TownMusic && TownMusic.setMood) TownMusic.setMood({ weather: wx.k, fair: !!(d.fair && d.fair.on) });
+    } catch (e) {}
     // 每天第一次进小镇：邮局有信就提一句（公告弹窗没开时）
     try {
       var lt = d.letters, dk = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
@@ -5500,7 +5510,7 @@
       var list = r.tracks || [], cnt = {};
       list.forEach(function (t) { cnt[t.scene] = (cnt[t.scene] || 0) + 1; });
       var html = '<div class="bz-stats mu-stats">' + Object.keys(MUSIC_SC).map(function (k) { return '<div><em>' + MUSIC_SC[k][0] + '</em><b>' + (cnt[k] || 0) + ' 首</b></div>'; }).join('') + '</div>'
-        + '<p class="sub keep">平时大多放「晴天轻柔」「伤感雨天」，夜里多放「夜晚安静」，下雨天多放伤感，集市开市时偶尔放「热闹集市」。没有传曲子的场景用肖邦钢琴曲（公有领域）顶上。</p>'
+        + '<p class="sub keep">平时大多放「晴天轻柔」「伤感雨天」，夜里多放「夜晚安静」，下雨天多放伤感，集市开市时偶尔放「热闹集市」。某一类没有曲子时自动跳过。</p>'
         + '<h4 class="acct-h">传一首</h4><div class="acct-group mu-form">'
         + '<label class="mu-file"><input type="file" id="muFile" accept="audio/mpeg,.mp3"><span id="muFileT">选一个 mp3 文件（15MB 以内）</span></label>'
         + '<input class="fi" id="muName" maxlength="40" placeholder="曲名，比如：Rainy Keys">'
@@ -5511,8 +5521,9 @@
         + (list.length ? '<div class="acct-group">' + list.map(function (t) {
           var sc = MUSIC_SC[t.scene] || MUSIC_SC.calm;
           return '<div class="acct-row mu-row"><i class="acct-ic" style="background:' + sc[1] + '">' + sc[0].slice(0, 1) + '</i><span class="acct-l">' + esc(t.name) + '<em>' + sc[0] + '</em></span>'
+            + '<select class="mu-sel" data-scene="' + esc(t.id) + '">' + Object.keys(MUSIC_SC).map(function (k) { return '<option value="' + k + '"' + (k === t.scene ? ' selected' : '') + '>' + MUSIC_SC[k][0] + '</option>'; }).join('') + '</select>'
             + '<button class="mu-b" data-play="' + esc(t.src) + '">试听</button><button class="mu-b del" data-del="' + esc(t.id) + '">删</button></div>';
-        }).join('') + '</div>' : '<p class="sub">还没传。现在小镇放的是肖邦钢琴曲。</p>');
+        }).join('') + '</div>' : '<p class="sub">还没传，小镇里暂时没有背景音乐。</p>');
       openPage(html, { title: '背景音乐', back: openMenu, onLeave: function () { if (muAudio) { muAudio.pause(); muAudio = null; } } });
       var sc = 'calm';
       sheet.querySelectorAll('[data-sc]').forEach(function (b) { b.addEventListener('click', function () { sc = b.getAttribute('data-sc'); sheet.querySelectorAll('[data-sc]').forEach(function (x) { x.classList.toggle('on', x === b); }); }); });
@@ -5534,6 +5545,9 @@
       sheet.querySelectorAll('[data-play]').forEach(function (b) { b.addEventListener('click', function () {
         if (muAudio) { muAudio.pause(); if (muAudio._b === b) { muAudio = null; b.textContent = '试听'; return; } muAudio._b.textContent = '试听'; }
         muAudio = new Audio(b.getAttribute('data-play')); muAudio._b = b; muAudio.play(); b.textContent = '停';
+      }); });
+      sheet.querySelectorAll('[data-scene]').forEach(function (sel) { sel.addEventListener('change', function () {
+        api('/api/admin/music/' + encodeURIComponent(sel.getAttribute('data-scene')), { scene: sel.value }, 'POST').then(function () { toast('改好了'); if (window.TownMusic && TownMusic.reload) TownMusic.reload(); openMusicAdmin(); }).catch(function (e) { toast(e.message); });
       }); });
       sheet.querySelectorAll('[data-del]').forEach(function (b) { b.addEventListener('click', function () {
         if (!confirm('删掉这首？')) return;
@@ -6064,6 +6078,11 @@
   document.querySelectorAll('[data-icon]').forEach(function (el) {
     if (window.TownIcon) el.innerHTML = TownIcon(el.getAttribute('data-icon'));
   });
+  $('hudWx').addEventListener('click', function () {
+    var w = this._w; if (!w) return;
+    var h = new Date(w.until + 8 * 3600000).getUTCHours();
+    toast('现在' + w.name + (w.next && w.next !== w.name ? '，' + h + ' 点以后转' + w.next : '，' + h + ' 点以后天气还是' + w.next));
+  });
   $('hudFair').addEventListener('click', function () { if (!state) return askLogin('town', '登录后去集市摆摊、逛摊'); if (window.TownGames && TownGames.fair) TownGames.fair(); });
   $('mtPay').addEventListener('click', function () {
     if (!state) return askLogin('town', '登录后充值');
@@ -6075,7 +6094,7 @@
     try { localStorage.setItem('jzg-music', on ? 'on' : 'off'); } catch (e) {}
     setMusicIcon(on);
     toast(on ? '音乐开' : '音乐关');
-    if (on) setTimeout(function () { var n = TownMusic.nowPlaying && TownMusic.nowPlaying(); if (n) toast('正在放：' + n); }, 1200);
+    if (on) setTimeout(function () { var n = TownMusic.nowPlaying && TownMusic.nowPlaying(); if (n) toast('正在放：' + n); else if (TownMusic.count && !TownMusic.count()) toast('还没有背景音乐，管理员传曲子后就能听到'); }, 1200);
   });
   var viewIdx = 0;
   $('mtView').addEventListener('click', function () {
