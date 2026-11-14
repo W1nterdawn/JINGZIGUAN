@@ -217,7 +217,7 @@ test('炸金花 NPC：牌力百分位合理；斗地主 NPC 叫分看牌好坏',
   assert.ok(T.ddzBidSmart(good) >= 2); assert.equal(T.ddzBidSmart(bad), 0);
 });
 
-test('防刷：有 NPC 的桌底注最多 20；每天从 NPC 手里最多赢 150 筐', () => {
+test('防刷：有 NPC 的桌底注最多 20；每天从 NPC 手里最多赢 1000 筐', () => {
   const f = fixture(1), me = f.users[0];
   me.bag.radish = 10000;
   f.call(me, { op: 'create', game: 'zjh', item: 'radish', stake: 1000 });
@@ -227,11 +227,12 @@ test('防刷：有 NPC 的桌底注最多 20；每天从 NPC 手里最多赢 150
   t.seats.push({ npc: true, name: '王掌柜' }); t.stake = 1000;
   f.C._t.startHand(t, Date.now());
   assert.equal(t.stake, 20);
-  // 从 NPC 赢：连打 10 局、每局真人都拿豹子 A，一天最多多出 150 筐
+  // 从 NPC 赢：今天已经赢了 990 筐，再连打 10 局、每局真人都拿豹子 A，最多再多 10 筐
   const g = fixture(1), u = g.users[0];
   g.call(u, { op: 'create', game: 'zjh', item: 'radish', stake: 20, n: 3 });
   const t2 = g.db.cards.tables[0];
   t2.seats.push({ npc: true, name: '王掌柜' }, { npc: true, name: '刘船工' });
+  u.cardDay = { d: new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10), npcWin: 990, net: 0 };
   const r0 = u.bag.radish;
   for (let k = 0; k < 10; k++) {
     g.C._t.startHand(t2, Date.now());
@@ -244,7 +245,7 @@ test('防刷：有 NPC 的桌底注最多 20；每天从 NPC 手里最多赢 150
       g.call(u, { op: 'compare', id: t2.id, with: j });
     }
   }
-  assert.ok(u.cardDay.npcWin <= 150, '今天从 NPC 赢了 ' + u.cardDay.npcWin);
-  assert.ok(u.bag.radish - r0 <= 150, '仓库多了 ' + (u.bag.radish - r0));
-  assert.ok(u.bag.radish - r0 > 0, '还是能赢一些');
+  assert.equal(u.cardDay.npcWin, 1000, '到上限为止');
+  assert.ok(u.bag.radish - r0 <= 10, '仓库多了 ' + (u.bag.radish - r0));
+  assert.ok(u.bag.radish - r0 > 0, '上限前还能赢一点');
 });

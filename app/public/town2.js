@@ -245,7 +245,7 @@
     UI.sheet().querySelectorAll('[data-r]').forEach(function (b) {
       b.addEventListener('click', function () {
         var k = b.getAttribute('data-r'), inp = R[k].in, max = 200;
-        if (R[k].illegal && !confirm('私烟违法：被查到会没收、罚款、拘留 4 小时、作坊查封一天。继续？')) return;
+        if (R[k].illegal && !confirm('私烟违法：在码头卖时可能被查（白天 8%、夜里 4%），查到没收身上的私烟、罚款、拘留 10 分钟。继续？')) return;
         Object.keys(inp).forEach(function (i) { max = Math.min(max, Math.floor((bag[i] || 0) / inp[i])); });
         if (max < 1) return UI.toast('原料不够');
         var n = Number(prompt('做几批？（原料够做 ' + max + ' 批，一批出 ' + (R[k].out || 1) + ' ' + BU(k) + '，自动分到 ' + (p.n || 1) + ' 个位子上）', String(max))) || 0;

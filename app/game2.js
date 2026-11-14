@@ -37,9 +37,9 @@ const CHAMBER = { minShops: 3, fee: 5000, boost: 0.05 };
 // 招街坊：日薪不低于系统伙计、最多 3 倍；每个老板同时贴 3 张单；每人同时给 2 家帮工
 const JOB = { maxMul: 3, maxOpen: 3, maxGigs: 2 };
 const REPORT_DEPOSIT = 50;
-// 私烟：烟叶在作坊里私自卷成私烟，晚上 8 点到早上 5 点在码头黑市卖。每卖一次有 8% 撞上稽查（举报已取消）。
-// 查实：没收私烟、罚 30%（至少 500）、拘留 4 小时、作坊查封 24 小时
-const CONTRA = { fineMin: 500, fineRate: 0.3, hours: 4, seal: 24 * HOUR, catch: 0.08, from: 20, to: 5, price: 600, nightCap: 30 };
+// 私烟：烟叶在作坊里私自卷成私烟，在码头黑市卖，全天都收。白天每卖一次有 8% 撞上稽查，夜里（晚上 8 点到早上 5 点）4%（举报已取消）。
+// 查实：没收身上的私烟、罚 30%（至少 500）、拘留 10 分钟；不查封作坊。黑市每天最多收 30 包
+const CONTRA = { fineMin: 500, fineRate: 0.3, hours: 10 / 60, catch: 0.08, catchNight: 0.04, from: 20, to: 5, price: 600, nightCap: 30, dayCap: 30 };
 const POPPY = CONTRA;   // 旧名字
 // 偷菜：熟了 1 小时没收，街坊能顺手摘一成（至少 1 个）；每茬最多被摘 2 次，每人每天最多摘 10 次；稻草人 60 金币护 3 天
 const STEAL = { after: HOUR, share: 0.1, perCrop: 2, perDay: 10, scarecrow: 60, scareDays: 3 };
@@ -203,7 +203,7 @@ module.exports = function (D) {
     if (detained(u, now)) u.detainedUntil += hours * HOUR;
     else { u.detainedAt = now; u.detainedUntil = now + hours * HOUR; }
     u.detainReason = reason;
-    if (!quiet) notice('执法公示', u.name + ' 被拘留 ' + hours + ' 小时：' + reason, by, true);
+    if (!quiet) notice('执法公示', u.name + ' 被拘留 ' + (hours < 1 ? Math.round(hours * 60) + ' 分钟' : hours + ' 小时') + '：' + reason, by, true);
   }
   // 罚款先扣身上的，不够再扣钱庄存款（存钱躲不了罚款）；两边都没有就罚到 0 为止
   function fine(u, amount, reason, by, quiet) {
@@ -222,8 +222,8 @@ module.exports = function (D) {
   function gate(me, p, method) {
     if (method === 'GET' || method === 'DELETE' || !detained(me)) return null;
     if (!PRODUCTION.test(p)) return null;
-    const h = Math.ceil((me.detainedUntil - Date.now()) / HOUR);
-    return '拘留中，' + h + ' 小时后放出来';
+    const ms = me.detainedUntil - Date.now();
+    return '拘留中，' + (ms < HOUR ? Math.max(1, Math.ceil(ms / 60000)) + ' 分钟' : Math.ceil(ms / HOUR) + ' 小时') + '后放出来';
   }
 
   /* ---------------- 公告 ---------------- */
@@ -378,10 +378,7 @@ module.exports = function (D) {
     t.bag = t.bag || {};
     const had = t.bag.smokes || 0;
     delete t.bag.smokes;
-    // 正在卷私烟的作坊：没收、查封
-    W.plotsOf(db().world, t.id).forEach((p) => {
-      if ((p.work || []).some((j) => j.recipe === 'smokes')) { p.work = p.work.filter((j) => j.recipe !== 'smokes'); p.sealedUntil = now + CONTRA.seal; }
-    });
+    // 作坊不查封、正在卷的也不动：只没收身上带的
     const f = fine(t, Math.max(CONTRA.fineMin, ((t.gold || 0) + (t.bank || 0)) * CONTRA.fineRate), '贩卖私烟（' + why + '，没收 ' + had + ' 包）', by);
     detain(t, CONTRA.hours, '贩卖私烟', by);
     return f;
@@ -571,7 +568,7 @@ module.exports = function (D) {
       ledgerDate: dk, ledgerPartial: !!day.partial,
       tax: TAX, fertPrice: fertPrice(), cpi: cpi(),
       river: d.river && d.river.d === D.dateKey(Date.now()) ? d.river.n : 0,
-      blackLeft: CONTRA.nightCap - (d.black && d.black.k === nightKey(Date.now()) ? d.black.n : 0),
+      blackLeft: CONTRA.dayCap - (d.black && d.black.k === D.dateKey(Date.now()) ? d.black.n : 0),
       payOn: !!process.env.opcpay_api_key,
       takeoverRule: TAKEOVER, bankRate: BANK_RATE, steal: Object.assign({}, STEAL, { scarecrow: scareCost() }), fishing: Object.assign({}, FISHING, { cost: fishCost() }), contra: CONTRA, chamberRule: CHAMBER,
       goods: GOODS, recipes: RECIPES, items: Object.assign({}, OTHER),
@@ -764,15 +761,15 @@ module.exports = function (D) {
 
     /* ---- 码头黑市：晚上卖私烟 ---- */
     if (p === '/api/g2/black' && method === 'POST') return body((b) => {
-      const h = new Date(now + 8 * HOUR).getUTCHours();
-      if (!(h >= CONTRA.from || h < CONTRA.to)) return bad('黑市晚上 8 点以后才有人');
+      // 全天都收；夜里稽查少（4%），白天多（8%）
+      const h = new Date(now + 8 * HOUR).getUTCHours(), isNight = h >= CONTRA.from || h < CONTRA.to;
       const have = (me.bag || {}).smokes || 0;
       if (!have) return bad('你没有私烟');
-      const night = nightKey(now), bm = db().black = db().black && db().black.k === night ? db().black : { k: night, n: 0 };
-      const qty = Math.max(1, Math.min(have, Math.floor(Number(b.qty) || 1), CONTRA.nightCap - bm.n));
-      if (qty <= 0) return bad('今晚黑市的货收满了');
+      const dk = D.dateKey(now), bm = db().black = db().black && db().black.k === dk ? db().black : { k: dk, n: 0 };
+      const qty = Math.max(0, Math.min(have, Math.floor(Number(b.qty) || 1), CONTRA.dayCap - bm.n));
+      if (qty <= 0) return bad('今天黑市的货收满了，明天再来');
       me.smokesAt = now;
-      if (Math.random() < CONTRA.catch) {
+      if (Math.random() < (isNight ? CONTRA.catchNight : CONTRA.catch)) {
         punishSmokes(me, null, '码头稽查当场抓获');
         D.save(); return J(res, 200, { ok: false, caught: true, msg: '撞上烟草稽查！私烟没收，罚款加拘留', town: D.worldPayload(me), state: req.headers && req.headers['x-town-only'] === '1' ? undefined : D.statePayload(me) });
       }

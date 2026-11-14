@@ -307,7 +307,7 @@
   function openDock() {
     var F = G().fishing || {}, M = G().me || {}, C = G().contra || {}, h = bjHour(), night = h >= (C.from || 20) || h < (C.to || 5);
     var bag = D().bag || {}, trips = (M.today || {}).trips || 0, river = G().river || 0;
-    var html = '<h3>' + K.ic('dock') + ' 码头</h3><p class="sub">白天租船打鱼，晚上 ' + (C.from || 20) + ' 点以后有人收私烟</p>';
+    var html = '<h3>' + K.ic('dock') + ' 码头</h3><p class="sub">租船打鱼；黑市全天收私烟，夜里稽查少</p>';
     // 打鱼
     var boat;
     if (M.trip) boat = '<div class="ec-ranch grow"><div class="ec-r-ico">' + K.ic('boat', 'xl') + '</div><div><b>船在江上，' + left(M.trip.back) + '后回来</b><span>回来自动把鱼放进仓库</span></div></div>';
@@ -316,10 +316,11 @@
     if (M.tripLast && Date.now() - M.tripLast.at < 3 * 3600000) boat += '<p class="sub">上一趟（' + hm(M.tripLast.at) + '）打回 ' + M.tripLast.n + ' 条</p>';
     html += boat;
     // 黑市
-    html += '<div class="ec-black' + (night ? ' on' : '') + '">' + K.ic('moon') + '<div><b>' + (night ? '夜市开着' : '夜市还没开') + '</b><span>'
-      + (night ? '私烟约 ' + gold(C.price || 600) + ' 一包，今晚还收 ' + Math.max(0, G().blackLeft == null ? (C.nightCap || 30) : G().blackLeft) + ' 包 · 每次有 ' + Math.round((C.catch || 0.08) * 100) + '% 被当场抓' : '晚上 ' + (C.from || 20) + ' 点到早上 ' + (C.to || 5) + ' 点') + '</span></div></div>';
-    if (night && bag.smokes) html += '<div class="t2-two"><input class="fi" id="dkN" type="number" min="1" max="' + bag.smokes + '" value="' + bag.smokes + '" inputmode="numeric"><button class="ghost danger" id="dkBlack">偷偷卖掉</button></div>'
-      + '<p class="sub warn">违法：被查到没收、罚 30%（至少 500）、拘留 ' + (C.hours || 4) + ' 小时、作坊查封</p>';
+    var risk = Math.round(((night ? C.catchNight : C.catch) || 0.08) * 100);
+    html += '<div class="ec-black' + (night ? ' on' : '') + '">' + K.ic('moon') + '<div><b>黑市' + (night ? '（夜里，稽查少）' : '（白天）') + '</b><span>'
+      + '私烟约 ' + gold(C.price || 600) + ' 一包，今天还收 ' + Math.max(0, G().blackLeft == null ? (C.dayCap || 30) : G().blackLeft) + ' 包 · 每次有 ' + risk + '% 被当场抓' + (night ? '' : '（夜里 ' + (C.from || 20) + ' 点后只有 ' + Math.round((C.catchNight || 0.04) * 100) + '%）') + '</span></div></div>';
+    if (bag.smokes) html += '<div class="t2-two"><input class="fi" id="dkN" type="number" min="1" max="' + bag.smokes + '" value="' + bag.smokes + '" inputmode="numeric"><button class="ghost danger" id="dkBlack">偷偷卖掉</button></div>'
+      + '<p class="sub warn">违法：被查到没收身上的私烟、罚 30%（至少 500）、拘留 ' + Math.round((C.hours || 1 / 6) * 60) + ' 分钟（作坊不查封）</p>';
     html += '<button class="ghost" data-close>关闭</button>';
     UI.open(html);
     bind('dkFish', function () { call('/api/g2/fish', {}).then(function () { setTimeout(openDock, 0); }); });
