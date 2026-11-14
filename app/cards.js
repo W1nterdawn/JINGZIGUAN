@@ -8,7 +8,8 @@
  *       每局每个真人交茶位费进金库。
  */
 const RULE = {
-  item: 'radish', seatMul: 6, fee: 5, npcStakeMax: 20,   // 有 NPC 的桌底注最多 20（NPC 的萝卜是凭空来的）；赢 NPC 多了发牌偏向 NPC，见 tiltOdds
+  item: 'radish', seatMul: 6, fee: 5, npcStakeMax: 20, npcFloor: 20000,   // 金库低于 npcFloor 金币时 NPC 不陪打
+    // 有 NPC 的桌底注最多 20（NPC 的萝卜是凭空来的）；赢 NPC 多了发牌偏向 NPC，见 tiltOdds
   turnMs: 25000, bidMs: 15000, npcMs: 1200, showMs: 6000, idleMs: 120000,
   ddz: { seats: 3, multCap: 4 },
   zjh: { min: 2, max: 5, capMul: 4, rounds: 8 }
@@ -299,6 +300,7 @@ module.exports = function (D) {
     const got = Math.min(n, have(u, t.item));
     u.bag[t.item] = have(u, t.item) - got; if (!u.bag[t.item]) delete u.bag[t.item];
     today(u).net -= got; addAll(u, -got);
+    t.hn = (t.hn || 0) - got;
     return got;
   }
   function payIn(t, seat, n, fromNpc) {   // 给这个座位 n（fromNpc：其中有多少来自 NPC）
@@ -311,7 +313,28 @@ module.exports = function (D) {
     if (fromNpc > 0) dd.npcWin = (dd.npcWin || 0) + Math.min(fromNpc, n);
     u.bag = u.bag || {}; u.bag[t.item] = have(u, t.item) + give;
     dd.net += give; addAll(u, give);
+    t.hn = (t.hn || 0) + give;
   }
+  /* NPC 的输赢走金库：一局打完，真人之间是零和的，真人合起来净赢多少就是 NPC 输了多少。
+   * 按当时行情折成金币，先记在账上，每 10 分钟并成一笔进出金库（不然一局一条，账本会刷屏） */
+  function npcSettle(t) {
+    const n = t.hn || 0; t.hn = 0;
+    if (!n || !t.seats.some((s) => s.npc)) return;
+    const st = store(), a = st.npcAcc || (st.npcAcc = { n: 0, gold: 0, hands: 0 });
+    let pr = 0; try { pr = D.price(t.item) || 0; } catch (e) {}
+    a.n += n; a.gold += n * pr; a.hands++;
+  }
+  function npcFlush(now, force) {
+    const st = store(), a = st.npcAcc;
+    if (!a || !a.hands || (!force && now - (st.npcFlushAt || 0) < 10 * 60000)) return false;
+    st.npcFlushAt = now;
+    const g = Math.round(a.gold);
+    if (g) D.ledger('cards', -g, '茶馆 NPC ' + a.hands + ' 局' + (a.n > 0 ? '输给街坊 ' + a.n : '赢了街坊 ' + (-a.n)) + ' 筐' + D.itemName(RULE.item) + '（按行情）');
+    st.npcAcc = { n: 0, gold: 0, hands: 0 };
+    return true;
+  }
+  // 金库扣掉还没并账的，够不够让 NPC 陪打
+  function npcOk() { const a = store().npcAcc || {}; return D.treasury() - Math.max(0, a.gold || 0) >= RULE.npcFloor; }
 
   /* ---------------- 开局 ---------------- */
   function startHand(t, now, redeal) {
@@ -319,6 +342,7 @@ module.exports = function (D) {
     if (t.seats.some((x) => x.npc) && t.stake > RULE.npcStakeMax) { t.stake = RULE.npcStakeMax; }
     const human = t.seats.filter((s) => !s.npc);
     if (!redeal) human.forEach((s) => { const u = userOf(s.uid); if (u && (u.gold || 0) >= RULE.fee) { u.gold -= RULE.fee; D.book(u, 'out', 'other', RULE.fee, '茶馆茶位费'); D.ledger('fee', RULE.fee, '茶馆茶位费'); } });
+    t.hn = 0;
     t.hand = (t.hand || 0) + 1; t.log = []; t.result = null; t.seats.forEach((s) => { s.auto = false; });
     if (t.game === 'ddz') {
       const d = deck(54);
@@ -507,6 +531,7 @@ module.exports = function (D) {
 
   function finish(t, rows, now, extra) {
     t.state = 'done'; t.phase = 'done'; t.doneAt = now; t.result = Object.assign({ rows: rows }, extra);
+    npcSettle(t);
     t.reveal = t.hands.map((h) => h.slice());
     D.save();
   }
@@ -557,6 +582,9 @@ module.exports = function (D) {
     for (let guard = 0; guard < 60; guard++) {
       if (t.state === 'done') {
         const humans = t.seats.filter((s) => !s.npc && s.ready !== false);
+        if (now - t.doneAt >= RULE.showMs && t.seats.some((s) => s.npc) && !npcOk()) {
+          t.seats = t.seats.filter((s) => !s.npc); t.state = 'wait'; t.phase = null; t.touched = now; say(t, '金库紧张，NPC 先散了'); moved = true; break;
+        }
         if (now - t.doneAt >= RULE.showMs && humans.length && t.seats.every((s) => s.npc || okSeat(t, s))) { startHand(t, now); moved = true; continue; }
         break;
       }
@@ -571,6 +599,7 @@ module.exports = function (D) {
   function okSeat(t, s) { const u = userOf(s.uid); return u && have(u, t.item) >= t.stake * RULE.seatMul && (u.gold || 0) >= RULE.fee; }
   function tick(now) {
     const st = store(); let ch = false;
+    if (npcFlush(now)) ch = true;
     st.tables = st.tables.filter((t) => {
       if (step(t, now)) ch = true;
       const humans = t.seats.filter((s) => !s.npc);
@@ -652,6 +681,7 @@ module.exports = function (D) {
       }
       if (op === 'fill') {   // 缺人补 NPC，马上开
         if (t.host !== me.id) return bad('桌主才能补人');
+        if (!npcOk()) return bad('金库紧张，NPC 暂时不陪打了，等街坊真人入座');
         if (t.stake > RULE.npcStakeMax) return bad('补 NPC 的桌底注最多 ' + RULE.npcStakeMax + ' 筐；想打大的，等街坊真人入座');
         if (t.state === 'play') return bad('正在打');
         const want = t.game === 'ddz' ? 3 : Math.max(RULE.zjh.min, t.max || 3);   // 炸金花补到开桌时选的人数
@@ -686,5 +716,5 @@ module.exports = function (D) {
     });
   }
   function onDelete(uid) { const st = store(); st.tables = st.tables.filter((t) => { t.seats = t.seats.filter((s) => s.uid !== uid); return t.seats.some((s) => !s.npc); }); }
-  return { route, tick, onDelete, RULE, _t: { ddzType, ddzBeats, ddzMoves, ddzAI, ddzSmart, ddzTurns, ddzBidSmart, ddzPower, zjhPct, zjhCmp, zjhClass, zjhLabel, zjhSort, rankOf, step, startHand } };
+  return { route, tick, onDelete, RULE, npcFlush, _t: { ddzType, ddzBeats, ddzMoves, ddzAI, ddzSmart, ddzTurns, ddzBidSmart, ddzPower, zjhPct, zjhCmp, zjhClass, zjhLabel, zjhSort, rankOf, step, startHand } };
 };

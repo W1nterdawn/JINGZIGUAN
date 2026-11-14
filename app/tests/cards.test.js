@@ -7,7 +7,7 @@ const dateKey = (t) => new Date(t + 8 * 3600000).toISOString().slice(0, 10);
 function fixture(nUsers) {
   const users = [];
   for (let i = 0; i < (nUsers || 3); i++) users.push({ id: 'u' + i, name: '人' + i, gold: 10000, bag: { radish: 1000 } });
-  const db = { users: users, gov: { treasury: 0, ledger: [] } };
+  const db = { users: users, gov: { treasury: 10000000, ledger: [] } };
   const D = { getDb: () => db, save: () => {}, json: (res, s, d) => Object.assign(res, { status: s, data: d }), withBody: (req, res, fn) => fn(req.body),
     book: () => {}, ledger: (k, n) => { db.gov.treasury += n; }, treasury: () => db.gov.treasury, dateKey: dateKey,
     itemName: (k) => k, price: (k) => (k === 'radish' ? 12 : 0), contraband: () => false };
@@ -263,4 +263,29 @@ test('防刷：斗地主赢 NPC 多了，NPC 拿好牌的概率变高（赢了�
   const fair = rate(0), tilted = rate(1500);
   assert.ok(fair > 0.22 && fair < 0.45, '公平时约 1/3：' + fair);
   assert.ok(tilted < 0.08, '赢多了以后很少拿到最好的：' + tilted);
+});
+
+test('NPC 输赢走金库：真人净赢多少筐，金库按行情付多少；金库紧张 NPC 不陪打', () => {
+  for (const game of ['ddz', 'zjh']) {
+    const f = fixture(1), me = f.users[0], T = f.C._t;
+    f.call(me, { op: 'create', game: game, item: 'radish', stake: 10, n: 3 });
+    const t = f.db.cards.tables[0], t0 = f.db.gov.treasury;
+    let r0 = me.bag.radish, g0 = me.gold, now = Date.now();
+    assert.equal(f.call(me, { op: 'fill', id: t.id }).status, 200);
+    let hands = 0;
+    for (let k = 0; k < 4000 && hands < 5; k++) {
+      t.seats[0].auto = true; now += 2000; T.step(t, now);
+      if (t.state === 'done' && t.doneAt === now) hands++;
+    }
+    assert.ok(hands >= 3, game + ' 打了几局：' + hands);
+    // 停在一局打完：之后不再开新局
+    while (t.state !== 'done') { t.seats[0].auto = true; now += 2000; T.step(t, now); }
+    f.C.npcFlush(now, true);
+    const won = me.bag.radish - r0;
+    assert.equal(t0 - f.db.gov.treasury + (g0 - me.gold), won * 12, game + ' 真人净赢 ' + won + ' 筐，金库应付 ' + won * 12);
+  }
+  const g = fixture(1), u = g.users[0];
+  g.db.gov.treasury = 5000;
+  g.call(u, { op: 'create', game: 'ddz', item: 'radish', stake: 10 });
+  assert.equal(g.call(u, { op: 'fill', id: g.db.cards.tables[0].id }).status, 400, '金库不够不补 NPC');
 });
