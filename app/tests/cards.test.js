@@ -228,14 +228,14 @@ test('NPC 桌可以大底注，只看金库撑不撑得住最坏一局；炸金�
   v.bag.radish = 100000; h.db.gov.treasury = 100000;
   h.call(v, { op: 'create', game: 'zjh', item: 'radish', stake: 1000, n: 3 });
   const r = h.call(v, { op: 'fill', id: h.db.cards.tables[0].id });
-  assert.equal(r.status, 400); assert.match(r.data.error || r.data.msg || '', /最多 104 筐/);
+  assert.equal(r.status, 400); assert.match(r.data.error || r.data.msg || '', /最多 208 筐/);
   // 真人拿到全桌最好那手的比例：没赢过 ≈ 1/3；今天已从 NPC 赢了 1500 筐 → 很少
   const g = fixture(1), u = g.users[0];
   g.call(u, { op: 'create', game: 'zjh', item: 'radish', stake: 1, n: 3 });
   const t2 = g.db.cards.tables[0];
   t2.seats.push({ npc: true, name: '王掌柜' }, { npc: true, name: '刘船工' });
   const T = g.C._t, rate = (won) => {
-    u.cardDay = { d: new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10), npcWin: won, net: 0 };
+    u.cardDay = { d: new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10), npcWin: won, npcNet: won, net: won };
     let best = 0;
     for (let k = 0; k < 600; k++) {
       u.bag.radish = 1000; T.startHand(t2, Date.now());
@@ -243,9 +243,10 @@ test('NPC 桌可以大底注，只看金库撑不撑得住最坏一局；炸金�
     }
     return best / 600;
   };
-  const fair = rate(0), tilted = rate(1500);
+  const fair = rate(0), mid = rate(1000), tilted = rate(50000);
   assert.ok(fair > 0.25 && fair < 0.42, '小底注公平，约 1/3：' + fair);
-  assert.ok(tilted < 0.06, '赢多了以后很少拿到最好的：' + tilted);
+  assert.ok(mid > 0.25, '净赢 1000 以内不压：' + mid);
+  assert.ok(tilted > 0.15 && tilted < 0.3, '净赢很多也最多压三成，还能拿到好牌：' + tilted);
 });
 
 test('防刷：斗地主赢 NPC 多了，NPC 拿好牌的概率变高（赢了照付、不提示上限）', () => {
@@ -254,7 +255,7 @@ test('防刷：斗地主赢 NPC 多了，NPC 拿好牌的概率变高（赢了�
   const t = g.db.cards.tables[0];
   t.seats.push({ npc: true, name: '王掌柜' }, { npc: true, name: '刘船工' });
   const rate = (won) => {
-    u.cardDay = { d: new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10), npcWin: won, net: 0 };
+    u.cardDay = { d: new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10), npcWin: won, npcNet: won, net: won };
     let best = 0;
     for (let k = 0; k < 400; k++) {
       u.bag.radish = 1000; T.startHand(t, Date.now());
@@ -263,9 +264,9 @@ test('防刷：斗地主赢 NPC 多了，NPC 拿好牌的概率变高（赢了�
     }
     return best / 400;
   };
-  const fair = rate(0), tilted = rate(1500);
+  const fair = rate(0), tilted = rate(50000);
   assert.ok(fair > 0.22 && fair < 0.45, '小底注公平，约 1/3：' + fair);
-  assert.ok(tilted < 0.08, '赢多了以后很少拿到最好的：' + tilted);
+  assert.ok(tilted > 0.08 && tilted < 0.26, '净赢很多也最多压一半：' + tilted);
 });
 
 test('NPC 输赢走金库：真人净赢多少筐，金库按行情付多少；金库紧张 NPC 不陪打', () => {
@@ -285,6 +286,7 @@ test('NPC 输赢走金库：真人净赢多少筐，金库按行情付多少；�
     while (t.state !== 'done') { t.seats[0].auto = true; now += 2000; T.step(t, now); }
     f.C.npcFlush(now, true);
     const won = me.bag.radish - r0;
+    assert.equal(Math.round(me.cardDay.npcNet), won, game + ' 今天对 NPC 净赢记对了');
     assert.equal(t0 - f.db.gov.treasury + (g0 - me.gold), won * 12, game + ' 真人净赢 ' + won + ' 筐，金库应付 ' + won * 12);
   }
   const g = fixture(1), u = g.users[0];
@@ -299,4 +301,15 @@ test('底注超过 500 的 NPC 桌一开始就压胜率；500 及以下照旧', 
   assert.equal(T.tiltOdds(u, 'zjh', 20), 0);
   assert.equal(T.tiltOdds(u, 'ddz', 501), 0.2);
   assert.equal(T.tiltOdds(u, 'zjh', 1000), 0.1);
+});
+
+test('越赢越难按净赢算：赢进很多但净输的人不压；净赢多了最多压一半', () => {
+  const f = fixture(1), u = f.users[0], T = f.C._t, dk = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+  u.cardDay = { d: dk, npcWin: 5000, npcNet: -2800, net: -2800 };
+  assert.equal(T.tiltOdds(u, 'zjh', 10), 0, '赢进 5000 但净输，不压');
+  u.cardDay.npcNet = 3500;
+  assert.ok(Math.abs(T.tiltOdds(u, 'zjh', 10) - 0.1) < 1e-9, '净赢 3500 → 0.1');
+  u.cardDay.npcNet = 1e6;
+  assert.equal(T.tiltOdds(u, 'ddz', 1000), 0.5, '斗地主封顶一半');
+  assert.equal(T.tiltOdds(u, 'zjh', 1000), 0.3, '炸金花封顶 0.3');
 });

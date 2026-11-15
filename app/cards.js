@@ -9,9 +9,10 @@
  */
 const RULE = {
   item: 'radish', seatMul: 6, fee: 5, npcFloor: 20000,   // 金库低于 npcFloor 金币时 NPC 不陪打
-  // 底注超过 tiltStake 的 NPC 桌：真人拿到全桌最好那手时有这么大概率换给 NPC，真人每局胜率在一半以下
-  // （模拟：斗地主约 41%，炸金花两人约 47%、三人约 29%）。底注不超过 tiltStake 的照旧公平
-  tiltBase: { ddz: 0.2, zjh: 0.1 }, tiltStake: 500,
+  // 和 NPC 打的「手气」：真人拿到全桌最好那手时，有一定概率和 NPC 换牌（只换牌、不动钱）。
+  // 底注超过 tiltStake 才有 tiltBase；今天对 NPC 净赢超过 tiltFrom 筐，每多 tiltPer 筐再加 0.1；最多 tiltMax。
+  // 按「净赢」算：输回去了就松下来，有赢有输
+  tiltBase: { ddz: 0.2, zjh: 0.1 }, tiltStake: 500, tiltFrom: 1000, tiltPer: 2500, tiltMax: { ddz: 0.5, zjh: 0.3 },   // 封顶时：斗地主胜率约 37%，炸金花两人约 35%
   turnMs: 25000, bidMs: 15000, npcMs: 1200, showMs: 6000, idleMs: 120000,
   ddz: { seats: 3, multCap: 4 },
   zjh: { min: 2, max: 5, capMul: 4, rounds: 8 }
@@ -276,7 +277,7 @@ module.exports = function (D) {
   function store() { const d = db(); if (!d.cards || typeof d.cards !== 'object') d.cards = { tables: [] }; if (!Array.isArray(d.cards.tables)) d.cards.tables = []; return d.cards; }
   const userOf = (id) => db().users.find((u) => u.id === id);
   const rid = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-  function today(u) { const dk = D.dateKey(Date.now()); if (!u.cardDay || u.cardDay.d !== dk) u.cardDay = { d: dk, npcWin: 0, net: 0 }; return u.cardDay; }
+  function today(u) { const dk = D.dateKey(Date.now()); if (!u.cardDay || u.cardDay.d !== dk) u.cardDay = { d: dk, npcWin: 0, npcNet: 0, net: 0 }; return u.cardDay; }
   // 总输赢（排行用）：第一次记的时候把今天已有的输赢带上，之前的没记录
   function addAll(u, v) { if (u.cardAll == null) u.cardAll = (today(u).net || 0) - v; u.cardAll += v; }
   // 赢萝卜排行：今日 / 总榜，按净赢多少排；前 10 名 + 我自己
@@ -302,7 +303,7 @@ module.exports = function (D) {
     const got = Math.min(n, have(u, t.item));
     u.bag[t.item] = have(u, t.item) - got; if (!u.bag[t.item]) delete u.bag[t.item];
     today(u).net -= got; addAll(u, -got);
-    t.hn = (t.hn || 0) - got;
+    t.hn = (t.hn || 0) - got; if (t.hd) t.hd[seat] = (t.hd[seat] || 0) - got;
     return got;
   }
   function payIn(t, seat, n, fromNpc) {   // 给这个座位 n（fromNpc：其中有多少来自 NPC）
@@ -315,13 +316,16 @@ module.exports = function (D) {
     if (fromNpc > 0) dd.npcWin = (dd.npcWin || 0) + Math.min(fromNpc, n);
     u.bag = u.bag || {}; u.bag[t.item] = have(u, t.item) + give;
     dd.net += give; addAll(u, give);
-    t.hn = (t.hn || 0) + give;
+    t.hn = (t.hn || 0) + give; if (t.hd) t.hd[seat] = (t.hd[seat] || 0) + give;
   }
   /* NPC 的输赢走金库：一局打完，真人之间是零和的，真人合起来净赢多少就是 NPC 输了多少。
    * 按当时行情折成金币，先记在账上，每 10 分钟并成一笔进出金库（不然一局一条，账本会刷屏） */
   function npcSettle(t) {
-    const n = t.hn || 0; t.hn = 0;
+    const n = t.hn || 0, hd = t.hd || []; t.hn = 0; t.hd = null;
     if (!n || !t.seats.some((s) => s.npc)) return;
+    // 记到人头上：这局对 NPC 净赢/净输多少（一桌几个真人时，按各自这局的输赢比例分）
+    const side = t.seats.map((s, i) => (!s.npc && (n > 0 ? hd[i] > 0 : hd[i] < 0) ? Math.abs(hd[i]) : 0)), sum = side.reduce((x, y) => x + y, 0);
+    if (sum > 0) t.seats.forEach((s, i) => { if (!side[i]) return; const u = userOf(s.uid); if (!u) return; const dd = today(u); dd.npcNet = (dd.npcNet != null ? dd.npcNet : (dd.net || 0)) + n * side[i] / sum; });
     const st = store(), a = st.npcAcc || (st.npcAcc = { n: 0, gold: 0, hands: 0 });
     let pr = 0; try { pr = D.price(t.item) || 0; } catch (e) {}
     a.n += n; a.gold += n * pr; a.hands++;
@@ -337,8 +341,8 @@ module.exports = function (D) {
   }
   // 金库扣掉还没并账的，够不够让 NPC 陪打
   // 一局里 NPC 最多可能输多少筐：斗地主真人当地主、3 分、翻到 4 倍，两家 NPC 各付 12 倍底注；
-  // 炸金花每家 NPC 最多跟 8 轮、每轮到顶 4 倍底注
-  function npcWorst(game, stake, nNpc) { return game === 'ddz' ? 24 * stake : 32 * stake * nNpc; }
+  // 炸金花每家 NPC 理论上最多跟 8 轮、每轮 4 倍底注（32 倍），实际很少过一半，按 16 倍算
+  function npcWorst(game, stake, nNpc) { return game === 'ddz' ? 24 * stake : 16 * stake * nNpc; }
   // 金库扣掉还没并账的、留够 npcFloor 以后，还够不够赔这一桌最坏的一局
   function npcRoom() { const a = store().npcAcc || {}; return D.treasury() - Math.max(0, a.gold || 0) - RULE.npcFloor; }
   function npcOk(game, stake, nNpc) {
@@ -357,7 +361,7 @@ module.exports = function (D) {
     // 有 NPC 的桌底注不能太大（NPC 的萝卜是凭空来的）：已经开着的桌也降下来
     const human = t.seats.filter((s) => !s.npc);
     if (!redeal) human.forEach((s) => { const u = userOf(s.uid); if (u && (u.gold || 0) >= RULE.fee) { u.gold -= RULE.fee; D.book(u, 'out', 'other', RULE.fee, '茶馆茶位费'); D.ledger('fee', RULE.fee, '茶馆茶位费'); } });
-    t.hn = 0;
+    t.hn = 0; t.hd = t.seats.map(() => 0);
     t.hand = (t.hand || 0) + 1; t.log = []; t.result = null; t.seats.forEach((s) => { s.auto = false; });
     if (t.game === 'ddz') {
       const d = deck(54);
@@ -376,11 +380,14 @@ module.exports = function (D) {
     }
     t.state = 'play'; t.turnAt = now; t.deadline = now + (t.phase === 'bid' ? RULE.bidMs : RULE.turnMs);
   }
-  // 今天从 NPC 手里赢了多少 → NPC 拿好牌的概率（700 筐以下：底注超过 tiltStake 才有 tiltBase，否则 0；700→1000 升到 0.8，再往上 0.95）
+  // 今天对 NPC 净赢了多少 + 底注大小 → NPC 拿好牌的概率（见 RULE.tilt*）
   function tiltOdds(u, game, stake) {
-    const won = (u && u.cardDay && u.cardDay.d === D.dateKey(Date.now()) ? u.cardDay.npcWin : 0) || 0;
+    const dd = u && u.cardDay && u.cardDay.d === D.dateKey(Date.now()) ? u.cardDay : null;
+    const net = dd ? (dd.npcNet != null ? dd.npcNet : (dd.net || 0)) : 0;   // 改规则前没记净赢的，先拿今天总输赢顶上
     const tb = RULE.tiltBase || {}, b = stake > RULE.tiltStake ? ((typeof tb === 'number' ? tb : tb[game]) || 0) : 0;
-    return won < 700 ? b : won < 1000 ? b + (0.8 - b) * (won - 700) / 300 : 0.95;
+    const extra = net > RULE.tiltFrom ? 0.1 * (net - RULE.tiltFrom) / RULE.tiltPer : 0;
+    const tm = RULE.tiltMax, mx = typeof tm === 'number' ? tm : (tm[game] || 0.5);
+    return Math.min(mx, b + extra);
   }
   // 斗地主：最好的一手在真人手里，就按概率和一个 NPC 换（底牌不动；叫地主照常按手里的牌叫）
   function ddzTilt(t) {
@@ -395,8 +402,7 @@ module.exports = function (D) {
       t.hands[best] = t.hands[j]; t.hands[j] = tmp;
     }
   }
-  // 炸金花对 NPC 的「手气」：今天从 NPC 手里赢得越多，NPC 越容易拿到全桌最好的牌（700 筐以下：底注超过 tiltStake 才有一点，否则公平；
-  // 700→1000 筐升到 80%，再往上 95%）。只换牌、不动钱：赢了照付。斗地主不用这个（有每日上限）
+  // 炸金花对 NPC 的「手气」：概率见 tiltOdds。只换牌、不动钱：赢了照付
   function zjhTilt(t) {
     const npcs = t.seats.map((x, i) => (x.npc ? i : -1)).filter((i) => i >= 0);
     if (!npcs.length) return;
