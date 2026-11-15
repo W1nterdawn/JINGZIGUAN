@@ -5,10 +5,11 @@
  *
  * 筹码：开桌时选一样作物和底注（几筐）。输赢直接在两边仓库里加减；输家不够就有多少给多少。
  * 保险：筹码只用白萝卜；底注不设上限，入座要有 6 倍底注（输了付得起）；
- *       每局每个真人交茶位费进金库。
+ *       每局每个真人交茶位费进金库：底注越大越贵（底注 × 1 金币，最少 5），不抽水。
  */
 const RULE = {
-  item: 'radish', seatMul: 6, fee: 5, npcFloor: 20000,   // 金库低于 npcFloor 金币时 NPC 不陪打
+  item: 'radish', seatMul: 6, fee: 5, feePer: 1, npcFloor: 20000,   // 茶位费：每局每人 底注 × feePer 金币，最少 fee；不抽水
+    // 金库低于 npcFloor 金币时 NPC 不陪打
   // 和 NPC 打的「手气」：真人拿到全桌最好那手时，有一定概率和 NPC 换牌（只换牌、不动钱）。
   // 底注超过 tiltStake 才有 tiltBase；今天对 NPC 净赢超过 tiltFrom 筐，每多 tiltPer 筐再加 0.1；最多 tiltMax。
   // 按「净赢」算：输回去了就松下来，有赢有输
@@ -294,6 +295,7 @@ module.exports = function (D) {
     return { today: mk((u) => (u.cardDay && u.cardDay.d === dk ? u.cardDay.net : 0)), all: mk((u) => u.cardAll || 0) };
   }
   const have = (u, k) => ((u && u.bag) || {})[k] || 0;
+  const feeOf = (stake) => Math.max(RULE.fee, Math.round((stake || 0) * RULE.feePer));
 
   /* 筹码进出：真人从仓库扣/加；NPC 有无限筹码，但真人赢 NPC 的每天有上限 */
   function payOut(t, seat, n) {   // 从这个座位拿走 n，返回实际拿到的
@@ -360,7 +362,8 @@ module.exports = function (D) {
   function startHand(t, now, redeal) {
     // 有 NPC 的桌底注不能太大（NPC 的萝卜是凭空来的）：已经开着的桌也降下来
     const human = t.seats.filter((s) => !s.npc);
-    if (!redeal) human.forEach((s) => { const u = userOf(s.uid); if (u && (u.gold || 0) >= RULE.fee) { u.gold -= RULE.fee; D.book(u, 'out', 'other', RULE.fee, '茶馆茶位费'); D.ledger('fee', RULE.fee, '茶馆茶位费'); } });
+    const fee = feeOf(t.stake);
+    if (!redeal) human.forEach((s) => { const u = userOf(s.uid); if (u && (u.gold || 0) >= fee) { u.gold -= fee; D.book(u, 'out', 'other', fee, '茶馆茶位费'); D.ledger('fee', fee, '茶馆茶位费'); } });
     t.hn = 0; t.hd = t.seats.map(() => 0);
     t.hand = (t.hand || 0) + 1; t.log = []; t.result = null; t.seats.forEach((s) => { s.auto = false; });
     if (t.game === 'ddz') {
@@ -628,7 +631,7 @@ module.exports = function (D) {
     }
     return moved;
   }
-  function okSeat(t, s) { const u = userOf(s.uid); return u && have(u, t.item) >= t.stake * RULE.seatMul && (u.gold || 0) >= RULE.fee; }
+  function okSeat(t, s) { const u = userOf(s.uid); return u && have(u, t.item) >= t.stake * RULE.seatMul && (u.gold || 0) >= feeOf(t.stake); }
   function tick(now) {
     const st = store(); let ch = false;
     if (npcFlush(now)) ch = true;
@@ -647,7 +650,7 @@ module.exports = function (D) {
     const mine = t.seats.findIndex((s) => s.uid === me.id), done = t.state === 'done';
     const v = { id: t.id, game: t.game, item: t.item, itemName: D.itemName(t.item), stake: t.stake, state: t.state, phase: t.phase, hand: t.hand || 0, host: t.host === me.id,
       seats: t.seats.map((s, i) => ({ name: s.name, npc: !!s.npc, me: i === mine, auto: !!s.auto, n: t.hands ? (t.hands[i] || []).length : 0, have: s.npc ? null : have(userOf(s.uid), t.item) })),
-      me: mine, turn: t.turn, deadline: t.deadline, now: Date.now(), log: (t.log || []).slice(-8).map((l) => l.text), result: t.result || null, rule: { fee: RULE.fee, seatMul: RULE.seatMul } };
+      me: mine, turn: t.turn, deadline: t.deadline, now: Date.now(), log: (t.log || []).slice(-8).map((l) => l.text), result: t.result || null, rule: { fee: feeOf(t.stake), seatMul: RULE.seatMul } };
     if (t.state !== 'wait') {
       v.mine = mine >= 0 && (t.game === 'ddz' || t.seen[mine] || done) ? t.hands[mine] : null;
       if (done) v.reveal = t.reveal;
@@ -685,7 +688,7 @@ module.exports = function (D) {
         const game = b.game === 'zjh' ? 'zjh' : 'ddz', item = RULE.item, stake = Math.floor(Number(b.stake) || 0);
         if (!(stake >= 1)) return bad('底注至少 1 筐');
         if (have(me, item) < stake * RULE.seatMul) return bad('入座要有 ' + stake * RULE.seatMul + ' ' + D.itemName(item));
-        if ((me.gold || 0) < RULE.fee) return bad('茶位费 ' + RULE.fee + ' 金币');
+        if ((me.gold || 0) < feeOf(stake)) return bad('茶位费 ' + feeOf(stake) + ' 金币/局，金币不够');
         // 炸金花可以选几个人（2~5），斗地主固定 3 人
         const seatsN = game === 'ddz' ? 3 : Math.max(RULE.zjh.min, Math.min(RULE.zjh.max, Math.floor(Number(b.n) || 3)));
         const nt = { id: rid('c'), game: game, item: item, stake: stake, host: me.id, at: now, touched: now, state: 'wait', max: seatsN, seats: [{ uid: me.id, name: me.name }] };
@@ -699,6 +702,7 @@ module.exports = function (D) {
         if (t.state !== 'wait') return bad('这桌已经开打了，等这局完');
         if (t.seats.length >= t.max) return bad('满座了');
         if (have(me, t.item) < t.stake * RULE.seatMul) return bad('入座要有 ' + t.stake * RULE.seatMul + ' ' + D.itemName(t.item));
+        if ((me.gold || 0) < feeOf(t.stake)) return bad('茶位费 ' + feeOf(t.stake) + ' 金币/局，金币不够');
         t.seats.push({ uid: me.id, name: me.name });
         if (t.seats.length >= t.max) { startHand(t, now); step(t, now); return done('坐满了，开局'); }   // 坐满自动开
         return done('入座了');

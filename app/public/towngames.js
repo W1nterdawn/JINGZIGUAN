@@ -199,10 +199,10 @@
     var have = (D().bag || {}).radish || 0, R = r.rule || {}, day = r.day || {}, mul = R.seatMul || 6, net = day.net || 0;
     var list = (r.tables || []).filter(function (t) { return t.state === 'wait' || t.in; });
     var dots = function (t) { var h = ''; for (var i = 0; i < t.max; i++) h += '<i class="' + (i < t.seats ? 'on' : '') + '"></i>'; return h; };
-    var html = '<div class="tl-top"><div><em>仓库白萝卜</em><b>' + have + ' 筐</b></div><div><em>今天输赢</em><b class="' + (net > 0 ? 'in' : net < 0 ? 'out' : '') + '">' + (net > 0 ? '+' : '') + net + '</b></div><div><em>茶位费</em><b>' + R.fee + ' 金币/局</b></div></div>'
+    var html = '<div class="tl-top"><div><em>仓库白萝卜</em><b>' + have + ' 筐</b></div><div><em>今天输赢</em><b class="' + (net > 0 ? 'in' : net < 0 ? 'out' : '') + '">' + (net > 0 ? '+' : '') + net + '</b></div><div><em>茶位费</em><b>底注 × ' + (R.feePer || 1) + ' 金币</b></div></div>'
       + (list.length ? '<h4 class="pay-s">等人的桌</h4><div class="tl-list">' + list.map(function (t) {
         return '<button class="tl-t ' + t.game + '" data-jn="' + t.id + '"><span class="tl-g">' + (t.game === 'ddz' ? '斗' : '炸') + '</span>'
-          + '<span class="tl-m"><b>' + esc(t.host) + ' 的' + (t.game === 'ddz' ? '斗地主' : '炸金花') + '</b><em>底注 ' + t.stake + ' 筐 · 要 ' + t.stake * mul + ' 筐入座</em><span class="tl-dots">' + dots(t) + '</span></span>'
+          + '<span class="tl-m"><b>' + esc(t.host) + ' 的' + (t.game === 'ddz' ? '斗地主' : '炸金花') + '</b><em>底注 ' + t.stake + ' 筐 · 要 ' + t.stake * mul + ' 筐入座 · 茶位费 ' + Math.max(R.fee || 5, Math.round(t.stake * (R.feePer || 1))) + ' 金币</em><span class="tl-dots">' + dots(t) + '</span></span>'
           + '<span class="tl-go">' + (t.in ? '回桌' : t.stake * mul > have ? '萝卜不够' : '入座') + '</span></button>';
       }).join('') + '</div>' : '<div class="tl-empty">现在没人等桌，开一桌等街坊来</div>')
       + '<div class="acct-group gm-menu">'
@@ -235,7 +235,7 @@
         + (LB.game === 'zjh' ? '<label class="fl">几个人（不够的补街坊 NPC）</label><div class="tl-chips">' + [2, 3, 4, 5].map(function (v) { return '<button class="' + (LB.n === v ? 'on' : '') + '" data-pn="' + v + '">' + v + ' 人</button>'; }).join('') + '</div>' : '<p class="sub keep">斗地主固定 3 人</p>')
         + '<label class="fl">底注（筐白萝卜）</label><div class="tl-chips">' + chips.map(function (v) { return '<button class="' + (LB.stake === v ? 'on' : '') + '" data-st="' + v + '">' + v + '</button>'; }).join('')
         + '<input class="tl-own' + (chips.indexOf(LB.stake) < 0 ? ' on' : '') + '" id="ctS" type="number" min="1" max="' + max + '" placeholder="自定" inputmode="numeric" value="' + (chips.indexOf(LB.stake) < 0 ? LB.stake : '') + '"></div>'
-        + '<p class="sub keep">入座要 ' + LB.stake * mul + ' 筐（' + mul + ' 倍底注），仓库 ' + have + ' 筐，最多开 ' + max + ' 筐的桌</p>'
+        + '<p class="sub keep">入座要 ' + LB.stake * mul + ' 筐（' + mul + ' 倍底注），茶位费 ' + Math.max((r.rule || {}).fee || 5, Math.round(LB.stake * ((r.rule || {}).feePer || 1))) + ' 金币/局，仓库 ' + have + ' 筐，最多开 ' + max + ' 筐的桌</p>'
         + '<button class="pri pg-cta" id="ctNew">开桌 · ' + (LB.game === 'ddz' ? '斗地主' : '炸金花 ' + LB.n + ' 人') + ' · 底注 ' + LB.stake + ' 筐</button>'
       : '<div class="tl-empty">入座至少要 ' + mul + ' 筐白萝卜，仓库只有 ' + have + ' 筐。先去种点或去集市买</div>';
     UI.page(html, { title: '开一桌', back: function () { lobby(); } });
@@ -262,7 +262,7 @@
   function teaRule() {
     stop();
     var R = teaR().rule || {};
-    UI.page('<div class="gm-rule"><h4>' + K.ic('guide') + ' 怎么玩</h4><p>拿白萝卜当筹码。入座要 ' + (R.seatMul || 6) + ' 倍底注的萝卜，每局交 ' + (R.fee || 0) + ' 金币茶位费。人不够可以补街坊 NPC。</p>'
+    UI.page('<div class="gm-rule"><h4>' + K.ic('guide') + ' 怎么玩</h4><p>拿白萝卜当筹码。入座要 ' + (R.seatMul || 6) + ' 倍底注的萝卜，每局交茶位费：底注越大越贵（底注 × ' + (R.feePer || 1) + ' 金币，最少 ' + (R.fee || 5) + '），不抽水。人不够可以补街坊 NPC。</p>'
       + '<h4><span class="tl-g sm">斗</span> 斗地主</h4><p>3 人，叫分抢地主，地主一家对两家农民。<br>输赢 = 底注 × 叫分 × 倍数，炸弹、王炸翻倍。</p>'
       + '<h4><span class="tl-g sm zj">炸</span> 炸金花</h4><p>2~5 人，每人先下底注，轮流跟或加；看过牌的跟注翻倍。<br>牌型：豹子 > 顺金 > 金花 > 顺子 > 对子 > 单张。<br>点数 A 最大、2 最小；顺子 AKQ > A23 > KQJ > … > 234。<br>对子先比对子再比单张；单张从大到小逐张比；完全一样时，主动比牌的输。<br>萝卜不够跟时可以孤注一掷：剩下的全押上，和还在的每一家比牌，全比赢拿走底池，有一家没比过就出局。<br>和街坊 NPC 打：他们看你今天赢得多，会越打越精。</p></div>',
       { title: '玩法说明', back: function () { lobby(); } });
@@ -343,7 +343,7 @@
     };
     // 中间
     var mid = '';
-    if (t.state === 'wait') mid = '<div class="ct2-info"><b>' + n + ' / ' + (ddz ? 3 : 5) + '</b><span>底注 ' + t.stake + ' 筐白萝卜 · 入座要 ' + t.stake * ((t.rule || {}).seatMul || 6) + ' 筐</span>'
+    if (t.state === 'wait') mid = '<div class="ct2-info"><b>' + n + ' / ' + (ddz ? 3 : 5) + '</b><span>底注 ' + t.stake + ' 筐白萝卜 · 入座要 ' + t.stake * ((t.rule || {}).seatMul || 6) + ' 筐 · 茶位费 ' + ((t.rule || {}).fee || 5) + ' 金币/局</span>'
       + '<div class="ct2-rule">' + (ddz ? '叫分抢地主，地主一家对两家农民<br>输赢 = 底注 × 叫分 × 倍数，炸弹、王炸翻倍' : '每人先下底注，轮流跟或加，看过牌的跟注翻倍<br>豹子 > 顺金 > 金花 > 顺子 > 对子 > 单张<br>A 最大、2 最小；顺子 AKQ > A23 > KQJ > … > 234') + '</div></div>';
     else if (done) {
       var my = res(me), win = t.result && t.result.winner != null ? t.result.winner : null;

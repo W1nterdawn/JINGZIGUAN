@@ -332,3 +332,20 @@ test('炸金花 NPC 不怕「一直闷着加注」：两人桌这么打占不到
   assert.ok(hands >= 500, '打了 ' + hands + ' 局');
   assert.ok(net / hands / 20 < 2, '一直闷着加注平均每局 ' + (net / hands / 20).toFixed(2) + ' 倍底注');
 });
+
+test('茶位费：每局固定交，底注越大越贵（底注 × 1 金币，最少 5），不抽水', () => {
+  for (const [stake, fee] of [[1, 5], [20, 20], [500, 500]]) {
+    const f = fixture(1), u = f.users[0], T = f.C._t;
+    u.bag.radish = 1e6; u.gold = 100000;
+    f.call(u, { op: 'create', game: 'ddz', item: 'radish', stake: stake });
+    const t = f.db.cards.tables[0];
+    t.seats.push({ npc: true, name: '王掌柜' }, { npc: true, name: '刘船工' });
+    const g0 = u.gold, tr0 = f.db.gov.treasury;
+    T.startHand(t, Date.now());
+    assert.equal(g0 - u.gold, fee, '底注 ' + stake + ' 茶位费 ' + fee);
+    assert.equal(f.db.gov.treasury - tr0, fee);
+  }
+  const g = fixture(1), v = g.users[0];
+  v.bag.radish = 1e6; v.gold = 100;
+  assert.equal(g.call(v, { op: 'create', game: 'ddz', item: 'radish', stake: 500 }).status, 400, '金币不够交茶位费不让开');
+});
