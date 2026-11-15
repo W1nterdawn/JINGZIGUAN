@@ -139,21 +139,6 @@ const Letters = require('./letters.js')({
   addTickets: (u, n) => Lm.addTickets(u, n), townNote: (t) => townNote(t), worldPayload: (me) => worldPayload(me)
 });
 const Weather = require('./weather.js');
-// 商会战争：淅川各镇，一周一季。见 war.js、WAR.md
-const War = require('./war.js')({
-  getDb: () => db, save: () => save(), json: (a, b, c) => json(a, b, c), withBody: (a, b, c) => withBody(a, b, c),
-  book: (u, d, c, n, t) => G2.book(u, d, c, n, t), ledger: (k, n, t) => G2.ledger(k, n, t), treasury: () => (db.gov && db.gov.treasury) || 0,
-  dateKey: (t) => dateKey(t), itemName: (k) => G2.itemName(k), price: (k) => Econ.price(k), food: (k) => ((Econ.ITEMS[k] || {}).food || 0),
-  townNote: (t) => townNote(t), wealth: (u) => wealthOf(u), isAdmin: (u) => !!(u && u.isAdmin)
-});   // 小镇天气：每 4 小时一段，随季节随机
-// 集市事件：隔一两天办一场，摆摊、逛摊、游客来买，收市按榜发奖。见 fair.js
-const Fair = require('./fair.js')({
-  getDb: () => db, save: () => save(), json: (a, b, c) => json(a, b, c), withBody: (a, b, c) => withBody(a, b, c),
-  book: (u, d, c, n, t) => G2.book(u, d, c, n, t), ledger: (k, n, t) => G2.ledger(k, n, t), treasury: () => (db.gov && db.gov.treasury) || 0,
-  dateKey: (t) => dateKey(t), itemName: (k) => G2.itemName(k), price: (k) => Econ.price(k), bu: (k) => (Econ.ITEMS[k] || {}).bu || '份',
-  items: () => Object.keys(Econ.ITEMS).filter((k) => !Econ.ITEMS[k].noRetail),
-  addTickets: (u, n) => Lm.addTickets(u, n), townNote: (t) => townNote(t), worldPayload: (me) => worldPayload(me)
-});
 // 茶馆牌桌：斗地主、炸金花，作物当筹码。见 cards.js
 const Cards = require('./cards.js')({
   getDb: () => db, save: () => save(), json: (a, b, c) => json(a, b, c), withBody: (a, b, c) => withBody(a, b, c),
@@ -523,6 +508,7 @@ function migrate(d) {
   teaFix1114(d);
   musicScene1114(d);
   adj1115(d);
+  warOff1116(d);
   return d;
 }
 
@@ -552,6 +538,26 @@ function adj1115(d) {
   const before = d.gov.treasury || 0;
   if (before > 50000) d.gov.treasury = 50000;
   d.gov.adj1115 = { at: Date.now(), unseal: n, before: before };
+}
+// 一次性：商会战争先撤下（记录见 WAR.md）。报过名的：退报名费 1000 + 手上兵按募兵价 + 粮仓里的粮（按金币），然后清掉 db.war
+function warOff1116(d) {
+  if (!d.gov || d.gov.warOff1116) return;
+  const W = d.war, COST = { spear: 20, cav: 40, arch: 25, siege: 80 }, out = [];
+  if (W && W.players) {
+    Object.keys(W.players).forEach((uid) => {
+      const u = (d.users || []).find((x) => x.id === uid), P = W.players[uid]; if (!u) return;
+      let n = { spear: 0, cav: 0, arch: 0, siege: 0 };
+      const add = (o) => { Object.keys(n).forEach((k) => { n[k] += Math.round((o && o[k]) || 0); }); };
+      add(P.camp); (P.train || []).forEach((x) => { if (n[x.k] != null) n[x.k] += x.n; });
+      Object.values(W.towns || {}).forEach((t) => add((t.gar || {})[uid])); (W.marches || []).forEach((m) => { if (m.uid === uid) add(m.troops); });
+      const g = 1000 + Object.keys(n).reduce((a, k) => a + n[k] * COST[k], 0) + Math.round(P.food || 0);
+      u.gold = (u.gold || 0) + g;
+      try { G2.book(u, 'in', 'refund', g, '商会战争暂停，退报名费、募兵费和军粮'); } catch (e) {}
+      out.push({ uid, g });
+    });
+  }
+  delete d.war;
+  d.gov.warOff1116 = { at: Date.now(), refunds: out };
 }
 // 一次性：已传的背景音乐按曲风重新分类（伤感 3、夜晚 2、晴天 1、热闹 1）
 function musicScene1114(d) {
@@ -692,8 +698,7 @@ globalThis.__salonTick = function () {
   if (Lm.tick(now)) changed = true;
   if (Cards.tick(now)) changed = true;
   if (Fair.tick(now)) changed = true;   // 集市：游客逛摊、收市发奖
-  if (watchWealth(now)) changed = true;   // 异常收入监测
-  try { if (War.tick(now)) changed = true; } catch (e) { console.error('[war]', e); }   // 商会战争：行军、开打、吃粮、记分、收兵   // 牌桌：托管、开下一局、清空桌   // 庙会福签开签、NPC 交租
+  if (watchWealth(now)) changed = true;   // 异常收入监测   // 牌桌：托管、开下一局、清空桌   // 庙会福签开签、NPC 交租
   (db.world.plots || []).forEach(function (p, i) {
     if (!p || !p.owner || p.kind !== 'shop') return;
     if (db.world.part && db.world.part[i] >= 0 && db.world.part[i] !== i) return;
@@ -1772,7 +1777,6 @@ function api(req, res, url) {
   if (p.startsWith('/api/pay/')) return Pay.route(req, res, p, method, me);
   if (p === '/api/lm/letters') return Letters.route(req, res, p, method, me);
   if (p === '/api/fair') return Fair.route(req, res, p, method, me);
-  if (p === '/api/war') return War.route(req, res, p, method, me);
   if (p.startsWith('/api/lm/')) return Lm.route(req, res, p, method, me);
   if (p === '/api/cards') return Cards.route(req, res, p, method, me);
   if (p.startsWith('/api/biz/')) return Biz.route(req, res, p, method, me);

@@ -2439,7 +2439,6 @@
           </div>
           <button class="hud-fair" id="hudFair" hidden><i class="hf-dot"></i><b id="hudFairT">集市</b><em id="hudFairS"></em></button>
           <div class="map-tools">
-            <button id="mtWar" aria-label="商会战争" title="商会战争"><span class="ti sm" data-icon="flag"></span></button>
             <button id="mtIn" aria-label="放大">+</button>
             <button id="mtOut" aria-label="缩小">−</button>
             <button id="mtHome" aria-label="回到我的地"><span class="ti sm" data-icon="pin"></span></button>
@@ -4269,7 +4268,7 @@
     townScripts = [done];
     var base = (document.querySelector('script[src*="townicons.js"]') || {}).src || '/townicons.js';
     base = base.replace(/townicons\.js.*$/, '');
-    var files = ['vendor/three.min.js', 'terrain.js', 'town3d.js', 'townmap.js', 'town2.js', 'townbiz.js', 'townecon.js', 'towngames.js', 'townwar.js'];
+    var files = ['vendor/three.min.js', 'terrain.js', 'town3d.js', 'townmap.js', 'town2.js', 'townbiz.js', 'townecon.js', 'towngames.js'];
     var tip = $('townLoadTip');
     var myVer = window.__APPV || '';
     // 页面是旧版（开着的时候线上部署了新版）：先整页刷新拿新页面，别让旧页面配新脚本。每个版本最多刷一次，防止来回刷
@@ -6133,7 +6132,6 @@
     if (!state) return askLogin('town', '登录后充值');
     if (window.TownEcon && TownEcon.pay) TownEcon.pay();
   });
-  $('mtWar').addEventListener('click', function () { if (!state) return askLogin('town', '登录后参加商会战争'); if (window.TownWar) TownWar.open(); });
   $('mtMusic').addEventListener('click', function () {
     if (!window.TownMusic || !TownMusic.supported) return toast('这台设备放不了音乐');
     var on = TownMusic.toggle();

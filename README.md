@@ -9,7 +9,7 @@
 | `app/` | 全部源码：后端 `server.js`、地图 `world.js`、前端 `public/`。改代码只看这里，说明见 `app/README.md` |
 | `cf/` | Cloudflare 适配层，让 `server.js` 原样跑在 Workers 上，说明见 `cf/README.md` |
 | `wrangler.toml` | Cloudflare 部署配置 |
-| `WAR.md` | 商会战争开发交接（方案、规矩、上线流程） |
+| `WAR.md` | 商会战争（已暂停）：做到哪、设计方案、代码在哪个提交 |
 | `.github/workflows/data-backup.yml` | 每天把线上数据备份到 `data` 分支 |
 
 ## 维护流程
