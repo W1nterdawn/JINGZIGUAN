@@ -138,7 +138,15 @@ const Letters = require('./letters.js')({
   dateKey: (t) => dateKey(t), itemName: (k) => G2.itemName(k), price: (k) => Econ.price(k), bu: (k) => (Econ.ITEMS[k] || {}).bu || '份',
   addTickets: (u, n) => Lm.addTickets(u, n), townNote: (t) => townNote(t), worldPayload: (me) => worldPayload(me)
 });
-const Weather = require('./weather.js');
+const Weather = require('./weather.js');   // 小镇天气：每 4 小时一段，随季节随机
+// 集市事件：隔一两天办一场，摆摊、逛摊、游客来买，收市按榜发奖。见 fair.js
+const Fair = require('./fair.js')({
+  getDb: () => db, save: () => save(), json: (a, b, c) => json(a, b, c), withBody: (a, b, c) => withBody(a, b, c),
+  book: (u, d, c, n, t) => G2.book(u, d, c, n, t), ledger: (k, n, t) => G2.ledger(k, n, t), treasury: () => (db.gov && db.gov.treasury) || 0,
+  dateKey: (t) => dateKey(t), itemName: (k) => G2.itemName(k), price: (k) => Econ.price(k), bu: (k) => (Econ.ITEMS[k] || {}).bu || '份',
+  items: () => Object.keys(Econ.ITEMS).filter((k) => !Econ.ITEMS[k].noRetail),
+  addTickets: (u, n) => Lm.addTickets(u, n), townNote: (t) => townNote(t), worldPayload: (me) => worldPayload(me)
+});
 // 茶馆牌桌：斗地主、炸金花，作物当筹码。见 cards.js
 const Cards = require('./cards.js')({
   getDb: () => db, save: () => save(), json: (a, b, c) => json(a, b, c), withBody: (a, b, c) => withBody(a, b, c),
