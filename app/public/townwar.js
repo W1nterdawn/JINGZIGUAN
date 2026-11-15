@@ -17,70 +17,34 @@
   var MINE = '#b23a2a', NPC = { '河南': '#dccaa0', '湖北': '#cfd3ad', '陕西': '#dbc4ac' };
   var PAL = ['#3d6b8a', '#5f8a37', '#7d5a96', '#bf7d2a', '#2c7a70', '#96506a', '#556070', '#8a7a2a'];
 
-  /* ---------------- 样式（现代、干净：毛玻璃浮层 + 一个朱红强调色） ---------------- */
-  // 图标：统一线条风格，跟小镇工具栏一样
-  var ICON = {
-    swords: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l9.2 9.2M20 4l-9.2 9.2M10 16.6l6.6-6.6M14 16.6L7.4 10M14.6 15.2l4.6 4.6M9.4 15.2l-4.6 4.6"/></svg>',
-    camp: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 20 12 5l9 15zM9.5 20 12 15.5l2.5 4.5M2 20h20"/></svg>',
-    report: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="5" y="3.5" width="14" height="17" rx="2.5"/><path d="M9 8.5h6M9 12h6M9 15.5h3.5"/></svg>',
-    rank: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M4 20h16M7 20v-6M12 20V6M17 20v-9"/></svg>',
-    rule: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.8v.2"/></svg>'
-  };
-  window.TownWarIcon = ICON.swords;
+  /* ---------------- 样式：只补场景框和几个小件，其余全用主游戏的组件（bz-stats、pri、t2-row、acct-row、t3-label） ---------------- */
   function css() {
     if ($('wzCss')) return;
     var s = document.createElement('style'); s.id = 'wzCss';
-    var SANS = '-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif';
-    var GLASS = 'background:rgba(255,252,246,.86);-webkit-backdrop-filter:blur(16px) saturate(1.2);backdrop-filter:blur(16px) saturate(1.2);box-shadow:0 6px 24px rgba(30,20,10,.14),0 0 0 .5px rgba(0,0,0,.06)';
     s.textContent = [
-      '.wz{position:relative;display:flex;flex-direction:column;flex:1;min-height:0;background:#e8e2d4;color:#1f1a14;font-family:' + SANS + '}',
-      '.wz-map{position:relative;flex:1;min-height:0;overflow:hidden;background:linear-gradient(180deg,#e9e4d8,#dcd4c2);touch-action:none}',
-      '.wz-map canvas{position:absolute;inset:0;width:100%;height:100%;display:block}',
-      '.wz-top{position:absolute;z-index:3;left:10px;right:10px;top:10px;display:flex;align-items:center;gap:10px;padding:9px 14px;border-radius:16px;' + GLASS + '}',
-      '.wz-top .wz-s{flex:1;min-width:0}.wz-top b{font-size:15px;font-weight:700}.wz-top em{display:block;font-style:normal;font-size:12px;color:#7a7266;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
-      '.wz-pool{text-align:right}.wz-pool em{font-style:normal;font-size:11px;color:#7a7266;display:block}.wz-pool b{font-size:16px;font-weight:700;color:#c8442f;font-variant-numeric:tabular-nums}',
-      '.wz-legend{position:absolute;z-index:2;left:10px;top:84px;display:flex;flex-wrap:wrap;gap:5px;max-width:80%;pointer-events:none}',
-      '.wz-legend span{display:flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;font-size:11.5px;color:#3a332a;' + GLASS + '}.wz-legend i{width:8px;height:8px;border-radius:50%}',
-      '.wz-lb{position:absolute;inset:0;pointer-events:none;overflow:hidden}',
-      '.wz-tag{position:absolute;left:0;top:0;display:flex;align-items:center;gap:5px;white-space:nowrap;padding:3px 9px 3px 7px;border-radius:999px;font-size:11.5px;font-weight:600;color:#2a2218;background:rgba(255,252,246,.9);box-shadow:0 2px 8px rgba(30,20,10,.18);will-change:transform}',
-      '.wz-tag i{width:7px;height:7px;border-radius:50%;flex:0 0 7px}',
-      '.wz-tag.w2{font-size:12.5px}.wz-tag.w3{font-size:13.5px;font-weight:700}',
-      '.wz-tag.wz-me{color:#c8442f}.wz-tag.wz-sel{background:#1f1a14;color:#fff}',
-      '.wz-zoom{position:absolute;z-index:2;right:10px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;border-radius:14px;overflow:hidden;' + GLASS + '}',
-      '.wz-zoom button{width:40px;height:40px;border:0;background:transparent;color:#3a332a;font:500 20px/1 ' + SANS + '}.wz-zoom button+button{box-shadow:inset 0 .5px 0 rgba(0,0,0,.12)}.wz-zoom button svg{width:18px;height:18px}',
-      '.wz-sheet{position:absolute;z-index:3;left:10px;right:10px;bottom:calc(74px + env(safe-area-inset-bottom,0px));max-height:42%;overflow:auto;padding:12px 14px 8px;border-radius:20px;' + GLASS + '}',
-      '.wz-h{display:flex;align-items:center;gap:10px}.wz-h b{font-size:18px;font-weight:700}.wz-h em{font-style:normal;font-size:12px;color:#7a7266}',
-      '.wz-seal{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;flex:0 0 30px;border-radius:9px;color:#fff;font-size:14px;font-weight:700}',
-      '.wz-own{margin-left:auto;font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;background:rgba(0,0,0,.05)}',
-      '.wz-row{display:flex;gap:8px;margin:10px 0}.wz-row>div{flex:1;min-width:0;padding:8px 10px;border-radius:12px;background:rgba(0,0,0,.04)}',
-      '.wz-row em{display:block;font-style:normal;font-size:11.5px;color:#7a7266}.wz-row b{font-size:16px;font-weight:700;font-variant-numeric:tabular-nums}',
-      '.wz-bar{height:4px;border-radius:2px;background:rgba(0,0,0,.08);overflow:hidden;margin-top:6px}.wz-bar i{display:block;height:100%;background:#1f1a14}',
-      '.wz-acts{display:flex;gap:8px;margin:4px 0 6px}.wz-acts button{flex:1;height:44px;border-radius:12px;border:0;font:600 15px ' + SANS + '}',
-      '.wz-btn{background:#c8442f;color:#fff}.wz-btn:disabled{background:#d9d2c6;color:#8a8276}',
-      '.wz-btn2{background:rgba(0,0,0,.06);color:#1f1a14}',
-      '.wz-dock{position:absolute;z-index:3;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom,0px));display:grid;grid-template-columns:repeat(4,1fr);padding:4px;border-radius:18px;' + GLASS + '}',
-      '.wz-dock button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0 5px;border:0;border-radius:14px;background:transparent;color:#3a332a;font:500 11px ' + SANS + '}',
-      '.wz-dock button:active{background:rgba(0,0,0,.06)}.wz-dock button svg{width:22px;height:22px}',
-      '.wz-note{font-size:12.5px;color:#7a7266;line-height:1.6;margin:4px 0 8px}',
-      '.wz-mar{display:flex;align-items:center;gap:8px;padding:8px 10px;margin:6px 0;border-radius:12px;background:rgba(0,0,0,.04);font-size:13px}.wz-mar b{color:#c8442f}',
-      '.wzp{font-family:' + SANS + ';color:#1f1a14}',
-      '.wzp h4{margin:18px 0 8px;font-size:13px;font-weight:600;color:#7a7266;letter-spacing:.5px}',
-      '.wzp .wz-u{display:flex;align-items:center;gap:12px;padding:12px;margin:8px 0;border-radius:14px;background:#fff;box-shadow:0 1px 3px rgba(30,20,10,.08)}',
-      '.wz-u .wz-g{width:40px;height:40px;flex:0 0 40px;border-radius:12px;background:#f6e6e1;color:#c8442f;display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:700}',
-      '.wz-u .wz-m{flex:1;min-width:0}.wz-u .wz-m b{font-size:15px;font-weight:600}.wz-u .wz-m em{display:block;font-style:normal;font-size:12px;color:#7a7266;margin-top:1px}',
-      '.wz-step{display:flex;align-items:center;gap:6px}.wz-step button{width:32px;height:32px;border-radius:10px;border:0;background:rgba(0,0,0,.06);font:600 16px ' + SANS + ';color:#1f1a14}',
-      '.wz-step input{width:56px;height:32px;text-align:center;border-radius:10px;border:0;background:rgba(0,0,0,.05);font:600 15px ' + SANS + ';color:#1f1a14}',
-      '.wz-rows{display:flex;gap:4px;margin-top:6px}.wz-rows button{padding:3px 10px;border-radius:999px;border:0;background:rgba(0,0,0,.05);font:500 12px ' + SANS + ';color:#3a332a}.wz-rows button.on{background:#1f1a14;color:#fff}',
-      '.wz-kv{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}.wz-kv div{padding:10px 12px;border-radius:14px;background:#fff;box-shadow:0 1px 3px rgba(30,20,10,.08)}.wz-kv em{display:block;font-style:normal;font-size:11.5px;color:#7a7266}.wz-kv b{font-size:16px;font-weight:700;font-variant-numeric:tabular-nums}',
-      '.wz-rep{display:flex;align-items:center;gap:10px;padding:12px;margin:8px 0;border-radius:14px;background:#fff;box-shadow:0 1px 3px rgba(30,20,10,.08);width:100%;border:0;font:inherit;text-align:left;color:inherit}',
-      '.wz-rep .wz-m{flex:1;min-width:0}.wz-rep b{font-size:14px;font-weight:600}.wz-rep em{display:block;font-style:normal;font-size:12px;color:#7a7266;margin-top:2px}',
-      '.wz-win{background:#c8442f}.wz-lose{background:#8a8276}',
-      '.wz-rd{display:grid;grid-template-columns:44px 1fr 1fr;gap:8px;align-items:center;font-size:12px;margin:6px 0}.wz-rd .wz-bar{height:6px}.wz-rd .a i{background:#c8442f}.wz-rd .d i{background:#3d6b8a}',
-      '.wz-rk{display:flex;align-items:center;gap:12px;padding:12px;margin:8px 0;border-radius:14px;background:#fff;box-shadow:0 1px 3px rgba(30,20,10,.08)}.wz-rk.me{box-shadow:0 0 0 1.5px #c8442f}',
-      '.wz-rk .n{width:20px;text-align:center;font-weight:700;color:#7a7266}.wz-rk .wz-m{flex:1}.wz-rk em{font-style:normal;font-size:12px;color:#7a7266;display:block}',
-      '.wzp .wz-food{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:.5px solid rgba(0,0,0,.1)}.wzp .wz-food span{flex:1}.wzp .wz-food em{font-style:normal;font-size:12px;color:#7a7266}',
-      '.wzp p{line-height:1.7;font-size:14px;margin:6px 0;color:#3a332a}',
-      '.wzp .wz-full{width:100%;height:46px;border:0;border-radius:14px;font:600 15px ' + SANS + ';margin-top:8px}'
+      '.wz-scene{position:relative;height:min(56vh,520px);min-height:300px;border-radius:20px;overflow:hidden;margin:4px 0 12px;background:#e9e4d8;box-shadow:inset 0 0 0 1px rgba(0,0,0,.05);touch-action:none}',
+      '.wz-scene canvas{position:absolute;inset:0;width:100%;height:100%;display:block}',
+      '.wz-scene .t3-label.lm{transform-origin:50% 100%}.wz-scene .t3-label.lm.w1{font-size:11px;padding:3px 7px}.wz-scene .t3-label.lm.w3{font-size:13px}',
+      '.wz-scene .t3-label.lm.wz-on{background:#2f9e78;box-shadow:0 0 0 2px #fffaf0,0 4px 10px rgba(20,80,60,.35)}',
+      '.wz-chip{position:absolute;z-index:2;left:10px;top:10px;display:flex;align-items:baseline;gap:6px;padding:6px 11px;border-radius:12px;background:rgba(255,250,240,.95);border:1px solid rgba(205,186,146,.9);box-shadow:0 3px 10px rgba(90,70,30,.14)}',
+      '.wz-chip b{font-size:13.5px;color:#3a2a1c}.wz-chip em{font-style:normal;font-size:12px;color:#8b7b66}',
+      '.wz-leg{position:absolute;z-index:2;left:10px;bottom:10px;display:flex;flex-wrap:wrap;gap:4px;max-width:75%;pointer-events:none}',
+      '.wz-leg span{display:flex;align-items:center;gap:5px;padding:3px 9px;border-radius:10px;background:rgba(255,250,240,.92);border:1px solid #efe3cb;font-size:11.5px;color:#5e5240}.wz-leg i{width:8px;height:8px;border-radius:50%}',
+      '.wz-tools{position:absolute;z-index:2;right:10px;top:10px;display:flex;flex-direction:column;gap:7px}',
+      '.wz-tools button{width:38px;height:38px;border-radius:12px;border:1px solid rgba(205,186,146,.9);background:rgba(255,251,242,.95);color:#5a4a2a;font-size:19px;font-weight:700;line-height:1;box-shadow:0 3px 10px rgba(90,70,30,.14);display:grid;place-items:center;font-family:inherit}',
+      '.wz-city{padding:12px 12px 2px;margin:0 0 12px;border-radius:16px;background:#fffaf0;border:1px solid #efe3cb}',
+      '.wz-ct{display:flex;align-items:center;gap:8px;margin-bottom:10px}.wz-ct i{width:12px;height:12px;border-radius:50%;flex:0 0 12px}.wz-ct b{font-size:17px;color:#3a2a1c}.wz-ct em{font-style:normal;font-size:12px;color:#8b7b66}',
+      '.wz-ct span{margin-left:auto;font-size:12.5px;font-weight:700;color:#5e5240}.wz-x{width:28px;height:28px;border:0;border-radius:50%;background:#f1e7d6;color:#8b7b66;font-size:12px}',
+      '.wz-city .t2-two .pri{margin-top:0}.wz-city .pri{margin-top:0}.pri.wz-alt{background:#f1e7d6;color:#6b5a3e}.pri.wz-alt:hover:not(:disabled){background:#e9dcc4}',
+      '.t2-row .wz-r{font-style:normal;font-size:11.5px;color:#9a8a72;flex:0 0 auto;white-space:nowrap}',
+      '.wz-g{font-style:normal;width:30px;height:30px;flex:0 0 30px;border-radius:9px;background:#f3dccf;color:#b5432c;display:grid;place-items:center;font-weight:900;font-size:14px}',
+      '.wz-step{display:flex;align-items:center;gap:5px;flex:0 0 auto}.wz-step button{width:30px;height:30px;border-radius:9px;border:1px solid #e6dac3;background:#f6efe2;color:#5a4a2a;font-weight:800;font-family:inherit}',
+      '.wz-step input{width:54px;height:30px;text-align:center;border-radius:9px;border:1px solid #e6dac3;background:#fff;font:700 14px inherit;color:#3a2a1c;font-family:inherit}',
+      '.wz-seg{display:flex;flex-wrap:wrap;gap:5px;margin:4px 0 8px}.wz-seg.sm{margin:5px 0 0}.wz-seg button{padding:5px 12px;border-radius:10px;border:1px solid #e6dac3;background:#fffaf0;color:#6b5a3e;font-size:12.5px;font-family:inherit}.wz-seg.sm button{padding:2px 9px;font-size:11.5px}.wz-seg button.on{background:#2f9e78;border-color:#2f9e78;color:#fff}',
+      '.wz-rr{width:100%;border:1px solid #efe3cb;font:inherit;color:inherit;text-align:left}.wz-res{width:28px;height:28px;flex:0 0 28px;border-radius:8px;background:#8b7b66;color:#fff;display:grid;place-items:center;font-weight:900;font-size:13px}.wz-res.win{background:#b8432e}',
+      '.wz-mine{font-style:normal;font-size:11px;color:#fff;background:#2f9e78;border-radius:6px;padding:1px 5px}',
+      '.wz-rd{display:grid;grid-template-columns:50px 1fr 1fr;gap:8px}.wz-rd em{font-style:normal;font-size:11.5px;color:#8b7b66}.wz-rd .grow-bar{display:block;margin:4px 0 0}.wz-rd .grow-bar.d i{background:linear-gradient(90deg,#f0b4a6,#b8432e)}',
+      '.wz-n{width:20px;text-align:center;color:#8b7b66}.wz-dot{width:10px;height:10px;border-radius:50%;flex:0 0 10px}.t2-row.wz-me{border-color:#2f9e78;box-shadow:inset 0 0 0 1px #2f9e78}'
     ].join('\n');
     document.head.appendChild(s);
   }
@@ -318,7 +282,7 @@
     g.redraw = function () { g.dirty = true; if (!g.raf) g.raf = requestAnimationFrame(frame); };
     // 城名牌：挂在城中心上方；远看只挂县城以上和自家的城
     var lb = host.querySelector('.wz-lb'), spans = {};
-    MAP.towns.forEach(function (t) { var sp2 = document.createElement('span'); sp2.className = 'wz-tag w' + t.w; sp2.innerHTML = '<i></i>' + esc(t.name); lb.appendChild(sp2); spans[t.id] = sp2; });
+    MAP.towns.forEach(function (t) { var sp2 = document.createElement('span'); sp2.className = 't3-label lm w' + t.w; sp2.textContent = t.name; lb.appendChild(sp2); spans[t.id] = sp2; });
     var v = new T.Vector3();
     function labels() {
       var ww = host.clientWidth, hh = host.clientHeight, taken = [], far = CAM.d > 150;
@@ -384,7 +348,7 @@
     G.flagTown.forEach(function (ti, n) { G.flag.setColorAt(n, tint[ti] || flagNpc); }); G.flag.instanceColor.needsUpdate = true;
     MAP.towns.forEach(function (t) {
       var s = ST.towns[t.id] || {}, c = colorOf(s.owner), mine = ST.me && s.owner === ST.me.side, sp = G.spans[t.id];
-      if (sp) { sp.className = 'wz-tag w' + t.w + (mine ? ' wz-me' : '') + (t.id === SEL ? ' wz-sel' : ''); sp.firstChild.style.background = c || '#a49a84'; }
+      if (sp) { sp.className = 't3-label lm w' + t.w + (mine ? ' hot' : '') + (t.id === SEL ? ' wz-on' : ''); }
     });
     if (SEL && MAP.byId[SEL]) {
       var cy = cityOf(MAP.byId[SEL]), ps = cy.wall.map(function (p) { return new T.Vector3(p[0], G.gyAt(p[0], p[1]) + WALL_H + 0.35, p[1]); });
@@ -426,32 +390,39 @@
     G = null;
   }
 
-  /* ---------------- 主页面 ---------------- */
+  /* ---------------- 主页面：跟钓鱼、茶馆一个版式（上面场景，下面数据格 + 主按钮 + 菜单） ---------------- */
   function open() {
     css();
     Promise.all([loadMap(), loadTerrain(), load()]).then(home).catch(err);
   }
+  function ic(k) { return UI.tag ? UI.tag(k, 'sm') : ''; }
+  function menuRow(act, icon, tint, label, value) {
+    return '<button class="acct-row" data-wz="' + act + '"><i class="acct-ic gm-ic" style="background:' + tint + '">' + ic(icon) + '</i><span class="acct-l">' + label + '</span><span class="acct-v">' + (value || '') + '</span><em class="acct-go">›</em></button>';
+  }
   function home() {
     destroy();
-    var s = ST.season || {}, leftMs = s.end - Date.now();
-    var html = '<div class="wz"><div class="wz-map" id="wzMap"><div class="wz-lb"></div>'
-      + '<div class="wz-top"><div class="wz-s"><b>第 ' + (s.no || 1) + ' 季</b><em>' + (ST.live ? '还剩 ' + left(leftMs) + ' · 周日 21:00 收兵' : '已收兵，下周一 0 点开新一季') + '</em></div>'
-      + '<div class="wz-pool"><em>奖池</em><b>' + fmt(ST.pool) + '</b></div></div>'
-      + '<div class="wz-legend" id="wzLeg"></div>'
-      + '<div class="wz-zoom"><button id="wzIn" aria-label="放大">+</button><button id="wzOut" aria-label="缩小">−</button><button id="wzHome" aria-label="回到我的城"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/></svg></button></div>'
-      + '<div class="wz-sheet" id="wzCard"></div>'
-      + '<div class="wz-dock"><button data-wz="camp">' + ICON.camp + '兵营</button><button data-wz="rep">' + ICON.report + '战报</button><button data-wz="rank">' + ICON.rank + '排行</button><button data-wz="rule">' + ICON.rule + '规则</button></div>'
-      + '</div></div>';
-    UI.page(html, { title: '商会战争', game: true, onLeave: destroy });
+    var s = ST.season || {}, me = ST.me;
+    var myRank = me ? (ST.sides || []).findIndex(function (x) { return x.me; }) + 1 : 0;
+    var html = '<div class="wz-scene" id="wzMap"><div class="t3-labels wz-lb"></div>'
+      + '<div class="wz-chip"><b>第 ' + (s.no || 1) + ' 季</b><em>' + (ST.live ? '还剩 ' + left(s.end - Date.now()) : '已收兵') + '</em></div>'
+      + '<div class="wz-leg" id="wzLeg"></div>'
+      + '<div class="wz-tools"><button id="wzIn" aria-label="放大">+</button><button id="wzOut" aria-label="缩小">−</button><button id="wzHome" aria-label="回到我的城">' + ic('pin') + '</button></div></div>'
+      + '<div id="wzCard"></div>'
+      + '<div class="acct-group gm-menu">'
+      + menuRow('camp', 'people', '#f3dccf', '兵营', me ? me.ownN + ' / ' + me.cap + ' 兵' : '募兵、运粮')
+      + menuRow('rep', 'scroll', '#e6e0f0', '战报', (ST.reports || []).length ? (ST.reports || []).length + ' 场' : '')
+      + menuRow('rank', 'trophy', '#fbe9c8', '排行', myRank ? '第 ' + myRank + ' 名' : '')
+      + menuRow('rule', 'guide', '#e8eef0', '怎么玩', '')
+      + '</div>';
+    UI.page(html, { title: '商会战争', onLeave: destroy });
     var host = $('wzMap');
     G = build3d(host);
-    if (!G) host.insertAdjacentHTML('beforeend', '<p class="wz-note" style="padding:20px">这台手机画不了 3D 地图，可以点下面的兵营、战报、排行</p>');
+    if (!G) host.insertAdjacentHTML('beforeend', '<p class="sub" style="padding:20px">这台手机画不了 3D 地图，可以用下面的兵营、战报、排行</p>');
     legend(); card(); paint();
     $('wzIn').onclick = function () { if (G) { CAM.d *= 0.75; G.redraw(); } };
     $('wzOut').onclick = function () { if (G) { CAM.d *= 1.33; G.redraw(); } };
     $('wzHome').onclick = function () { if (!G) return; var mine = ST.me ? Object.keys(ST.towns).filter(function (k) { return ST.towns[k].owner === ST.me.side; }) : []; var t = posOf(MAP.byId[mine[0]] || MAP.byId.xc); CAM.x = t[0]; CAM.z = t[1]; CAM.d = 90; G.redraw(); };
-    document.querySelectorAll('[data-wz]').forEach(function (b) { b.addEventListener('click', function () { sub(b.getAttribute('data-wz')); }); });
-    // 有行军时每 5 秒挪一下小旗、倒计时；每分钟拉一次最新战况
+    UI.sheet().querySelectorAll('.gm-menu [data-wz]').forEach(function (b) { b.addEventListener('click', function () { sub(b.getAttribute('data-wz')); }); });
     var n = 0;
     TICK = setInterval(function () {
       if (!$('wzMap')) return destroy();
@@ -462,8 +433,8 @@
   }
   function legend() {
     var el = $('wzLeg'); if (!el) return;
-    var sides = (ST.sides || []).filter(function (x) { return x.towns > 0; }).slice(0, 6);
-    el.innerHTML = '<span><i style="background:#c9b68a"></i>山寨</span>' + sides.map(function (x) { return '<span><i style="background:' + colorOf(x.id) + '"></i>' + esc(x.name) + ' ' + x.towns + '</span>'; }).join('');
+    var sides = (ST.sides || []).filter(function (x) { return x.towns > 0; }).slice(0, 4);
+    el.innerHTML = sides.map(function (x) { return '<span><i style="background:' + colorOf(x.id) + '"></i>' + esc(x.name) + ' ' + x.towns + '</span>'; }).join('');
   }
   function select(id) {
     SEL = id && SEL !== id ? id : (id ? id : null);
@@ -475,38 +446,30 @@
     if (soft && el.querySelector('input')) return;
     var me = ST.me, html = '';
     if (SEL && MAP.byId[SEL]) {
-      var t = MAP.byId[SEL], s = ST.towns[SEL] || {}, mine = me && s.owner === me.side, c = colorOf(s.owner) || '#8a7a5a';
-      html += '<div class="wz-h"><span class="wz-seal" style="background:' + c + '">' + sealOf(s.ownerName) + '</span><b>' + esc(t.name) + '</b><em>' + esc(t.prov + ' · ' + t.county) + (t.w > 1 ? ' · ' + (t.w === 3 ? '重镇' : '县城') + ' ×' + t.w : '') + '</em>'
-        + '<span class="wz-own" style="color:' + c + '">' + esc(s.ownerName || '山寨') + '</span></div>';
-      html += '<div class="wz-row"><div><em>城墙</em><b>' + (s.wall || 0) + ' / ' + (s.wallMax || 0) + '</b><div class="wz-bar"><i style="width:' + Math.round(100 * (s.wall || 0) / Math.max(1, s.wallMax)) + '%"></i></div></div>'
-        + '<div><em>守军</em><b>' + (mine ? tsum(s.gar) + ' 人' : esc(s.about || '?')) + '</b></div>'
-        + '<div><em>' + (mine ? '我在这' : '占了') + '</em><b>' + (mine ? tsum(s.myGar) + ' 人' : s.owner && s.since ? left(Date.now() - s.since) : '—') + '</b></div></div>';
-      if (mine && s.gar) html += '<p class="wz-note">守军：' + troopsTxt(s.gar) + '</p>';
+      var t = MAP.byId[SEL], s = ST.towns[SEL] || {}, mine = me && s.owner === me.side, c = colorOf(s.owner) || '#9a8a72';
+      html += '<div class="wz-city"><div class="wz-ct"><i style="background:' + c + '"></i><b>' + esc(t.name) + '</b><em>' + esc(t.county) + (t.w > 1 ? ' · ' + (t.w === 3 ? '大城' : '县城') : '') + '</em><span>' + esc(s.ownerName || '山寨') + '</span><button class="wz-x" id="wzX" aria-label="关闭">✕</button></div>'
+        + '<div class="bz-stats"><div><em>城墙</em><b>' + (s.wall || 0) + ' / ' + (s.wallMax || 0) + '</b></div><div><em>守军</em><b>' + (mine ? tsum(s.gar) + ' 人' : esc(s.about || '?')) + '</b></div><div><em>' + (mine ? '我驻守' : '分量') + '</em><b>' + (mine ? tsum(s.myGar) + ' 人' : '×' + t.w) + '</b></div></div>';
       if (me && ST.live) {
         var reach = (ST.reachable || []).indexOf(SEL) > -1;
-        if (mine) html += '<div class="wz-acts"><button class="wz-btn" data-op="move">派兵驻守</button><button class="wz-btn2" data-op="patrol"' + (s.patrolled || me.patrolToday ? '' : '') + '>巡城补墙</button>' + (tsum(s.myGar) ? '<button class="wz-btn2" data-op="back">撤回</button>' : '') + '</div>';
-        else html += '<div class="wz-acts"><button class="wz-btn" data-op="attack"' + (reach ? '' : ' disabled') + '>' + (reach ? '出征' : '不相邻，打不到') + '</button></div>';
-      } else if (!me) html += '<p class="wz-note">报名后才能出征。</p>';
-      html += '<p class="wz-note" style="font-size:11.5px">相邻：' + t.adj.map(function (a) { return esc(MAP.byId[a].name); }).join('、') + '</p>';
+        if (mine) html += '<div class="t2-two"><button class="pri" data-op="move">派兵驻守</button><button class="pri wz-alt" data-op="patrol">巡城补墙</button>' + (tsum(s.myGar) ? '<button class="pri wz-alt" data-op="back">撤回</button>' : '') + '</div>';
+        else html += '<button class="pri" data-op="attack"' + (reach ? '' : ' disabled') + '>' + (reach ? '出征' : '不相邻，打不到') + '</button>';
+      } else if (!me && ST.live) html += '<p class="sub keep">报名后才能出征。</p>';
+      html += '<p class="sub keep">相邻：' + t.adj.map(function (a) { return esc(MAP.byId[a].name); }).join('、') + '</p></div>';
     } else if (me) {
       var foodDays = me.eat ? Math.floor(me.food / me.eat * 10) / 10 : null;
-      var myName = (ST.sides.find(function (x) { return x.id === me.side; }) || {}).name || '我的队';
-      html += '<div class="wz-h"><span class="wz-seal" style="background:' + MINE + '">' + sealOf(myName) + '</span><b>' + esc(myName) + '</b><em>战功 ' + me.merit + '</em></div>'
-        + '<div class="wz-row"><div><em>兵</em><b>' + me.ownN + ' / ' + me.cap + '</b></div><div><em>粮</em><b>' + fmt(me.food) + '</b>' + (foodDays != null ? '<em>够 ' + foodDays + ' 天</em>' : '') + '</div><div><em>出勤</em><b>' + me.days + ' 天</b></div></div>';
-      if (me.hungry) html += '<p class="wz-note" style="color:#b23a2a">断粮了！兵在跑，去兵营运粮</p>';
-      (me.march || []).forEach(function (m) { html += '<div class="wz-mar">' + (m.kind === 'attack' ? '⚔' : '⛺') + ' <span style="flex:1">' + (m.kind === 'attack' ? '出征' : '驻守') + ' <b>' + esc(MAP.byId[m.to].name) + '</b> · ' + tsum(m.troops) + ' 人</span><em>' + left(m.arrive - Date.now()) + '后到</em></div>'; });
-      html += '<div class="wz-acts">' + (me.rollToday ? '' : '<button class="wz-btn" data-op="roll">点卯</button>') + '<button class="wz-btn2" data-wzs="camp">募兵运粮</button></div>'
-        + '<p class="wz-note">点地图上的城：相邻的能出征，自家的能驻守、巡城。</p>';
+      html += '<div class="bz-stats"><div><em>兵 / 上限</em><b>' + me.ownN + ' / ' + me.cap + '</b></div><div><em>军粮</em><b class="' + (me.hungry ? 'out' : '') + '">' + (foodDays != null ? '够 ' + foodDays + ' 天' : fmt(me.food)) + '</b></div><div><em>奖池</em><b>' + fmt(ST.pool) + '</b></div></div>';
+      (me.march || []).forEach(function (m) { html += '<div class="t2-row">' + ic(m.kind === 'attack' ? 'flag' : 'tower') + '<span style="flex:1">' + (m.kind === 'attack' ? '出征 ' : '驻守 ') + '<b>' + esc(MAP.byId[m.to].name) + '</b> · ' + tsum(m.troops) + ' 人</span><em class="wz-r">' + left(m.arrive - Date.now()) + '后到</em></div>'; });
+      if (me.hungry) html += '<p class="sub keep" style="color:#b8432e">断粮了，兵在跑，去兵营运粮</p>';
+      html += me.rollToday ? '<p class="sub keep">点地图上的城：相邻的能出征，自家的能驻守、巡城。</p>' : '<button class="pri" data-op="roll">点卯（带兵上限 +' + ST.rule.capPerDay + '）</button>';
     } else if (ST.live) {
       var c2 = ST.can || {};
-      html += '<div class="wz-h"><b>报名参战</b><em>第 ' + ST.season.no + ' 季</em></div>'
-        + '<p class="wz-note">报名费 ' + fmt(ST.rule.fee) + ' 金币，全部进奖池。' + (c2.solo ? '你不在商会，身家满 ' + fmt(ST.rule.soloWealth) + ' 可以自己一队（你现在 ' + fmt(c2.wealth) + '）。' : '你跟「' + esc(c2.sideName || '') + '」一队。')
-        + '<br>占城越久，收兵时分得越多；出勤满 ' + ST.rule.minDays + ' 天人人有参与奖。</p>'
-        + '<div class="wz-acts"><button class="wz-btn" data-op="join"' + (c2.solo && c2.wealth < ST.rule.soloWealth ? ' disabled' : '') + '>报名 · ' + fmt(ST.rule.fee) + ' 金币</button></div>';
-    } else html += '<div class="wz-h"><b>已收兵</b></div><p class="wz-note">下周一 0 点开新一季，到时再来报名。</p>';
+      html += '<div class="bz-stats"><div><em>报名费</em><b>' + fmt(ST.rule.fee) + '</b></div><div><em>奖池</em><b>' + fmt(ST.pool) + '</b></div><div><em>收兵</em><b>周日 21 点</b></div></div>'
+        + '<p class="sub keep">' + (c2.solo ? '你不在商会，身家满 ' + fmt(ST.rule.soloWealth) + ' 可以自己一队（你现在 ' + fmt(c2.wealth) + '）。' : '你跟「' + esc(c2.sideName || '') + '」一队。') + '占城越久，收兵时分得越多。</p>'
+        + '<button class="pri" data-op="join"' + (c2.solo && c2.wealth < ST.rule.soloWealth ? ' disabled' : '') + '>报名参战</button>';
+    } else html += '<p class="sub keep">这一季已收兵，下周一 0 点开新一季。</p>';
     el.innerHTML = html;
     el.querySelectorAll('[data-op]').forEach(function (b) { b.addEventListener('click', function () { onOp(b.getAttribute('data-op')); }); });
-    el.querySelectorAll('[data-wzs]').forEach(function (b) { b.addEventListener('click', function () { sub(b.getAttribute('data-wzs')); }); });
+    var x = $('wzX'); if (x) x.onclick = function () { select(null); };
   }
   function onOp(op) {
     if (op === 'attack' || op === 'move') return march(op, SEL);
@@ -522,28 +485,30 @@
     if (k === 'rule') return rules();
   }
   var BACK = { back: function () { open(); } };
-  function page(html, title) { destroy(); UI.page('<div class="wzp">' + html + '</div>', Object.assign({ title: title }, BACK)); }
+  function page(html, title) { destroy(); UI.page(html, Object.assign({ title: title }, BACK)); }
+  function glyph(k) { return '<i class="wz-g">' + GLYPH[k] + '</i>'; }
 
   /* ---------------- 兵营：点卯、募兵、运粮 ---------------- */
   function camp() {
     var me = ST.me, U = ST.units, R = ST.rule, html = '';
-    html += '<div class="wz-kv"><div><em>兵 / 上限</em><b>' + me.ownN + ' / ' + me.cap + '</b></div><div><em>今天还能募</em><b>' + me.recruitLeft + '</b></div><div><em>出勤</em><b>' + me.days + ' 天</b></div></div>'
-      + (me.rollToday ? '' : '<button class="wz-btn wz-full" id="wzRoll">点卯（出勤 +1，带兵上限 +' + R.capPerDay + '）</button>')
-      + '<h4>营中</h4><p class="wz-note">' + troopsTxt(me.camp) + (me.train && me.train.length ? '<br>训练中：' + me.train.map(function (x) { return GLYPH[x.k] + ' ' + x.n + '（' + left(x.ready - Date.now()) + '）'; }).join('，') : '') + '</p>'
-      + '<h4>募兵</h4><p class="wz-note">每天前 ' + R.recruitCheap + ' 个原价，再多贵一半；练 2 小时。募兵费六成进奖池。</p>';
+    html += '<div class="bz-stats"><div><em>兵 / 上限</em><b>' + me.ownN + ' / ' + me.cap + '</b></div><div><em>今天还能募</em><b>' + me.recruitLeft + '</b></div><div><em>出勤</em><b>' + me.days + ' 天</b></div></div>'
+      + (me.rollToday ? '' : '<button class="pri" id="wzRoll">点卯（带兵上限 +' + R.capPerDay + '）</button>')
+      + '<h4 class="pay-s">营里</h4><div class="t2-list"><div class="t2-row">' + ic('people') + '<span style="flex:1">' + troopsTxt(me.camp) + '</span></div>'
+      + (me.train || []).map(function (x) { return '<div class="t2-row">' + glyph(x.k) + '<span style="flex:1">' + uname(x.k) + ' ' + x.n + '</span><em class="wz-r">' + left(x.ready - Date.now()) + '后练好</em></div>'; }).join('') + '</div>'
+      + '<h4 class="pay-s">募兵</h4><p class="sub keep">每天前 ' + R.recruitCheap + ' 个原价，再多贵一半，练 2 小时。</p><div class="t2-list">';
     KINDS.forEach(function (k) {
-      html += '<div class="wz-u"><span class="wz-g">' + GLYPH[k] + '</span><span class="wz-m"><b>' + U[k].name + '</b><em>' + U[k].cost + ' 金币 · ' + HINT[k] + '</em></span>'
-        + '<span class="wz-step"><button data-dn="' + k + '">−</button><input id="wzN_' + k + '" type="number" inputmode="numeric" min="0" value="0"><button data-up="' + k + '">＋</button></span></div>';
+      html += '<div class="t2-row">' + glyph(k) + '<span style="flex:1;min-width:0"><b>' + U[k].name + '</b> · ' + U[k].cost + ' 金币<em>' + HINT[k] + '</em></span>'
+        + '<div class="wz-step"><button data-dn="' + k + '">−</button><input id="wzN_' + k + '" type="number" inputmode="numeric" min="0" value="0"><button data-up="' + k + '">+</button></div></div>';
     });
-    html += '<button class="wz-btn wz-full" id="wzRec">募兵</button>';
-    html += '<h4>军粮</h4><p class="wz-note">粮仓 <b>' + fmt(me.food) + '</b>，每天吃 ' + fmt(me.eat) + '（每个兵 ' + R.eat + '）。仓库里吃的都能运，按行情折成粮；断粮一天跑三成兵。</p>';
+    html += '</div><button class="pri" id="wzRec">募兵</button>';
+    html += '<h4 class="pay-s">军粮</h4><p class="sub keep">粮仓 ' + fmt(me.food) + '，每天吃 ' + fmt(me.eat) + '。仓库里吃的都能运，按行情折成粮；断粮一天跑三成兵。</p>';
     var fi = ST.foodItems || [];
-    html += fi.length ? fi.map(function (x) { return '<div class="wz-food"><span>' + esc(x.name) + '<em> · 有 ' + x.n + ' · 1 份 = ' + x.per + ' 粮</em></span><span class="wz-step" style="flex:0 0 auto"><input id="wzF_' + x.k + '" type="number" inputmode="numeric" min="0" max="' + x.n + '" value="0"><button data-all="' + x.k + '" data-n="' + x.n + '">全</button></span></div>'; }).join('')
-      + '<button class="wz-btn2 wz-full" id="wzFood">运粮</button>'
-      : '<p class="wz-note">仓库里没有吃的。种点萝卜、去集市买都行。</p>';
+    html += fi.length ? '<div class="t2-list">' + fi.map(function (x) { return '<div class="t2-row">' + ic(x.k) + '<span style="flex:1">' + esc(x.name) + '<em>有 ' + x.n + ' · 1 份 = ' + x.per + ' 粮</em></span><div class="wz-step"><input id="wzF_' + x.k + '" type="number" inputmode="numeric" min="0" max="' + x.n + '" value="0"><button data-all="' + x.k + '" data-n="' + x.n + '">全</button></div></div>'; }).join('') + '</div>'
+      + '<button class="pri" id="wzFood">运粮</button>'
+      : '<p class="sub keep">仓库里没有吃的。种点萝卜、去集市买都行。</p>';
     page(html, '兵营');
     if ($('wzRoll')) $('wzRoll').onclick = function () { act({ op: 'roll' }).then(camp).catch(err); };
-    document.querySelectorAll('[data-up],[data-dn]').forEach(function (b) {
+    UI.sheet().querySelectorAll('[data-up],[data-dn]').forEach(function (b) {
       b.addEventListener('click', function () { var k = b.getAttribute('data-up') || b.getAttribute('data-dn'), inp = $('wzN_' + k), v = Math.max(0, (+inp.value || 0) + (b.hasAttribute('data-up') ? 5 : -5)); inp.value = Math.min(v, me.recruitLeft); });
     });
     $('wzRec').onclick = function () {
@@ -551,7 +516,7 @@
       if (!list.length) return UI.toast('填要募几个');
       list.reduce(function (p, x) { return p.then(function () { return act({ op: 'recruit', k: x.k, n: x.n }); }); }, Promise.resolve()).then(camp).catch(function (e) { err(e); camp(); });
     };
-    document.querySelectorAll('[data-all]').forEach(function (b) { b.addEventListener('click', function () { $('wzF_' + b.getAttribute('data-all')).value = b.getAttribute('data-n'); }); });
+    UI.sheet().querySelectorAll('[data-all]').forEach(function (b) { b.addEventListener('click', function () { $('wzF_' + b.getAttribute('data-all')).value = b.getAttribute('data-n'); }); });
     if ($('wzFood')) $('wzFood').onclick = function () {
       var items = fi.map(function (x) { return { k: x.k, n: Math.floor(+$('wzF_' + x.k).value || 0) }; }).filter(function (x) { return x.n > 0; });
       if (!items.length) return UI.toast('填要运多少');
@@ -572,20 +537,21 @@
       return Math.min(ST.rule.marchMax, Math.round(ST.rule.marchBase + km * ST.rule.marchPerKm));
     }
     function draw() {
-      var html = '<div class="wz-kv"><div><em>目标</em><b>' + esc(t.name) + '</b></div><div><em>' + (op === 'move' ? '城墙' : '守军') + '</em><b>' + (op === 'move' ? s.wall + '/' + s.wallMax : esc(s.about || '?')) + '</b></div><div><em>路上</em><b>' + left(eta() * 60000) + '</b></div></div>';
-      if (srcs.length > 1) html += '<h4>从哪调兵</h4><div class="wz-rows">' + srcs.map(function (x, i) { return '<button data-src="' + i + '" class="' + (x === src ? 'on' : '') + '">' + esc(x.name) + '</button>'; }).join('') + '</div>';
-      html += '<h4>派多少兵' + (op === 'attack' ? '、怎么布阵' : '') + '</h4>';
+      var html = '<div class="bz-stats"><div><em>目标</em><b>' + esc(t.name) + '</b></div><div><em>' + (op === 'move' ? '城墙' : '守军') + '</em><b>' + (op === 'move' ? s.wall + '/' + s.wallMax : esc(s.about || '?')) + '</b></div><div><em>路上</em><b>' + left(eta() * 60000) + '</b></div></div>';
+      if (srcs.length > 1) html += '<h4 class="pay-s">从哪调兵</h4><div class="wz-seg">' + srcs.map(function (x, i) { return '<button data-src="' + i + '" class="' + (x === src ? 'on' : '') + '">' + esc(x.name) + '</button>'; }).join('') + '</div>';
+      html += '<h4 class="pay-s">派多少兵' + (op === 'attack' ? '、站哪排' : '') + '</h4><div class="t2-list">';
       KINDS.forEach(function (k) {
         var have = Math.floor((src.troops && src.troops[k]) || 0);
-        html += '<div class="wz-u"><span class="wz-g">' + GLYPH[k] + '</span><span class="wz-m"><b>' + ST.units[k].name + '</b><em>可派 ' + have + '</em>'
-          + (op === 'attack' ? '<span class="wz-rows">' + ST.rows.map(function (r, i) { return '<button data-row="' + k + ':' + i + '" class="' + (rows[k] === i ? 'on' : '') + '">' + r + '</button>'; }).join('') + '</span>' : '') + '</span>'
-          + '<span class="wz-step"><input id="wzT_' + k + '" type="number" inputmode="numeric" min="0" max="' + have + '" value="' + have + '"></span></div>';
+        html += '<div class="t2-row">' + glyph(k) + '<span style="flex:1;min-width:0"><b>' + ST.units[k].name + '</b> · 可派 ' + have
+          + (op === 'attack' ? '<span class="wz-seg sm">' + ST.rows.map(function (r, i) { return '<button data-row="' + k + ':' + i + '" class="' + (rows[k] === i ? 'on' : '') + '">' + r + '</button>'; }).join('') + '</span>' : '') + '</span>'
+          + '<div class="wz-step"><input id="wzT_' + k + '" type="number" inputmode="numeric" min="0" max="' + have + '" value="' + have + '"></div></div>';
       });
-      if (op === 'attack') html += '<p class="wz-note">前排先挨打；后排的弓兵在前面垮之前打不到，攻城车放中排专拆城墙。打之前看不到对面怎么布阵，打完战报里才公开。</p>';
-      html += '<button class="wz-btn wz-full" id="wzGo">' + (op === 'attack' ? '出征' : '派去驻守') + '</button>';
+      html += '</div>';
+      if (op === 'attack') html += '<p class="sub keep">前排先挨打；后排的弓兵在前排垮之前打不到；攻城车放中排专拆城墙。对面怎么布阵，打完才在战报里公开。</p>';
+      html += '<button class="pri" id="wzGo">' + (op === 'attack' ? '出征' : '派去驻守') + '</button>';
       page(html, (op === 'attack' ? '出征 · ' : '驻守 · ') + t.name);
-      document.querySelectorAll('[data-src]').forEach(function (b) { b.addEventListener('click', function () { src = srcs[+b.getAttribute('data-src')]; draw(); }); });
-      document.querySelectorAll('[data-row]').forEach(function (b) { b.addEventListener('click', function () { var p = b.getAttribute('data-row').split(':'); rows[p[0]] = +p[1]; b.parentNode.querySelectorAll('button').forEach(function (x) { x.classList.toggle('on', x === b); }); }); });
+      UI.sheet().querySelectorAll('[data-src]').forEach(function (b) { b.addEventListener('click', function () { src = srcs[+b.getAttribute('data-src')]; draw(); }); });
+      UI.sheet().querySelectorAll('[data-row]').forEach(function (b) { b.addEventListener('click', function () { var p = b.getAttribute('data-row').split(':'); rows[p[0]] = +p[1]; b.parentNode.querySelectorAll('button').forEach(function (x) { x.classList.toggle('on', x === b); }); }); });
       $('wzGo').onclick = function () {
         var troops = {}; KINDS.forEach(function (k) { troops[k] = Math.floor(+$('wzT_' + k).value || 0); });
         act({ op: op, to: to, from: src.id || undefined, troops: troops, rows: rows }).then(function () { SEL = null; open(); }).catch(err);
@@ -597,52 +563,50 @@
   /* ---------------- 战报 ---------------- */
   function reports() {
     var list = ST.reports || [];
-    var html = list.length ? list.map(function (r) {
+    var html = list.length ? '<div class="t2-list">' + list.map(function (r) {
       var t = MAP.byId[r.town] || { name: r.town }, dt = new Date(r.at);
-      return '<button class="wz-rep" data-rep="' + r.id + '"><span class="wz-seal ' + (r.win === 'a' ? 'wz-win' : 'wz-lose') + '">' + (r.win === 'a' ? '破' : '守') + '</span><span class="wz-m"><b>' + esc(r.a) + ' 攻 ' + esc(t.name) + '</b><em>'
-        + (dt.getMonth() + 1) + '/' + dt.getDate() + ' ' + ('0' + dt.getHours()).slice(-2) + ':' + ('0' + dt.getMinutes()).slice(-2) + ' · 守方 ' + esc(r.d) + ' · ' + (r.win === 'a' ? '城破' : '守住') + ' · 攻损 ' + r.lossA + ' 守损 ' + r.lossD + '</em></span>' + (r.mine ? '<span class="wz-seal" style="background:' + MINE + '">我</span>' : '') + '</button>';
-    }).join('') : '<p class="wz-note">还没开打。</p>';
+      return '<button class="t2-row wz-rr" data-rep="' + r.id + '"><span class="wz-res ' + (r.win === 'a' ? 'win' : '') + '">' + (r.win === 'a' ? '破' : '守') + '</span><span style="flex:1;min-width:0;text-align:left"><b>' + esc(r.a) + ' 攻 ' + esc(t.name) + '</b>' + (r.mine ? ' <em class="wz-mine">我</em>' : '') + '<em>'
+        + (dt.getMonth() + 1) + '/' + dt.getDate() + ' ' + ('0' + dt.getHours()).slice(-2) + ':' + ('0' + dt.getMinutes()).slice(-2) + ' · 守方 ' + esc(r.d) + ' · 攻损 ' + r.lossA + ' 守损 ' + r.lossD + '</em></span><em class="acct-go">›</em></button>';
+    }).join('') + '</div>' : '<p class="sub keep">还没开打。</p>';
     page(html, '战报');
-    document.querySelectorAll('[data-rep]').forEach(function (b) { b.addEventListener('click', function () { report(b.getAttribute('data-rep')); }); });
+    UI.sheet().querySelectorAll('[data-rep]').forEach(function (b) { b.addEventListener('click', function () { report(b.getAttribute('data-rep')); }); });
   }
   function report(id) {
     UI.api('/api/war?report=' + encodeURIComponent(id)).then(function (d) {
       var r = d.report, a0 = tsum(r.a.troops), d0 = tsum(r.d.troops);
-      var html = '<div class="wz-h"><span class="wz-seal ' + (r.win === 'a' ? 'wz-win' : 'wz-lose') + '">' + (r.win === 'a' ? '破' : '守') + '</span><b>' + esc(r.townName) + '之战</b><em>' + (r.win === 'a' ? esc(r.aName) + ' 破城' : esc(r.dName) + ' 守住') + '</em></div>'
-        + '<div class="wz-kv"><div><em>攻 · ' + esc(r.aName) + '</em><b>' + a0 + '</b></div><div><em>守 · ' + esc(r.dName) + '</em><b>' + d0 + '</b></div><div><em>城墙</em><b>' + (r.d.wall != null ? r.d.wall : '—') + '</b></div></div>'
-        + '<h4>阵</h4><p class="wz-note">攻方：' + KINDS.filter(function (k) { return r.a.troops[k]; }).map(function (k) { return GLYPH[k] + ' ' + r.a.troops[k] + '（' + ST.rows[(r.a.rows || {})[k] != null ? r.a.rows[k] : ST.units[k].row] + '）'; }).join('、') + '<br>守方：' + troopsTxt(r.d.troops) + '</p>'
-        + '<h4>每回合</h4>' + r.rounds.map(function (x, i) {
-          return '<div class="wz-rd"><b>第' + (i + 1) + '合</b><div class="a"><em style="font-size:11px">攻 ' + x.a + '（-' + x.la + '）</em><div class="wz-bar"><i style="width:' + Math.round(100 * x.a / Math.max(1, a0)) + '%"></i></div></div>'
-            + '<div class="d"><em style="font-size:11px">守 ' + x.d + '（-' + x.ld + '）墙 ' + x.wall + '</em><div class="wz-bar"><i style="width:' + Math.round(100 * x.d / Math.max(1, d0)) + '%"></i></div></div></div>';
-        }).join('')
-        + '<p class="wz-note">每场仗有固定的种子（' + r.seed + '），同样的兵、同样的阵、同样的种子，结果永远一样。</p>';
-      destroy(); UI.page('<div class="wzp">' + html + '</div>', { title: '战报', back: reports });
+      var html = '<div class="bz-stats"><div><em>攻 · ' + esc(r.aName) + '</em><b>' + a0 + '</b></div><div><em>守 · ' + esc(r.dName) + '</em><b>' + d0 + '</b></div><div><em>结果</em><b class="' + (r.win === 'a' ? 'out' : 'in') + '">' + (r.win === 'a' ? '城破' : '守住') + '</b></div></div>'
+        + '<h4 class="pay-s">布阵</h4><p class="sub keep">攻方：' + KINDS.filter(function (k) { return r.a.troops[k]; }).map(function (k) { return GLYPH[k] + ' ' + r.a.troops[k] + '（' + ST.rows[(r.a.rows || {})[k] != null ? r.a.rows[k] : ST.units[k].row] + '）'; }).join('、') + '<br>守方：' + troopsTxt(r.d.troops) + (r.d.wall != null ? '，城墙 ' + r.d.wall : '') + '</p>'
+        + '<h4 class="pay-s">每回合</h4><div class="t2-list">' + r.rounds.map(function (x, i) {
+          return '<div class="t2-row wz-rd"><b>第 ' + (i + 1) + ' 合</b><span><em>攻 ' + x.a + '（-' + x.la + '）</em><i class="grow-bar"><i style="width:' + Math.round(100 * x.a / Math.max(1, a0)) + '%"></i></i></span>'
+            + '<span><em>守 ' + x.d + '（-' + x.ld + '）</em><i class="grow-bar d"><i style="width:' + Math.round(100 * x.d / Math.max(1, d0)) + '%"></i></i></span></div>';
+        }).join('') + '</div>'
+        + '<p class="sub keep">每场仗有固定的种子（' + r.seed + '），同样的兵、阵、种子，结果永远一样。</p>';
+      destroy(); UI.page(html, { title: r.townName + '之战', back: reports });
     }).catch(err);
   }
 
   /* ---------------- 排行 ---------------- */
   function rank() {
-    var me = ST.me, html = '<p class="wz-note">按占城时长算分：占一座城一小时 1 分，县城 2 分，十堰张湾、淅川县城 3 分。</p>';
-    html += (ST.sides || []).length ? ST.sides.map(function (x, i) { return '<div class="wz-rk' + (x.me ? ' me' : '') + '"><span class="n">' + (i + 1) + '</span><span class="wz-seal" style="background:' + colorOf(x.id) + '">' + sealOf(x.name) + '</span><span class="wz-m"><b>' + esc(x.name) + '</b><em>' + x.n + ' 人 · 占 ' + x.towns + ' 城</em></span><b>' + fmt(x.score) + ' 分</b></div>'; }).join('') : '<p class="wz-note">还没有队伍报名。</p>';
+    var me = ST.me, html = '<p class="sub keep">按占城时长算分：占一座城一小时 1 分，县城 2 分，张湾、淅川县城 3 分。</p>';
+    html += (ST.sides || []).length ? '<div class="t2-list">' + ST.sides.map(function (x, i) { return '<div class="t2-row' + (x.me ? ' wz-me' : '') + '"><b class="wz-n">' + (i + 1) + '</b><i class="wz-dot" style="background:' + colorOf(x.id) + '"></i><span style="flex:1"><b>' + esc(x.name) + '</b><em>' + x.n + ' 人 · 占 ' + x.towns + ' 城</em></span><b>' + fmt(x.score) + ' 分</b></div>'; }).join('') + '</div>' : '<p class="sub keep">还没有队伍报名。</p>';
     if (me) {
       var by = me.meritBy || {}, NM = { att: '点卯', patrol: '巡城', gar: '驻守', dmg: '杀敌', cap: '攻城', def: '守城' };
-      html += '<h4>我的战功 ' + me.merit + '</h4><p class="wz-note">' + Object.keys(NM).filter(function (k) { return by[k]; }).map(function (k) { return NM[k] + ' ' + Math.round(by[k]); }).join(' · ') + '<br>收兵时队里按战功分三档（前两成、再三成、其余），出勤满 ' + ST.rule.minDays + ' 天才有份。</p>';
+      html += '<h4 class="pay-s">我的战功 ' + me.merit + '</h4><p class="sub keep">' + Object.keys(NM).filter(function (k) { return by[k]; }).map(function (k) { return NM[k] + ' ' + Math.round(by[k]); }).join(' · ') + '<br>收兵时队里按战功分三档，出勤满 ' + ST.rule.minDays + ' 天才有份。</p>';
     }
-    if ((ST.hist || []).length) html += '<h4>往季</h4>' + ST.hist.map(function (h) { return '<p class="wz-note">第 ' + h.no + ' 季：' + h.rank.slice(0, 3).map(function (x, i) { return (i + 1) + '. ' + esc(x.name) + ' ' + x.score + ' 分'; }).join('　') + (h.mine ? '<br>我领了 ' + fmt(h.mine) + ' 金币' : '') + '</p>'; }).join('');
+    if ((ST.hist || []).length) html += '<h4 class="pay-s">往季</h4>' + ST.hist.map(function (h) { return '<p class="sub keep">第 ' + h.no + ' 季：' + h.rank.slice(0, 3).map(function (x, i) { return (i + 1) + '. ' + esc(x.name) + ' ' + x.score + ' 分'; }).join('　') + (h.mine ? '<br>我领了 ' + fmt(h.mine) + ' 金币' : '') + '</p>'; }).join('');
     page(html, '排行');
   }
 
   /* ---------------- 规则 ---------------- */
   function rules() {
     var R = (ST && ST.rule) || {};
-    var html = '<h4>一季</h4><p>北京时间周一 0 点开打，周日 21 点收兵。开季时 51 座城都被山寨占着，城池、兵、粮每季重来。打输只损兵，小镇的地、铺子、金币一样不动。</p>'
-      + '<h4>报名</h4><p>报名费 ' + fmt(R.fee) + ' 金币进奖池。在商会里的跟商会一队；不在商会的，身家满 ' + fmt(R.soloWealth) + ' 可以自己一队。</p>'
-      + '<h4>兵</h4><p>枪兵克骑兵，骑兵克弓兵，弓兵克枪兵；攻城车专拆城墙。每人每天最多募 ' + R.recruitDay + ' 个，练 2 小时。带兵上限 ' + R.capBase + '，每天点卯 +' + R.capPerDay + '，最多 ' + R.capMax + '——钱再多也得天天来。</p>'
-      + '<h4>粮</h4><p>每个兵每天吃 ' + R.eat + ' 粮。仓库里的萝卜、西瓜、鱼肉……都能运进粮仓，按行情折算。断粮会跑兵。</p>'
-      + '<h4>打</h4><p>只能打跟自家城相邻的城（一座都没有时哪都能打，路上 2 小时）。一人同时只能带一队出征，人多才能多线开打。到了城下按兵力、相克、布阵、城墙打最多 8 个回合，一方折损过六成就溃。</p>'
-      + '<h4>守</h4><p>派兵进城驻守；城墙每天塌一成，每人每天能巡一次城补墙。山寨每天 10 点后会来打相邻的城，没人守的城很容易丢。</p>'
-      + '<h4>赏</h4><p>奖池 = 报名费 + 募兵费六成 + 收兵时金库添的一笔（最多 2 万）。两成平分给出勤满 ' + R.minDays + ' 天的人；八成按各队占城分数分，队里再按战功分档。每人最多拿奖池的三成，没发完的留到下一季。</p>';
-    page(html, '规则');
+    var html = '<div class="gm-rule">'
+      + '<h4>' + ic('flag') + ' 一季</h4><p>北京时间周一 0 点开打，周日 21 点收兵。开季时 51 座城都被山寨占着，城、兵、粮每季重来。打输只损兵，小镇的地、铺子、金币一样不动。</p>'
+      + '<h4>' + ic('people') + ' 报名、兵</h4><p>报名费 ' + fmt(R.fee) + ' 金币进奖池。在商会里的跟商会一队；不在商会的，身家满 ' + fmt(R.soloWealth) + ' 可以自己一队。<br>枪兵克骑兵，骑兵克弓兵，弓兵克枪兵，攻城车专拆城墙。每人每天最多募 ' + R.recruitDay + ' 个；带兵上限 ' + R.capBase + '，每天点卯 +' + R.capPerDay + '，最多 ' + R.capMax + '。</p>'
+      + '<h4>' + ic('bowl') + ' 粮</h4><p>每个兵每天吃 ' + R.eat + ' 粮。仓库里的萝卜、西瓜、鱼肉都能运进粮仓，按行情折算。断粮会跑兵。</p>'
+      + '<h4>' + ic('tower') + ' 打、守</h4><p>只能打跟自家城相邻的城（一座都没有时哪都能打）。一人同时只带一队出征。城墙每天塌一成，每人每天能巡一次城补墙；山寨每天 10 点后会来打相邻的城。</p>'
+      + '<h4>' + ic('trophy') + ' 赏</h4><p>奖池 = 报名费 + 募兵费六成 + 收兵时金库添的一笔（最多 2 万）。两成平分给出勤满 ' + R.minDays + ' 天的人，八成按各队占城分数分，队里再按战功分档。</p></div>';
+    page(html, '怎么玩');
   }
 
   window.TownWar = { open: open };
