@@ -138,7 +138,14 @@ const Letters = require('./letters.js')({
   dateKey: (t) => dateKey(t), itemName: (k) => G2.itemName(k), price: (k) => Econ.price(k), bu: (k) => (Econ.ITEMS[k] || {}).bu || '份',
   addTickets: (u, n) => Lm.addTickets(u, n), townNote: (t) => townNote(t), worldPayload: (me) => worldPayload(me)
 });
-const Weather = require('./weather.js');   // 小镇天气：每 4 小时一段，随季节随机
+const Weather = require('./weather.js');
+// 商会战争：淅川各镇，一周一季。见 war.js、WAR.md
+const War = require('./war.js')({
+  getDb: () => db, save: () => save(), json: (a, b, c) => json(a, b, c), withBody: (a, b, c) => withBody(a, b, c),
+  book: (u, d, c, n, t) => G2.book(u, d, c, n, t), ledger: (k, n, t) => G2.ledger(k, n, t), treasury: () => (db.gov && db.gov.treasury) || 0,
+  dateKey: (t) => dateKey(t), itemName: (k) => G2.itemName(k), price: (k) => Econ.price(k), food: (k) => ((Econ.ITEMS[k] || {}).food || 0),
+  townNote: (t) => townNote(t), wealth: (u) => wealthOf(u), isAdmin: (u) => !!(u && u.isAdmin)
+});   // 小镇天气：每 4 小时一段，随季节随机
 // 集市事件：隔一两天办一场，摆摊、逛摊、游客来买，收市按榜发奖。见 fair.js
 const Fair = require('./fair.js')({
   getDb: () => db, save: () => save(), json: (a, b, c) => json(a, b, c), withBody: (a, b, c) => withBody(a, b, c),
@@ -685,7 +692,8 @@ globalThis.__salonTick = function () {
   if (Lm.tick(now)) changed = true;
   if (Cards.tick(now)) changed = true;
   if (Fair.tick(now)) changed = true;   // 集市：游客逛摊、收市发奖
-  if (watchWealth(now)) changed = true;   // 异常收入监测   // 牌桌：托管、开下一局、清空桌   // 庙会福签开签、NPC 交租
+  if (watchWealth(now)) changed = true;   // 异常收入监测
+  try { if (War.tick(now)) changed = true; } catch (e) { console.error('[war]', e); }   // 商会战争：行军、开打、吃粮、记分、收兵   // 牌桌：托管、开下一局、清空桌   // 庙会福签开签、NPC 交租
   (db.world.plots || []).forEach(function (p, i) {
     if (!p || !p.owner || p.kind !== 'shop') return;
     if (db.world.part && db.world.part[i] >= 0 && db.world.part[i] !== i) return;
@@ -1764,6 +1772,7 @@ function api(req, res, url) {
   if (p.startsWith('/api/pay/')) return Pay.route(req, res, p, method, me);
   if (p === '/api/lm/letters') return Letters.route(req, res, p, method, me);
   if (p === '/api/fair') return Fair.route(req, res, p, method, me);
+  if (p === '/api/war') return War.route(req, res, p, method, me);
   if (p.startsWith('/api/lm/')) return Lm.route(req, res, p, method, me);
   if (p === '/api/cards') return Cards.route(req, res, p, method, me);
   if (p.startsWith('/api/biz/')) return Biz.route(req, res, p, method, me);
