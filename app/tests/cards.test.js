@@ -313,3 +313,22 @@ test('越赢越难按净赢算：赢进很多但净输的人不压；净赢多�
   assert.equal(T.tiltOdds(u, 'ddz', 1000), 0.5, '斗地主封顶一半');
   assert.equal(T.tiltOdds(u, 'zjh', 1000), 0.3, '炸金花封顶 0.3');
 });
+
+test('炸金花 NPC 不怕「一直闷着加注」：两人桌这么打占不到大便宜（原来每局能赢 6 倍多底注）', () => {
+  const f = fixture(1), u = f.users[0], T = f.C._t;
+  f.C.RULE.tiltStake = 1e9; f.C.RULE.tiltFrom = 1e12;   // 关掉「手气」，只看 NPC 本身打得怎么样
+  u.bag.radish = 1e7;
+  f.call(u, { op: 'create', game: 'zjh', item: 'radish', stake: 20, n: 2 });
+  const t = f.db.cards.tables[0];
+  f.call(u, { op: 'fill', id: t.id });
+  let now = Date.now(), hands = 0, net = 0, guard = 0, counted = false;
+  while (hands < 600 && guard++ < 300000) {
+    u.bag.radish = 1e6; u.gold = 1e9;
+    if (t.state === 'play' && t.turn === 0 && !t.out[0]) { if (f.call(u, { op: 'raise', id: t.id }).status !== 200) f.call(u, { op: 'call', id: t.id }); }
+    else { now += 2000; T.step(t, now); }
+    if (t.state === 'done' && !counted) { counted = true; hands++; net += t.result.rows.filter((x) => x.i === 0).reduce((a, x) => a + x.d, 0); }
+    if (t.state !== 'done') counted = false;
+  }
+  assert.ok(hands >= 500, '打了 ' + hands + ' 局');
+  assert.ok(net / hands / 20 < 2, '一直闷着加注平均每局 ' + (net / hands / 20).toFixed(2) + ' 倍底注');
+});

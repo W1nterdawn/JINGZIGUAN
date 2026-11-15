@@ -374,7 +374,7 @@ module.exports = function (D) {
       const n = t.seats.length, d = deck(52);
       t.hands = t.seats.map((_, i) => zjhSort(d.slice(i * 3, i * 3 + 3)));
       zjhTilt(t);
-      t.phase = 'bet'; t.pot = 0; t.npcPot = 0; t.put = t.seats.map(() => 0); t.cur = t.stake; t.seen = t.seats.map(() => false); t.out = t.seats.map(() => false); t.acted = 0;
+      t.phase = 'bet'; t.sc = []; t.sr = []; t.pot = 0; t.npcPot = 0; t.put = t.seats.map(() => 0); t.cur = t.stake; t.seen = t.seats.map(() => false); t.out = t.seats.map(() => false); t.acted = 0;
       t.seats.forEach((s, i) => { zjhBet(t, i, t.stake); });
       t.turn = (t.dealer = ((t.dealer == null ? -1 : t.dealer) + 1) % n, (t.dealer + 1) % n);
     }
@@ -522,6 +522,7 @@ module.exports = function (D) {
     if (op === 'fold') { t.out[i] = true; say(t, nameAt(t, i) + ' 弃牌'); return zjhNext(t, now); }
     if (op === 'call' || op === 'raise') {
       if (op === 'raise') t.cur = Math.min(t.stake * RULE.zjh.capMul, t.cur * 2);
+      if (t.seen[i]) { t.sc = t.sc || []; t.sr = t.sr || []; if (op === 'raise') t.sr[i] = (t.sr[i] || 0) + 1; else t.sc[i] = (t.sc[i] || 0) + 1; }
       const need = t.cur * mul;
       if (!zjhBet(t, i, need)) return zjhAllIn(t, i, now);
       say(t, nameAt(t, i) + (op === 'raise' ? ' 加到 ' : ' 跟 ') + need);
@@ -574,30 +575,39 @@ module.exports = function (D) {
       if (err) ddzPlay(t, i, [t.hands[i][0]], now);   // 兜底：出头时规则不让过，就出最小一张
       return;
     }
-    // 炸金花 NPC：算这手牌赢一副随机牌的概率 p；要赢过还在的每一家，大约是 p 的（人数-1）次方
+    // 炸金花 NPC：按「赢的概率 × 底池」算该加、该比、该跟还是该弃（防得住一直闷着加注、一直跟这类打法）
     const act = zjhActive(t), others = act.filter((k) => k !== i), n = act.length, cap = t.stake * RULE.zjh.capMul;
-    const late = t.acted > t.seats.length * 3, r = Math.random();
-    // 前一两圈偶尔不看牌「闷着跟」（跟注只要一半），显得不好猜
-    if (!t.seen[i] && t.acted < t.seats.length * 2 && r < 0.35) return zjhAct(t, i, { op: 'call' }, now);
+    const late = t.acted > t.seats.length * (RULE.zjh.rounds - 2), r = Math.random();
+    // 不看牌「闷着跟」（跟注只要一半）：前一两圈偶尔闷；别人都闷着打时也闷着陪（不然看了牌每轮多付一倍，会被耗走）
+    if (!t.seen[i]) {
+      const allBlind = others.every((k) => !t.seen[k]);
+      // 别人都闷着：只在第一圈有三成会看牌（看了牌好就比、差就弃，只亏底注）；底池大了再看牌每轮要多付一倍，就一直闷着陪到开牌
+      const look = allBlind ? (t.acted < t.seats.length && r >= 0.7) : !(t.acted < t.seats.length * 2 && r < 0.3);
+      if (!look) return zjhAct(t, i, { op: r < 0.1 && t.cur < cap ? 'raise' : 'call' }, now);
+    }
     if (!t.seen[i]) { t.seen[i] = true; say(t, nameAt(t, i) + ' 看了牌'); }
-    const p = zjhPct(t.hands[i]), win = Math.pow(p, Math.max(1, n - 1));
-    const bluff = Math.random() < 0.12;
-    // 两个人了：牌好就加注把底池做大，到顶了就比；牌差就弃（偶尔诈一下）
+    const p = zjhPct(t.hands[i]);
+    // 对每一家赢的概率：没看牌的是一副随机牌，就是 p；看了牌还一直跟、加的，牌多半不差，往下打折
+    const q = (k) => (t.seen[k] ? Math.pow(p, 1 + Math.min(3, 0.25 * ((t.sc || [])[k] || 0) + 0.6 * ((t.sr || [])[k] || 0))) : p);
+    const win = others.reduce((a, k) => a * q(k), 1);
+    const callCost = t.cur * 2, cmpCost = t.cur * 4, pot = t.pot;
+    const bluff = Math.random() < 0.08;
     if (n === 2) {
-      const j = others[0];
-      if (p > 0.75 && t.cur < cap && r < 0.8) return zjhAct(t, i, { op: 'raise' }, now);
-      if (p > 0.62 && (late || t.cur >= cap || r < 0.3)) return zjhAct(t, i, { op: 'compare', with: j }, now);
-      if (p < 0.3 && !bluff) return zjhAct(t, i, { op: (late || r < 0.6) ? 'fold' : 'call' }, now);
-      if (late && p >= 0.45) return zjhAct(t, i, { op: 'compare', with: j }, now);
-      return zjhAct(t, i, { op: 'call' }, now);
+      const j = others[0], qj = q(j), cmpEV = qj * (pot + cmpCost) - cmpCost;
+      if (qj >= 0.8) return zjhAct(t, i, { op: t.cur < cap && r < 0.75 ? 'raise' : 'compare', with: j }, now);
+      if (cmpEV > 0 && (qj >= 0.55 || late || t.cur >= cap)) return zjhAct(t, i, { op: 'compare', with: j }, now);
+      if (!late && (qj >= 0.35 && callCost <= pot * 0.6 || bluff)) return zjhAct(t, i, { op: 'call' }, now);
+      if (cmpEV > 0) return zjhAct(t, i, { op: 'compare', with: j }, now);
+      return zjhAct(t, i, { op: 'fold' }, now);
     }
     // 人多：要赢过所有人才行
-    if (win > 0.45 && t.cur < cap) return zjhAct(t, i, { op: 'raise' }, now);
-    if (win < 0.1 && !bluff) return zjhAct(t, i, { op: 'fold' }, now);
-    if (late && win < 0.3 && r < 0.6) return zjhAct(t, i, { op: 'fold' }, now);
-    // 拖久了、手里牌不错：找一家看过牌的比，减少人
-    if (late && p > 0.7) { const j = others.find((k) => t.seen[k]) ?? others[0]; return zjhAct(t, i, { op: 'compare', with: j }, now); }
-    return zjhAct(t, i, { op: 'call' }, now);
+    if (win >= 0.5 && t.cur < cap && r < 0.8) return zjhAct(t, i, { op: 'raise' }, now);
+    // 牌不错，先找一家没看牌的（随机牌）比掉，减少人
+    const blind = others.filter((k) => !t.seen[k]);
+    if (p >= 0.62 && blind.length && (late || r < 0.5)) return zjhAct(t, i, { op: 'compare', with: blind[Math.floor(r * 2 * blind.length) % blind.length] }, now);
+    if (late && p >= 0.7) { const k = others.slice().sort((a, b) => q(b) - q(a))[0]; return zjhAct(t, i, { op: 'compare', with: k }, now); }
+    if (win >= 0.15 || (p >= 0.45 && callCost <= pot * 0.2) || bluff) return zjhAct(t, i, { op: 'call' }, now);
+    return zjhAct(t, i, { op: 'fold' }, now);
   }
   function step(t, now) {
     let moved = false;
