@@ -106,7 +106,7 @@ for i, A in enumerate(regions):
 allx = [p[0] for c in counties for p in c['ring']]; ally = [p[1] for c in counties for p in c['ring']]
 minx, miny = min(allx), min(ally)
 sh = lambda p: [round(p[0]-minx, 1), round(p[1]-miny, 1)]
-out = { 'unit': 'km', 'w': round(max(allx)-minx, 1), 'h': round(max(ally)-miny, 1), 'lon0': LON0, 'lat0': LAT0,
+out = { 'unit': 'km', 'w': round(max(allx)-minx, 1), 'h': round(max(ally)-miny, 1), 'lon0': LON0, 'lat0': LAT0, 'ox': round(minx, 4), 'oy': round(miny, 4), 'kx': round(KX, 6), 'ky': 110.57,
   'counties': [{ 'name': c['name'], 'prov': c['prov'], 'ring': [sh(p) for p in simp(c['ring'], 0.5)] } for c in counties],
   'towns': [] }
 for r in regions:

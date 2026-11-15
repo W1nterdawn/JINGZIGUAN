@@ -20,3 +20,4 @@ backups/
 /code/
 __pycache__/
 app/public/music/
+app/scripts/.tiles/
