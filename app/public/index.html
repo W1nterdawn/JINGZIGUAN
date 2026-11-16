@@ -2612,15 +2612,134 @@
   // 操作（非 GET）一开始就让在途的后台刷新作废，操作期间不发后台刷新；后台刷新（轮询、切回前台、到点刷新）共用一把锁
   var actEpoch = 0, actBusy = 0, bgBusy = false;
   /*TOWNDELTA-BEGIN*/
-  // 版图分区：现在在哪个区（河西区 / 古镇区 / 河东区），存在本机；请求头 X-Region 告诉服务器，服务器只发这个区（区内坐标）
+  /*REGIONVIEW-BEGIN*/
+  /* 地图分区：数据（townData）始终是整张图、整张图坐标，金币、我的地、集市、排行全镇通用；
+   * 只有 3D 地图一次画一个区：RegionView.view 把整张数据切出当前区，坐标换成区内的（区左上角 0,0）交给 3D，
+   * RegionView.wrap 让 3D 带坐标的接口进出都用整张图坐标（别的模块照旧传整张图坐标）。区号记在本机 */
   function curRegion() { try { return localStorage.getItem('jzg-region') || ''; } catch (e) { return ''; } }
-  // 传送：记下要去的区，整页重新加载（上一个区的 3D 场景整个释放，手机内存最稳）
+  var RegionView = (function () {
+    var memo = {};
+    function region(cfg) {
+      var rs = (cfg && cfg.regions) || [], id = curRegion();
+      for (var i = 0; i < rs.length; i++) if (rs[i].id === id) return rs[i];
+      for (i = 0; i < rs.length; i++) if (rs[i].id === 'guzhen') return rs[i];
+      return rs[0] || null;
+    }
+    // 折线裁到矩形里，出界断开
+    function clipLine(pts, x0, y0, x1, y1) {
+      var out = [], cur = [];
+      function push(p) { var l = cur[cur.length - 1]; if (!l || Math.abs(l[0] - p[0]) > 1e-6 || Math.abs(l[1] - p[1]) > 1e-6) cur.push(p); }
+      for (var i = 1; i < pts.length; i++) {
+        var a = pts[i - 1], b = pts[i], dx = b[0] - a[0], dy = b[1] - a[1], t0 = 0, t1 = 1, ok = true;
+        [[-dx, a[0] - x0], [dx, x1 - a[0]], [-dy, a[1] - y0], [dy, y1 - a[1]]].forEach(function (pq) {
+          if (!ok) return;
+          var p = pq[0], q = pq[1];
+          if (p === 0) { if (q < 0) ok = false; return; }
+          var r = q / p;
+          if (p < 0) { if (r > t1) ok = false; else if (r > t0) t0 = r; } else { if (r < t0) ok = false; else if (r < t1) t1 = r; }
+        });
+        if (!ok) { if (cur.length > 1) out.push(cur); cur = []; continue; }
+        push([a[0] + dx * t0, a[1] + dy * t0]); push([a[0] + dx * t1, a[1] + dy * t1]);
+        if (t1 < 1) { if (cur.length > 1) out.push(cur); cur = []; }
+      }
+      if (cur.length > 1) out.push(cur);
+      return out;
+    }
+    function inR(R, x, y) { return x >= R.x0 && y >= R.y0 && x < R.x0 + R.w && y < R.y0 + R.h; }
+    // 区的配置（尺寸、偏移、路、地标、地名、开场镜头）：同一份配置同一个区只算一次
+    function cfgFor(cfg, R) {
+      var k = R.id + '|' + (cfg.mapVersion || 0);
+      if (memo.k === k && memo.src === cfg.roads) return memo.cfg;
+      var roads = [];
+      (cfg.roads || []).forEach(function (rd) {
+        clipLine(rd.pts, R.x0, R.y0, R.x0 + R.w, R.y0 + R.h).forEach(function (pts) {
+          roads.push(Object.assign({}, rd, { pts: pts.map(function (p) { return [p[0] - R.x0, p[1] - R.y0]; }) }));
+        });
+      });
+      var c = Object.assign({}, cfg, {
+        w: R.w, h: R.h, ox: R.x0, oy: R.y0, region: R.name, regionId: R.id, roads: roads,
+        home: R.home ? [R.home[0] - R.x0, R.home[1] - R.y0] : [Math.floor(R.w / 2), Math.floor(R.h / 2)],
+        landmarks: (cfg.landmarks || []).filter(function (l) { return inR(R, l.x, l.y); }).map(function (l) { return Object.assign({}, l, { x: l.x - R.x0, y: l.y - R.y0 }); }),
+        places: (cfg.places || []).filter(function (p) { return inR(R, p.x, p.y); }).map(function (p) { return Object.assign({}, p, { x: p.x - R.x0, y: p.y - R.y0 }); })
+      });
+      memo = { k: k, src: cfg.roads, cfg: c };
+      return c;
+    }
+    // 整张数据 → 当前区（格子复制一份再改坐标、锚格、地块编号；其他字段原样共用）
+    function view(d) {
+      var cfg = d && d.cfg, R = region(cfg);
+      if (!R || !Array.isArray(d.plots)) return d;
+      var W0 = cfg.w, out = Object.assign({}, d), plots = new Array(R.w * R.h), i = 0;
+      for (var y = R.y0; y < R.y0 + R.h; y++) for (var x = R.x0; x < R.x0 + R.w; x++) {
+        var v = d.plots[y * W0 + x];
+        if (v && typeof v === 'object') {
+          v = Object.assign({}, v);
+          v.x -= R.x0; v.y -= R.y0;
+          if (typeof v.ax === 'number') { v.ax -= R.x0; v.ay -= R.y0; }
+          if (typeof v.pid === 'number') v.pid = (Math.floor(v.pid / W0) - R.y0) * R.w + (v.pid % W0) - R.x0;
+        }
+        plots[i++] = v;
+      }
+      out.plots = plots;
+      out.cfg = cfgFor(cfg, R);
+      return out;
+    }
+    function off() { var R = region(townData && townData.cfg); return R ? [R.x0, R.y0] : [0, 0]; }
+    // 3D 的接口换成整张图坐标：传进去减偏移，回调、返回值加偏移（就地包一层，别的模块直接调 Town3D.xxx 也换）
+    function wrap(V, opts) {
+      if (!V || V.__region) return V;
+      V.__region = true;
+      // 飞到别的区的地方（我的地列表、回到我的地……）：先传送过去，到了再飞
+      var fo = V.focus;
+      if (fo) V.focus = function (x, y, dist) {
+        var cfg = (townData || {}).cfg || {}, R = region(cfg);
+        if (R && typeof x === 'number' && !inR(R, x, y)) {
+          var to = (cfg.regions || []).filter(function (r) { return inR(r, x, y); })[0];
+          if (to) { pendingFocus = [x, y, dist]; teleport(to.id, to.name); return; }
+        }
+        var o = off(); return fo.call(V, x - o[0], y - o[1], dist);
+      };
+      ['select', 'snapshot', 'preview', 'vacantAt', 'screenOf', 'burst'].forEach(function (k) {
+        var f = V[k];
+        if (typeof f !== 'function') return;
+        V[k] = function (x, y) { var o = off(), a = Array.prototype.slice.call(arguments); if (typeof x === 'number') a[0] = x - o[0]; if (typeof y === 'number') a[1] = y - o[1]; return f.apply(V, a); };
+      });
+      var fm = V.focusMine;
+      if (fm) V.focusMine = function () { var p = fm.apply(V, arguments), o = off(); return p && p.x != null ? Object.assign({}, p, { x: p.x + o[0], y: p.y + o[1], ax: p.ax != null ? p.ax + o[0] : p.ax, ay: p.ay != null ? p.ay + o[1] : p.ay }) : p; };
+      var sw = V.setWorld;
+      V.setWorld = function (d, me) { return sw.call(V, view(d), me); };
+      if (opts) {
+        var pick = opts.onPick, lmk = opts.onLandmark;
+        opts.onPick = function (hit) { var o = off(); return pick(hit ? Object.assign({}, hit, { x: hit.x + o[0], y: hit.y + o[1] }) : hit); };
+        opts.onLandmark = function (lm) {
+          var all = ((townData || {}).cfg || {}).landmarks || [], g = null;
+          for (var i = 0; i < all.length; i++) if (all[i].id === lm.id) g = all[i];
+          return lmk(g || lm);
+        };
+      }
+      return V;
+    }
+    return { view: view, wrap: wrap, region: region, clipLine: clipLine };
+  })();
+  /*REGIONVIEW-END*/
+  // 传送：不刷新页面、不重新下数据（数据本来就是全镇的），只把 3D 换成另一个区重新画：
+  // 销毁当前的 3D（停循环、放显卡），再执行一遍 town3d.js 得到一个全新的 3D，按新区建模
+  var reuse3D = null, pendingFocus = null;
   function teleport(id, name) {
     try { localStorage.setItem('jzg-region', id); } catch (e) {}
+    hideTile();
     var ld = $('townLoad'), tip = $('townLoadTip');
     if (tip) tip.textContent = '传送到' + (name || '') + '…';
     if (ld) ld.classList.remove('off');
-    setTimeout(function () { location.hash = '#/town'; location.reload(); }, 60);
+    if (!townData || !window.Town3D || !Town3D.destroy) { setTimeout(function () { location.hash = '#/town'; location.reload(); }, 60); return; }
+    try { reuse3D = Town3D.destroy(true); } catch (e) { reuse3D = null; }   // 渲染器、画布留给新的 3D
+    mapReady = false; ensureMap.started = false;
+    var bn = document.querySelector('.hud-brand b'); if (bn) bn.textContent = name || bn.textContent;
+    var old = document.querySelector('script[src*="town3d.js"]'), sc = document.createElement('script');
+    sc.src = old ? old.src : '/town3d.js';
+    sc.onload = function () { if (old) old.remove(); ensureMap(townData); };
+    sc.onerror = function () { location.hash = '#/town'; location.reload(); };
+    document.head.appendChild(sc);
   }
   // 地块瘦身的反过程（规则见 server.js packCell）：字符串格子 "mountain" / "road|泰安街" 和省掉的字段补回原样
   function unpackCell(o, i, w) {
@@ -2759,7 +2878,7 @@
       tries++;
       return fetch(path, {
         method: m,
-        headers: Object.assign({ 'X-Town-Pack': '1' }, curRegion() ? { 'X-Region': curRegion() } : {}, body ? { 'Content-Type': 'application/json' } : {}, opt && opt.townOnly ? { 'X-Town-Only': '1' } : {}, reqId ? { 'X-Req-Id': reqId } : {},
+        headers: Object.assign({ 'X-Town-Pack': '1' }, body ? { 'Content-Type': 'application/json' } : {}, opt && opt.townOnly ? { 'X-Town-Only': '1' } : {}, reqId ? { 'X-Req-Id': reqId } : {},
           !(opt && opt.fullTown) && TownDelta.base() ? { 'X-Town-Base': TownDelta.base() } : {}, typeof state !== 'undefined' && !state ? { 'X-Town-Gid': guestGid() } : {}),
         credentials: 'same-origin',
         body: payload,
@@ -3770,7 +3889,7 @@
   function renderTownHead(d) {
     var s = d.stats || {};
     // 顶上的名字跟着区走：荆紫关 · 古镇区
-    var bn = document.querySelector('.hud-brand b'), cfgR = (d.cfg || {}).region;
+    var bn = document.querySelector('.hud-brand b'), cfgR = (RegionView.region(d.cfg) || {}).name;
     if (bn && cfgR && bn.textContent !== cfgR) bn.textContent = cfgR;
     // 充值按钮（音乐下面）：登录且服务端开通了一人付才显示
     var pb = $('mtPay'); if (pb) pb.hidden = !(state && d.g2 && d.g2.payOn);
@@ -4390,6 +4509,7 @@
   }
 
   function finishMapLoad() {
+    if (pendingFocus && MapView && MapView.focus) { var pf = pendingFocus; pendingFocus = null; setTimeout(function () { MapView.focus(pf[0], pf[1], pf[2] || 10); }, 50); }
     var ld = $('townLoad');
     if (ld && !ld.classList.contains('off')) requestAnimationFrame(function () {
       if (!mapInitFailed) ld.classList.add('off');
@@ -4418,14 +4538,14 @@
       MapView = Town3D;
       if (!ensureMap.started) {
         ensureMap.started = true;
-        $('townLoadTip').textContent = '正在搭古街…';
-        var started = false;
+        if (!/^传送/.test($('townLoadTip').textContent)) $('townLoadTip').textContent = '正在搭古街…';
+        var started = false, mapOpts;
         try {
-          started = MapView.init({
-            el: $('townMap'),
+          started = MapView.init(RegionView.wrap(MapView, mapOpts = {
+            el: $('townMap'), reuse: reuse3D,
             onPick: function (hit) { if (mapReady) plotClick(hit); },
             onLandmark: function (lm) { if (mapReady) landmarkClick(lm); },
-            onProgress: function () { $('townLoadTip').textContent = '正在搭古街…'; },
+            onProgress: function () { if (!/^传送/.test($('townLoadTip').textContent)) $('townLoadTip').textContent = '正在搭古街…'; },
             onReady: function () {
               mapReady = true;
               var wx = (townData || {}).weather;
@@ -4434,12 +4554,15 @@
             },
             onError: function (phase, detail) { failMapLoad('3D 地图渲染失败，请重试', phase + ' · ' + detail); },
             onDetailError: function (phase, e) { clientLog('town-load', phase, e && e.message); }
-          });
+          }) && mapOpts);
         } catch (e) { console.error('[3D 小镇]', e); }
         if (!started) {
           if (!mapInitFailed) failMapLoad('无法启动 3D 地图，请重新加载');
           return false;
         }
+        reuse3D = null;
+        if (ensureMap.bound) { MapView.setWorld(d, townMe()); return false; }
+        ensureMap.bound = true;
         $('mtGo').addEventListener('click', function (e) { e.stopPropagation(); toggleGoList(); });
         document.addEventListener('pointerdown', function (e) {
           var gl = $('goList');
@@ -4454,7 +4577,11 @@
           // 两块地以上：打开「我的地」列表，按类型筛、点哪块飞到哪块；只有一块直接飞过去
           if (window.TownGames && townData && (townData.plots || []).filter(function (q) { return q && q.owner === townMe() && q.anchor !== false; }).length > 1) return TownGames.mine();
           var p = MapView.focusMine();
-          if (!p) return toast('还没有地，点空地买一块');
+          if (!p) {
+            var any = (townData.plots || []).filter(function (q) { return q && q.owner === townMe() && q.anchor !== false; })[0];
+            if (any) return MapView.focus(any.x, any.y, 10);   // 地在别的区：传送过去
+            return toast('还没有地，点空地买一块');
+          }
           // 多按几次轮流看自己的每块地，顺手打开那块地的卡片
           if (p.x != null) { tileSel = { x: p.x, y: p.y }; refreshTile(); }
         });
@@ -4472,10 +4599,10 @@
   var REGION_SUB = { hexi: '丹江以西 · 白浪 · 码头村', guzhen: '古街 · 会馆 · 集市', hedong: '过荆关大桥 · 吴村' };
   var REGION_ICON = { hexi: 'stele', guzhen: 'hall', hedong: 'home' };
   function goPlaces() {
-    var cfg = (townData && townData.cfg) || {}, home = cfg.home || [Math.floor((cfg.w || 2) / 2), Math.floor((cfg.h || 2) / 2)];
+    var cfg = (townData && townData.cfg) || {}, R = RegionView.region(cfg) || {}, home = R.home || [Math.floor((cfg.w || 2) / 2), Math.floor((cfg.h || 2) / 2)];
     var ORDER = { hexi: 0, guzhen: 1, hedong: 2 };   // 从西到东
     return (cfg.regions || []).slice().sort(function (a, b) { return (ORDER[a.id] || 0) - (ORDER[b.id] || 0); }).map(function (r) {
-      var here = r.id === cfg.regionId;
+      var here = r.id === R.id;
       return { id: r.id, name: r.name, icon: REGION_ICON[r.id] || 'compass', x: home[0], y: home[1], here: here, sub: here ? '在这儿' : (REGION_SUB[r.id] || '传送') };
     });
   }
@@ -4525,7 +4652,7 @@
     if (!p) return;
     if (hit.info) {
       // 点到路、江、码头：只报个名字
-      var nm = { road: p.road || '路', bridge: p.road || '桥', water: hit.x + ((townData.cfg || {}).ox || 0) < 8 && hit.y + ((townData.cfg || {}).oy || 0) < 20 ? '白浪河' : '丹江', bank: '河滩', dock: '码头' }[p.terrain] || '';
+      var nm = { road: p.road || '路', bridge: p.road || '桥', water: hit.x < 8 && hit.y < 20 ? '白浪河' : '丹江', bank: '河滩', dock: '码头' }[p.terrain] || '';
       if (nm) showTile({ info: p, name: nm });
       return;
     }

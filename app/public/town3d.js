@@ -2902,6 +2902,8 @@
   }
 
   function bindGestures(cv) {
+    // 传送时新的 3D 接手同一块画布：旧实例的手势事件还挂在上面，旧实例拆了（failed）就不理
+    function listen(t, fn, o) { cv.addEventListener(t, function (e) { if (S.failed) return; return fn(e); }, o); }
     var pts = {}, moved = false, mode = null, prev = null, vel = [], lastTap = null, twist = 0, twistOn = false, btn = 0;
     function loc(e) { var r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
     function two() {
@@ -2914,8 +2916,8 @@
       else if (n >= 2) { prev = two(); mode = 'pinch'; twist = 0; twistOn = false; }
       else { mode = null; prev = null; }
     }
-    cv.addEventListener('contextmenu', function (e) { e.preventDefault(); });
-    cv.addEventListener('pointerdown', function (e) {
+    listen('contextmenu', function (e) { e.preventDefault(); });
+    listen('pointerdown', function (e) {
       S.intro = null; S.fly = null; S.glide = null;   // 一碰就停掉进场镜头、飞行和惯性
       cv.setPointerCapture && cv.setPointerCapture(e.pointerId);
       pts[e.pointerId] = loc(e);
@@ -2926,7 +2928,7 @@
       reset();
       kick();
     });
-    cv.addEventListener('pointermove', function (e) {
+    listen('pointermove', function (e) {
       if (!pts[e.pointerId] || !mode) return;
       var p0 = pts[e.pointerId];
       var p = loc(e);
@@ -2998,9 +3000,9 @@
       reset();
       kick();
     }
-    cv.addEventListener('pointerup', up);
-    cv.addEventListener('pointercancel', function (e) { delete pts[e.pointerId]; moved = true; S.touching = !!Object.keys(pts).length; reset(); });
-    cv.addEventListener('wheel', function (e) {
+    listen('pointerup', up);
+    listen('pointercancel', function (e) { delete pts[e.pointerId]; moved = true; S.touching = !!Object.keys(pts).length; reset(); });
+    listen('wheel', function (e) {
       e.preventDefault();
       S.glide = null; S.fly = null; S.intro = null;
       var p = loc(e);
@@ -3529,18 +3531,20 @@
       S.opts = opts; S.el = opts.el; S.loadPhase = 'WebGL 初始化';
       // 手机（尤其 iPhone）GPU/内存弱：关掉抗锯齿和阴影、像素比降到 1，否则 100×80 的大场景直接卡死或白屏
       S.mobile = !!((window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || ''));
-      var cv = document.createElement('canvas');
+      // 传送：接手上一个 3D 的渲染器和画布（不丢 WebGL 上下文，编译好的着色器也接着用）
+      var reuse = opts.reuse && opts.reuse.renderer;
+      var cv = reuse ? reuse.domElement : document.createElement('canvas');
       cv.className = 't3-canvas';
       cv.addEventListener('webglcontextlost', function () { mapError(); });
-      S.el.appendChild(cv);
+      if (!reuse) S.el.appendChild(cv);
       S.labelBox = document.createElement('div');
       S.labelBox.className = 't3-labels';
       S.el.appendChild(S.labelBox);
       try {
-        S.renderer = new T.WebGLRenderer({ canvas: cv, antialias: !S.mobile, alpha: true, powerPreference: S.mobile ? 'default' : 'high-performance' });
+        S.renderer = reuse || new T.WebGLRenderer({ canvas: cv, antialias: !S.mobile, alpha: true, powerPreference: S.mobile ? 'default' : 'high-performance' });
         // 不在每次编译着色器后同步查错：查错会逼浏览器当场等编译完，首次画雪、窗灯这类新材质时卡一两秒
         if (S.renderer.debug && !/[?&]glcheck=1/.test(location.search)) S.renderer.debug.checkShaderErrors = false;
-      } catch (e) { cv.remove(); S.labelBox.remove(); mapError(e); return false; }
+      } catch (e) { if (!reuse) cv.remove(); S.labelBox.remove(); mapError(e); return false; }
       // 手机按上次量出来的档位开（第一次是保底档 0），电脑一直最高
       S.qs = qLoad();
       if (!S.mobile && typeof S.qs.manual !== 'number') S.qs.lv = QMAX;   // 电脑没手动选过：一直最高
@@ -3573,7 +3577,7 @@
       S.scene.add(S.sel);
       bindGestures(cv);
       // 尺寸一变画布就被清空：马上补画一帧，不等下一轮（手机上往下拉、地址栏伸缩时不闪白）
-      if (window.ResizeObserver) new ResizeObserver(function () { measure(); placeCam(); if (S.active && S.built && !S.failed) { try { S.dirty = true; S.renderer.render(S.scene, S.cam); placeLabels(); } catch (e) {} } kick(); }).observe(S.el);
+      if (window.ResizeObserver) (S.ro = new ResizeObserver(function () { measure(); placeCam(); if (S.active && S.built && !S.failed) { try { S.dirty = true; S.renderer.render(S.scene, S.cam); placeLabels(); } catch (e) {} } kick(); })).observe(S.el);
       return true;
     },
     setWorld: function (d, me) {
@@ -3641,7 +3645,7 @@
       function finish() {
         progress('3D 首帧');
         daylight();
-        setInterval(daylight, 60000);
+        S.dayTimer = setInterval(daylight, 60000);
         buildLabels();
         measure();
         S.dist = fitDist();
@@ -3779,7 +3783,31 @@
       kick();
     },
     resize: function () { if (S.renderer) { measure(); placeCam(); kick(); } },
-    setActive: function (on) { S.active = !!on; if (on) kick(); }
+    setActive: function (on) { S.active = !!on; if (on) kick(); },
+    // 传送用：拆掉这个 3D（停循环、停定时器、放掉场景的网格材质、删文字层）。keep：渲染器和画布留给下一个 3D 接着用
+    destroy: function (keep) {
+      S.failed = true; S.active = false;          // 先挂上 failed：还在排队的建模任务、上下文丢失回调都不再动
+      if (raf) cancelAnimationFrame(raf); raf = 0;
+      if (S.dayTimer) clearInterval(S.dayTimer);
+      if (S.ro) S.ro.disconnect();
+      try {
+        if (S.scene) S.scene.traverse(function (o) {
+          if (o.shadow && o.shadow.map) { o.shadow.map.dispose(); o.shadow.map = null; }   // 太阳的阴影贴图
+          if (o.geometry) o.geometry.dispose();
+          // 渲染器留给下一个 3D 时材质不放：放了 three 会把着色器程序也删掉，新的 3D 又得从头编译（手机上要好几百毫秒）
+          var m = o.material; if (m && !keep) (Array.isArray(m) ? m : [m]).forEach(function (x) { if (x.map) x.map.dispose(); x.dispose(); });
+        });
+      } catch (e) {}
+      var r = S.renderer;
+      if (keep && r) { try { r.renderLists.dispose(); r.setRenderTarget(null); } catch (e) {} }
+      else {
+        try { if (r) { r.dispose(); r.forceContextLoss(); } } catch (e) {}
+        if (r && r.domElement) r.domElement.remove();
+      }
+      if (S.labelBox) S.labelBox.remove();
+      S.scene = null; S.renderer = null; S.data = null; S.plots = [];
+      return keep && r ? { renderer: r } : null;
+    }
   };
   function myCenter() {
     var sx = 0, sz = 0, n = 0;
