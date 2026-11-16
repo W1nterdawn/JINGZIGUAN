@@ -3281,11 +3281,14 @@
     }
     return s.join('|');
   }
-  function rebuildPlots(force, limit) {
+  function rebuildPlots(force, limit, bounds) {
+    if (S.fillingPlots && !limit) return false;
     if (!S.plotGroup) { S.plotGroup = new T.Group(); S.scene.add(S.plotGroup); S.plotMesh = S.plotGroup; S.chunks = {}; }
     var now = Date.now() - (S.skew || 0), changed = false, built = 0;
     for (var y0 = 0; y0 < S.H; y0 += CH) for (var x0 = 0; x0 < S.W; x0 += CH) {
-      var key = x0 + ',' + y0, x1 = Math.min(S.W, x0 + CH), y1 = Math.min(S.H, y0 + CH), sig = chunkSig(x0, y0, x1, y1, now), ch = S.chunks[key];
+      var x1 = Math.min(S.W, x0 + CH), y1 = Math.min(S.H, y0 + CH);
+      if (bounds && (x1 <= bounds.left || x0 >= bounds.right || y1 <= bounds.top || y0 >= bounds.bottom)) continue;
+      var key = x0 + ',' + y0, sig = chunkSig(x0, y0, x1, y1, now), ch = S.chunks[key];
       if (!force && ch && ch.sig === sig) continue;
       if (limit && built++ >= limit) return false;
       if (ch) {
@@ -3438,6 +3441,7 @@
       S.skew = d.now ? Date.now() - d.now : 0;
       if (S.failed) return;
       if (S.built) {
+        if (S.fillingPlots) return; // 后台建模会读最新数据，避免轮询触发一次整图重建。
         try { rebuildPlots(); } catch (e) { mapError(e); return; }
         S.dirty = true;
         kick();
@@ -3446,24 +3450,31 @@
       if (S.starting) return;
       S.starting = true;
       var row = 0, phase = 0, initialCamera;
+      var startX = Math.min(S.W - 1, 57), startY = Math.min(S.H - 1, 24);
+      var firstArea = { left: startX - 16, right: startX + 16, top: startY - 12, bottom: startY + 18 };
+      function progress(label) {
+        if (S.loadPhase === label) return;
+        S.loadPhase = label;
+        if (S.opts.onProgress) S.opts.onProgress(label);
+      }
       function buildNext() {
         if (S.failed) return;
         try {
           if (phase === 0) {
-            S.loadPhase = '道路布局';
+            progress('道路布局');
             buildWarp();
             S.staticGroup = new T.Group();
             S.scene.add(S.staticGroup);
             phase++;
           } else if (phase === 1) {
-            S.loadPhase = '地面建模';
+            progress('地面建模');
             var batch = new Batch(), end = Math.min(S.H, row + 8);
             buildStatic(batch, row, end);
             if (batch.p.length) S.staticGroup.add(batch.mesh(S.mat));
             row = end;
             if (row >= S.H) phase++;
           } else if (phase === 2) {
-            S.loadPhase = '街道与地标建模';
+            progress('街道与地标建模');
             var details = new Batch();
             buildStaticDetails(details);
             if (details.p.length) S.staticGroup.add(details.mesh(S.mat));
@@ -3471,8 +3482,8 @@
             S.scene.add(S.water);
             phase++;
           } else if (phase === 3) {
-            S.loadPhase = '地块建模';
-            if (rebuildPlots(false, 2)) phase++;
+            progress('地块建模');
+            if (rebuildPlots(false, 1, firstArea)) phase++;
           } else {
             finish();
             return;
@@ -3481,26 +3492,42 @@
         } catch (e) { mapError(e); }
       }
       function finish() {
-        S.loadPhase = '3D 首帧';
+        progress('3D 首帧');
         daylight();
         setInterval(daylight, 60000);
         buildLabels();
         measure();
         S.dist = fitDist();
         // 先在近景绘制可交互的古街，再分批加上远山和装饰。
-        S.target.set(cellX(57), 0, cellZ(24));
+        S.target.set(cellX(startX), 0, cellZ(startY));
         placeCam();
         initialCamera = { x: S.target.x, z: S.target.z, dist: S.dist, yaw: S.yaw, pitch: S.pitch };
         S.renderer.render(S.scene, S.cam);
+        if (S.failed) return;
         S.built = true;
+        S.fillingPlots = true;
         S.dirty = true;
         S.loadPhase = '3D 渲染';
         if (S.opts.onReady) S.opts.onReady();
         kick();
         // 留出一次绘制机会，确保首帧和加载遮罩先更新。
         requestAnimationFrame(function () {
-          requestAnimationFrame(function () { setTimeout(addTerrain, 0); });
+          requestAnimationFrame(function () { setTimeout(fillNextPlot, 0); });
         });
+      }
+      function fillNextPlot() {
+        if (S.failed) return;
+        S.loadPhase = '补齐远处地块';
+        try {
+          if (!rebuildPlots(false, 1)) {
+            setTimeout(fillNextPlot, 0);
+            return;
+          }
+          S.fillingPlots = false;
+          setTimeout(addTerrain, 0);
+        } catch (e) {
+          mapError(e);
+        }
       }
       function addTerrain() {
         if (S.failed) return;
@@ -3542,7 +3569,7 @@
     },
     tick: function () {
       // 庄稼按时间长大：每 5 秒看一次有没有哪片该换样子
-      if (!S.built || S.failed || !S.plotGroup) return;
+      if (!S.built || S.fillingPlots || S.failed || !S.plotGroup) return;
       var t = Date.now();
       if (t - (S.lastTick || 0) < 5000) return;
       S.lastTick = t;

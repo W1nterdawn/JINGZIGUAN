@@ -4411,6 +4411,7 @@
             el: $('townMap'),
             onPick: function (hit) { if (mapReady) plotClick(hit); },
             onLandmark: function (lm) { if (mapReady) landmarkClick(lm); },
+            onProgress: function (phase) { $('townLoadTip').textContent = '正在搭建 3D 小镇 · ' + phase; },
             onReady: function () {
               mapReady = true;
               var wx = (townData || {}).weather;
