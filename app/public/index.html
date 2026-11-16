@@ -4380,6 +4380,15 @@
         onPick: function (hit) { plotClick(hit); },
         onLandmark: function (lm) { landmarkClick(lm); }
       });
+      // 3D 没建成（显卡/内存不够）退回 2D 导览图，别让手机卡在白屏
+      if (!mapReady && MapView !== TownMap) {
+        MapView = TownMap;
+        mapReady = MapView.init({
+          el: $('townMap'),
+          onPick: function (hit) { plotClick(hit); },
+          onLandmark: function (lm) { landmarkClick(lm); }
+        });
+      }
       $('mtGo').addEventListener('click', function (e) { e.stopPropagation(); toggleGoList(); });
       document.addEventListener('pointerdown', function (e) {
         var gl = $('goList');

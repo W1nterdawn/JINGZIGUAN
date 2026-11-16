@@ -417,7 +417,7 @@
       var d3 = Math.max(0, -mx3, mx3 - S.W, -my3, my3 - S.H);
       // 近处密、远处稀；山腰最密
       // 一格 50 米：格点是原来的 4 倍，密度减半，树的总数和原来差不多
-      var dens = ((h3 > 1 && h3 < 4.5 ? 0.62 : 0.4) - d3 * 0.003) * 0.42;
+      var dens = ((h3 > 1 && h3 < 4.5 ? 0.62 : 0.4) - d3 * 0.003) * (S.mobile ? 0.21 : 0.42);
       if (hash(c * 3.1, r * 7.3) > dens) continue;
       spots.push([mx3 - S.W / 2 + (hash(c, r + 5) - .5) * .7, h3 - 0.04, my3 - S.H / 2 + (hash(c + 5, r) - .5) * .7, 0.9 + hash(r, c) * 0.9, h3]);
     }
@@ -3366,6 +3366,8 @@
     init: function (opts) {
       if (!Town3D.available) return false;
       S.opts = opts; S.el = opts.el;
+      // 手机（尤其 iPhone）GPU/内存弱：关掉抗锯齿和阴影、像素比降到 1，否则 100×80 的大场景直接卡死或白屏
+      S.mobile = !!((window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || ''));
       var cv = document.createElement('canvas');
       cv.className = 't3-canvas';
       S.el.appendChild(cv);
@@ -3373,12 +3375,12 @@
       S.labelBox.className = 't3-labels';
       S.el.appendChild(S.labelBox);
       try {
-        S.renderer = new T.WebGLRenderer({ canvas: cv, antialias: true, alpha: true, powerPreference: 'high-performance' });
+        S.renderer = new T.WebGLRenderer({ canvas: cv, antialias: !S.mobile, alpha: true, powerPreference: S.mobile ? 'default' : 'high-performance' });
         // 不在每次编译着色器后同步查错：查错会逼浏览器当场等编译完，首次画雪、窗灯这类新材质时卡一两秒
         if (S.renderer.debug && !/[?&]glcheck=1/.test(location.search)) S.renderer.debug.checkShaderErrors = false;
       } catch (e) { cv.remove(); S.labelBox.remove(); return false; }
-      S.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
-      S.renderer.shadowMap.enabled = true;
+      S.renderer.setPixelRatio(S.mobile ? 1 : Math.min(2, window.devicePixelRatio || 1));
+      S.renderer.shadowMap.enabled = !S.mobile;
       S.renderer.shadowMap.type = T.PCFSoftShadowMap;
       // 太阳和阴影范围是固定的：阴影图只在地图变了的时候重算（盖房、拆房、换外观），不再每帧重算一遍整张图
       S.renderer.shadowMap.autoUpdate = false;
