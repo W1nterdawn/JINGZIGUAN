@@ -4373,8 +4373,11 @@
       return false;
     }
     if (!mapReady) {
-      // 有 WebGL 用 3D 小镇，没有就用 2D 导览图，两边接口一样
-      MapView = (window.Town3D && Town3D.available) ? Town3D : TownMap;
+      // 手机（尤其 iPhone）直接走 2D 导览图：3D 场景顶点约 50 万、真实地形 9 万三角面，
+      // iPhone 的 WebGL 内存顶不住，第一次建模就把主线程卡死甚至白屏；2D 接口一样、功能完整
+      var mobile = !!((window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || ''));
+      // 有 WebGL 用 3D 小镇，没有（或手机）就用 2D 导览图，两边接口一样
+      MapView = (!mobile && window.Town3D && Town3D.available) ? Town3D : TownMap;
       mapReady = MapView.init({
         el: $('townMap'),
         onPick: function (hit) { plotClick(hit); },
