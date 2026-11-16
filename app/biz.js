@@ -279,9 +279,12 @@ module.exports = function (D) {
     const dk = D.dateKey(now), yk = D.dateKey(now - 86400000);
     if (!u.staff || !u.staff.length || u.staffPaid === dk) return false;
     u.staffPaid = dk;
+    // 住处不够（拆了房、地被收走）：多出来的系统伙计先走人、不再付今天的工钱；街坊伙计住自己家，不受影响
+    const room = lodging(u);
     const keep = [];
-    let gone = 0;
+    let gone = 0, sys = 0, over = 0;
     u.staff.forEach((s) => {
+      if (!s.who) { if (sys >= room) { over++; return; } sys++; }
       if (s.who) {
         const w = (db().users || []).find((x) => x.id === s.who);
         if (!w) return;
@@ -301,10 +304,7 @@ module.exports = function (D) {
       const w = wageOf(s.role);
       if ((u.gold || 0) >= w) { u.gold -= w; G().book(u, 'out', 'wage', w, STAFF[s.role].name + '工钱'); keep.push(s); } else gone++;
     });
-    // 住处不够了（拆了房子）：多出来的系统伙计走人；街坊伙计住自己家，不受影响
-    const room = lodging(u);
-    let sys = 0, over = 0;
-    u.staff = keep.filter((s) => { if (s.who) return true; if (sys < room) { sys++; return true; } over++; return false; });
+    u.staff = keep;
     if (over || gone) D.townNote(u.name + ' 发不起工钱或没地方住，走了 ' + (over + gone) + ' 个伙计');
     return true;
   }

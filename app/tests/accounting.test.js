@@ -181,6 +181,17 @@ test('无计划时 runStaff 不收菜、不施肥、不喂、不收账', () => {
   assert.equal(f.owner.bag.fert, 5); assert.equal(f.owner.bag.corn, 5);
 });
 
+test('住处不够的伙计先走人，不再付当天工钱', () => {
+  const f = fixture(); const now = Date.now();
+  f.db.world.plots.length = 0;
+  f.db.world.plots.push({ owner: 'a', kind: 'shop', shopType: 'home', bld: 'house', size: 2, shelf: {} });   // 住 2 人
+  f.owner.gold = 1000; f.owner.staffPaid = '';
+  f.owner.staff = [1, 2, 3, 4, 5].map(i => ({ id: 's' + i, role: 'farm' }));
+  f.B.runStaff(now, 0);
+  assert.equal(f.owner.staff.length, 2);
+  assert.equal(f.owner.gold, 1000 - 2 * 30, '只付留下的 2 个');
+});
+
 test('猪饲料按格扣整批，西瓜和草莓余料供下一茬，缺料不扣钱货', () => {
   const f = fixture(), route = '/api/biz/ranch';
   Object.assign(f.plot, { shopType: 'pigpen', bld: 'pigpen', size: 2 });

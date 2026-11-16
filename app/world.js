@@ -781,6 +781,7 @@ function settleHunger(db, u, now, CROPS, deps) {
     u.gold = start;
     if (deps.restartPay) deps.restartPay(u, start);
     u.bag = {};
+    u.staff = [];   // 重开：伙计都散了（不然没地方住，第二天还要先从开局资金里扣一轮工钱）
     u.deaths = (u.deaths || 0) + 1;
     // 土地全部释放
     (db.world.plots || []).forEach(function (p) {

@@ -63,11 +63,20 @@
     var pos = g.attributes.position, nor = g.attributes.normal;
     _nm.getNormalMatrix(m);
     _col.setHex(color);
-    var a = new T.Vector3(), b = new T.Vector3();
-    for (var i = 0; i < pos.count; i++) {
-      a.fromBufferAttribute(pos, i).applyMatrix4(m);
-      b.fromBufferAttribute(nor, i).applyMatrix3(_nm).normalize();
-      this.p.push(a.x, a.y, a.z); this.n.push(b.x, b.y, b.z); this.c.push(_col.r, _col.g, _col.b);
+    // 直接按矩阵算（不为每个顶点建对象、不走通用方法），重建地块快几倍
+    var e = m.elements, k = _nm.elements, pa = pos.array, na = nor.array, cr = _col.r, cg = _col.g, cb = _col.b;
+    var P = this.p, N = this.n, C = this.c, o = P.length;
+    P.length = N.length = C.length = o + pos.count * 3;
+    for (var i = 0, j = 0; i < pos.count; i++, j += 3) {
+      var x = pa[j], y = pa[j + 1], z = pa[j + 2], w = 1 / (e[3] * x + e[7] * y + e[11] * z + e[15]);
+      P[o + j] = (e[0] * x + e[4] * y + e[8] * z + e[12]) * w;
+      P[o + j + 1] = (e[1] * x + e[5] * y + e[9] * z + e[13]) * w;
+      P[o + j + 2] = (e[2] * x + e[6] * y + e[10] * z + e[14]) * w;
+      var nx = na[j], ny = na[j + 1], nz = na[j + 2];
+      var qx = k[0] * nx + k[3] * ny + k[6] * nz, qy = k[1] * nx + k[4] * ny + k[7] * nz, qz = k[2] * nx + k[5] * ny + k[8] * nz;
+      var l = Math.sqrt(qx * qx + qy * qy + qz * qz) || 1;
+      N[o + j] = qx / l; N[o + j + 1] = qy / l; N[o + j + 2] = qz / l;
+      C[o + j] = cr; C[o + j + 1] = cg; C[o + j + 2] = cb;
     }
   };
   // 直接写一个三角形（世界坐标），法线按 three 的约定算
@@ -1717,15 +1726,11 @@
     });
   }
 
-  function buildPlots() {
-    S.winLights = []; S.chimneys = []; S.vacant = {}; S.bframes = {};
+  function buildPlots(x0, y0, x1, y1) {
     var B = new Batch();
     var now = Date.now() - (S.skew || 0);
-    S.markers = [];
-    S.homeLabels.forEach(function (l) { l.el.remove(); });
-    S.homeLabels = [];
     var ov = S.override;
-    for (var y = 0; y < S.H; y++) for (var x = 0; x < S.W; x++) {
+    for (var y = y0; y < y1; y++) for (var x = x0; x < x1; x++) {
       var c = cell(x, y);
       if (!c) continue;
       // 盖房预览：这块地先按选好的建筑、用途、外观画出来
@@ -1771,7 +1776,7 @@
       if (c.home || c.title) homeLabel(c, bx.X, bx.top, bx.Z);
       if (mine) minePin(c, c.ax != null ? c.ax : x, c.ay != null ? c.ay : y, bx.X, bx.top, bx.Z);
     }
-    return B.mesh(S.mat);
+    return B.p.length ? B.mesh(S.mat) : null;
   }
 
   // 镇上（古街两边三格内）的空地是铺过的浅黄土；村里路边的空地颜色压一压，和田连成片，不花
@@ -2921,7 +2926,7 @@
   function pickCell(sx, sy) {
     _ndc.set(sx / S.vw * 2 - 1, -(sy / S.vh) * 2 + 1);
     RAY.setFromCamera(_ndc, S.cam);
-    var hits = RAY.intersectObjects([S.plotMesh, S.staticMesh], false);
+    var hits = RAY.intersectObjects(S.plotGroup ? S.plotGroup.children.concat([S.staticMesh]) : [S.staticMesh], false);
     var pt = hits.length ? hits[0].point : null;
     if (!pt) {
       // 兜底：和 y=0 平面求交
@@ -3232,10 +3237,51 @@
     }
     raf = requestAnimationFrame(loop);
   }
-  function rebuildPlots() {
-    if (S.plotMesh) { S.scene.remove(S.plotMesh); S.plotMesh.geometry.dispose(); }
-    S.plotMesh = buildPlots();
-    S.scene.add(S.plotMesh);
+  /* 地块按 CH×CH 格分片：哪片有变化（庄稼长了一截、有人盖房、挂牌……）只重建那片，不再整张图重建。
+   * 窗灯、烟囱、标记、名牌、图钉这些也按片存，重建完再拼成全图的 */
+  var CH = 20;
+  function cellSig(p, now) {
+    var st = '';
+    if (p.crop && p.grow) {
+      var left = Math.max(0, (p.readyAt || 0) - now), pc = 1 - left / p.grow;
+      st = left <= 0 ? 3 : (pc > .6 ? 2 : (pc > .25 ? 1 : 0));
+    }
+    return p.x + ',' + p.y + ',' + p.owner + ',' + (p.kind || '') + ',' + (p.shop || p.crop || '') + ',' + (p.home ? 1 : 0) + ',' + st + ',' + (p.title || '') + ',' + (p.pending ? 1 : 0) + ',' + (p.forSale ? 1 : 0) + ',' + (p.bld || '') + ',' + (p.look || 0) + ',' + (p.shelfN ? 1 : 0) + ',' + ((p.work || []).some(function (j) { return j.readyAt <= now; }) ? 1 : 0) + ',' + (p.ranch && p.ranch.readyAt ? (p.ranch.readyAt <= now ? 2 : 1) : 0) + ',' + (p.ownerFg || '');
+  }
+  function chunkSig(x0, y0, x1, y1, now) {
+    var s = [S.me || ''], ov = S.override;
+    for (var y = y0; y < y1; y++) for (var x = x0; x < x1; x++) {
+      var c = cell(x, y); if (!c) continue;
+      if (ov && c.pid != null && c.pid === ov.pid) s.push('ov:' + JSON.stringify(ov.as));
+      if (c.owner) s.push(cellSig(c, now));
+    }
+    return s.join('|');
+  }
+  function rebuildPlots(force) {
+    if (!S.plotGroup) { S.plotGroup = new T.Group(); S.scene.add(S.plotGroup); S.plotMesh = S.plotGroup; S.chunks = {}; }
+    var now = Date.now() - (S.skew || 0), changed = false;
+    for (var y0 = 0; y0 < S.H; y0 += CH) for (var x0 = 0; x0 < S.W; x0 += CH) {
+      var key = x0 + ',' + y0, x1 = Math.min(S.W, x0 + CH), y1 = Math.min(S.H, y0 + CH), sig = chunkSig(x0, y0, x1, y1, now), ch = S.chunks[key];
+      if (!force && ch && ch.sig === sig) continue;
+      if (ch) {
+        if (ch.mesh) { S.plotGroup.remove(ch.mesh); ch.mesh.geometry.dispose(); }
+        ch.homeLabels.forEach(function (l) { l.el.remove(); });
+      }
+      S.winLights = []; S.chimneys = []; S.vacant = {}; S.bframes = {}; S.markers = []; S.homeLabels = [];
+      var mesh = buildPlots(x0, y0, x1, y1);
+      if (mesh) S.plotGroup.add(mesh);
+      S.chunks[key] = { sig: sig, mesh: mesh, winLights: S.winLights, chimneys: S.chimneys, vacant: S.vacant, bframes: S.bframes, markers: S.markers, homeLabels: S.homeLabels };
+      changed = true;
+    }
+    if (!changed) return;
+    // 各片拼回全图
+    S.winLights = []; S.chimneys = []; S.vacant = {}; S.bframes = {}; S.markers = []; S.homeLabels = [];
+    Object.keys(S.chunks).forEach(function (k) {
+      var c = S.chunks[k];
+      Array.prototype.push.apply(S.winLights, c.winLights); Array.prototype.push.apply(S.chimneys, c.chimneys);
+      Array.prototype.push.apply(S.markers, c.markers); Array.prototype.push.apply(S.homeLabels, c.homeLabels);
+      Object.assign(S.vacant, c.vacant); Object.assign(S.bframes, c.bframes);
+    });
     rebuildWinGlow();
     rebuildSmoke();
     buildMarkers();
@@ -3302,20 +3348,6 @@
     S.cam.updateProjectionMatrix();
   }
 
-  function signature(d) {
-    var s = ['p', S.me || '', (d.plots || []).length];   // 空镇（没人买地）也要画一次地块
-    (d.plots || []).forEach(function (p) {
-      if (!p.owner) return;
-      var st = '';
-      if (p.crop && p.grow) {
-        var left = Math.max(0, (p.readyAt || 0) - (d.now || Date.now()));
-        var pc = 1 - left / p.grow;
-        st = left <= 0 ? 3 : (pc > .6 ? 2 : (pc > .25 ? 1 : 0));
-      }
-      s.push(p.x + ',' + p.y + ',' + p.owner + ',' + (p.kind || '') + ',' + (p.shop || p.crop || '') + ',' + (p.home ? 1 : 0) + ',' + st + ',' + (p.title || '') + ',' + (p.pending ? 1 : 0) + ',' + (p.forSale ? 1 : 0) + ',' + (p.bld || '') + ',' + (p.look || 0) + ',' + (p.shelfN ? 1 : 0) + ',' + ((p.work || []).some(function (j) { return j.readyAt <= (d.now || Date.now()); }) ? 1 : 0) + ',' + (p.ranch && p.ranch.readyAt ? (p.ranch.readyAt <= (d.now || Date.now()) ? 2 : 1) : 0));
-    });
-    return s.join('|');
-  }
 
   function supported() {
     try {
@@ -3412,18 +3444,17 @@
         }
         placeCam();
       }
-      var sig = signature(d);
-      if (sig !== S.sig) {
-        S.sig = sig;
-        rebuildPlots();
-      }
+      rebuildPlots();   // 每片自己比对，有变化的片才重建
       S.dirty = true;
       kick();
     },
     tick: function () {
-      if (!S.data) return;
-      var sig = signature({ plots: S.plots, now: Date.now() - (S.skew || 0) });
-      if (sig !== S.sig) Town3D.setWorld(S.data, S.me);
+      // 庄稼按时间长大：每 5 秒看一次有没有哪片该换样子
+      if (!S.data || !S.plotGroup) return;
+      var t = Date.now();
+      if (t - (S.lastTick || 0) < 5000) return;
+      S.lastTick = t;
+      rebuildPlots();
     },
     select: function (x, y) { select(x, y); },
     snapshot: function (x, y, opt) { return snapshot(x, y, opt); },

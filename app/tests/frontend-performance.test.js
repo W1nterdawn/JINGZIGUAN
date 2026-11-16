@@ -44,8 +44,8 @@ test('地图静止时复用标签位置，镜头变化和地块更新后仍重�
   c.placeCam(); c.placeLabels();
   assert.equal(projections, 600);
 
-  // 真实 setWorld 在数据更新后设置 dirty；沿用相同签名，避免模拟 Three.js 建模。
-  Object.assign(c, { signature: () => 'same', kick() {}, buildMarkers() {} });
+  // 真实 setWorld 在数据更新后设置 dirty；地块分片重建自己比对，这里替换掉，避免模拟 Three.js 建模。
+  Object.assign(c, { rebuildPlots() {}, kick() {}, buildMarkers() {} });
   Object.assign(S, { renderer: {}, built: true, sig: 'same' });
   vm.runInNewContext('var updateWorld = ({' + between(code, '    setWorld: function (d, me) {', '    tick: function () {') + '}).setWorld;', c);
   c.updateWorld({ plots: [], cfg: { w: 100, h: 100 }, now: Date.now() }, 'owner');
