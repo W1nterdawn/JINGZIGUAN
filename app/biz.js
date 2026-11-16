@@ -515,6 +515,7 @@ module.exports = function (D) {
     if (cost) { u.gold -= cost; G().book(u, 'out', 'feed', cost); }
     p.readyAt = now + r.hours * HOUR;
     p.fedAt = now;
+    p.touchAt = now;
     return true;
   }
   // 拆养殖、改造养殖前：熟了先收；还在长就不让动（和作坊有活没干完一样），免得新建筑接上旧的出栏时间
@@ -540,6 +541,7 @@ module.exports = function (D) {
     u.bag[r.out] = (u.bag[r.out] || 0) + got;
     if (manure) u.bag.fert = (u.bag.fert || 0) + manure;
     p.readyAt = 0;
+    p.touchAt = Date.now();
     return { got: got, out: r.out, manure: manure };
   }
   // 跟着行情挑每小时最赚钱的作物（种子钱算进去）

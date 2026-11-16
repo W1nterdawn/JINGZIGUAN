@@ -519,7 +519,7 @@ function riverRow() { return H + 10; }
 function clearPlot(p) {
   p.owner = null; p.kind = null; p.crop = null;
   p.plantedAt = 0; p.readyAt = 0; p.price = 0; p.boughtAt = 0; delete p.landTreasury;
-  delete p.shopType; delete p.builtAt; delete p.lastSettle; delete p.pending; delete p.starter; delete p.title;
+  delete p.shopType; delete p.builtAt; delete p.lastSettle; delete p.pending; delete p.starter; delete p.title; delete p.touchAt;
 }
 
 function blankPlots() {
@@ -667,6 +667,43 @@ function setParcelOwner(world, a, uid) {
 }
 function clearParcel(world, a) {
   parcelCells(world, a).forEach(function (i) { clearPlot(world.plots[i]); });
+}
+
+/* ---------------- 闲置荒废回收 ----------------
+ * 玩家买了地却长期放着（不种、不收、不经营、不收账），满 7 天荒废，收归镇里，退半价地价。
+ * 保底地、被查封的地不动；店铺只要还在营业（自动结算会刷新 lastSettle）就不算闲置。
+ * 存量地块没有「最后经营时间」，从玩法生效时刻（gov.derelictFrom）起算，不误伤上线前的历史数据。
+ * deps（可选，测试可省略）：shops / book(u,dir,cat,n,note) / ledger(k,n,note) / note(text) / dropDeals(p)
+ */
+const DERELICT_MS = 7 * 86400000;
+function settleDerelict(db, now, deps) {
+  deps = deps || {};
+  const world = db.world;
+  const gov = db.gov || (db.gov = {});
+  const from = gov.derelictFrom || (gov.derelictFrom = now);
+  let changed = false;
+  (world.plots || []).forEach(function (p, i) {
+    if (!p || !p.owner || p.starter) return;
+    if (world.part && world.part[i] >= 0 && world.part[i] !== i) return;   // 一块地只看锚格
+    if (p.sealedUntil && p.sealedUntil > now) return;   // 查封中不动
+    const active = Math.max(p.touchAt || 0, p.lastSettle || 0) || from;   // 店铺自动结算也刷新，算经营
+    if (now - active < DERELICT_MS) return;
+    const owner = (db.users || []).find((u) => u.id === p.owner);
+    const back = Math.round((p.price || 0) * 0.5);
+    const nm = (p.kind === 'shop' && deps.shops && deps.shops[p.shopType]) ? deps.shops[p.shopType].name : '一块地';
+    if (owner) {
+      if (back > 0) {
+        owner.gold = (owner.gold || 0) + back;
+        if (deps.book) deps.book(owner, 'in', 'refund', back, '地荒废回收退款');
+        if (p.landTreasury && deps.ledger) deps.ledger('land', -back, owner.name + ' 地荒废回收退系统土地');
+      }
+      if (deps.note) deps.note(owner.name + ' 的' + nm + '荒废了，收归镇里' + (back ? '，退回 ' + back + ' 金币' : ''));
+    }
+    if (deps.dropDeals) deps.dropDeals(p);
+    clearParcel(world, index(p.x, p.y));
+    changed = true;
+  });
+  return changed;
 }
 
 // 某人的地（按块算，只返回锚格）
@@ -1031,6 +1068,9 @@ function viewOf(db, p, now, CROPS, SHOPS, t, box) {
     ownerFg: owner ? owner.fg : '#888',
     kind: p.kind || 'farm', price: p.price || 0, boughtAt: p.boughtAt || 0
   };
+  // 闲置荒废倒计时：多久没经营了（种、收、经营、收账都算经营；店铺自动结算也算）
+  const active = Math.max(p.touchAt || 0, p.lastSettle || 0);
+  out.idleDays = active ? Math.floor((now - active) / 86400000) : 0;
   if (p.kind === 'shop') {
     const s = SHOPS[p.shopType] || SHOPS.grocery;
     out.shop = p.shopType;
@@ -1061,6 +1101,6 @@ module.exports = {
   W, H, OLD_W, OLD_H, opened, GEO, MAP, ROADS, MAP_VERSION, PLACES, MAX_PLOTS, clusterBoost, HUNGER_MAX, HUNGER_MEAL, HUNGER_DAY, NEWBIE_DAYS, HUNGER_EAT_COST, HUNGER_NEED,
   invalidate, riverRow, terrainAt, priceAt, canBuy, canBuild, shopRate, shopDaily,
   setLandIndex, landIndex, cellIndex, PARCEL_DISCOUNT, buildParcels, parcelCells, anchorIndex, anchorAt, parcelBox, parcelPrice, setParcelOwner, clearParcel, frontOf, roadName, landmarkAt, landmarkList, clearPlot, blankPlots, index, plotAt, plotsOf, findFreeSpot,
-  grantStarterPlot, initWorld, settleHunger, plotView
+  grantStarterPlot, initWorld, settleHunger, plotView, settleDerelict
 };
 
