@@ -4565,12 +4565,6 @@
       }
     }
 
-    // 闲置荒废预警：自己的地放着不管，满 7 天会收归镇里、退半价地价（保底地、种着庄稼的地不提醒）
-    if (o.p && o.p.owner === me && !o.p.starter && !o.p.crop && (o.p.idleDays || 0) >= 1) {
-      var leftD = 7 - o.p.idleDays;
-      sub = (sub ? sub + ' · ' : '') + (leftD > 0 ? '已闲置 ' + o.p.idleDays + ' 天，' + leftD + ' 天后荒废回收' : '已闲置 ' + o.p.idleDays + ' 天，随时荒废回收');
-    }
-
     if (window.Town2) { var x2 = Town2.tile(o, acts, { sub: sub, title: title, ownerLink: ownerLink }); if (x2) { if (x2.sub != null) sub = x2.sub; if (x2.title != null) title = x2.title; } }
     if (ownerLink) acts = acts.filter(function (a) { return a[1] !== 'villager'; });
     var lead = acts.find(function (a) { return !a[2] && a[4] === 'go'; }) || acts.find(function (a) { return !a[2] && !a[3]; }) || (acts.length === 1 && !acts[0][2] ? acts[0] : null);

@@ -706,16 +706,6 @@ function watchWealth(now) {
   });
   return ch;
 }
-/* 闲置荒废回收：规则在 world.settleDerelict（可测），这里接好依赖 */
-function settleDerelict(now) {
-  return world.settleDerelict(db, now, {
-    shops: SHOPS,
-    book: (u, d, c, n, t) => G2.book(u, d, c, n, t),
-    ledger: (k, n, t) => G2.ledger(k, n, t),
-    note: (t) => townNote(t),
-    dropDeals: (p) => G2.dropDeals(p)
-  });
-}
 globalThis.__salonTick = function () {
   const now = Date.now();
   const before = econSig();
@@ -742,11 +732,6 @@ globalThis.__salonTick = function () {
     if (db.world.part && db.world.part[i] >= 0 && db.world.part[i] !== i) return;
     settleShop(p, now);
   });
-  // 闲置荒废：每小时查一次（阈值 7 天，不用更勤）
-  if (now - ((db.gov || {}).derelictAt || 0) >= 3600000) {
-    db.gov.derelictAt = now;
-    if (settleDerelict(now)) changed = true;
-  }
   if (changed || econSig() !== before) { save(); return true; }
   return false;
 };
@@ -2432,7 +2417,6 @@ function api(req, res, url) {
       spot.readyAt = 0;
       spot.price = price;
       spot.boughtAt = Date.now();
-      spot.touchAt = Date.now();
       townNote(me.name + (freeFirst
         ? ' 领下了第一块地（免费）'
         : ' 花 ' + price + ' 金币买下' + (n > 1 ? '一块 ' + n + ' 格的大' : '一块') + '地'));
@@ -2462,7 +2446,6 @@ function api(req, res, url) {
       spot.crop = String(body.crop);
       spot.plantedAt = Date.now();
       spot.readyAt = spot.plantedAt + c.grow;
-      spot.touchAt = Date.now();
       delete spot.fert; delete spot.order; delete spot.orderLeft; delete spot.orderGrowing;
       save();
       return json(res, 200, {
@@ -2491,7 +2474,7 @@ function api(req, res, url) {
         if ((me.gold || 0) < seed) { poor++; return; }
         me.gold -= seed; cost += seed; cells += spot.size || 1; n++; room--;
         const lk = me.luck && me.luck.d === dateKey(now) && me.luck.grow || 1;   // 城隍庙丰收签
-        spot.crop = String(body.crop); spot.plantedAt = now; spot.readyAt = now + Math.round(c.grow * lk); spot.touchAt = now; delete spot.fert; delete spot.order; delete spot.orderLeft; delete spot.orderGrowing;
+        spot.crop = String(body.crop); spot.plantedAt = now; spot.readyAt = now + Math.round(c.grow * lk); delete spot.fert; delete spot.order; delete spot.orderLeft; delete spot.orderGrowing;
       });
       if (!n) return json(res, 400, { error: poor ? '买不起种子' : '没有能种的空地' });
       G2.book(me, 'out', 'seed', cost, '种' + c.name + ' ' + n + ' 块 ' + cells + ' 格');
@@ -2520,7 +2503,7 @@ function api(req, res, url) {
         me.bag[spot.crop] = (me.bag[spot.crop] || 0) + g;
         got[spot.crop] = (got[spot.crop] || 0) + g;
         delete spot.stolen; delete spot.stealers;
-        spot.crop = null; spot.plantedAt = 0; spot.readyAt = 0; spot.touchAt = now; delete spot.fert;
+        spot.crop = null; spot.plantedAt = 0; spot.readyAt = 0; delete spot.fert;
         G2.finishFarmRound(spot);
         n++;
       });
@@ -2551,7 +2534,6 @@ function api(req, res, url) {
       spot.crop = null;
       spot.plantedAt = 0;
       spot.readyAt = 0;
-      spot.touchAt = Date.now();
       delete spot.fert;
       G2.finishFarmRound(spot);
       save();
@@ -2590,7 +2572,6 @@ function api(req, res, url) {
       spot.price2 = 2;
       spot.builtAt = Date.now();
       spot.lastSettle = Date.now();
-      spot.touchAt = Date.now();
       spot.pending = 0;
       Biz.invalidate();
       townNote(me.name + ' 的' + s.name + '落成了');
@@ -2610,7 +2591,6 @@ function api(req, res, url) {
       if (spot.kind !== 'shop') return json(res, 400, { error: '这里没有铺子' });
       const net = Biz.collect(me, spot);
       if (!net) return json(res, 400, { error: '还没进账' });
-      spot.touchAt = Date.now();
       const nm = spot.title || (SHOPS[spot.shopType] || {}).name || '铺子';
       townNote(me.name + ' 的' + nm + '进账 +' + net);
       save();
