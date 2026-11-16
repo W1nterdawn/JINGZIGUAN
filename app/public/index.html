@@ -670,6 +670,7 @@
   .asset-keys span{display:flex;align-items:center;gap:5px;font-variant-numeric:tabular-nums}
   .asset-keys i{width:8px;height:8px;border-radius:2px;display:block}
   .rank-row .rank-name{flex:0 0 5.2em;max-width:5.2em}
+  .rank-row .rank-name small{display:block;font-size:10px;font-weight:600;color:#b8432e;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
   .rank-bar{flex:1;height:8px;border-radius:4px;background:#f1ebde;overflow:hidden;margin:0 8px;min-width:30px}
   .rank-bar i{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,#f0c75e,#dfa53f)}
   .rank-row.me .rank-bar i{background:linear-gradient(90deg,#ff8a6b,#f2593f)}
@@ -4011,7 +4012,7 @@
           return (r.no ? '<div class="rank-gap">⋯</div>' : '') + '<div class="rank-row' + (r.id === me ? ' me' : '') + '" data-uid="' + esc(r.id) + '">'
             + '<span class="rank-no">' + (r.no || i + 1) + '</span>'
             + avatarHTML(userById(r.id) || { name: nm, bg: r.fg || '#ddd', fg: '#fff' }, 30, 'rank-av')
-            + '<span class="rank-name">' + esc(nm) + '</span>'
+            + '<span class="rank-name">' + esc(nm) + ((r.away >= 2 || r.deaths) ? '<small>' + [r.away >= 2 ? r.away + ' 天没来' : '', r.deaths ? '饿死 ' + r.deaths + ' 次' : ''].filter(Boolean).join(' · ') + '</small>' : '') + '</span>'
             + '<span class="rank-bar"><i style="width:' + Math.max(3, Math.round((r.asset || 0) / Math.max(1, rank[0].asset || 1) * 100)) + '%"></i></span>'
             + '<span class="rank-meta">' + (r.plots || 0) + ' 块</span>'
             + '<span class="rank-val">' + rankGold(r.asset) + '</span></div>';

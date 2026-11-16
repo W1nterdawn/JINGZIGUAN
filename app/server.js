@@ -714,7 +714,19 @@ globalThis.__salonTick = function () {
   if (Lm.tick(now)) changed = true;
   if (Cards.tick(now)) changed = true;
   if (Fair.tick(now)) changed = true;   // 集市：游客逛摊、收市发奖
-  if (watchWealth(now)) changed = true;   // 异常收入监测   // 牌桌：托管、开下一局、清空桌   // 庙会福签开签、NPC 交租
+  if (watchWealth(now)) changed = true;   // 异常收入监测
+  // 不上线的人也每小时结算一次：吃饭（断粮会饿死，饿死地全收归镇里）、存款利息。不靠别人上线顺带
+  if (now - ((db.gov || {}).settleAllAt || 0) >= 3600000) {
+    db.gov.settleAllAt = now; changed = true;
+    (db.users || []).forEach(function (u) {
+      if (!u || u.tourist || !u.claimed) return;
+      try {
+        const hr = world.settleHunger(db, u, now, CROPS, hungerDeps);
+        if (hr && hr.starved) G2.onReset(u);
+        G2.bankInterest(u, now);
+      } catch (e) { console.error('[settleAll]', u.id, e); }
+    });
+  }   // 牌桌：托管、开下一局、清空桌   // 庙会福签开签、NPC 交租
   (db.world.plots || []).forEach(function (p, i) {
     if (!p || !p.owner || p.kind !== 'shop') return;
     if (db.world.part && db.world.part[i] >= 0 && db.world.part[i] !== i) return;
@@ -1343,7 +1355,8 @@ function townRankRaw(now) {
         plots: mine.length,
         daily: daily,
         hunger: Math.round(u.hunger == null ? 100 : u.hunger),
-        deaths: u.deaths || 0
+        deaths: u.deaths || 0,
+        away: u.seenAt ? Math.floor((now - u.seenAt) / 86400000) : null   // 几天没来
       };
     })
     .sort(function (a, b) { return b.asset - a.asset; });
@@ -1400,6 +1413,7 @@ function guestWorldPayload() {
 let othersAt = 0;
 function worldPayload(me) {
   const now = Date.now();
+  if (me && !me.tourist) me.seenAt = now;   // 最近一次上线（排行里显示几天没来）
   const mine = settleMe(me, now);
 
   // 顺手结算其他人：榜单和地图上的状态才是当下真实的。人多时每个请求都扫一遍太重，全服 5 秒最多一次

@@ -787,7 +787,7 @@ function settleHunger(db, u, now, CROPS, deps) {
     db.market = (db.market || []).filter((m) => m.sellerId !== u.id);
     // 从零开始也得有块地，否则复活后连萝卜都种不上
     const back = deps.starter ? deps.starter(u) : null;
-    deps.note(u.name + ' 断粮饿死了，家产散尽（-' + lost + ' 金币），从零开始'
+    deps.note(u.name + ' 断粮饿死了，家产散尽（-' + lost + ' 金币），名下的地全部收归镇里，从零开始'
       + (back ? '，村里分了块荒地（' + back.x + ',' + back.y + '）' : ''));
     return { starved: true, lost: lost, back: back };
   }
