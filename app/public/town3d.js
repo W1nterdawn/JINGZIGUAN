@@ -1113,14 +1113,15 @@
   }
   function rebuildSmoke() {
     if (!S.scene) return;
-    if (S.smoke) { S.scene.remove(S.smoke); S.smoke.geometry.dispose(); S.smoke.material.dispose(); S.smoke = null; }
+    // 材质一直复用：销毁再新建会让显卡重新编译着色器，手机上卡一下
+    if (S.smoke) { S.scene.remove(S.smoke); S.smoke.geometry.dispose(); S.smoke = null; }
     var src = (S.chimneys || []).concat(S.staticSmoke || []), n = src.length / 3;
     if (!n) return;
     var pos = new Float32Array(n * SMOKE_N * 3), col = new Float32Array(n * SMOKE_N * 3);
     var geo = new T.BufferGeometry();
     geo.setAttribute('position', new T.BufferAttribute(pos, 3));
     geo.setAttribute('color', new T.BufferAttribute(col, 3));
-    var m = new T.PointsMaterial({ size: 0.42, map: smokeTex(), transparent: true, depthWrite: false, opacity: 0.7, vertexColors: true });
+    var m = S.smokeMat || (S.smokeMat = new T.PointsMaterial({ size: 0.42, map: smokeTex(), transparent: true, depthWrite: false, opacity: 0.7, vertexColors: true }));
     if (S.smokeGlow != null) { m.opacity = 0.7 - S.smokeGlow * 0.5; m.color.setScalar(1 - S.smokeGlow * 0.6); }
     S.smoke = new T.Points(geo, m);
     S.smoke.userData.src = src;
@@ -3096,9 +3097,11 @@
   }
 
   // 灯笼光晕：一张径向渐变贴图，叠加混合，夜里才看得见
-  function buildGlow(list, size) {
+  function buildGlow(list, size, reuse) {
     list = list || S.lamps; size = size || 1.3;
     if (!list || !list.length) return null;
+    var mat = reuse;
+    if (!mat) {
     var cv = document.createElement('canvas');
     cv.width = cv.height = 64;
     var g = cv.getContext('2d');
@@ -3108,11 +3111,12 @@
     gr.addColorStop(1, 'rgba(255,140,60,0)');
     g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
     var tex = new T.CanvasTexture(cv);
+    mat = new T.PointsMaterial({ size: size, map: tex, transparent: true, depthWrite: false, blending: T.AdditiveBlending, opacity: 0 });
+    }
     var pos = new Float32Array(list.length * 3);
     list.forEach(function (l, i) { pos[i * 3] = l[0]; pos[i * 3 + 1] = l[1]; pos[i * 3 + 2] = l[2]; });
     var geo = new T.BufferGeometry();
     geo.setAttribute('position', new T.BufferAttribute(pos, 3));
-    var mat = new T.PointsMaterial({ size: size, map: tex, transparent: true, depthWrite: false, blending: T.AdditiveBlending, opacity: 0 });
     var pts = new T.Points(geo, mat);
     pts.visible = false;
     return pts;
@@ -3121,8 +3125,9 @@
   // 房子的窗灯：地块每次重建后跟着重建
   function rebuildWinGlow() {
     if (!S.scene) return;
-    if (S.winGlow) { S.scene.remove(S.winGlow); S.winGlow.geometry.dispose(); S.winGlow.material.dispose(); S.winGlow = null; }
-    S.winGlow = buildGlow(S.winLights, 0.75);
+    if (S.winGlow) { S.scene.remove(S.winGlow); S.winGlow.geometry.dispose(); S.winGlow = null; }
+    S.winGlow = buildGlow(S.winLights, 0.75, S.winGlowMat);
+    if (S.winGlow) S.winGlowMat = S.winGlow.material;
     if (S.winGlow) { S.scene.add(S.winGlow); if (S.glow) { S.winGlow.material.opacity = S.glow.material.opacity * 0.9; S.winGlow.visible = S.glow.visible; } }
   }
 
@@ -3369,6 +3374,8 @@
       S.el.appendChild(S.labelBox);
       try {
         S.renderer = new T.WebGLRenderer({ canvas: cv, antialias: true, alpha: true, powerPreference: 'high-performance' });
+        // 不在每次编译着色器后同步查错：查错会逼浏览器当场等编译完，首次画雪、窗灯这类新材质时卡一两秒
+        if (S.renderer.debug && !/[?&]glcheck=1/.test(location.search)) S.renderer.debug.checkShaderErrors = false;
       } catch (e) { cv.remove(); S.labelBox.remove(); return false; }
       S.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
       S.renderer.shadowMap.enabled = true;
