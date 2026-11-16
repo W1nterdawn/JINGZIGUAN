@@ -1405,16 +1405,31 @@ function townRankRaw(now) {
     .sort(function (a, b) { return b.asset - a.asset; });
 }
 
+/* 版图分区：世界数据是整张 150×146（4.0 扩到吴村），但浏览器一次只拿一个区域。
+ * 现在只开放第一区「荆紫关」= 老地图 100×80，左上角和整张图对齐，所以格子坐标、地块编号的 x、y 都不用换算；
+ * 吴村一带（其余部分）先不发、不能买，等做好选图、传送、单独加载再开。整张图一起发，手机内存撑不住 */
+const REGION = { x0: 0, y0: 0, w: world.OLD_W, h: world.OLD_H, name: '荆紫关' };
+function inRegion(x, y) { return x >= REGION.x0 && y >= REGION.y0 && x < REGION.x0 + REGION.w && y < REGION.y0 + REGION.h; }
+function ptsIn(pts) { return pts.every(function (p) { return p[0] >= REGION.x0 - 1 && p[1] >= REGION.y0 - 1 && p[0] <= REGION.x0 + REGION.w + 1 && p[1] <= REGION.y0 + REGION.h + 1; }); }
+const REGION_ROADS = world.ROADS.filter(function (r) { return ptsIn(r.pts); });
+// 小镇数据裁成当前区域：地块、尺寸、路、地标、地名；mine（地块编号）按区域宽度重算
+function regionTown(o) {
+  const W0 = world.W, out = [];
+  for (let y = REGION.y0; y < REGION.y0 + REGION.h; y++) for (let x = REGION.x0; x < REGION.x0 + REGION.w; x++) out.push(o.plots[y * W0 + x]);
+  o.plots = out;
+  if (Array.isArray(o.mine)) o.mine = o.mine.map(function (i) { return (Math.floor(i / W0) - REGION.y0) * REGION.w + (i % W0) - REGION.x0; }).filter(function (i) { return i >= 0 && i < REGION.w * REGION.h; });
+  return o;
+}
+
 // 小镇的固定配置（地图、作物、价格），登录和游客都一样
 function townCfg() {
   return {
     crops: CROPS, shops: SHOPS, goods: G2.GOODS, recipes: G2.RECIPES, items: Object.assign({}, G2.OTHER, Econ.ITEMS),
-    w: world.W, h: world.H,
-    core: { w: world.OLD_W, h: world.OLD_H },   // 4.0 扩图前的老地图：这片之外的空地 3D 里只铺地面（省内存，手机才进得来）
+    w: REGION.w, h: REGION.h, region: REGION.name,
     mapVersion: world.MAP_VERSION,
-    landmarks: world.landmarkList(),
-    places: world.PLACES,
-    roads: world.ROADS,
+    landmarks: world.landmarkList().filter(function (l) { return inRegion(l.x, l.y); }),
+    places: world.PLACES.filter(function (p) { return inRegion(p.x, p.y); }),
+    roads: REGION_ROADS,
     gold: GOLD_RATE, goldCap: GOLD_CAP,
     maxPlots: world.MAX_PLOTS,
     hungerMax: world.HUNGER_MAX,
@@ -1440,7 +1455,7 @@ function guestWorldPayload() {
     delete v.boughtAt; delete v.builtAt; delete v.starter; delete v.plantedAt;
     return v;
   });
-  return markTown({
+  return markTown(regionTown({
     ok: true, guest: true, gold: 0, bag: {}, plots: plots, mine: [],
     stats: { plots: 0, limit: world.MAX_PLOTS, daily: 0, pending: 0, growing: 0, food: 0, hunger: 100, deaths: 0, eatPerDay: world.HUNGER_NEED, starving: false },
     market: [], rank: [], log: [],
@@ -1451,7 +1466,7 @@ function guestWorldPayload() {
     cfg: townCfg(),
     weather: Weather.at(),
     now: now
-  });
+  }));
 }
 
 let othersAt = 0;
@@ -1520,7 +1535,7 @@ function worldPayload(me) {
 
   const bag = Object.assign({}, me.bag || {});
 
-  return markTown({
+  return markTown(regionTown({
     ok: true,
     gold: me.gold || 0,
     bag: bag,
@@ -1559,7 +1574,7 @@ function worldPayload(me) {
     econ: Econ.board(),
     cfg: townCfg(),
     now: now
-  });
+  }));
 }
 
 /* ---------------- 登录防爆破 ---------------- */
@@ -2368,6 +2383,7 @@ function api(req, res, url) {
       const y = Math.floor(Number(body.y));
       const spot = world.anchorAt(db.world, x, y);
       if (!spot) return json(res, 400, { error: '这里没有地' });
+      if (world.opened && !world.opened(x, y)) return json(res, 400, { error: '这片还没开放' });
       if (spot.owner) {
         const o = db.users.find((u) => u.id === spot.owner);
         return json(res, 400, { error: '这块地是' + (o ? o.name : '别人') + '的' });

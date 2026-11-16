@@ -2746,7 +2746,7 @@
       tries++;
       return fetch(path, {
         method: m,
-        headers: Object.assign({ 'X-Town-Pack': '1' }, body ? { 'Content-Type': 'application/json' } : {}, opt && opt.townOnly ? { 'X-Town-Only': '1' } : {}, reqId ? { 'X-Req-Id': reqId } : {},
+        headers: Object.assign(body ? { 'Content-Type': 'application/json' } : {}, opt && opt.townOnly ? { 'X-Town-Only': '1' } : {}, reqId ? { 'X-Req-Id': reqId } : {},
           !(opt && opt.fullTown) && TownDelta.base() ? { 'X-Town-Base': TownDelta.base() } : {}, typeof state !== 'undefined' && !state ? { 'X-Town-Gid': guestGid() } : {}),
         credentials: 'same-origin',
         body: payload,

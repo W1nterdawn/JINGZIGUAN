@@ -356,6 +356,8 @@ function segDist(px, py, a, b) {
 // 路的名字：古街按段分北街/中街/南街，巷子取离得最近的那条
 const BRIDGES_NORTH_ROW = 24;
 const OLD_W = 100, OLD_H = 80;   // 4.0 扩图前的老地图：这片的路名、地价规则照旧
+// 现在开放的区域（第一区荆紫关 = 老地图）：区域外的地先不卖，等选图、传送做好再开
+function opened(x, y) { return x >= 0 && y >= 0 && x < OLD_W && y < OLD_H; }
 // 离 (x, y) 最近的有名字的路（不分大小路），r 格以内
 function nearName(x, y, r) {
   let best = null, bd = r;
@@ -1056,7 +1058,7 @@ function viewOf(db, p, now, CROPS, SHOPS, t, box) {
 }
 
 module.exports = {
-  W, H, OLD_W, OLD_H, GEO, MAP, ROADS, MAP_VERSION, PLACES, MAX_PLOTS, clusterBoost, HUNGER_MAX, HUNGER_MEAL, HUNGER_DAY, NEWBIE_DAYS, HUNGER_EAT_COST, HUNGER_NEED,
+  W, H, OLD_W, OLD_H, opened, GEO, MAP, ROADS, MAP_VERSION, PLACES, MAX_PLOTS, clusterBoost, HUNGER_MAX, HUNGER_MEAL, HUNGER_DAY, NEWBIE_DAYS, HUNGER_EAT_COST, HUNGER_NEED,
   invalidate, riverRow, terrainAt, priceAt, canBuy, canBuild, shopRate, shopDaily,
   setLandIndex, landIndex, cellIndex, PARCEL_DISCOUNT, buildParcels, parcelCells, anchorIndex, anchorAt, parcelBox, parcelPrice, setParcelOwner, clearParcel, frontOf, roadName, landmarkAt, landmarkList, clearPlot, blankPlots, index, plotAt, plotsOf, findFreeSpot,
   grantStarterPlot, initWorld, settleHunger, plotView

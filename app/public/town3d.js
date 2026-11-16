@@ -89,36 +89,6 @@
     this.n.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
     this.c.push(_col.r, _col.g, _col.b, _col.r, _col.g, _col.b, _col.r, _col.g, _col.b);
   };
-  // 按位置切成 size×size 格一块一块的网格：看不见的块不画（视锥剔除），阴影也只算看得见的。
-  // 4.0 地图扩到 150×146 以后，整张地面一个网格每帧都全画，拖动很卡。两遍：先数每块几个三角形，再按大小直接填，不多占内存
-  Batch.prototype.tiles = function (mat, size) {
-    var P = this.p, N = this.n, C = this.c, nt = P.length / 9, key = new Int32Array(nt), cnt = {}, i, k;
-    for (i = 0; i < nt; i++) {
-      var o = i * 9, cx = (P[o] + P[o + 3] + P[o + 6]) / 3, cz = (P[o + 2] + P[o + 5] + P[o + 8]) / 3;
-      k = (Math.floor(cx / size) + 512) * 1024 + (Math.floor(cz / size) + 512);
-      key[i] = k; cnt[k] = (cnt[k] || 0) + 1;
-    }
-    var buf = {}, at = {};
-    Object.keys(cnt).forEach(function (kk) { var n = cnt[kk] * 9; buf[kk] = [new Float32Array(n), new Float32Array(n), new Float32Array(n)]; at[kk] = 0; });
-    for (i = 0; i < nt; i++) {
-      var b = buf[key[i]], w = at[key[i]], src = i * 9;
-      for (var j = 0; j < 9; j++) { b[0][w + j] = P[src + j]; b[1][w + j] = N[src + j]; b[2][w + j] = C[src + j]; }
-      at[key[i]] = w + 9;
-    }
-    this.p = this.n = this.c = null;
-    var grp = new T.Group();
-    Object.keys(buf).forEach(function (kk) {
-      var g = new T.BufferGeometry(), b = buf[kk];
-      g.setAttribute('position', new T.BufferAttribute(b[0], 3));
-      g.setAttribute('normal', new T.BufferAttribute(b[1], 3));
-      g.setAttribute('color', new T.BufferAttribute(b[2], 3));
-      g.computeBoundingSphere();
-      var me = new T.Mesh(g, mat);
-      me.castShadow = true; me.receiveShadow = true;
-      grp.add(me);
-    });
-    return grp;
-  };
   Batch.prototype.mesh = function (mat) {
     var g = new T.BufferGeometry();
     g.setAttribute('position', new T.Float32BufferAttribute(this.p, 3));
@@ -754,50 +724,18 @@
   }
   // 点（格子坐标）到最近路面边缘的距离；在路面上为负。桥也算
   function roadGap(p) {
-    var g = 9, net = S.net || [], ks = netIndex(net)[Math.floor(p[0] / NC) * 4096 + Math.floor(p[1] / NC)] || [];
-    // 附近（NR 格内）没登记的路离得远，算出来也比 NR 大，调用的地方只看贴不贴路面
-    for (var i = 0; i < ks.length; i++) { var rd = net[ks[i]], n = nearestOn(rd.pts, p[0], p[1]); g = Math.min(g, n.d - rd.w / 2); }
+    var g = 9;
+    (S.net || []).forEach(function (rd) { var n = nearestOn(rd.pts, p[0], p[1]); g = Math.min(g, n.d - rd.w / 2); });
     return g;
   }
-  function nearestRoad(px, py, skip, near) {
-    var best = null, net = S.net || [];
-    if (near) {
-      // 只看附近（NR 格内）的路：按分格索引取候选，不再逐条扫全部路。附近没有路就回 null
-      var ks = netIndex(net)[Math.floor(px / NC) * 4096 + Math.floor(py / NC)];
-      if (!ks) return null;
-      for (var j = 0; j < ks.length; j++) {
-        var k = ks[j];
-        if (k === skip) continue;
-        var n = nearestOn(net[k].pts, px, py);
-        if (n.d <= NR && (!best || n.d < best.d)) best = { d: n.d, p: n.p, t: n.t, rd: net[k], k: k };
-      }
-      return best;
-    }
-    net.forEach(function (rd, k) {
+  function nearestRoad(px, py, skip) {
+    var best = null;
+    (S.net || []).forEach(function (rd, k) {
       if (k === skip) return;
       var n = nearestOn(rd.pts, px, py);
       if (!best || n.d < best.d) best = { d: n.d, p: n.p, t: n.t, rd: rd, k: k };
     });
     return best;
-  }
-  // 全部路的分格索引：每条路登记到它每段外扩 NR 格范围内的格子（同 gridOf 的格子）
-  function netIndex(net) {
-    if (net._ix) return net._ix;
-    var m = {};
-    net.forEach(function (rd, k) {
-      var p = rd.pts;
-      for (var i = 0; i < p.length; i++) {
-        var a = p[Math.max(0, i - 1)], b = p[i];
-        var x0 = Math.floor((Math.min(a[0], b[0]) - NR) / NC), x1 = Math.floor((Math.max(a[0], b[0]) + NR) / NC);
-        var y0 = Math.floor((Math.min(a[1], b[1]) - NR) / NC), y1 = Math.floor((Math.max(a[1], b[1]) + NR) / NC);
-        for (var gx = x0; gx <= x1; gx++) for (var gy = y0; gy <= y1; gy++) {
-          var key = gx * 4096 + gy, l = m[key] || (m[key] = []);
-          if (l[l.length - 1] !== k) l.push(k);
-        }
-      }
-    });
-    Object.defineProperty(net, '_ix', { value: m, configurable: true, writable: true, enumerable: false });
-    return m;
   }
   function buildWarp() {
     prepRoads();
@@ -806,12 +744,12 @@
       var k = j * C + i, x = i, y = j;
       O[k] = [i, j];
       if (!cornerFixed(i, j)) {
-        var n = nearestRoad(i, j, -1, true);
+        var n = nearestRoad(i, j);
         if (n && n.d < 0.95 && n.d > 1e-3) {
           // 吸到路边：离中线 半宽 + 一点路肩
           var td = n.rd.w / 2 + 0.07, dx = (i - n.p[0]) / n.d, dy = (j - n.p[1]) / n.d;
           var nx = n.p[0] + dx * td, ny = n.p[1] + dy * td;
-          var o = nearestRoad(nx, ny, n.k, true);
+          var o = nearestRoad(nx, ny, n.k);
           if (!o || o.d > o.rd.w / 2 + 0.05) { x = nx; y = ny; }
         } else if ((n && n.d < 2.3) || nearFeature(i, j)) {
           // 路边第二排、山脚、建筑旁边：随地势歪一点；大片田里保持方正
@@ -960,12 +898,8 @@
     });
     roads.forEach(function (rd) { rd.P2 = resample(rd.pts, 0.2); });
     // 2. 这一点是不是落在别的路面上（路口里不画路沿、白线、路基、灯笼）
-    // 只问附近的路（分格索引，路口接好以后才建）：要的距离不到一格，远处的路不用看
     function onOther(ri, x, y, extra) {
-      var ks = netIndex(roads)[Math.floor(x / NC) * 4096 + Math.floor(y / NC)];
-      if (!ks) return null;
-      for (var i = 0; i < ks.length; i++) {
-        var j = ks[i];
+      for (var j = 0; j < roads.length; j++) {
         if (j === ri) continue;
         if (nearestOn(roads[j].pts, x, y).d < roads[j].w / 2 + extra) return roads[j];
       }
@@ -1521,7 +1455,6 @@
     if (lm.id === 'market') market(B, lm);
     else if (lm.id === 'sanshengbei') stele(B, lm);
     else if (MODERN[lm.id]) MODERN[lm.id](B, lmFrame(lm), lm);
-    else if (lm.look && MODERN[lm.look]) MODERN[lm.look](B, lmFrame(lm), lm);   // 4.0 吴村一带的地标：按样子画
     else guildHall(B, lm);
   }
   // 地标也沿路而建：地块随路变形，建筑正面平行于路边
@@ -1654,21 +1587,6 @@
       box(B, f, 0, h + 0.04, 0.12, 0.16, 0.05, 0.03, 0xd8382a);
       box(B, f, 0, h + 0.005, 0.12, 0.05, 0.14, 0.03, 0xd8382a);
       box(B, f, 0, h - 0.1, 0.175, 0.4, 0.06, 0.01, 0x3f8a68);
-    },
-    // 广场（冯营广场）：石板地、小戏台、旗杆、四角路灯和树
-    plaza: function (B, f) {
-      box(B, f, 0, 0, 0, 0.96, 0.04, 0.96, 0xd9d2c2);
-      box(B, f, 0, 0.04, 0, 0.6, 0.008, 0.6, 0xc8bfae);
-      box(B, f, 0, 0.04, -0.3, 0.5, 0.08, 0.22, 0xb98a5a);               // 戏台
-      box(B, f, 0, 0.12, -0.38, 0.5, 0.22, 0.03, 0x8c3b2e);
-      roof(B, f, 0, 0.34, -0.3, 0.58, 0.3, 0.1, P.tileDark, 0.06);
-      cyl(B, f, 0, 0.04, 0.12, 0.012, 0.7, 0xdddddd, 6);                 // 旗杆
-      box(B, f, 0.08, 0.6, 0.12, 0.15, 0.1, 0.008, 0xd8382a);
-      [[-0.4, -0.4], [0.4, -0.4], [-0.4, 0.4], [0.4, 0.4]].forEach(function (q, k) {
-        if (k < 2) { cyl(B, f, q[0], 0.04, q[1], 0.015, 0.22, P.wood, 5); ball(B, f, q[0], 0.3, q[1], 0.09, 0x6f9a52); }
-        else { cyl(B, f, q[0], 0.04, q[1], 0.01, 0.3, 0x555555, 5); ball(B, f, q[0], 0.34, q[1], 0.03, 0xfff3c4); }
-      });
-      [[-0.22, 0.3], [0.22, 0.3]].forEach(function (q) { box(B, f, q[0], 0.06, q[1], 0.16, 0.03, 0.05, P.wood); });
     },
     // 小学：教学楼 + 红色跑道 + 旗杆
     school: function (B, f) {
@@ -1809,7 +1727,7 @@
     });
   }
 
-  function buildPlots(x0, y0, x1, y1, far) {
+  function buildPlots(x0, y0, x1, y1) {
     var B = new Batch();
     var now = Date.now() - (S.skew || 0);
     var ov = S.override;
@@ -1821,7 +1739,6 @@
       var t = c.terrain;
       if (t !== 'lot' && t !== 'field' && t !== 'hill') continue;
       var cxz = cc(x, y), X = cxz[0], Z = cxz[1], gy = groundY(x, y);
-      if (far) { farCell(B, c, x, y, X, gy, Z, t); continue; }
       // 每一格先铺自己的地面（同块之间无缝）
       if (!c.owner) { emptyPlot(B, x, y, X, gy, Z, t, c); continue; }
       var built = c.kind === 'shop';
@@ -1930,22 +1847,6 @@
     tree(B, tp.x, f.y, tp.z, 0.5, 'round');
     return true;
   }
-  function fieldTone(c, x, y) { return FIELD_TONES[Math.floor(hash((c.ax != null ? c.ax : x) * 1.7, (c.ay != null ? c.ay : y) * 2.3) * FIELD_TONES.length)]; }
-  // 远处的片（镜头 nearR 以外）：只画个大概——空地、田铺地面颜色，房子一个方块（墙色 + 屋顶色），庄稼一片绿。
-  // 不画庄稼棵、篱笆、旗、名牌、窗灯、烟。全图都看得见，但不管地图多大、房子多少，细节只在镜头附近
-  function farCell(B, c, x, y, X, gy, Z, t) {
-    if (!c.owner) {
-      if (t === 'lot') plate(B, c, x, y, X, gy, Z, 0xdfd2a6, 0.018);
-      else if (t === 'field') plate(B, c, x, y, X, gy, Z, fieldTone(c, x, y)[0], 0.02);
-      return;
-    }
-    var built = c.kind === 'shop';
-    plate(B, c, x, y, X, gy, Z, built ? (c.shop === 'pond' ? P.grassDeep : 0xd9ccb0) : (c.crop ? 0x7fa35a : P.soil), 0.025);
-    if (!built || c.anchor === false || { pond: 1, coop: 1, pigpen: 1 }[c.shop]) return;
-    var bx = pbox(c), lk = lookOf(c), w = Math.max(0.5, bx.pw * 0.72), d = Math.max(0.5, bx.ph * 0.72), h = (c.size || 1) > 1 || c.bld === 'tower' ? 0.42 : 0.3;
-    box(B, null, bx.X, bx.top, bx.Z, w, h, d, lk.wall, -bx.ang);
-    box(B, null, bx.X, bx.top + h, bx.Z, w + 0.06, 0.07, d + 0.06, lk.roof, -bx.ang);
-  }
   function emptyPlot(B, x, y, X, gy, Z, t, c) {
     c = c || {};
     var first = c.anchor !== false;
@@ -1975,7 +1876,7 @@
       // 田块像卫星图里那样有深有浅：青苗、麦黄、深绿、菜畦，相邻几块成片
       // 一块田一个颜色（按地块算），相邻的块颜色不同
       var tx = c.ax != null ? c.ax : x, ty = c.ay != null ? c.ay : y;
-      var tone = fieldTone(c, tx, ty);
+      var tone = FIELD_TONES[Math.floor(hash(tx * 1.7, ty * 2.3) * FIELD_TONES.length)];
       // 整块平整的田面，不画垄；只在上面零星点几簇苗，看着像庄稼地又不晃眼
       plate(B, c, x, y, X, gy, Z, tone[0], 0.02);
       for (var r = 0; r < 3; r++) {
@@ -3026,7 +2927,7 @@
   function pickCell(sx, sy) {
     _ndc.set(sx / S.vw * 2 - 1, -(sy / S.vh) * 2 + 1);
     RAY.setFromCamera(_ndc, S.cam);
-    var hits = RAY.intersectObjects(S.plotGroup ? S.plotGroup.children.concat(S.staticMesh.children) : S.staticMesh.children, false);
+    var hits = RAY.intersectObjects(S.plotGroup ? S.plotGroup.children.concat([S.staticMesh]) : [S.staticMesh], false);
     var pt = hits.length ? hits[0].point : null;
     if (!pt) {
       // 兜底：和 y=0 平面求交
@@ -3279,8 +3180,6 @@
       if (Math.hypot(S.glide.vx, S.glide.vz) < S.dist * 0.02) S.glide = null;
     }
     var busy = S.touching || S.glide || S.fly || S.intro;
-    // 镜头停下以后换一片远近档位（换完会 kick，下一帧接着换）；拖动、滑行、飞镜头时不换，免得一顿一顿
-    if (!busy) streamStep();
     if (busy) S.busyT = t;
     // 盖着全屏大页面（建筑页）时地图看不见：不画，省电
     var covered = !busy && document.querySelector('.modal.open > .sheet.bz-page');
@@ -3363,66 +3262,23 @@
     }
     return s.join('|');
   }
-  /* 地块分片按镜头远近分两档（4.0 起）：镜头 nearR 格以内的片画全部细节，以外的片只画个大概（farCell）。
-   * 开场近处的片建细的、其余建粗的，整张图马上都有；镜头停下来以后每帧换一片：靠近的升成细的、离远的降回粗的（细节占的内存随即释放）。
-   * nearR 有上限：拉得再远、地图再大、房子再多，细节也只有镜头附近这么一圈，手机内存和每帧画的量有个顶 */
-  var NEAR_MAX = 52;
-  function nearR() { return Math.min(NEAR_MAX, 20 + (S.intro ? S.intro.to.dist : S.dist) * 0.8); }   // 开场从高空飞下来：按飞到的那个距离算
-  function wantFar(x0, y0, ch) {
-    var cx = x0 + CH / 2, cy = y0 + CH / 2, tx = S.target.x + S.W / 2, ty = S.target.z + S.H / 2;
-    var d = Math.hypot(cx - tx, cy - ty), lim = nearR() + CH * 0.71;
-    return ch && !ch.far ? d > lim + 8 : d > lim;     // 细的片多留 8 格再降，镜头在边上来回不会反复重建
-  }
-  function buildChunk(key, x0, y0, sig, far) {
-    var x1 = Math.min(S.W, x0 + CH), y1 = Math.min(S.H, y0 + CH), ch = S.chunks[key];
-    if (ch) {
-      if (ch.mesh) { S.plotGroup.remove(ch.mesh); ch.mesh.geometry.dispose(); }
-      ch.homeLabels.forEach(function (l) { l.el.remove(); });
-    }
-    S.winLights = []; S.chimneys = []; S.vacant = {}; S.bframes = {}; S.markers = []; S.homeLabels = [];
-    var mesh = buildPlots(x0, y0, x1, y1, far);
-    if (mesh) S.plotGroup.add(mesh);
-    S.chunks[key] = { sig: sig, far: !!far, mesh: mesh, winLights: S.winLights, chimneys: S.chimneys, vacant: S.vacant, bframes: S.bframes, markers: S.markers, homeLabels: S.homeLabels };
-  }
-  // 镜头停着的时候每帧最多换一片：先把最近的粗片升成细的，再把最远的细片降成粗的
-  var lastCam = '';
-  function streamStep() {
-    if (!S.plotGroup || !S.data || !S.chunks) return;
-    var cam = Math.round(S.target.x * 2) + ',' + Math.round(S.target.z * 2) + ',' + Math.round(S.dist);
-    if (!S.lazyLeft && cam === lastCam) return;
-    lastCam = cam;
-    var up = null, ud = 1e9, down = null, dd = -1, left = 0, tx = S.target.x + S.W / 2, ty = S.target.z + S.H / 2;
-    for (var y0 = 0; y0 < S.H; y0 += CH) for (var x0 = 0; x0 < S.W; x0 += CH) {
-      var key = x0 + ',' + y0, ch = S.chunks[key], far = wantFar(x0, y0, ch);
-      if (ch && ch.far === far) continue;
-      left++;
-      var d = Math.hypot(x0 + CH / 2 - tx, y0 + CH / 2 - ty);
-      if (!far && d < ud) { ud = d; up = [key, x0, y0, false]; }
-      if (far && d > dd) { dd = d; down = [key, x0, y0, true]; }
-    }
-    var job = up || down;
-    S.lazyLeft = Math.max(0, left - (job ? 1 : 0));
-    if (!job) return;
-    var now = Date.now() - (S.skew || 0);
-    buildChunk(job[0], job[1], job[2], chunkSig(job[1], job[2], Math.min(S.W, job[1] + CH), Math.min(S.H, job[2] + CH), now), job[3]);
-    mergeChunks();
-  }
   function rebuildPlots(force) {
     if (!S.plotGroup) { S.plotGroup = new T.Group(); S.scene.add(S.plotGroup); S.plotMesh = S.plotGroup; S.chunks = {}; }
-    var now = Date.now() - (S.skew || 0), changed = false, left = 0;
+    var now = Date.now() - (S.skew || 0), changed = false;
     for (var y0 = 0; y0 < S.H; y0 += CH) for (var x0 = 0; x0 < S.W; x0 += CH) {
-      var key = x0 + ',' + y0, ch = S.chunks[key], far = wantFar(x0, y0, ch);
-      // 已经建好、只是远近档位不对的片：交给 streamStep 慢慢换；地块有变化才在这里按原档位重建
-      if (ch && ch.far !== far) { left++; far = ch.far; }
-      var sig = chunkSig(x0, y0, Math.min(S.W, x0 + CH), Math.min(S.H, y0 + CH), now);
+      var key = x0 + ',' + y0, x1 = Math.min(S.W, x0 + CH), y1 = Math.min(S.H, y0 + CH), sig = chunkSig(x0, y0, x1, y1, now), ch = S.chunks[key];
       if (!force && ch && ch.sig === sig) continue;
-      buildChunk(key, x0, y0, sig, far);
+      if (ch) {
+        if (ch.mesh) { S.plotGroup.remove(ch.mesh); ch.mesh.geometry.dispose(); }
+        ch.homeLabels.forEach(function (l) { l.el.remove(); });
+      }
+      S.winLights = []; S.chimneys = []; S.vacant = {}; S.bframes = {}; S.markers = []; S.homeLabels = [];
+      var mesh = buildPlots(x0, y0, x1, y1);
+      if (mesh) S.plotGroup.add(mesh);
+      S.chunks[key] = { sig: sig, mesh: mesh, winLights: S.winLights, chimneys: S.chimneys, vacant: S.vacant, bframes: S.bframes, markers: S.markers, homeLabels: S.homeLabels };
       changed = true;
     }
-    S.lazyLeft = left;
-    if (changed) mergeChunks();
-  }
-  function mergeChunks() {
+    if (!changed) return;
     // 各片拼回全图
     S.winLights = []; S.chimneys = []; S.vacant = {}; S.bframes = {}; S.markers = []; S.homeLabels = [];
     Object.keys(S.chunks).forEach(function (k) {
@@ -3563,7 +3419,7 @@
         buildWarp();
         var B = new Batch();
         buildStatic(B);
-        S.staticMesh = B.tiles(S.mat, 25);
+        S.staticMesh = B.mesh(S.mat);
         S.scene.add(S.staticMesh);
         S.water = buildWater();
         S.scene.add(S.water);
