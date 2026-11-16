@@ -1053,7 +1053,7 @@ function viewOf(db, p, now, CROPS, SHOPS, t, box) {
 }
 
 module.exports = {
-  W, H, GEO, MAP, ROADS, MAP_VERSION, PLACES, MAX_PLOTS, clusterBoost, HUNGER_MAX, HUNGER_MEAL, HUNGER_DAY, NEWBIE_DAYS, HUNGER_EAT_COST, HUNGER_NEED,
+  W, H, OLD_W, OLD_H, GEO, MAP, ROADS, MAP_VERSION, PLACES, MAX_PLOTS, clusterBoost, HUNGER_MAX, HUNGER_MEAL, HUNGER_DAY, NEWBIE_DAYS, HUNGER_EAT_COST, HUNGER_NEED,
   invalidate, riverRow, terrainAt, priceAt, canBuy, canBuild, shopRate, shopDaily,
   setLandIndex, landIndex, cellIndex, PARCEL_DISCOUNT, buildParcels, parcelCells, anchorIndex, anchorAt, parcelBox, parcelPrice, setParcelOwner, clearParcel, frontOf, roadName, landmarkAt, landmarkList, clearPlot, blankPlots, index, plotAt, plotsOf, findFreeSpot,
   grantStarterPlot, initWorld, settleHunger, plotView

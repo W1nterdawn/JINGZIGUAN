@@ -89,6 +89,36 @@
     this.n.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
     this.c.push(_col.r, _col.g, _col.b, _col.r, _col.g, _col.b, _col.r, _col.g, _col.b);
   };
+  // 按位置切成 size×size 格一块一块的网格：看不见的块不画（视锥剔除），阴影也只算看得见的。
+  // 4.0 地图扩到 150×146 以后，整张地面一个网格每帧都全画，拖动很卡。两遍：先数每块几个三角形，再按大小直接填，不多占内存
+  Batch.prototype.tiles = function (mat, size) {
+    var P = this.p, N = this.n, C = this.c, nt = P.length / 9, key = new Int32Array(nt), cnt = {}, i, k;
+    for (i = 0; i < nt; i++) {
+      var o = i * 9, cx = (P[o] + P[o + 3] + P[o + 6]) / 3, cz = (P[o + 2] + P[o + 5] + P[o + 8]) / 3;
+      k = (Math.floor(cx / size) + 512) * 1024 + (Math.floor(cz / size) + 512);
+      key[i] = k; cnt[k] = (cnt[k] || 0) + 1;
+    }
+    var buf = {}, at = {};
+    Object.keys(cnt).forEach(function (kk) { var n = cnt[kk] * 9; buf[kk] = [new Float32Array(n), new Float32Array(n), new Float32Array(n)]; at[kk] = 0; });
+    for (i = 0; i < nt; i++) {
+      var b = buf[key[i]], w = at[key[i]], src = i * 9;
+      for (var j = 0; j < 9; j++) { b[0][w + j] = P[src + j]; b[1][w + j] = N[src + j]; b[2][w + j] = C[src + j]; }
+      at[key[i]] = w + 9;
+    }
+    this.p = this.n = this.c = null;
+    var grp = new T.Group();
+    Object.keys(buf).forEach(function (kk) {
+      var g = new T.BufferGeometry(), b = buf[kk];
+      g.setAttribute('position', new T.BufferAttribute(b[0], 3));
+      g.setAttribute('normal', new T.BufferAttribute(b[1], 3));
+      g.setAttribute('color', new T.BufferAttribute(b[2], 3));
+      g.computeBoundingSphere();
+      var me = new T.Mesh(g, mat);
+      me.castShadow = true; me.receiveShadow = true;
+      grp.add(me);
+    });
+    return grp;
+  };
   Batch.prototype.mesh = function (mat) {
     var g = new T.BufferGeometry();
     g.setAttribute('position', new T.Float32BufferAttribute(this.p, 3));
@@ -291,7 +321,7 @@
       else if (t === 'dock') dock(B, X, Z, terr(x - 1, y) === 'water' ? -1 : 1);
       else if (t === 'far') { if (hash(x, y) > .3) tree(B, X + (hash(y, x) - .5) * .5, 0.03, Z, 0.9 + hash(x, y + 3) * .4, 'pine'); }
       else if (t === 'bank') { if (hash(x, y) > .55) tree(B, X - 0.1, -0.05, Z + (hash(y, x) - .5) * .5, 0.8, 'willow'); }
-      else if (t === 'hill' && !c.owner && hash(x, y) > .72) tree(B, X + (hash(x + 1, y) - .5) * .4, gy, Z + (hash(x, y + 1) - .5) * .4, 0.75, 'pine');
+      else if (t === 'hill' && !c.owner && hash(x, y) > (outer(x, y) ? .94 : .72)) tree(B, X + (hash(x + 1, y) - .5) * .4, gy, Z + (hash(x, y + 1) - .5) * .4, 0.75, 'pine');   // 新片区的坡上树少种些
     }
     // 古街两侧的灯笼柱（有道路折线时沿折线摆，见 buildRoads）
     if (!(S.data.cfg.roads || []).length) for (y = 1; y < H; y += 2) {
@@ -1910,9 +1940,17 @@
     tree(B, tp.x, f.y, tp.z, 0.5, 'round');
     return true;
   }
+  // 4.0 扩出来的新片区（老地图 cfg.core 之外）：没主的空地只铺地面，不画田埂、待售牌、空房子、苗、草丛石头。
+  // 新片区几乎全是空地，全画上手机内存撑不住（建图时 JS 堆峰值翻倍、iPhone 直接崩掉重载）
+  function outer(x, y) { var k = S.data && S.data.cfg && S.data.cfg.core; return !!k && (x >= k.w || y >= k.h); }
   function emptyPlot(B, x, y, X, gy, Z, t, c) {
     c = c || {};
     var first = c.anchor !== false;
+    if (outer(x, y)) {
+      if (t === 'lot') plate(B, c, x, y, X, gy, Z, 0xdfd2a6, 0.018);
+      else if (t === 'field') plate(B, c, x, y, X, gy, Z, FIELD_TONES[Math.floor(hash((c.ax != null ? c.ax : x) * 1.7, (c.ay != null ? c.ay : y) * 2.3) * FIELD_TONES.length)][0], 0.02);
+      return;
+    }
     // 没主的地也画一圈细田埂（块内部不画）：一眼看出哪几格是一块，相邻两块颜色再像也分得开
     if (first && (t === 'field' || t === 'lot') && c.pid != null) {
       var rb = pbox(c);
@@ -2990,7 +3028,7 @@
   function pickCell(sx, sy) {
     _ndc.set(sx / S.vw * 2 - 1, -(sy / S.vh) * 2 + 1);
     RAY.setFromCamera(_ndc, S.cam);
-    var hits = RAY.intersectObjects(S.plotGroup ? S.plotGroup.children.concat([S.staticMesh]) : [S.staticMesh], false);
+    var hits = RAY.intersectObjects(S.plotGroup ? S.plotGroup.children.concat(S.staticMesh.children) : S.staticMesh.children, false);
     var pt = hits.length ? hits[0].point : null;
     if (!pt) {
       // 兜底：和 y=0 平面求交
@@ -3242,8 +3280,9 @@
       placeCam();
       if (Math.hypot(S.glide.vx, S.glide.vz) < S.dist * 0.02) S.glide = null;
     }
-    if (S.lazyLeft) buildNear();   // 镜头附近还有没建的片：补建一片（建完会 kick，下一帧接着补）
     var busy = S.touching || S.glide || S.fly || S.intro;
+    // 镜头附近还有没建的片：停手以后补建一片（建完会 kick，下一帧接着补）；拖动、滑行、飞镜头时不建，免得一顿一顿
+    if (S.lazyLeft && !busy) buildNear();
     if (busy) S.busyT = t;
     // 盖着全屏大页面（建筑页）时地图看不见：不画，省电
     var covered = !busy && document.querySelector('.modal.open > .sheet.bz-page');
@@ -3518,7 +3557,7 @@
         buildWarp();
         var B = new Batch();
         buildStatic(B);
-        S.staticMesh = B.mesh(S.mat);
+        S.staticMesh = B.tiles(S.mat, 25);
         S.scene.add(S.staticMesh);
         S.water = buildWater();
         S.scene.add(S.water);

@@ -1410,6 +1410,7 @@ function townCfg() {
   return {
     crops: CROPS, shops: SHOPS, goods: G2.GOODS, recipes: G2.RECIPES, items: Object.assign({}, G2.OTHER, Econ.ITEMS),
     w: world.W, h: world.H,
+    core: { w: world.OLD_W, h: world.OLD_H },   // 4.0 扩图前的老地图：这片之外的空地 3D 里只铺地面（省内存，手机才进得来）
     mapVersion: world.MAP_VERSION,
     landmarks: world.landmarkList(),
     places: world.PLACES,
