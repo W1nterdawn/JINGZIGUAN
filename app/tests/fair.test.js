@@ -58,7 +58,7 @@ test('游客：主题货按价买，总花销不超过预算；价太高不买',
     now += 3 * 3600000; f.F.tick(now);
     const c = f.F._t.store().cur;
     assert.ok(c.sales.a > 0, '卖出去了');
-    assert.ok(c.npcSpent <= 1500 + 800, '预算内 ' + c.npcSpent);
+    assert.ok(c.npcSpent <= (8000 + 4000) * 3.5 / 12 + 1, '只花到这个时刻该放出的预算 ' + c.npcSpent);
     const left = (c.stalls.a || []).find((l) => l.k === 'tomato');
     assert.equal(left && left.n, 30, '番茄太贵一筐没卖');
   } finally { Date.now = realNow; }
@@ -74,11 +74,30 @@ test('收市：没卖完的退回仓库，按榜发奖和福签券，记下结�
     now = fairAt(f.F, 21.5); f.F.tick(now);
     const last = f.F._t.store().last;
     assert.ok(last, '有结果');
-    assert.equal(last.sellers[0].uid, 'a'); assert.equal(f.tickets.a, 3);
+    assert.equal(last.sellers[0].uid, 'a'); assert.equal(f.tickets.a, 2);
     assert.equal(f.b.bag.radish, 10);
     assert.ok(f.a.bag.radish >= 50 && f.a.bag.radish + 10 <= 100, '没卖完的退回仓库：' + f.a.bag.radish);
     assert.deepEqual(f.F._t.store().cur.stalls, {}, '摊收干净了');
     assert.equal(f.call(f.a, { op: 'put', k: 'radish', n: 1, price: 12 }).status, 400, '收市了不能再摆');
     assert.ok(f.news.some((t) => /收市/.test(t)));
+  } finally { Date.now = realNow; }
+});
+
+test('游客全天都来、挑便宜的买；同一对买家摊主之间榜上最多算 3000', () => {
+  const f = fixture(), realNow = Date.now;
+  f.b.bag = { chrys: 400 }; f.a.bag.chrys = 400; f.a.gold = 1e6;
+  try {
+    let now = fairAt(f.F, 9.1, 'flower'); Date.now = () => now;
+    f.call(f.a, { op: 'put', k: 'chrys', n: 300, price: 100 });   // 比行情 110 便宜
+    f.call(f.b, { op: 'put', k: 'chrys', n: 300, price: 140 });   // 贵
+    const c = f.F._t.store().cur;
+    f.F.tick(fairAt(f.F, 11, 'flower')); const morning = c.npcSpent;
+    f.F.tick(fairAt(f.F, 20.9, 'flower'));
+    assert.ok(c.npcSpent > morning * 2, '傍晚还在买：上午 ' + morning + '，到收市前 ' + c.npcSpent);
+    assert.ok((c.sales.a || 0) > (c.sales.b || 0) * 1.5, '便宜的卖得多：' + c.sales.a + ' vs ' + c.sales.b);
+    // 甲在乙的摊上大买：榜上只算 3000
+    const id = c.stalls.b[0].id; now = fairAt(f.F, 20.95, 'flower');
+    f.call(f.a, { op: 'buy', uid: 'b', id, n: 100 });
+    assert.equal(c.buys.a, 3000);
   } finally { Date.now = realNow; }
 });

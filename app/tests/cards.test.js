@@ -315,6 +315,8 @@ test('越赢越难按净赢算：赢进很多但净输的人不压；净赢多�
 });
 
 test('炸金花 NPC 不怕「一直闷着加注」：两人桌这么打占不到大便宜（原来每局能赢 6 倍多底注）', () => {
+  const realRandom = Math.random; let seed = 12345; Math.random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };   // 固定随机数，结果每次一样
+  try {
   const f = fixture(1), u = f.users[0], T = f.C._t;
   f.C.RULE.tiltStake = 1e9; f.C.RULE.tiltFrom = 1e12;   // 关掉「手气」，只看 NPC 本身打得怎么样
   u.bag.radish = 1e7;
@@ -331,6 +333,7 @@ test('炸金花 NPC 不怕「一直闷着加注」：两人桌这么打占不到
   }
   assert.ok(hands >= 500, '打了 ' + hands + ' 局');
   assert.ok(net / hands / 20 < 2, '一直闷着加注平均每局 ' + (net / hands / 20).toFixed(2) + ' 倍底注');
+  } finally { Math.random = realRandom; }
 });
 
 test('茶位费：每局固定交，底注越大越贵（底注 × 1 金币，最少 5），不抽水', () => {

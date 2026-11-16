@@ -8,9 +8,10 @@
  */
 const RULE = {
   open: 9, close: 21, chance: 0.45, lines: 4, tax: 0.05, maxMark: 2,
-  slot: 5 * 60000, npcPerSlot: 3, npcSpend: 260,                  // 游客：每 5 分钟最多买 3 单，每单 260 金币上下
-  budget: { base: 1500, perStall: 800, max: 10000 },
-  prize: { seller: [{ gold: 6000, tk: 3 }, { gold: 4000, tk: 2 }, { gold: 2500, tk: 1 }], buyer: [{ gold: 2500, tk: 2 }, { gold: 1500, tk: 1 }, { gold: 800, tk: 1 }], minSell: 100, minBuy: 50, join: 600 }   // join：上榜以外、卖出或买过的人都有参与奖（再乘活跃倍数）
+  slot: 5 * 60000, npcPerSlot: 4, npcSpend: 400,                  // 游客：每 5 分钟最多买 4 单，每单 400 金币上下
+  budget: { base: 8000, perStall: 4000, max: 80000 },              // 游客全天的钱，按开市时间均匀放出（到几点只能花到几点的份），不会一开市就被抢光
+  pairCap: 3000,                                                   // 榜上：同一对买家、摊主之间最多算 3000，防两人互买刷榜
+  prize: { seller: [{ gold: 2500, tk: 2 }, { gold: 1500, tk: 1 }, { gold: 800, tk: 1 }], buyer: [{ gold: 6000, tk: 3 }, { gold: 4000, tk: 2 }, { gold: 2500, tk: 1 }], minSell: 100, minBuy: 50, join: 600 }   // join：上榜以外、卖出或买过的人都有参与奖（再乘活跃倍数）
 };
 const TYPES = {
   fair: { name: '逢集', text: '四里八乡的人都来赶集，摆什么都有人看', items: null, mark: 1.15 },
@@ -59,7 +60,13 @@ module.exports = function (D) {
     return c;
   }
   const live = (c, now) => c && !c.settled && now >= c.start && now < c.end;
-  function budget(c) { const n = Object.keys(c.stalls).filter((id) => (c.stalls[id] || []).length).length; return Math.min(RULE.budget.max, RULE.budget.base + RULE.budget.perStall * n); }
+  function budget(c) {
+    const n = Object.keys(c.stalls).filter((id) => (c.stalls[id] || []).length).length;
+    c.peak = Math.max(c.peak || 0, n);   // 摊卖空了也按今天最多时的摊数算
+    return Math.min(RULE.budget.max, RULE.budget.base + RULE.budget.perStall * c.peak);
+  }
+  // 到这个时刻游客最多能花多少：全天预算按开市时间均匀放出
+  function paced(c, t) { return budget(c) * Math.max(0, Math.min(1, (t - c.start) / Math.max(1, c.end - c.start))); }
   function npcCap(c, k) { const t = TYPES[c.type]; return t.items ? (t.items.indexOf(k) >= 0 ? t.mark : 1.1) : t.mark; }
   const userOf = (id) => db().users.find((u) => u.id === id);
 
@@ -73,7 +80,7 @@ module.exports = function (D) {
       if (c.npcAt < c.start) continue;
       const r = rnd(Math.floor(c.npcAt / RULE.slot));
       for (let j = 0; j < RULE.npcPerSlot; j++) {
-        const left = budget(c) - c.npcSpent;
+        const left = paced(c, c.npcAt) - c.npcSpent;
         if (left < 10) break;
         // 能卖给游客的：价不超过游客愿出的；主题货多看两眼
         const pool = [];
@@ -81,11 +88,14 @@ module.exports = function (D) {
           if (l.n <= 0) return;
           const p = Math.max(1, D.price(l.k) || 1);
           if (l.price > p * npcCap(c, l.k)) return;
-          const w = TYPES[c.type].items && TYPES[c.type].items.indexOf(l.k) >= 0 ? 3 : 1;
-          for (let i = 0; i < w; i++) pool.push([uid, l]);
+          // 游客货比三家：价越低于行情越容易被挑中（按 出价上限 ÷ 要价 的三次方加权），主题货多看几眼
+          const theme = TYPES[c.type].items && TYPES[c.type].items.indexOf(l.k) >= 0 ? 3 : 1;
+          pool.push([uid, l, theme * Math.pow(npcCap(c, l.k) / (l.price / p), 3)]);
         }));
         if (!pool.length) break;
-        const pick = pool[Math.floor(r() * pool.length)], uid = pick[0], l = pick[1];
+        let rw = r() * pool.reduce((a, x) => a + x[2], 0), pick = pool[0];
+        for (const x of pool) { if ((rw -= x[2]) < 0) { pick = x; break; } }
+        const uid = pick[0], l = pick[1];
         const want = Math.max(1, Math.round((RULE.npcSpend * (0.5 + r())) / l.price));
         const n = Math.min(l.n, want, Math.floor(left / l.price));
         if (n <= 0) continue;
@@ -214,7 +224,10 @@ module.exports = function (D) {
         bag[l.k] = (bag[l.k] || 0) + n;
         l.n -= n; c.stalls[uid] = st.filter((x) => x.n > 0);
         // 榜上按行情 1.2 倍封顶算，免得高价互刷
-        const cap = Math.round(n * Math.max(1, D.price(l.k) || 1) * 1.2), v = Math.min(g, cap);
+        const cap = Math.round(n * Math.max(1, D.price(l.k) || 1) * 1.2);
+        // 同一对买家、摊主之间，榜上最多算 pairCap（防两人互买刷榜；想冲榜就多逛几家）
+        c.pair = c.pair || {}; const pk = me.id + '>' + uid, used = c.pair[pk] || 0, v = Math.max(0, Math.min(g, cap, RULE.pairCap - used));
+        c.pair[pk] = used + v;
         c.sales[uid] = (c.sales[uid] || 0) + v; c.buys[me.id] = (c.buys[me.id] || 0) + v; c.deals++;
         if (D.act) D.act(me, 'fair');
         return done('买到了 ' + n + ' ' + D.bu(l.k) + D.itemName(l.k) + '，花了 ' + g);
