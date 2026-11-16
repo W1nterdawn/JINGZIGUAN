@@ -225,7 +225,7 @@ test('NPC 桌可以大底注，只看金库撑不撑得住最坏一局；炸金�
   assert.equal(f.call(me, { op: 'fill', id: t.id }).status, 200, '金库够，大底注照样补 NPC');
   assert.equal(t.stake, 1000);
   const h = fixture(1), v = h.users[0];
-  v.bag.radish = 100000; h.db.gov.treasury = 100000;
+  v.bag.radish = 100000; h.db.gov.treasury = 100000; h.C.RULE.npcGuard = true;
   h.call(v, { op: 'create', game: 'zjh', item: 'radish', stake: 1000, n: 3 });
   const r = h.call(v, { op: 'fill', id: h.db.cards.tables[0].id });
   assert.equal(r.status, 400); assert.match(r.data.error || r.data.msg || '', /最多 208 筐/);
@@ -290,7 +290,7 @@ test('NPC 输赢走金库：真人净赢多少筐，金库按行情付多少；�
     assert.equal(t0 - f.db.gov.treasury + (g0 - me.gold), won * 12, game + ' 真人净赢 ' + won + ' 筐，金库应付 ' + won * 12);
   }
   const g = fixture(1), u = g.users[0];
-  g.db.gov.treasury = 5000;
+  g.db.gov.treasury = 5000; g.C.RULE.npcGuard = true;
   g.call(u, { op: 'create', game: 'ddz', item: 'radish', stake: 10 });
   assert.equal(g.call(u, { op: 'fill', id: g.db.cards.tables[0].id }).status, 400, '金库不够不补 NPC');
 });
@@ -348,4 +348,11 @@ test('茶位费：每局固定交，底注越大越贵（底注 × 1 金币，�
   const g = fixture(1), v = g.users[0];
   v.bag.radish = 1e6; v.gold = 100;
   assert.equal(g.call(v, { op: 'create', game: 'ddz', item: 'radish', stake: 500 }).status, 400, '金币不够交茶位费不让开');
+});
+
+test('金库为负时 NPC 照样陪打（输赢从金库出）', () => {
+  const f = fixture(1), u = f.users[0];
+  f.db.gov.treasury = -50000; u.bag.radish = 1e5; f.C.RULE.npcGuard = false;
+  f.call(u, { op: 'create', game: 'ddz', item: 'radish', stake: 600 });
+  assert.equal(f.call(u, { op: 'fill', id: f.db.cards.tables[0].id }).status, 200);
 });

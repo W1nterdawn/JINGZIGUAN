@@ -30,7 +30,7 @@ test('每天来信：一封故事线 + 两封日常；同一天刷新不换信',
   } finally { Date.now = realNow; }
 });
 
-test('交信：扣货、按行情 1.3 倍从金库给钱、人情 +1；货不够不让交', () => {
+test('交信：扣货、按行情 1.8 倍从金库给钱、人情 +1；货不够不让交', () => {
   const f = fixture(), realNow = Date.now;
   try {
     Date.now = () => Date.parse('2026-11-15T09:00:00+08:00');
@@ -40,7 +40,7 @@ test('交信：扣货、按行情 1.3 倍从金库给钱、人情 +1；货不够
     f.me.bag[k] = n + 1;
     const t0 = f.db.gov.treasury, g0 = f.me.gold, res = f.post(l.id);
     assert.equal(res.status, 200);
-    const pay = Math.round(PRICE[k] * n * 1.3);
+    const pay = Math.round(PRICE[k] * n * 1.8);
     assert.equal(f.me.gold - g0, pay); assert.equal(t0 - f.db.gov.treasury, pay);
     assert.equal(f.me.bag[k], 1);
     assert.equal(f.me.post.rq[l.npc], 1);

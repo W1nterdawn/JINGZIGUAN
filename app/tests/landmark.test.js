@@ -50,7 +50,7 @@ test('福签：换周开签，奖金从池子出、按券加权，余额滚到�
     assert.equal(fu.last.prizes.length, 2);
     assert.equal(fu.last.prizes[0].amt, 500);
     assert.equal(f.a.gold + f.b.gold - before, 650);
-    assert.equal(fu.pool, 350 + 300, '余下的滚到下周 + 金库添底');
+    assert.equal(fu.pool, 350 + 10000, '余下的滚到下周 + 金库每周添 1 万');
     assert.deepEqual(fu.tickets, {});
     assert.ok(f.notes.some((t) => /2 人参与/.test(t) && !/甲|乙/.test(t)));
   } finally { Date.now = realNow; }

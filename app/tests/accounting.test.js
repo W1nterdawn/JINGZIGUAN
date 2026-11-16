@@ -136,10 +136,10 @@ test('新购系统土地款入库，退地按原比例从财政退且不可重�
   assert.equal(f.db.gov.treasury, 10050);
 });
 
-test('历史土地退款不追溯财政；新土地财政不足时不部分执行', () => {
+test('历史土地退款不追溯财政；新土地退款财政不足也照退（金库可以为负）', () => {
   const old = landFixture(false); assert.equal(refund(old).status, 200); assert.equal(old.db.gov.treasury, 10000);
   const fresh = landFixture(true); fresh.db.gov.treasury = 0;
-  assert.equal(refund(fresh).status, 400); assert.equal(fresh.owner.gold, 10000); assert.equal(fresh.plot.owner, 'a');
+  assert.equal(refund(fresh).status, 200); assert.ok(fresh.db.gov.treasury < 0, '金库欠着'); assert.equal(fresh.plot.owner, null);
 });
 
 test('买地余额不足不扣款、不入库、不转移土地', () => {
@@ -921,4 +921,15 @@ test('守地跨北京时间零点，冻结与退款分日，昨天不展示更�
     me = f.G.payload(f.owner).me;
     assert.equal(me.book, null); assert.equal(me.bookPrev, null);
   } finally { Date.now = realNow; }
+});
+
+test('奖励从金库出、金库可以为负；外销不走金库', () => {
+  const f = fixture(), source = fs.readFileSync(path.join(__dirname, '../server.js'), 'utf8');
+  const code = source.slice(source.indexOf('function addGold('), source.indexOf('function goldLog('));
+  const addGold = vm.runInNewContext(code + ';addGold', { G2: f.G, dayRoll: () => ({}), townNote: () => {} });
+  f.db.gov.treasury = 100;
+  addGold(f.owner, 600, '打卡');
+  assert.equal(f.db.gov.treasury, -500, '金库欠着');
+  addGold(f.owner, 97, '出口', 'station');
+  assert.equal(f.db.gov.treasury, -500, '外销是外面的钱，不动金库');
 });

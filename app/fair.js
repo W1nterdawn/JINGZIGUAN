@@ -10,7 +10,7 @@ const RULE = {
   open: 9, close: 21, chance: 0.45, lines: 4, tax: 0.05, maxMark: 2,
   slot: 5 * 60000, npcPerSlot: 3, npcSpend: 260,                  // 游客：每 5 分钟最多买 3 单，每单 260 金币上下
   budget: { base: 1500, perStall: 800, max: 10000 },
-  prize: { seller: [{ gold: 600, tk: 3 }, { gold: 400, tk: 2 }, { gold: 200, tk: 1 }], buyer: [{ gold: 150, tk: 2 }, { gold: 100, tk: 1 }, { gold: 50, tk: 1 }], minSell: 100, minBuy: 50 }
+  prize: { seller: [{ gold: 6000, tk: 3 }, { gold: 4000, tk: 2 }, { gold: 2500, tk: 1 }], buyer: [{ gold: 2500, tk: 2 }, { gold: 1500, tk: 1 }, { gold: 800, tk: 1 }], minSell: 100, minBuy: 50, join: 600 }   // join：上榜以外、卖出或买过的人都有参与奖（再乘活跃倍数）
 };
 const TYPES = {
   fair: { name: '逢集', text: '四里八乡的人都来赶集，摆什么都有人看', items: null, mark: 1.15 },
@@ -116,12 +116,19 @@ module.exports = function (D) {
     const award = (ids, prizes, why) => ids.slice(0, prizes.length).map((id, i) => {
       const u = userOf(id), pz = prizes[i];
       let gold = 0;
-      if (pz.gold && D.treasury() >= pz.gold) { D.ledger('grant', -pz.gold, TYPES[c.type].name + why + '奖'); u.gold = (u.gold || 0) + pz.gold; D.book(u, 'in', 'reward', pz.gold, TYPES[c.type].name + why + '第 ' + (i + 1) + ' 名'); gold = pz.gold; }
+      if (pz.gold) { D.ledger('grant', -pz.gold, TYPES[c.type].name + why + '奖'); u.gold = (u.gold || 0) + pz.gold; D.book(u, 'in', 'reward', pz.gold, TYPES[c.type].name + why + '第 ' + (i + 1) + ' 名'); gold = pz.gold; }
       if (pz.tk && D.addTickets) D.addTickets(u, pz.tk);
       return { uid: id, name: u.name, v: (why === '摊主榜' ? c.sales : c.buys)[id], gold: gold, tk: pz.tk };
     });
     const sellers = award(rank(c.sales, RULE.prize.minSell), RULE.prize.seller, '摊主榜');
     const buyers = award(rank(c.buys, RULE.prize.minBuy), RULE.prize.buyer, '逛摊榜');
+    // 参与奖：没上榜、但卖出过或买过东西的人，都发一份（再乘活跃倍数），金库出
+    const ranked = new Set(sellers.map((x) => x.uid).concat(buyers.map((x) => x.uid)));
+    Object.keys(Object.assign({}, c.sales, c.buys)).forEach((id) => {
+      const u = userOf(id); if (!u || ranked.has(id) || !((c.sales[id] || 0) > 0 || (c.buys[id] || 0) > 0)) return;
+      const g = Math.round(RULE.prize.join * (D.boost ? D.boost(u) : 1));
+      D.ledger('grant', -g, TYPES[c.type].name + '参与奖'); u.gold = (u.gold || 0) + g; D.book(u, 'in', 'reward', g, TYPES[c.type].name + '参与奖');
+    });
     const total = Object.keys(c.sales).reduce((a, k) => a + c.sales[k], 0);
     c.settled = true;
     store().last = { id: c.id, day: c.day, type: c.type, name: TYPES[c.type].name, total: total, deals: c.deals, stalls: Object.keys(c.sales).length, sellers: sellers, buyers: buyers, sales: c.sales, buys: c.buys };
@@ -183,6 +190,7 @@ module.exports = function (D) {
         if (!l && mine.length >= RULE.lines) return bad('一个摊最多摆 ' + RULE.lines + ' 样');
         bag[k] -= n; if (!bag[k]) delete bag[k];
         if (l) { l.n += n; l.price = price; } else mine.push(l = { id: 'S' + now.toString(36) + Math.random().toString(36).slice(2, 5), k: k, n: n, price: price });
+        if (D.act) D.act(me, 'fair');
         return done('摆上了：' + D.itemName(k) + ' ' + l.n + ' ' + D.bu(k) + '，每' + D.bu(k) + ' ' + price);
       }
       if (op === 'take') {
@@ -208,6 +216,7 @@ module.exports = function (D) {
         // 榜上按行情 1.2 倍封顶算，免得高价互刷
         const cap = Math.round(n * Math.max(1, D.price(l.k) || 1) * 1.2), v = Math.min(g, cap);
         c.sales[uid] = (c.sales[uid] || 0) + v; c.buys[me.id] = (c.buys[me.id] || 0) + v; c.deals++;
+        if (D.act) D.act(me, 'fair');
         return done('买到了 ' + n + ' ' + D.bu(l.k) + D.itemName(l.k) + '，花了 ' + g);
       }
       return bad('不认识的操作');

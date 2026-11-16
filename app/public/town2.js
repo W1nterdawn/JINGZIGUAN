@@ -386,7 +386,7 @@
   function buOf(k) { return window.TownEcon ? TownEcon.bu(k) : '个'; }
   function openFreight() {
     UI.cached('/api/lm/freight', function (r) {
-      var html = '<h3>' + ic('cargo') + ' 车站货运单</h3><p class="sub keep">外地客商订货，按行情 1.3 倍收，谁先交谁拿。交满一单再得 2 张福签券。' + left(r.ends) + '后换一批。</p>'
+      var html = '<h3>' + ic('cargo') + ' 车站货运单</h3><p class="sub keep">外地客商订货，按行情 1.6 倍收，谁先交谁拿。交满一单再得 2 张福签券。' + left(r.ends) + '后换一批。</p>'
         + '<div class="lm-orders">' + (r.orders || []).map(function (o) {
           var done = o.qty - o.left, pc = Math.round(done / o.qty * 100), can = Math.min(o.left, o.have);
           return '<div class="lm-order' + (o.left <= 0 ? ' full' : '') + '">' + ic(o.item, 'lg') + '<div class="lo-m"><b>' + esc(itemName(o.item)) + ' × ' + o.qty + ' ' + buOf(o.item) + '</b>'

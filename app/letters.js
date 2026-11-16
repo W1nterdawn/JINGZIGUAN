@@ -6,7 +6,7 @@
  * - 伙计、托管都不会替你交信：要自己来
  * 每人存在 u.post 里：{ d: 今天, seq, list: [信], chain: { id, step, wait: 下一封哪天来 }, done: { 故事线: 'ok' | 'miss' }, rq: { 街坊: 人情 } }
  */
-const RULE = { daily: 2, maxOpen: 5, mark: 1.3, perRq: 0.05, rqCap: 6, keepDone: 8, tickets: 2 };
+const RULE = { daily: 2, maxOpen: 5, mark: 1.8, perRq: 0.05, rqCap: 6, keepDone: 8, tickets: 2 };
 
 // 故事线：每一步 { text, want: { 货: 数量 }, days: 几天内送到 }；最后一步没有 want，是「收下」/「赴宴」，给 gift
 const CHAINS = {
@@ -181,7 +181,7 @@ module.exports = function (D) {
         const short = Object.keys(l.want).filter((k) => (bag[k] || 0) < l.want[k]);
         if (short.length) return bad('仓库里不够：' + short.map((k) => D.itemName(k) + ' 还差 ' + (l.want[k] - (bag[k] || 0))).join('、'));
         const gold = pay(b, l);
-        if (D.treasury() < gold) return bad(l.npc + '今天手头紧（镇上金库见底了），过两天再来');
+        if (D.act) D.act(me, 'letter');
         Object.keys(l.want).forEach((k) => { bag[k] -= l.want[k]; if (!bag[k]) delete bag[k]; });
         D.ledger('wage', -gold, '街坊来信');
         me.gold = (me.gold || 0) + gold; D.book(me, 'in', 'contract', gold, '街坊来信 · ' + l.npc);

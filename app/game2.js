@@ -39,7 +39,7 @@ const JOB = { maxMul: 3, maxOpen: 3, maxGigs: 2 };
 const REPORT_DEPOSIT = 50;
 // 私烟：烟叶在作坊里私自卷成私烟，在码头黑市卖，全天都收。白天每卖一次有 8% 撞上稽查，夜里（晚上 8 点到早上 5 点）4%（举报已取消）。
 // 查实：没收身上的私烟、罚 30%（至少 500）、拘留 10 分钟；不查封作坊。黑市每天最多收 30 包
-const CONTRA = { fineMin: 500, fineRate: 0.3, hours: 10 / 60, catch: 0.08, catchNight: 0.04, from: 20, to: 5, price: 600, nightCap: 30, dayCap: 30 };
+const CONTRA = { fineMin: 500, fineRate: 0.3, hours: 10 / 60, catch: 0.08, catchNight: 0.04, from: 20, to: 5, price: 600, nightCap: 200, dayCap: 200 };
 const POPPY = CONTRA;   // 旧名字
 // 偷菜：熟了 1 小时没收，街坊能顺手摘一成（至少 1 个）；每茬最多被摘 2 次，每人每天最多摘 10 次；稻草人 60 金币护 3 天
 const STEAL = { after: HOUR, share: 0.1, perCrop: 2, perDay: 10, scarecrow: 60, scareDays: 3 };
@@ -169,7 +169,7 @@ module.exports = function (D) {
   function ledger(kind, amount, text, g = db().gov) {
     const now = Date.now(), day = fiscalDay(now, g), n = Math.round(amount);
     day.n++; if (n >= 0) day.in += n; else day.out -= n;
-    g.treasury = Math.max(0, Math.round((g.treasury || 0) + amount));
+    g.treasury = Math.round((g.treasury || 0) + amount);   // 允许为负：该付的照付，欠着的靠税、租、费慢慢补回来
     g.ledger.unshift({ at: Date.now(), kind: kind, amount: Math.round(amount), text: String(text).slice(0, 80) });
     if (g.ledger.length > LEDGER_MAX) g.ledger.length = LEDGER_MAX;
   }
@@ -435,7 +435,7 @@ module.exports = function (D) {
     if (tk.length > 80) db().takeovers = tk.filter((t) => t.state === 'open').concat(tk.filter((t) => t.state !== 'open').slice(-50));
     return changed;
   }
-  // 钱庄日息：从金库付，金库不够就不付
+  // 钱庄日息：从金库付（金库可以为负）
   function bankInterest(u, now) {
     const day = Math.floor((now + 8 * HOUR) / DAY);
     if (!u.bankDay) { u.bankDay = day; return false; }
@@ -446,7 +446,7 @@ module.exports = function (D) {
     // 利息零头累计（原来每天向下取整，存款不到 1000 永远拿不到利息）
     const acc = (u.bankCarry || 0) + u.bank * BANK_RATE * days;
     const want = Math.floor(acc + 1e-9);
-    const pay = Math.min(want, db().gov.treasury || 0);
+    const pay = want;   // 金库不够也照付（金库可以为负）
     u.bankCarry = Math.round((acc - want) * 1e6) / 1e6; if (!u.bankCarry) delete u.bankCarry;
     if (pay > 0) { u.bank += pay; book(u, 'in', 'interest', pay, '存款利息'); ledger('interest', -pay, u.name + ' 的存款利息'); }
     return true;

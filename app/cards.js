@@ -8,7 +8,7 @@
  *       每局每个真人交茶位费进金库：底注越大越贵（底注 × 1 金币，最少 5），不抽水。
  */
 const RULE = {
-  item: 'radish', seatMul: 6, fee: 5, feePer: 1, npcFloor: 20000,   // 茶位费：每局每人 底注 × feePer 金币，最少 fee；不抽水
+  item: 'radish', seatMul: 6, fee: 5, feePer: 1, npcFloor: 20000, npcGuard: false,   // 茶位费：每局每人 底注 × feePer 金币，最少 fee；不抽水
     // 金库低于 npcFloor 金币时 NPC 不陪打
   // 和 NPC 打的「手气」：真人拿到全桌最好那手时，有一定概率和 NPC 换牌（只换牌、不动钱）。
   // 底注超过 tiltStake 才有 tiltBase；今天对 NPC 净赢超过 tiltFrom 筐，每多 tiltPer 筐再加 0.1；最多 tiltMax。
@@ -348,6 +348,7 @@ module.exports = function (D) {
   // 金库扣掉还没并账的、留够 npcFloor 以后，还够不够赔这一桌最坏的一局
   function npcRoom() { const a = store().npcAcc || {}; return D.treasury() - Math.max(0, a.gold || 0) - RULE.npcFloor; }
   function npcOk(game, stake, nNpc) {
+    if (!RULE.npcGuard) return true;   // 金库可以为负：NPC 输了照样从金库付，不再因为金库紧张停打
     let pr = 0; try { pr = D.price(RULE.item) || 0; } catch (e) {}
     return npcRoom() >= (game ? npcWorst(game, stake, nNpc) * pr : 0);
   }
@@ -558,6 +559,7 @@ module.exports = function (D) {
   function finish(t, rows, now, extra) {
     t.state = 'done'; t.phase = 'done'; t.doneAt = now; t.result = Object.assign({ rows: rows }, extra);
     npcSettle(t);
+    if (D.act) t.seats.forEach((s) => { if (!s.npc) { const u = userOf(s.uid); if (u) D.act(u, 'cards'); } });
     t.reveal = t.hands.map((h) => h.slice());
     D.save();
   }

@@ -36,17 +36,21 @@ const REACTIONS = ['\u{1F44D}', '\u{1F525}', '\u{1F389}', '\u2764\uFE0F', '\u{1F
 /* ---------------- 金币经济 ---------------- */
 const GOLD_START = 10000;               // 新人开局资金：不送地，够买几块地、盖一间铺子起步
 const GOLD_RATE = {
-  checkin: 30,      // 打卡：权重最高
-  checkinStreak7: 10,   // 连签满 7 天额外
-  checkinStreak30: 30,  // 连签满 30 天额外
+  checkin: 600,     // 打卡（再乘活跃倍数，见 boost）
+  checkinStreak7: 300,  // 连签满 7 天额外
+  checkinStreak30: 800, // 连签满 30 天额外
   muteFine: 200,    // 被联名禁言罚款（不够就扣到 0）
-  post: 8,          // 发帖
-  likeGot: 3,       // 帖子被赞（每个赞一次）
-  comment: 4,       // 自己评论
-  commentGot: 2     // 帖子收到评论
+  post: 120,        // 发帖（再乘活跃倍数）
+  likeGot: 20,      // 帖子被赞（每个赞一次）
+  comment: 40,      // 自己评论（再乘活跃倍数）
+  commentGot: 15    // 帖子收到评论
 };
 // 每日计数上限，防止刷金币
-const GOLD_CAP = { post: 5, comment: 12 };
+const GOLD_CAP = { post: 5, comment: 12, likeGot: 40, commentGot: 150 };
+// 参与越多奖励越多：今天做过的不同活动越多、连续打卡越久，奖励倍数越高（最多 3 倍）；
+// 一天做满 3 / 5 / 7 种活动，另发活跃奖。所有奖励都从金库出（金库可以为负）
+const ACT = { per: 0.1, perMax: 10, streak: 0.03, streakMax: 30, cap: 3, bonus: [[3, 800], [5, 2000], [7, 4000]] };
+const ACT_NAME = { checkin: '打卡', post: '发帖', comment: '评论', work: '车站零工', sign: '界碑打卡', pray: '祈福', fish: '钓鱼', letter: '街坊来信', freight: '货运单', fair: '赶集', cards: '茶馆牌桌' };
 
 // 小镇
 // 地块改成共享世界地图，尺寸与规则见 world.js
@@ -124,6 +128,7 @@ const Pay = require('./pay.js')({
 globalThis.__salonPayRecover = function () { return Pay.recover(); };
 // 地标互动：祈福、看诊、捐资、打零工、留言墙、界碑打卡。见 landmark.js
 const Lm = require('./landmark.js')({
+  act: (u, k) => activity(u, k), boost: (u) => boost(u),
   getDb: () => db, save: () => save(), json: (a, b, c) => json(a, b, c), withBody: (a, b, c) => withBody(a, b, c), clean: (a, b) => clean(a, b),
   book: (u, d, c, n, t) => G2.book(u, d, c, n, t), ledger: (k, n, t) => G2.ledger(k, n, t), treasury: () => (db.gov && db.gov.treasury) || 0,
   dateKey: (t) => dateKey(t), worldPayload: (me) => worldPayload(me),
@@ -133,6 +138,7 @@ const Lm = require('./landmark.js')({
 });
 // 街坊来信：邮局每天给每人送几封信（故事线 + 日常），自己交货拿钱攒人情。见 letters.js
 const Letters = require('./letters.js')({
+  act: (u, k) => activity(u, k), boost: (u) => boost(u),
   getDb: () => db, save: () => save(), json: (a, b, c) => json(a, b, c), withBody: (a, b, c) => withBody(a, b, c),
   book: (u, d, c, n, t) => G2.book(u, d, c, n, t), ledger: (k, n, t) => G2.ledger(k, n, t), treasury: () => (db.gov && db.gov.treasury) || 0,
   dateKey: (t) => dateKey(t), itemName: (k) => G2.itemName(k), price: (k) => Econ.price(k), bu: (k) => (Econ.ITEMS[k] || {}).bu || '份',
@@ -141,6 +147,7 @@ const Letters = require('./letters.js')({
 const Weather = require('./weather.js');   // 小镇天气：每 4 小时一段，随季节随机
 // 集市事件：隔一两天办一场，摆摊、逛摊、游客来买，收市按榜发奖。见 fair.js
 const Fair = require('./fair.js')({
+  act: (u, k) => activity(u, k), boost: (u) => boost(u),
   getDb: () => db, save: () => save(), json: (a, b, c) => json(a, b, c), withBody: (a, b, c) => withBody(a, b, c),
   book: (u, d, c, n, t) => G2.book(u, d, c, n, t), ledger: (k, n, t) => G2.ledger(k, n, t), treasury: () => (db.gov && db.gov.treasury) || 0,
   dateKey: (t) => dateKey(t), itemName: (k) => G2.itemName(k), price: (k) => Econ.price(k), bu: (k) => (Econ.ITEMS[k] || {}).bu || '份',
@@ -149,6 +156,7 @@ const Fair = require('./fair.js')({
 });
 // 茶馆牌桌：斗地主、炸金花，作物当筹码。见 cards.js
 const Cards = require('./cards.js')({
+  act: (u, k) => activity(u, k), boost: (u) => boost(u),
   getDb: () => db, save: () => save(), json: (a, b, c) => json(a, b, c), withBody: (a, b, c) => withBody(a, b, c),
   book: (u, d, c, n, t) => G2.book(u, d, c, n, t), ledger: (k, n, t) => G2.ledger(k, n, t), treasury: () => (db.gov && db.gov.treasury) || 0,
   dateKey: (t) => dateKey(t), itemName: (k) => G2.itemName(k), price: (k) => Econ.price(k),
@@ -1199,6 +1207,23 @@ function townNote(text) {
   if (db.townLog.length > TOWN_LOG_MAX) db.townLog.length = TOWN_LOG_MAX;
 }
 
+// 记一种今天参与过的活动；第一次做满 3 / 5 / 7 种时发活跃奖（金库出）。返回发了多少
+function activity(u, kind) {
+  if (!u || u.tourist || !kind) return 0;
+  const d = dayRoll(u); d.acts = d.acts || {};
+  if (d.acts[kind]) return 0;
+  d.acts[kind] = 1;
+  const n = Object.keys(d.acts).length, hit = ACT.bonus.find((x) => x[0] === n);
+  if (!hit) return 0;
+  addGold(u, hit[1], '今日活跃：做了 ' + n + ' 种活动，+' + hit[1] + ' 金币');
+  return hit[1];
+}
+// 活跃倍数：今天做过的不同活动（第一种不算）每种 +10%，连续打卡每天 +3%（最多 30 天），封顶 3 倍
+function boost(u) {
+  if (!u) return 1;
+  const d = dayRoll(u), n = Object.keys(d.acts || {}).length, st = streakDays(u.id) || 0;
+  return Math.min(ACT.cap, (1 + ACT.per * Math.min(ACT.perMax, Math.max(0, n - 1))) * (1 + ACT.streak * Math.min(ACT.streakMax, st)));
+}
 function addGold(u, n, text, category) {
   if (!u || !n) return 0;
   // 扣钱最多扣到 0；已经欠着的（管理员撤回交易留下的负数）不会被一笔进账清零，进账先还债
@@ -1206,6 +1231,8 @@ function addGold(u, n, text, category) {
   u.gold = Math.max(Math.min(0, before), before + n);
   const actual = u.gold - before;
   if (actual) G2.book(u, actual > 0 ? 'in' : 'out', category || (actual > 0 ? 'reward' : 'fine'), Math.abs(actual), text || '广场奖励');
+  // 发给玩家的奖励从金库出（外销这类外面来的钱不算）
+  if (actual > 0 && (!category || category === 'reward')) G2.ledger('reward', -actual, String(text || '广场奖励').slice(0, 60));
   const d = dayRoll(u);
   d.gold = (d.gold || 0) + n;
   if (text) townNote(text);
@@ -1951,10 +1978,12 @@ function api(req, res, url) {
       const d = dayRoll(me);
       if (!d.checkin) {
         d.checkin = 1;
+        activity(me, 'checkin');
         gain = GOLD_RATE.checkin;
         const st = streakDays(me.id);
         if (st >= 30) gain += GOLD_RATE.checkinStreak30;
         else if (st >= 7) gain += GOLD_RATE.checkinStreak7;
+        gain = Math.round(gain * boost(me));
         addGold(me, gain, me.name + ' 打卡，+' + gain + ' 金币');
       }
     }
@@ -2074,7 +2103,8 @@ function api(req, res, url) {
       let gain = 0;
       if (dd.post < GOLD_CAP.post) {
         dd.post++;
-        gain = GOLD_RATE.post;
+        activity(me, 'post');
+        gain = Math.round(GOLD_RATE.post * boost(me));
         addGold(me, gain, me.name + ' 发帖，+' + gain + ' 金币');
       }
       save();
@@ -2119,7 +2149,9 @@ function api(req, res, url) {
       if (post.userId !== me.id && post.likePaid.indexOf(me.id) === -1) {
         post.likePaid.push(me.id);
         const author = db.users.find((u) => u.id === post.userId);
-        if (author) {
+        const ad2 = author ? dayRoll(author) : null;
+        if (author && (ad2.likeGot || 0) < GOLD_CAP.likeGot) {
+          ad2.likeGot = (ad2.likeGot || 0) + 1;
           authorGain = GOLD_RATE.likeGot;
           addGold(author, authorGain, me.name + ' 赞了 ' + author.name + ' 的帖子，+' + authorGain + ' 金币');
         }
@@ -2228,7 +2260,7 @@ function api(req, res, url) {
       let gain = 0;
       if (dd.comment < GOLD_CAP.comment) {
         dd.comment++;
-        gain = GOLD_RATE.comment;
+        activity(me, 'comment'); gain = Math.round(GOLD_RATE.comment * boost(me));
         addGold(me, gain, null);
       }
       const author = db.users.find((u) => u.id === post.userId);
@@ -2236,7 +2268,7 @@ function api(req, res, url) {
         post.commentPaid = Array.isArray(post.commentPaid) ? post.commentPaid : [];
         const ad = dayRoll(author);
         ad.commentGot = ad.commentGot || 0;
-        if (post.commentPaid.indexOf(me.id) < 0 && post.commentPaid.length < 10 && ad.commentGot + GOLD_RATE.commentGot <= 20) {
+        if (post.commentPaid.indexOf(me.id) < 0 && post.commentPaid.length < 10 && ad.commentGot + GOLD_RATE.commentGot <= GOLD_CAP.commentGot) {
           post.commentPaid.push(me.id);
           ad.commentGot += GOLD_RATE.commentGot;
           addGold(author, GOLD_RATE.commentGot, me.name + ' 评论了 ' + author.name + ' 的帖子，+' + GOLD_RATE.commentGot + ' 金币');
@@ -2530,7 +2562,6 @@ function api(req, res, url) {
       if (spot.crop) return json(res, 400, { error: '先把地里的庄稼收了' });
       const back = Math.round((spot.price || 0) * 0.5);
       if (spot.landTreasury && back > 0) {
-        if ((db.gov.treasury || 0) < back) return json(res, 400, { error: '财政余额不足，暂时不能退地' });
         G2.ledger('land', -back, me.name + ' 退系统土地');
       }
       me.gold += back; G2.book(me, 'in', 'refund', back, '退地退款');

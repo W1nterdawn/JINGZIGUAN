@@ -9,13 +9,13 @@ const RULE = {
   pray: { cost: 20, toPool: 8 },                   // 祈福：每天 1 次；香火 20，其中 8 进庙会福签池
   clinic: { per: 2, min: 10 },                     // 看诊：每点饱食 2 金币，至少 10
   donate: { min: 10, max: 1000000 },               // 捐资
-  work: { pay: 25, perDay: 3, gap: 30 * 60000 },   // 打零工：每天 3 次，间隔 30 分钟
+  work: { pay: 300, perDay: 5, gap: 20 * 60000 },   // 打零工：每天 5 次，间隔 20 分钟；工钱再乘活跃倍数
   board: { len: 40, keep: 30 },                    // 留言：40 字，每馆留最近 30 条，每人每天每馆 1 条
-  sign: { pay: 5 },                                // 界碑打卡：每天 1 次
-  fu: { cap: 30, seed: 300, seedMin: 5000, split: [0.5, 0.15, 0.15] },   // 福签：每人每周最多 30 张券；金库每周添 300（金库够 5000 时）；头签 50%、二签两个各 15%，余下滚到下周
+  sign: { pay: 200 },                              // 界碑打卡：每天 1 次；再乘活跃倍数
+  fu: { cap: 60, seed: 10000, split: [0.5, 0.15, 0.15] },   // 福签：每人每周最多 60 张券；金库每周添 1 万；头签 50%、二签两个各 15%，余下滚到下周
   rent: { shop: 6, farm: 2 },                      // NPC 每天交租：古街老铺 6、镇外农舍 2（每块地）
   post: { len: 80, reply: 60, perDay: 5, replyDay: 30, keep: 200, cats: { buy: '求购', sell: '出售', job: '招人', chat: '闲聊' } },
-  freight: { orders: 4, mark: 1.3, tickets: 2 },   // 货运单：每天 4 张，按行情 1.3 倍收；交满一单得 2 张福签券
+  freight: { orders: 6, mark: 1.6, tickets: 2 },   // 货运单：每天 6 张，按行情 1.6 倍收；交满一单得 2 张福签券
   fish: { bait: 3, basket: 10, easeJin: 300 },                   // 钓鱼：鱼饵 3 金币（进金库），不限竿数；鱼篓攒满 10 斤换一筐鲜鱼进仓库
   mail: { fee: 10, perDay: 20, note: 30, keep: 30 }   // 邮局：每件邮费 10（进金库），每人每天寄 20 件，附言 30 字，收件箱留 30 条
 };
@@ -86,7 +86,7 @@ module.exports = function (D) {
     s.fu = { wk: wk, pool: pool, tickets: {}, last: { wk: f.wk, prizes: prizes, players: holders.length, total: (f.pool || 0) - pool } };
     if (prizes.length && D.townNote) D.townNote('庙会福签开了：' + holders.length + ' 人参与，' + prizes.length + ' 人得签，头签 ' + prizes[0].amt + ' 金币');
     // 金库给新一周的签池添点底
-    if (D.treasury() >= RULE.fu.seedMin) { D.ledger('reward', -RULE.fu.seed, '庙会福签池'); s.fu.pool += RULE.fu.seed; }
+    D.ledger('reward', -RULE.fu.seed, '庙会福签池'); s.fu.pool += RULE.fu.seed;
     return true;
   }
 
@@ -146,8 +146,7 @@ module.exports = function (D) {
   const nameOf = (id) => { if (id === 'gov') return '镇金库'; const u = db().users.find((x) => x.id === id); return u ? u.name : '已注销'; };
   // 从金库发钱：不够就不发
   function payFromTreasury(u, n, cat, note) {
-    if (D.treasury() < n) return false;
-    D.ledger(cat, -n, note);
+    D.ledger(cat, -n, note);   // 金库可以为负
     u.gold = (u.gold || 0) + n; D.book(u, 'in', 'reward', n, note);
     return true;
   }
@@ -181,6 +180,7 @@ module.exports = function (D) {
       D.ledger('fee', RULE.pray.cost - RULE.pray.toPool, '城隍庙香火');
       store().fu.pool = (store().fu.pool || 0) + RULE.pray.toPool;
       t.pray = 1;
+      if (D.act) D.act(me, 'pray');
       let r = Math.random() * SIGNS.reduce((a, s) => a + s.w, 0), sign = SIGNS[0];
       for (const s of SIGNS) { if ((r -= s.w) < 0) { sign = s; break; } }
       me.luck = Object.assign({ d: D.dateKey(now), k: sign.k, name: sign.name, text: sign.text }, sign.fx);
@@ -227,21 +227,25 @@ module.exports = function (D) {
       if ((t.work || 0) >= RULE.work.perDay) return bad('今天的活干完了');
       const wait = (t.workAt || 0) + RULE.work.gap - now;
       if (wait > 0) return bad('歇 ' + Math.ceil(wait / 60000) + ' 分钟再来');
-      if (!payFromTreasury(me, RULE.work.pay, 'wage', '车站零工')) return bad('车站今天没活');
+      if (D.act) D.act(me, 'work');
+      const wpay = Math.round(RULE.work.pay * (D.boost ? D.boost(me) : 1));
+      payFromTreasury(me, wpay, 'wage', '车站零工');
       t.work = (t.work || 0) + 1; t.workAt = now;
       addTickets(me, 1);
       D.save();
-      return ok('搬了一趟行李，+' + RULE.work.pay + ' 金币');
+      return ok('搬了一趟行李，+' + wpay + ' 金币');
     }
 
     /* 界碑：打卡 */
     if (p === '/api/lm/sign' && method === 'POST') {
       if (t.sign) return bad('今天已打卡');
       t.sign = 1; t.signDays = (t.signDays || 0) + 1;
-      const paid = payFromTreasury(me, RULE.sign.pay, 'reward', '界碑打卡');
+      if (D.act) D.act(me, 'sign');
+      const spay = Math.round(RULE.sign.pay * (D.boost ? D.boost(me) : 1));
+      payFromTreasury(me, spay, 'reward', '界碑打卡');
       addTickets(me, 1);
       D.save();
-      return ok('一脚踏三省，第 ' + t.signDays + ' 天' + (paid ? '，+' + RULE.sign.pay + ' 金币' : ''));
+      return ok('一脚踏三省，第 ' + t.signDays + ' 天，+' + spay + ' 金币');
     }
 
     /* 会馆：留言墙 */
@@ -324,6 +328,7 @@ module.exports = function (D) {
         // 鱼谱：每种鱼记最大的一条和钓过几条
         me.fishLog = me.fishLog || {};
         const lg = me.fishLog[f.k] = me.fishLog[f.k] || { n: 0, max: 0 };
+        if (D.act) D.act(me, 'fish');
         lg.n++; const best = fx.jin > lg.max; if (best) lg.max = fx.jin;
         if (best && lg.n > 1) msg += '，破了自己的纪录';
         D.save();
@@ -379,7 +384,7 @@ module.exports = function (D) {
       const n = Math.min(o.left, have, Math.max(1, Math.floor(Number(b.n) || o.left)));
       if (n <= 0) return bad('仓库里没有这样货');
       const pay = n * o.unit;
-      if (D.treasury() < pay) return bad('车站今天收不起了');
+      if (D.act) D.act(me, 'freight');
       me.bag[o.item] = have - n; if (!me.bag[o.item]) delete me.bag[o.item];
       o.left -= n; o.by[me.id] = (o.by[me.id] || 0) + n;
       D.ledger('wage', -pay, '车站货运单');
