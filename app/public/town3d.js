@@ -54,7 +54,15 @@
   }
 
   /* ---------------- 合并几何体（顶点色） ---------------- */
-  function Batch() { this.p = []; this.n = []; this.c = []; }
+  function Packed(Type) { this.Type = Type; this.array = new Type(4096); this.length = 0; }
+  Packed.prototype.reserve = function (n) {
+    if (n > this.array.length) { var a = new this.Type(Math.max(n, this.array.length * 2)); a.set(this.array); this.array = a; }
+  };
+  Packed.prototype.push = function () {
+    this.reserve(this.length + arguments.length);
+    for (var i = 0; i < arguments.length; i++) this.array[this.length++] = arguments[i];
+  };
+  function Batch() { this.p = new Packed(Float32Array); this.n = new Packed(Int8Array); this.c = new Packed(Uint8Array); }
   var _m = new T.Matrix4(), _q = new T.Quaternion(), _e = new T.Euler(), _v = new T.Vector3(), _s = new T.Vector3(), _col = new T.Color();
   var _nm = new T.Matrix3();
   Batch.prototype.add = function (geo, m, color) {
@@ -65,8 +73,11 @@
     _col.setHex(color);
     // 直接按矩阵算（不为每个顶点建对象、不走通用方法），重建地块快几倍
     var e = m.elements, k = _nm.elements, pa = pos.array, na = nor.array, cr = _col.r, cg = _col.g, cb = _col.b;
-    var P = this.p, N = this.n, C = this.c, o = P.length;
-    P.length = N.length = C.length = o + pos.count * 3;
+    var o = this.p.length, end = o + pos.count * 3;
+    this.p.reserve(end); this.n.reserve(end); this.c.reserve(end);
+    this.p.length = this.n.length = this.c.length = end;
+    var P = this.p.array, N = this.n.array, C = this.c.array;
+    cr = Math.round(cr * 255); cg = Math.round(cg * 255); cb = Math.round(cb * 255);
     for (var i = 0, j = 0; i < pos.count; i++, j += 3) {
       var x = pa[j], y = pa[j + 1], z = pa[j + 2], w = 1 / (e[3] * x + e[7] * y + e[11] * z + e[15]);
       P[o + j] = (e[0] * x + e[4] * y + e[8] * z + e[12]) * w;
@@ -75,7 +86,7 @@
       var nx = na[j], ny = na[j + 1], nz = na[j + 2];
       var qx = k[0] * nx + k[3] * ny + k[6] * nz, qy = k[1] * nx + k[4] * ny + k[7] * nz, qz = k[2] * nx + k[5] * ny + k[8] * nz;
       var l = Math.sqrt(qx * qx + qy * qy + qz * qz) || 1;
-      N[o + j] = qx / l; N[o + j + 1] = qy / l; N[o + j + 2] = qz / l;
+      N[o + j] = Math.round(qx / l * 127); N[o + j + 1] = Math.round(qy / l * 127); N[o + j + 2] = Math.round(qz / l * 127);
       C[o + j] = cr; C[o + j + 1] = cg; C[o + j + 2] = cb;
     }
   };
@@ -83,29 +94,49 @@
   Batch.prototype.tri = function (a, b, c, color) {
     var ux = a[0] - b[0], uy = a[1] - b[1], uz = a[2] - b[2], vx = c[0] - b[0], vy = c[1] - b[1], vz = c[2] - b[2];
     var nx = vy * uz - vz * uy, ny = vz * ux - vx * uz, nz = vx * uy - vy * ux, l = Math.hypot(nx, ny, nz) || 1;
-    nx /= l; ny /= l; nz /= l;
+    nx = Math.round(nx / l * 127); ny = Math.round(ny / l * 127); nz = Math.round(nz / l * 127);
     _col.setHex(color);
     this.p.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
     this.n.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
-    this.c.push(_col.r, _col.g, _col.b, _col.r, _col.g, _col.b, _col.r, _col.g, _col.b);
+    var cr = Math.round(_col.r * 255), cg = Math.round(_col.g * 255), cb = Math.round(_col.b * 255);
+    this.c.push(cr, cg, cb, cr, cg, cb, cr, cg, cb);
   };
   Batch.prototype.mesh = function (mat) {
     var g = new T.BufferGeometry();
-    g.setAttribute('position', new T.Float32BufferAttribute(this.p, 3));
-    // 法线和顶点色只在 -1..1、0..1 范围内，GPU 会把归一化字节还原成小数。
-    // 与三组 float 相比，合并模型的属性缓冲少用一半内存。
-    var normals = new Int8Array(this.n.length), colors = new Uint8Array(this.c.length);
-    for (var i = 0; i < normals.length; i++) {
-      normals[i] = Math.round(this.n[i] * 127);
-      colors[i] = Math.round(this.c[i] * 255);
-    }
-    g.setAttribute('normal', new T.BufferAttribute(normals, 3, true));
-    g.setAttribute('color', new T.BufferAttribute(colors, 3, true));
+    g.setAttribute('position', new T.BufferAttribute(this.p.array.slice(0, this.p.length), 3));
+    g.setAttribute('normal', new T.BufferAttribute(this.n.array.slice(0, this.n.length), 3, true));
+    g.setAttribute('color', new T.BufferAttribute(this.c.array.slice(0, this.c.length), 3, true));
     g.computeBoundingSphere();
     var me = new T.Mesh(g, mat);
     me.castShadow = true; me.receiveShadow = true;
     return me;
   };
+
+  // 大网格按位置分组，镜头外的三角形不再陪着整张地图提交给 GPU。
+  // 不删模型、不改顶点和材质；跨边界三角形完整归入一组，包围球仍覆盖全部顶点。
+  function spatialMesh(mesh, size) {
+    var g = mesh.geometry, pos = g.attributes.position.array, bins = {}, keys = [], i;
+    for (i = 0; i < pos.length; i += 9) {
+      var key = Math.floor((pos[i] + pos[i + 3] + pos[i + 6]) / (3 * size)) + ',' + Math.floor((pos[i + 2] + pos[i + 5] + pos[i + 8]) / (3 * size));
+      if (!bins[key]) { bins[key] = []; keys.push(key); }
+      bins[key].push(i / 3);
+    }
+    var group = new T.Group();
+    keys.forEach(function (key) {
+      var starts = bins[key], part = new T.BufferGeometry();
+      Object.keys(g.attributes).forEach(function (name) {
+        var attr = g.attributes[name], n = attr.itemSize, data = new attr.array.constructor(starts.length * 3 * n), offset = 0;
+        starts.forEach(function (start) { data.set(attr.array.subarray(start * n, (start + 3) * n), offset); offset += 3 * n; });
+        part.setAttribute(name, new T.BufferAttribute(data, n, attr.normalized));
+      });
+      part.computeBoundingSphere();
+      var child = new T.Mesh(part, mesh.material);
+      child.castShadow = mesh.castShadow; child.receiveShadow = mesh.receiveShadow;
+      group.add(child);
+    });
+    g.dispose();
+    return group;
+  }
 
   // 局部坐标系：frame = {x,y,z,r}，r 是绕 Y 的朝向（模型正面朝 +Z）
   function mat(frame, lx, ly, lz, lr, sx, sy, sz) {
@@ -271,10 +302,11 @@
     var type = terr(x, y);
     return !type || type === 'water' || type === 'bridge' || type === 'mountain' || groundY(x, y) < height;
   }
-  function buildStatic(B, from, to) {
-    var W = S.W, x, y, t, c, X, Z, gy;
+  function buildStatic(B, from, to, left, right) {
+    var W = right == null ? S.W : right, x, y, t, c, X, Z, gy;
+    left = left || 0;
     // 地基：每格一块，江里的格子只铺河床
-    for (y = from; y < to; y++) for (x = 0; x < W; x++) {
+    for (y = from; y < to; y++) for (x = left; x < W; x++) {
       t = terr(x, y); X = cellX(x); Z = cellZ(y);
       if (t === 'water' || t === 'bridge') { box(B, null, X, -0.6, Z, 1, 0.4, 1, P.bed); continue; }
       if (t === 'mountain' && window.JZG_TERRAIN) continue;
@@ -291,7 +323,7 @@
       prism(B, cellQ(x, y), -0.6, gy, col, t === 'hill' ? P.hill2 : P.loessSide, sides);
     }
     // 江岸石堤：陆地挨着江的那一面
-    for (y = from; y < to; y++) for (x = 0; x < W; x++) {
+    for (y = from; y < to; y++) for (x = left; x < W; x++) {
       t = terr(x, y);
       if (t === 'water' || t === 'far' || t === 'bridge') continue;
       if (terr(x + 1, y) === 'water') box(B, null, cellX(x) + 0.47, -0.32, cellZ(y), 0.08, 0.3 + groundY(x, y), 1, P.stone);
@@ -300,7 +332,7 @@
       if (terr(x, y + 1) === 'water') box(B, null, cellX(x), -0.32, cellZ(y) + 0.47, 1, 0.3 + groundY(x, y), 0.08, P.stone);
     }
 
-    for (y = from; y < to; y++) for (x = 0; x < W; x++) {
+    for (y = from; y < to; y++) for (x = left; x < W; x++) {
       c = cell(x, y); t = c.terrain; X = cellX(x); Z = cellZ(y); gy = groundY(x, y);
       if (t === 'road' && !(S.data.cfg.roads || []).length) road(B, x, y, c);
       else if (t === 'bridge' && !(S.data.cfg.roads || []).length) bridge(B, x, y);
@@ -311,7 +343,7 @@
     }
     // 古街两侧的灯笼柱（有道路折线时沿折线摆，见 buildRoads）
     if (!(S.data.cfg.roads || []).length) for (y = Math.max(1, from | 1); y < to; y += 2) {
-      for (x = 0; x < W; x++) {
+      for (x = left; x < W; x++) {
         c = cell(x, y);
         if (!c || c.terrain !== 'road' || !/^(北|中|南)街$/.test(c.road || '')) continue;
         if (isRoad(x, y - 1) && isRoad(x, y + 1) && !isRoad(x - 1, y)) {
@@ -321,7 +353,14 @@
       }
     }
   }
-  function buildStaticDetails(B) {
+  function buildStaticDetails(B, enqueue) {
+    if (enqueue) {
+      (S.data.cfg.landmarks || []).forEach(function (lm) { enqueue(function (batch) { landmark(batch, lm); }); });
+      buildRoads(null, enqueue);
+      enqueue(gates); enqueue(riverside);
+      if (!window.JZG_TERRAIN) enqueue(outskirts);
+      return;
+    }
     (S.data.cfg.landmarks || []).forEach(function (lm) { landmark(B, lm); });
     buildRoads(B);
     gates(B);
@@ -439,22 +478,31 @@
       if (hash(c * 3.1, r * 7.3) > dens) continue;
       spots.push([mx3 - S.W / 2 + (hash(c, r + 5) - .5) * .7, h3 - 0.04, my3 - S.H / 2 + (hash(c + 5, r) - .5) * .7, 0.9 + hash(r, c) * 0.9, h3]);
     }
-    var trees = new T.InstancedMesh(treeGeo, S.mat, spots.length);
+    var groups = {}, grp = new T.Group();
+    grp.add(spatialMesh(mesh, 16));
+    spots.forEach(function (p, k) {
+      var key = Math.floor(p[0] / 16) + ',' + Math.floor(p[2] / 16);
+      (groups[key] || (groups[key] = [])).push(k);
+    });
     var m4 = new T.Matrix4(), tc = new T.Color();
     var GREENS = [0x5d8a4e, 0x4f7a55, 0x6f9a57, 0x587f4a, 0x48704a];
-    spots.forEach(function (p, k) {
+    Object.keys(groups).forEach(function (key) {
+      var ids = groups[key], trees = new T.InstancedMesh(treeGeo, S.mat, ids.length);
+      ids.forEach(function (k, local) {
+      var p = spots[k];
       _q.setFromEuler(_e.set(0, hash(k, 3) * 6.28, 0));
       m4.compose(_v.set(p[0], p[1], p[2]), _q, _s.set(p[3], p[3] * (0.9 + hash(k, 9) * 0.4), p[3]));
-      trees.setMatrixAt(k, m4);
+      trees.setMatrixAt(local, m4);
       tc.setHex(GREENS[Math.floor(hash(k, 7) * GREENS.length)]);
       if (p[4] > 4) tc.lerp(cB.setHex(0x6f7d62), 0.4);   // 高处的树偏灰
-      trees.setColorAt(k, tc);
+      trees.setColorAt(local, tc);
     });
     trees.instanceMatrix.needsUpdate = true;
     if (trees.instanceColor) trees.instanceColor.needsUpdate = true;
     trees.castShadow = true;
-    var grp = new T.Group();
-    grp.add(mesh); grp.add(trees);
+    trees.computeBoundingSphere();
+      grp.add(trees);
+    });
     return grp;
   }
 
@@ -896,7 +944,7 @@
     roads.forEach(function (rd) { rd.pts = smoothLine(dehairpin(rd.pts)); });
     return (S.net = roads);
   }
-  function buildRoads(B) {
+  function buildRoads(B, enqueue) {
     RC = {};
     // 拷一份：下面接路口会往两头加点
     var roads = prepRoads().map(function (r) { return { kind: r.kind, w: r.w, pts: r.pts.slice() }; });
@@ -915,16 +963,22 @@
         joins.push({ x: best.p[0], y: best.p[1], a: ri, b: best.o });
       });
     });
-    roads.forEach(function (rd) { rd.P2 = resample(rd.pts, 0.2); });
+    roads.forEach(function (rd) {
+      rd.P2 = resample(rd.pts, 0.2);
+      rd.bounds = { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity };
+      rd.pts.forEach(function (p) { var b = rd.bounds; b.left = Math.min(b.left, p[0]); b.right = Math.max(b.right, p[0]); b.top = Math.min(b.top, p[1]); b.bottom = Math.max(b.bottom, p[1]); });
+    });
     // 2. 这一点是不是落在别的路面上（路口里不画路沿、白线、路基、灯笼）
     function onOther(ri, x, y, extra) {
       for (var j = 0; j < roads.length; j++) {
         if (j === ri) continue;
-        if (nearestOn(roads[j].pts, x, y).d < roads[j].w / 2 + extra) return roads[j];
+        var rd = roads[j], margin = rd.w / 2 + extra, b = rd.bounds;
+        if (x < b.left - margin || x > b.right + margin || y < b.top - margin || y > b.bottom + margin) continue;
+        if (nearestOn(rd.pts, x, y).d < margin) return rd;
       }
       return null;
     }
-    roads.forEach(function (rd, ri) {
+    function drawRoad(rd, ri) {
       var old = rd.kind === 'old', P2 = rd.P2, w = rd.w;
       var lane = rd.kind === 'lane', track = rd.kind === 'track';
       var lift = old ? 0.036 : (lane || track ? 0.026 - (track ? 0.002 : 0) : 0.03 + ri * 0.0008);      // 古街压在公路上面，小巷垫在两头的路下面；公路之间也错开一点，免得闪
@@ -994,7 +1048,8 @@
         if (k % 6 === 0) box(B, null, wx(q.x), -0.6, wz(q.y), 0.16, q.h + 0.6, w * 0.8, P.stoneDark);
       }
       strip(B, P2, w + 0.04, 0.0, function (i, a) { return a.wet ? P.stoneDark : null; }, 0);
-    });
+    }
+    function finishRoads() {
     // 断头路：路头铺一个圆，不留方方的切口
     roads.forEach(function (rd, ri) {
       [rd.pts[0], rd.pts[rd.pts.length - 1]].forEach(function (e) {
@@ -1014,6 +1069,11 @@
       var lf = k === 'old' ? 0.0355 : (k === 'main' || k === 'vmain' ? 0.0295 : 0.0225);
       pad(B, j.x, j.y, thru.w / 2 - 0.01, lf, col);
     });
+    }
+    if (enqueue) {
+      roads.forEach(function (rd, ri) { enqueue(function (batch) { B = batch; drawRoad(rd, ri); }); });
+      enqueue(function (batch) { B = batch; finishRoads(); });
+    } else { roads.forEach(drawRoad); finishRoads(); }
   }
 
   function lantern(B, x, y, z) {
@@ -3173,7 +3233,7 @@
     raf = 0;
     if (!S.active || S.failed) return;
     var t = ts / 1000;
-    if (S.wxObj) { wxStep(Math.min(0.05, S.wxT ? t - S.wxT : 0.016), t); S.wxT = t; S.dirty = true; }
+    if (S.wxObj) { wxStep(Math.min(0.05, S.wxT ? t - S.wxT : 0.016), t); S.wxT = t; }
     if (S.fly) {
       var fu = Math.min(1, (ts - S.fly.t0) / S.fly.ms), fe = ease(fu), fa = S.fly.from, fb = S.fly.to;
       S.target.set(fa.x + (fb.x - fa.x) * fe, 0, fa.z + (fb.z - fa.z) * fe);
@@ -3263,7 +3323,7 @@
   }
   /* 地块按 CH×CH 格分片：哪片有变化（庄稼长了一截、有人盖房、挂牌……）只重建那片，不再整张图重建。
    * 窗灯、烟囱、标记、名牌、图钉这些也按片存，重建完再拼成全图的 */
-  var CH = 20;
+  var CH = 8;
   function cellSig(p, now) {
     var st = '';
     if (p.crop && p.grow) {
@@ -3284,13 +3344,13 @@
   function rebuildPlots(force, limit, bounds) {
     if (S.fillingPlots && !limit) return false;
     if (!S.plotGroup) { S.plotGroup = new T.Group(); S.scene.add(S.plotGroup); S.plotMesh = S.plotGroup; S.chunks = {}; }
-    var now = Date.now() - (S.skew || 0), changed = false, built = 0;
-    for (var y0 = 0; y0 < S.H; y0 += CH) for (var x0 = 0; x0 < S.W; x0 += CH) {
+    var now = Date.now() - (S.skew || 0), changed = false, built = 0, more = false;
+    chunks: for (var y0 = 0; y0 < S.H; y0 += CH) for (var x0 = 0; x0 < S.W; x0 += CH) {
       var x1 = Math.min(S.W, x0 + CH), y1 = Math.min(S.H, y0 + CH);
       if (bounds && (x1 <= bounds.left || x0 >= bounds.right || y1 <= bounds.top || y0 >= bounds.bottom)) continue;
       var key = x0 + ',' + y0, sig = chunkSig(x0, y0, x1, y1, now), ch = S.chunks[key];
       if (!force && ch && ch.sig === sig) continue;
-      if (limit && built++ >= limit) return false;
+      if (limit && built++ >= limit) { more = true; break chunks; }
       if (ch) {
         if (ch.mesh) { S.plotGroup.remove(ch.mesh); ch.mesh.geometry.dispose(); }
         ch.homeLabels.forEach(function (l) { l.el.remove(); });
@@ -3315,7 +3375,7 @@
     buildMarkers();
     if (S.renderer) S.renderer.shadowMap.needsUpdate = true;
     S.dirty = true; kick();
-    return true;
+    return !more;
   }
   // 建筑的实景照：从门前斜 45° 拍一张（16:9 JPEG）。用主画布渲染一帧马上取图再画回原视角，看不到闪
   function snapshot(x, y, opt) {
@@ -3449,7 +3509,7 @@
       }
       if (S.starting) return;
       S.starting = true;
-      var row = 0, phase = 0, initialCamera;
+      var row = 0, column = 0, phase = 0, detailJobs = null, initialCamera;
       var startX = Math.min(S.W - 1, 57), startY = Math.min(S.H - 1, 24);
       var firstArea = { left: startX - 16, right: startX + 16, top: startY - 12, bottom: startY + 18 };
       function progress(label) {
@@ -3469,18 +3529,22 @@
           } else if (phase === 1) {
             progress('地面建模');
             var batch = new Batch(), end = Math.min(S.H, row + 8);
-            buildStatic(batch, row, end);
+            buildStatic(batch, row, end, column, Math.min(S.W, column + 16));
             if (batch.p.length) S.staticGroup.add(batch.mesh(S.mat));
-            row = end;
+            column += 16;
+            if (column >= S.W) { column = 0; row = end; }
             if (row >= S.H) phase++;
           } else if (phase === 2) {
             progress('街道与地标建模');
+            if (!detailJobs) { detailJobs = []; buildStaticDetails(null, function (job) { detailJobs.push(job); }); }
             var details = new Batch();
-            buildStaticDetails(details);
-            if (details.p.length) S.staticGroup.add(details.mesh(S.mat));
-            S.water = buildWater();
-            S.scene.add(S.water);
-            phase++;
+            if (detailJobs.length) detailJobs.shift()(details);
+            if (details.p.length) S.staticGroup.add(spatialMesh(details.mesh(S.mat), 12));
+            if (!detailJobs.length) {
+              S.water = buildWater();
+              S.scene.add(S.water);
+              phase++;
+            }
           } else if (phase === 3) {
             progress('地块建模');
             if (rebuildPlots(false, 1, firstArea)) phase++;

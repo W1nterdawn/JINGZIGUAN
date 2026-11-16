@@ -4404,14 +4404,14 @@
       MapView = Town3D;
       if (!ensureMap.started) {
         ensureMap.started = true;
-        $('townLoadTip').textContent = '正在搭建 3D 小镇…';
+        $('townLoadTip').textContent = '正在搭古街…';
         var started = false;
         try {
           started = MapView.init({
             el: $('townMap'),
             onPick: function (hit) { if (mapReady) plotClick(hit); },
             onLandmark: function (lm) { if (mapReady) landmarkClick(lm); },
-            onProgress: function (phase) { $('townLoadTip').textContent = '正在搭建 3D 小镇 · ' + phase; },
+            onProgress: function () { $('townLoadTip').textContent = '正在搭古街…'; },
             onReady: function () {
               mapReady = true;
               var wx = (townData || {}).weather;
