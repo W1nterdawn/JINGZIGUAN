@@ -240,9 +240,23 @@
   function isRoad(x, y) { return terr(x, y) === 'road'; }
   function hash(x, y) { var h = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return h - Math.floor(h); }
 
+  /* 地形窗口：terrain.js 是整张世界（150×146 四周再各 70 格）的高程；版图分区以后一次只画一个区，
+   * 按区的偏移（cfg.ox、oy）切出「这个区 + 四周 50 格」一块，坐标换成区内的。下面读地形的地方都用这一块，
+   * 背景山、江面也只铺这么大，区越小越省 */
+  function terrainWin() {
+    if (S.Tw !== undefined) return S.Tw;
+    var G = window.JZG_TERRAIN;
+    if (!S.data) return null;            // 区的数据还没到：先不切，也不记
+    if (!G) return (S.Tw = null);
+    var cfg = S.data.cfg || {}, ox = cfg.ox || 0, oy = cfg.oy || 0, gc = ox + G.pad, gr = oy + G.pad;
+    var PV = Math.max(0, Math.min(50, gc, gr, G.cols - gc - S.W, G.rows - gr - S.H));
+    var cols = S.W + 2 * PV, rows = S.H + 2 * PV, C1 = cols + 1, GC1 = G.cols + 1, d = new Float32Array(C1 * (rows + 1));
+    for (var r = 0; r <= rows; r++) for (var c = 0; c <= cols; c++) d[r * C1 + c] = G.data[(r + gr - PV) * GC1 + (c + gc - PV)];
+    return (S.Tw = { cols: cols, rows: rows, pad: PV, cellM: G.cellM, base: G.base, data: d });
+  }
   // 坡地、山：用真实高程（每格四角平均）；没有地形数据时按离地图边远近估一个
   function demCell(x, y) {
-    var T0 = window.JZG_TERRAIN;
+    var T0 = terrainWin();
     if (!T0) return null;
     var C1 = T0.cols + 1, P0 = T0.pad, sum = 0;
     for (var a = 0; a < 2; a++) for (var b = 0; b < 2; b++) sum += T0.data[(y + P0 + b) * C1 + (x + P0 + a)];
@@ -309,7 +323,7 @@
     for (y = from; y < to; y++) for (x = left; x < W; x++) {
       t = terr(x, y); X = cellX(x); Z = cellZ(y);
       if (t === 'water' || t === 'bridge') { box(B, null, X, -0.6, Z, 1, 0.4, 1, P.bed); continue; }
-      if (t === 'mountain' && window.JZG_TERRAIN) continue;
+      if (t === 'mountain' && terrainWin()) continue;
       gy = groundY(x, y);
       var col = t === 'hill' ? (hash(x, y) > .5 ? P.hill : P.hill2)
         : t === 'far' ? P.grassDeep
@@ -358,7 +372,7 @@
       (S.data.cfg.landmarks || []).forEach(function (lm) { enqueue(function (batch) { landmark(batch, lm); }); });
       buildRoads(null, enqueue);
       enqueue(gates); enqueue(riverside);
-      if (!window.JZG_TERRAIN) enqueue(outskirts);
+      if (!terrainWin()) enqueue(outskirts);
       return;
     }
     (S.data.cfg.landmarks || []).forEach(function (lm) { landmark(B, lm); });
@@ -366,7 +380,7 @@
     gates(B);
     riverside(B);
     // 有真实地形就用真实地形做背景，没有就用程序生成的山
-    if (!window.JZG_TERRAIN) outskirts(B);
+    if (!terrainWin()) outskirts(B);
   }
 
   /* ---------------- 真实地形背景 ----------------
@@ -378,7 +392,7 @@
     return e / T0.cellM * VZ;
   }
   function buildTerrain() {
-    var T0 = window.JZG_TERRAIN;
+    var T0 = terrainWin();
     if (!T0) return null;
     var pad = T0.pad, C1 = T0.cols + 1, R1 = T0.rows + 1;
     function isMapCell(x, y) { return x >= 0 && y >= 0 && x < S.W && y < S.H; }
@@ -1680,7 +1694,7 @@
 
   /* ---------------- 江面：细分网格，顶点上下起伏 ---------------- */
   function buildWater() {
-    var Tt = window.JZG_TERRAIN;
+    var Tt = terrainWin();
     var w = Tt ? Tt.cols : S.W + 16, h = Tt ? Tt.rows : S.H + 10;
     var g = new T.PlaneGeometry(w, h, 60, 56);
     g.rotateX(-Math.PI / 2);
@@ -2729,14 +2743,15 @@
       var r = riverAt(rp, row);
       addLabel('丹江', r.x - S.W / 2, 0, row - S.H / 2 + 0.5, 'river', i ? 0.9 : 0);
     });
-    addLabel('白浪河', cellX(1.5), 0, cellZ(4), 'road', 0.9);
+    var oxL = (S.data.cfg || {}).ox || 0, oyL = (S.data.cfg || {}).oy || 0;
+    if (!oxL && !oyL) addLabel('白浪河', cellX(1.5), 0, cellZ(4), 'road', 0.9);   // 白浪河在整张图西北角
     (S.data.cfg.places || []).forEach(function (pl) {
       addLabel(pl.name, cellX(pl.x), groundY(Math.floor(pl.x), Math.floor(pl.y)) + 0.5, cellZ(pl.y), 'place ' + (pl.kind || ''), 0);
     });
     dockSigns();
-    addLabel('陕西', cellX(-3), 1.8, cellZ(1), 'prov', 0);
-    addLabel('湖北', cellX(-3), 1.8, cellZ(14), 'prov', 0);
-    addLabel('河南', cellX(S.W + 2), 1.8, cellZ(9), 'prov', 0);
+    // 三省：陕西、湖北在整张图西边外面，河南在老地图东边外面；区的边正好在那儿才标
+    if (!oxL && !oyL) { addLabel('陕西', cellX(-3), 1.8, cellZ(1), 'prov', 0); addLabel('湖北', cellX(-3), 1.8, cellZ(14), 'prov', 0); }
+    if (oxL + S.W === 100 && !oyL) addLabel('河南', cellX(S.W + 2), 1.8, cellZ(9), 'prov', 0);
   }
 
   var _p = new T.Vector3();
@@ -3456,6 +3471,7 @@
     var o = null;
     try { o = JSON.parse(localStorage.getItem(QK) || 'null'); } catch (e) {}
     o = o && typeof o.lv === 'number' ? o : { lv: 0 };
+    if (typeof o.manual === 'number') { o.lv = o.manual; delete o.tr; return o; }   // 手动选的档：照用，不自动调
     if (o.tr != null) { o.lv = Math.max(0, o.tr - 1); o.cap = o.tr - 1; delete o.tr; qSave(o); }   // 上次试这一档时页面没撑住
     return o;
   }
@@ -3464,11 +3480,11 @@
   function qApply(lv) {
     if (!S.renderer) return;
     S.q = lv;
-    S.renderer.setPixelRatio(S.mobile ? qPR(lv) : Math.min(2, window.devicePixelRatio || 1));
-    var sh = !S.mobile || lv >= 3;
+    S.renderer.setPixelRatio(qPR(lv));
+    var sh = lv >= 3;
     if (S.renderer.shadowMap.enabled !== sh) {
       S.renderer.shadowMap.enabled = sh;
-      if (S.sun && S.mobile) { S.sun.shadow.mapSize.set(1024, 1024); if (S.sun.shadow.map) { S.sun.shadow.map.dispose(); S.sun.shadow.map = null; } }
+      if (S.sun && S.mobile && sh) { S.sun.shadow.mapSize.set(1024, 1024); if (S.sun.shadow.map) { S.sun.shadow.map.dispose(); S.sun.shadow.map = null; } }
       if (S.scene) S.scene.traverse(function (o) { var m = o.material; if (m) (Array.isArray(m) ? m : [m]).forEach(function (x) { x.needsUpdate = true; }); });
       S.renderer.shadowMap.needsUpdate = true;
     }
@@ -3478,7 +3494,7 @@
   // 每帧调用：只在手机、地图建好、页面在前台时量
   var QM = { t0: 0, n: 0, sum: 0, last: 0, trying: 0 };
   function qTick(ts) {
-    if (!S.mobile || !S.built || S.failed || S.fillingPlots || document.hidden) { QM.last = 0; return; }
+    if (!S.mobile || (S.qs && typeof S.qs.manual === 'number') || !S.built || S.failed || S.fillingPlots || document.hidden) { QM.last = 0; return; }
     if (!QM.t0) { QM.t0 = ts + 5000; QM.last = 0; return; }
     if (ts < QM.t0) { QM.last = ts; return; }
     if (QM.last) { var dt = ts - QM.last; if (dt < 250) { QM.n++; QM.sum += dt; } }
@@ -3498,7 +3514,17 @@
   }
   var Town3D = {
     // 查手机画质档位用（只读）：lv 当前档、avg 最近一轮平均帧间隔（毫秒）
-    quality: function () { return { mobile: !!S.mobile, lv: S.q, avg: QM.avg || 0, pr: S.renderer ? S.renderer.getPixelRatio() : 0, shadow: !!(S.renderer && S.renderer.shadowMap.enabled) }; },
+    quality: function () { return { mobile: !!S.mobile, lv: S.q, manual: S.qs && typeof S.qs.manual === 'number' ? S.qs.manual : null, avg: QM.avg || 0, pr: S.renderer ? S.renderer.getPixelRatio() : 0, shadow: !!(S.renderer && S.renderer.shadowMap.enabled) }; },
+    // 手动选档：'auto' 回到自动（手机按帧率、电脑最高），0~3 固定在那一档（记在本机）
+    setQuality: function (m) {
+      var st = S.qs || { lv: 0 };
+      if (m === 'auto') { delete st.manual; delete st.cap; delete st.tr; if (!S.mobile) st.lv = QMAX; }
+      else { m = Math.max(0, Math.min(QMAX, +m || 0)); st.manual = m; st.lv = m; delete st.tr; }
+      S.qs = st; qSave(st); QM.trying = 0; QM.t0 = 0; QM.n = 0; QM.sum = 0;
+      qApply(st.lv);
+      kick();
+      return Town3D.quality();
+    },
     init: function (opts) {
       S.opts = opts; S.el = opts.el; S.loadPhase = 'WebGL 初始化';
       // 手机（尤其 iPhone）GPU/内存弱：关掉抗锯齿和阴影、像素比降到 1，否则 100×80 的大场景直接卡死或白屏
@@ -3516,10 +3542,11 @@
         if (S.renderer.debug && !/[?&]glcheck=1/.test(location.search)) S.renderer.debug.checkShaderErrors = false;
       } catch (e) { cv.remove(); S.labelBox.remove(); mapError(e); return false; }
       // 手机按上次量出来的档位开（第一次是保底档 0），电脑一直最高
-      S.qs = S.mobile ? qLoad() : { lv: QMAX };
+      S.qs = qLoad();
+      if (!S.mobile && typeof S.qs.manual !== 'number') S.qs.lv = QMAX;   // 电脑没手动选过：一直最高
       S.q = S.qs.lv;
-      S.renderer.setPixelRatio(S.mobile ? qPR(S.q) : Math.min(2, window.devicePixelRatio || 1));
-      S.renderer.shadowMap.enabled = !S.mobile || S.q >= 3;
+      S.renderer.setPixelRatio(qPR(S.q));
+      S.renderer.shadowMap.enabled = S.q >= 3;
       S.renderer.shadowMap.type = T.PCFSoftShadowMap;
       // 太阳和阴影范围是固定的：阴影图只在地图变了的时候重算（盖房、拆房、换外观），不再每帧重算一遍整张图
       S.renderer.shadowMap.autoUpdate = false;
@@ -3565,7 +3592,8 @@
       if (S.starting) return;
       S.starting = true;
       var row = 0, column = 0, phase = 0, detailJobs = null, initialCamera;
-      var startX = Math.min(S.W - 1, 57), startY = Math.min(S.H - 1, 24);
+      var hm = (S.data.cfg || {}).home || [57, 24];   // 这个区开场先看哪儿（区内坐标）
+      var startX = Math.min(S.W - 1, Math.max(0, hm[0])), startY = Math.min(S.H - 1, Math.max(0, hm[1]));
       var firstArea = { left: startX - 16, right: startX + 16, top: startY - 12, bottom: startY + 18 };
       function progress(label) {
         if (S.loadPhase === label) return;

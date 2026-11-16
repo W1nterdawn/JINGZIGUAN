@@ -367,7 +367,7 @@
   .hud-top{position:absolute;left:10px;right:10px;top:10px;z-index:4;display:flex;align-items:flex-start;gap:8px;pointer-events:none}
   .hud-top > *{pointer-events:auto}
   /* 集市事件横幅：在左上角名字下面，开市时红点闪 */
-  .hud-fair{position:absolute;z-index:4;left:calc(10px + env(safe-area-inset-left,0px));top:calc(60px + env(safe-area-inset-top,0px));display:flex;align-items:center;gap:7px;
+  .hud-fair{position:absolute;z-index:4;left:calc(10px + env(safe-area-inset-left,0px));top:calc(96px + env(safe-area-inset-top,0px));display:flex;align-items:center;gap:7px;
     padding:7px 12px 7px 10px;border:0;border-radius:999px;font:inherit;cursor:pointer;background:#fffaf0;color:#3a2a1c;box-shadow:0 4px 12px rgba(60,40,20,.18),inset 0 0 0 1.5px #e9c98a}
   .hud-fair[hidden]{display:none}
   .hud-wx{margin-left:2px;padding:3px 9px;border:0;border-radius:999px;font:inherit;font-size:12.5px;font-weight:800;color:#5a4630;background:rgba(255,250,240,.85);box-shadow:inset 0 0 0 1px #e6d6b4;cursor:pointer;white-space:nowrap}
@@ -428,6 +428,7 @@
   .go-list{position:absolute;right:56px;top:96px;z-index:6;background:rgba(255,252,246,.98);border:1px solid #e0d2b2;border-radius:16px;
     box-shadow:0 12px 28px rgba(80,60,25,.22);padding:6px;display:flex;flex-direction:column;min-width:132px;animation:goIn .16s ease}
   .go-list[hidden]{display:none}
+  .q-list button.on{color:#b8432e;font-weight:800}.q-list button.on::after{content:'✓';margin-left:auto;padding-left:8px;color:#b8432e}
   @keyframes goIn{from{opacity:0;transform:translateX(6px)}to{opacity:1;transform:none}}
   .go-list button{display:flex;align-items:center;gap:8px;border:none;background:transparent;padding:9px 10px;border-radius:11px;
     font-size:13.5px;font-weight:700;color:#3b3226;cursor:pointer;font-family:inherit;text-align:left}
@@ -2441,8 +2442,7 @@
           </div>
           <button class="hud-fair" id="hudFair" hidden><i class="hf-dot"></i><b id="hudFairT">集市</b><em id="hudFairS"></em></button>
           <div class="map-tools">
-            <button id="mtIn" aria-label="放大">+</button>
-            <button id="mtOut" aria-label="缩小">−</button>
+            <button id="mtQ" aria-label="画质" title="画质"><span class="ti sm" data-icon="quality"></span></button>
             <button id="mtHome" aria-label="回到我的地"><span class="ti sm" data-icon="pin"></span></button>
             <button id="mtGo" aria-label="去哪儿"><span class="ti sm" data-icon="compass"></span></button>
             <button id="mtView" aria-label="换视角"><span class="ti sm" data-icon="view"></span></button>
@@ -2450,6 +2450,7 @@
             <button id="mtPay" aria-label="充值" title="充值" hidden><span class="ti sm" data-icon="pay"></span></button>
           </div>
           <div class="go-list" id="goList" hidden></div>
+          <div class="go-list q-list" id="qList" hidden></div>
           <div class="tile-card" id="tileCard" role="dialog" aria-live="polite"></div>
           <nav class="dock" id="townDock"><button data-pane="guide" aria-label="公告"><span class="ti" data-icon="scroll"></span><span>公告</span><em class="badge" id="badge-guide"></em></button><button data-pane="mine" aria-label="仓库"><span class="ti" data-icon="barn"></span><span>仓库</span><em class="badge" id="badge-mine"></em></button><button data-pane="market" aria-label="集市"><span class="ti" data-icon="market"></span><span>集市</span><em class="badge" id="badge-market"></em></button><button data-pane="gov" aria-label="镇务"><span class="ti" data-icon="hall"></span><span>镇务</span><em class="badge" id="badge-gov"></em></button><button data-pane="rank" aria-label="排行"><span class="ti" data-icon="trophy"></span><span>排行</span><em class="badge" id="badge-rank"></em></button><button data-pane="log" aria-label="动态"><span class="ti" data-icon="guide"></span><span>动态</span><em class="badge" id="badge-log"></em></button></nav>
           <div class="fx-layer" id="townFx"></div>
@@ -2611,6 +2612,16 @@
   // 操作（非 GET）一开始就让在途的后台刷新作废，操作期间不发后台刷新；后台刷新（轮询、切回前台、到点刷新）共用一把锁
   var actEpoch = 0, actBusy = 0, bgBusy = false;
   /*TOWNDELTA-BEGIN*/
+  // 版图分区：现在在哪个区（河西区 / 古镇区 / 河东区），存在本机；请求头 X-Region 告诉服务器，服务器只发这个区（区内坐标）
+  function curRegion() { try { return localStorage.getItem('jzg-region') || ''; } catch (e) { return ''; } }
+  // 传送：记下要去的区，整页重新加载（上一个区的 3D 场景整个释放，手机内存最稳）
+  function teleport(id, name) {
+    try { localStorage.setItem('jzg-region', id); } catch (e) {}
+    var ld = $('townLoad'), tip = $('townLoadTip');
+    if (tip) tip.textContent = '传送到' + (name || '') + '…';
+    if (ld) ld.classList.remove('off');
+    setTimeout(function () { location.hash = '#/town'; location.reload(); }, 60);
+  }
   // 地块瘦身的反过程（规则见 server.js packCell）：字符串格子 "mountain" / "road|泰安街" 和省掉的字段补回原样
   function unpackCell(o, i, w) {
     if (typeof o === 'string') {
@@ -2748,7 +2759,7 @@
       tries++;
       return fetch(path, {
         method: m,
-        headers: Object.assign({ 'X-Town-Pack': '1' }, body ? { 'Content-Type': 'application/json' } : {}, opt && opt.townOnly ? { 'X-Town-Only': '1' } : {}, reqId ? { 'X-Req-Id': reqId } : {},
+        headers: Object.assign({ 'X-Town-Pack': '1' }, curRegion() ? { 'X-Region': curRegion() } : {}, body ? { 'Content-Type': 'application/json' } : {}, opt && opt.townOnly ? { 'X-Town-Only': '1' } : {}, reqId ? { 'X-Req-Id': reqId } : {},
           !(opt && opt.fullTown) && TownDelta.base() ? { 'X-Town-Base': TownDelta.base() } : {}, typeof state !== 'undefined' && !state ? { 'X-Town-Gid': guestGid() } : {}),
         credentials: 'same-origin',
         body: payload,
@@ -3758,6 +3769,9 @@
 
   function renderTownHead(d) {
     var s = d.stats || {};
+    // 顶上的名字跟着区走：荆紫关 · 古镇区
+    var bn = document.querySelector('.hud-brand b'), cfgR = (d.cfg || {}).region;
+    if (bn && cfgR && bn.textContent !== cfgR) bn.textContent = cfgR;
     // 充值按钮（音乐下面）：登录且服务端开通了一人付才显示
     var pb = $('mtPay'); if (pb) pb.hidden = !(state && d.g2 && d.g2.payOn);
     // 集市事件横幅：开市中 / 今天几点开；点了进集市
@@ -4430,9 +4444,12 @@
         document.addEventListener('pointerdown', function (e) {
           var gl = $('goList');
           if (gl && !gl.hidden && !gl.contains(e.target) && e.target.closest('#mtGo') == null) gl.hidden = true;
+          var qlx = $('qList');
+          if (qlx && !qlx.hidden && !qlx.contains(e.target) && e.target.closest('#mtQ') == null) qlx.hidden = true;
         });
-        $('mtIn').addEventListener('click', function () { MapView.zoom(1.35); });
-        $('mtOut').addEventListener('click', function () { MapView.zoom(1 / 1.35); });
+        // 画质：3D 才有；点开选 自动 / 流畅 / 标准 / 清晰 / 最高（2D 导览图没有，按钮藏起来）
+        var mq = $('mtQ');
+        if (mq) { mq.hidden = !(MapView.setQuality); mq.addEventListener('click', function (e) { e.stopPropagation(); toggleQList(); }); }
         $('mtHome').addEventListener('click', function () {
           // 两块地以上：打开「我的地」列表，按类型筛、点哪块飞到哪块；只有一块直接飞过去
           if (window.TownGames && townData && (townData.plots || []).filter(function (q) { return q && q.owner === townMe() && q.anchor !== false; }).length > 1) return TownGames.mine();
@@ -4451,30 +4468,41 @@
   }
 
   // 去哪儿：古街三段、集市、西岸村子，一点就飞过去
+  // 去哪儿：按大区列（河西区、古镇区、河东区），点别的区就传送；点所在的区回到这个区的中心
+  var REGION_SUB = { hexi: '丹江以西 · 白浪 · 码头村', guzhen: '古街 · 会馆 · 集市', hedong: '过荆关大桥 · 吴村' };
+  var REGION_ICON = { hexi: 'stele', guzhen: 'hall', hedong: 'home' };
   function goPlaces() {
-    var cfg = (townData && townData.cfg) || {};
-    var lm = {};
-    (cfg.landmarks || []).forEach(function (l) { lm[l.id] = l; });
-    var out = [];
-    function add(name, icon, x, y, sub) { out.push({ name: name, icon: icon, x: x, y: y, sub: sub || '' }); }
-    // 古街三段：取那一段古街格子的中间
-    var segs = {};
-    (townData.plots || []).forEach(function (p) {
-      if (p.terrain === 'road' && /^(北|中|南)街$/.test(p.road || '')) (segs[p.road] = segs[p.road] || []).push(p);
+    var cfg = (townData && townData.cfg) || {}, home = cfg.home || [Math.floor((cfg.w || 2) / 2), Math.floor((cfg.h || 2) / 2)];
+    var ORDER = { hexi: 0, guzhen: 1, hedong: 2 };   // 从西到东
+    return (cfg.regions || []).slice().sort(function (a, b) { return (ORDER[a.id] || 0) - (ORDER[b.id] || 0); }).map(function (r) {
+      var here = r.id === cfg.regionId;
+      return { id: r.id, name: r.name, icon: REGION_ICON[r.id] || 'compass', x: home[0], y: home[1], here: here, sub: here ? '在这儿' : (REGION_SUB[r.id] || '传送') };
     });
-    ['北街', '中街', '南街'].forEach(function (k) {
-      var a = segs[k];
-      if (a && a.length) { var m = a[Math.floor(a.length / 2)]; add(k, 'road', m.x, m.y, '古街'); }
+  }
+  // 画质档位列表
+  var Q_NAMES = [['流畅', '最省电，画面偏糊'], ['标准', '像素 1.5 倍'], ['清晰', '像素 2 倍'], ['最高', '和电脑一样，有阴影']];
+  function toggleQList() {
+    var ql = $('qList');
+    if (!ql || !MapView.quality) return;
+    var gl = $('goList'); if (gl) gl.hidden = true;
+    if (!ql.hidden) { ql.hidden = true; return; }
+    var q = MapView.quality(), auto = q.manual == null;
+    ql.innerHTML = '<button data-q="auto" class="' + (auto ? 'on' : '') + '">' + tagHTML('quality', 'sm') + '自动<em>' + (auto ? '现在：' + Q_NAMES[q.lv][0] : (q.mobile ? '按手机流畅度自动调' : '电脑一直最高')) + '</em></button>'
+      + Q_NAMES.map(function (n, i) { return '<button data-q="' + i + '" class="' + (!auto && q.manual === i ? 'on' : '') + '">' + n[0] + '<em>' + n[1] + '</em></button>'; }).join('');
+    ql.hidden = false;
+    ql.querySelectorAll('[data-q]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var v = b.getAttribute('data-q');
+        MapView.setQuality(v === 'auto' ? 'auto' : +v);
+        ql.hidden = true;
+        toast('画质：' + (v === 'auto' ? '自动' : Q_NAMES[+v][0]));
+      });
     });
-    if (lm.market) add('集市', 'market', lm.market.x + .5, lm.market.y + .5);
-    (cfg.places || []).forEach(function (pl) {
-      if (pl.kind === 'village') add(pl.name, pl.name === '白浪' ? 'stele' : 'home', pl.x, pl.y, '西岸');
-    });
-    return out;
   }
   function toggleGoList() {
     var gl = $('goList');
     if (!gl) return;
+    var ql0 = $('qList'); if (ql0) ql0.hidden = true;
     if (!gl.hidden) { gl.hidden = true; return; }
     var list = goPlaces();
     gl.innerHTML = list.map(function (g, i) {
@@ -4486,7 +4514,8 @@
         var g = list[+b.getAttribute('data-go')];
         gl.hidden = true;
         hideTile();
-        MapView.focus(Math.floor(g.x), Math.floor(g.y), 10);
+        if (g.id && !g.here) return teleport(g.id, g.name);
+        MapView.focus(Math.floor(g.x), Math.floor(g.y), 18);
       });
     });
   }
@@ -4496,7 +4525,7 @@
     if (!p) return;
     if (hit.info) {
       // 点到路、江、码头：只报个名字
-      var nm = { road: p.road || '路', bridge: p.road || '桥', water: hit.x < 8 ? '白浪河' : '丹江', bank: '河滩', dock: '码头' }[p.terrain] || '';
+      var nm = { road: p.road || '路', bridge: p.road || '桥', water: hit.x + ((townData.cfg || {}).ox || 0) < 8 && hit.y + ((townData.cfg || {}).oy || 0) < 20 ? '白浪河' : '丹江', bank: '河滩', dock: '码头' }[p.terrain] || '';
       if (nm) showTile({ info: p, name: nm });
       return;
     }

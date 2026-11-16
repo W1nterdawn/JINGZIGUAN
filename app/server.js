@@ -934,6 +934,16 @@ function packTown(town) {
 }
 
 function json(res, code, obj) {
+  // 先裁成浏览器所在的区（坐标换成区内的），再瘦身、算差量
+  if (obj && res && res._region) {
+    if (obj.__town) obj = regionTown(obj, res._region);
+    else if (obj.town && obj.town.__town) obj = Object.assign({}, obj, { town: regionTown(obj.town, res._region) });
+    if (res._region.x0 || res._region.y0) {
+      // 不是小镇数据的回复里也可能带地块坐标（订单、挂牌……）：一样换成区内的
+      const R = res._region, t = obj.town;
+      if (!obj.__town) { obj = shiftOut(Object.assign({}, obj, { town: undefined }), R.x0, R.y0); if (t) obj.town = t; else delete obj.town; }
+    }
+  }
   // 地块瘦身在差量之前：差量比的、发的都是瘦身后的格子
   if (obj && res && res._tdPack) {
     if (obj.__town) obj = packTown(obj);
@@ -981,6 +991,8 @@ function readBody(req, cb) {
 function withBody(req, res, fn) {
   readBody(req, (body, err) => {
     if (!body) return json(res, 400, { error: err || 'bad request' });
+    // 浏览器在非原点的区里：请求里的格子坐标加回区的偏移（见 regionTown）
+    if (res && res._region && (res._region.x0 || res._region.y0)) shiftIn(body, res._region.x0, res._region.y0);
     try {
       fn(body);
     } catch (e) {
@@ -1406,31 +1418,99 @@ function townRankRaw(now) {
     .sort(function (a, b) { return b.asset - a.asset; });
 }
 
-/* 版图分区：世界数据是整张 150×146（4.0 扩到吴村），但浏览器一次只拿一个区域。
- * 现在只开放第一区「荆紫关」= 老地图 100×80，左上角和整张图对齐，所以格子坐标、地块编号的 x、y 都不用换算；
- * 吴村一带（其余部分）先不发、不能买，等做好选图、传送、单独加载再开。整张图一起发，手机内存撑不住 */
-const REGION = { x0: 0, y0: 0, w: world.OLD_W, h: world.OLD_H, name: '荆紫关' };
-function inRegion(x, y) { return x >= REGION.x0 && y >= REGION.y0 && x < REGION.x0 + REGION.w && y < REGION.y0 + REGION.h; }
-function ptsIn(pts) { return pts.every(function (p) { return p[0] >= REGION.x0 - 1 && p[1] >= REGION.y0 - 1 && p[0] <= REGION.x0 + REGION.w + 1 && p[1] <= REGION.y0 + REGION.h + 1; }); }
-const REGION_ROADS = world.ROADS.filter(function (r) { return ptsIn(r.pts); });
-// 小镇数据裁成当前区域：地块、尺寸、路、地标、地名；mine（地块编号）按区域宽度重算
-function regionTown(o) {
-  const W0 = world.W, out = [];
-  for (let y = REGION.y0; y < REGION.y0 + REGION.h; y++) for (let x = REGION.x0; x < REGION.x0 + REGION.w; x++) out.push(o.plots[y * W0 + x]);
-  o.plots = out;
-  if (Array.isArray(o.mine)) o.mine = o.mine.map(function (i) { return (Math.floor(i / W0) - REGION.y0) * REGION.w + (i % W0) - REGION.x0; }).filter(function (i) { return i >= 0 && i < REGION.w * REGION.h; });
+/* 版图分区（world.REGIONS）：世界数据是整张 150×146，浏览器一次只拿一个区，请求头 X-Region 说是哪个区（没说就是古镇区）。
+ * 浏览器里全用区内坐标（区左上角是 0,0）：小镇数据在 json() 出口裁成这个区并平移坐标，
+ * 请求里的 x、y（请求体、网址参数）在入口加回区的偏移。所以买地、种地、盖房这些接口都按整张图坐标照旧处理 */
+function regionOfReq(req) { return world.regionById(String(req.headers['x-region'] || '')); }
+// 折线裁到矩形里（Liang–Barsky，一段一段裁，出界断开）
+function clipLine(pts, x0, y0, x1, y1) {
+  const out = []; let cur = [];
+  const push = function (p) { const l = cur[cur.length - 1]; if (!l || Math.abs(l[0] - p[0]) > 1e-6 || Math.abs(l[1] - p[1]) > 1e-6) cur.push(p); };
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], dx = b[0] - a[0], dy = b[1] - a[1];
+    let t0 = 0, t1 = 1, ok = true;
+    [[-dx, a[0] - x0], [dx, x1 - a[0]], [-dy, a[1] - y0], [dy, y1 - a[1]]].forEach(function (pq) {
+      if (!ok) return;
+      const p = pq[0], q = pq[1];
+      if (p === 0) { if (q < 0) ok = false; return; }
+      const r = q / p;
+      if (p < 0) { if (r > t1) ok = false; else if (r > t0) t0 = r; }
+      else { if (r < t0) ok = false; else if (r < t1) t1 = r; }
+    });
+    if (!ok) { if (cur.length > 1) out.push(cur); cur = []; continue; }
+    push([a[0] + dx * t0, a[1] + dy * t0]);
+    push([a[0] + dx * t1, a[1] + dy * t1]);
+    if (t1 < 1) { if (cur.length > 1) out.push(cur); cur = []; }
+  }
+  if (cur.length > 1) out.push(cur);
+  return out;
+}
+const r2 = function (v) { return Math.round(v * 100) / 100; };
+// 每个区固定的配置：尺寸、偏移、路（裁好、平移好）、地标、地名、镜头先看哪儿
+const REGION_CFG = {};
+world.REGIONS.forEach(function (R) {
+  const roads = [];
+  world.ROADS.forEach(function (rd) {
+    clipLine(rd.pts, R.x0, R.y0, R.x0 + R.w, R.y0 + R.h).forEach(function (pts) {
+      const o = Object.assign({}, rd, { pts: pts.map(function (p) { return [r2(p[0] - R.x0), r2(p[1] - R.y0)]; }) });
+      roads.push(o);
+    });
+  });
+  REGION_CFG[R.id] = {
+    w: R.w, h: R.h, ox: R.x0, oy: R.y0, region: R.name, regionId: R.id,
+    regions: world.REGIONS.map(function (q) { return { id: q.id, name: q.name }; }),
+    home: [R.home[0] - R.x0, R.home[1] - R.y0],
+    landmarks: world.landmarkList().filter(function (l) { return world.inRegionOf(R, l.x, l.y); }).map(function (l) { return Object.assign({}, l, { x: l.x - R.x0, y: l.y - R.y0 }); }),
+    places: world.PLACES.filter(function (p) { return world.inRegionOf(R, p.x, p.y); }).map(function (p) { return Object.assign({}, p, { x: r2(p.x - R.x0), y: r2(p.y - R.y0) }); }),
+    roads: roads
+  };
+});
+// 带 x、y（数字）的对象整体平移：出口减偏移（复制一份，不动缓存里的原件），入口加偏移（就地改请求体）
+function shiftOut(v, dx, dy) {
+  if (Array.isArray(v)) return v.map(function (e) { return shiftOut(e, dx, dy); });
+  if (!v || typeof v !== 'object') return v;
+  const o = {};
+  for (const k in v) o[k] = shiftOut(v[k], dx, dy);
+  if (typeof o.x === 'number' && typeof o.y === 'number') { o.x -= dx; o.y -= dy; }
   return o;
+}
+function shiftIn(v, dx, dy) {
+  if (Array.isArray(v)) { v.forEach(function (e) { shiftIn(e, dx, dy); }); return; }
+  if (!v || typeof v !== 'object') return;
+  for (const k in v) shiftIn(v[k], dx, dy);
+  const nx = v.x != null && v.x !== '' ? Number(v.x) : NaN, ny = v.y != null && v.y !== '' ? Number(v.y) : NaN;
+  if (isFinite(nx) && isFinite(ny)) { v.x = nx + dx; v.y = ny + dy; }
+}
+// 小镇数据裁成区 R：地块（坐标、锚格、地块编号换成区内的）、mine（编号）、配置；其他带坐标的东西平移
+function regionTown(o, R) {
+  const W0 = world.W, dx = R.x0, dy = R.y0, moved = dx || dy, plots = [];
+  for (let y = R.y0; y < R.y0 + R.h; y++) for (let x = R.x0; x < R.x0 + R.w; x++) {
+    let v = o.plots[y * W0 + x];
+    if (moved && v && typeof v === 'object') {
+      v = Object.assign({}, v);
+      v.x -= dx; v.y -= dy;
+      if (typeof v.ax === 'number') { v.ax -= dx; v.ay -= dy; }
+      if (typeof v.pid === 'number') v.pid = (Math.floor(v.pid / W0) - dy) * R.w + (v.pid % W0) - dx;
+    }
+    plots.push(v);
+  }
+  const out = {};
+  for (const k in o) {
+    if (k === 'plots' || k === 'cfg') continue;
+    out[k] = moved ? shiftOut(o[k], dx, dy) : o[k];
+  }
+  out.plots = plots;
+  if (Array.isArray(o.mine)) out.mine = o.mine.map(function (i) { return (Math.floor(i / W0) - dy) * R.w + (i % W0) - dx; }).filter(function (i) { return i >= 0 && i < R.w * R.h; });
+  out.cfg = Object.assign({}, o.cfg, REGION_CFG[R.id]);
+  return markTown(out);
 }
 
 // 小镇的固定配置（地图、作物、价格），登录和游客都一样
 function townCfg() {
   return {
     crops: CROPS, shops: SHOPS, goods: G2.GOODS, recipes: G2.RECIPES, items: Object.assign({}, G2.OTHER, Econ.ITEMS),
-    w: REGION.w, h: REGION.h, region: REGION.name,
+    w: world.W, h: world.H,   // 整张图；发出去之前按区换成区的（regionTown）
     mapVersion: world.MAP_VERSION,
-    landmarks: world.landmarkList().filter(function (l) { return inRegion(l.x, l.y); }),
-    places: world.PLACES.filter(function (p) { return inRegion(p.x, p.y); }),
-    roads: REGION_ROADS,
     gold: GOLD_RATE, goldCap: GOLD_CAP,
     maxPlots: world.MAX_PLOTS,
     hungerMax: world.HUNGER_MAX,
@@ -1456,7 +1536,7 @@ function guestWorldPayload() {
     delete v.boughtAt; delete v.builtAt; delete v.starter; delete v.plantedAt;
     return v;
   });
-  return markTown(regionTown({
+  return markTown(({
     ok: true, guest: true, gold: 0, bag: {}, plots: plots, mine: [],
     stats: { plots: 0, limit: world.MAX_PLOTS, daily: 0, pending: 0, growing: 0, food: 0, hunger: 100, deaths: 0, eatPerDay: world.HUNGER_NEED, starving: false },
     market: [], rank: [], log: [],
@@ -1536,7 +1616,7 @@ function worldPayload(me) {
 
   const bag = Object.assign({}, me.bag || {});
 
-  return markTown(regionTown({
+  return markTown(({
     ok: true,
     gold: me.gold || 0,
     bag: bag,
@@ -1765,6 +1845,13 @@ function api(req, res, url) {
   const method = req.method;
   const me = currentUser(req);
   res._tdPack = req.headers['x-town-pack'] === '1';
+  res._region = regionOfReq(req);
+  // 网址参数里的 x、y（如 /api/biz/estimate?x=&y=）也加回区的偏移
+  if ((res._region.x0 || res._region.y0) && url.searchParams.has('x') && url.searchParams.has('y')) {
+    url.searchParams.set('x', String(Number(url.searchParams.get('x')) + res._region.x0));
+    url.searchParams.set('y', String(Number(url.searchParams.get('y')) + res._region.y0));
+    req.url = url.pathname + '?' + url.searchParams.toString();
+  }
   if (me) { res._tdUid = me.id; res._tdBase = String(req.headers['x-town-base'] || '').slice(0, 40); }
   else {
     // 游客也走差量：浏览器每个标签页一个随机号，按它存底稿（总数有上限，见 townEncode）

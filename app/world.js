@@ -356,8 +356,21 @@ function segDist(px, py, a, b) {
 // 路的名字：古街按段分北街/中街/南街，巷子取离得最近的那条
 const BRIDGES_NORTH_ROW = 24;
 const OLD_W = 100, OLD_H = 80;   // 4.0 扩图前的老地图：这片的路名、地价规则照旧
-// 现在开放的区域（第一区荆紫关 = 老地图）：区域外的地先不卖，等选图、传送做好再开
-function opened(x, y) { return x >= 0 && y >= 0 && x < OLD_W && y < OLD_H; }
+/* 版图分区：整张世界 150×146 不一起发给浏览器，一次只加载一个区，在「去哪儿」里选区传送。
+ * 每个区是整张图里的一个矩形（左上角 x0、y0），浏览器里用区内坐标（从 0 开始），服务器进出口统一换算。
+ * 区和区之间可以叠一点，交界处两边都看得到。home 是传送过去镜头先看哪儿（整张图坐标）
+ *   河西区：丹江以西，白浪、码头村、魏村、穆营村
+ *   古镇区：丹江和古街、东边新镇区（默认进这里）
+ *   河东区：过荆关大桥，吴村、001 乡道一带 */
+const REGIONS = [
+  { id: 'guzhen', name: '古镇区', x0: 40, y0: 0, w: 60, h: 80, home: [57, 24] },
+  { id: 'hexi', name: '河西区', x0: 0, y0: 0, w: 56, h: 80, home: [26, 20] },
+  { id: 'hedong', name: '河东区', x0: 60, y0: 66, w: 90, h: 80, home: [127, 131] }
+];
+function regionById(id) { return REGIONS.find(function (r) { return r.id === id; }) || REGIONS[0]; }
+function inRegionOf(r, x, y) { return x >= r.x0 && y >= r.y0 && x < r.x0 + r.w && y < r.y0 + r.h; }
+// 哪个区都不在的格子（东北角的山）不卖
+function opened(x, y) { return REGIONS.some(function (r) { return inRegionOf(r, x, y); }); }
 // 离 (x, y) 最近的有名字的路（不分大小路），r 格以内
 function nearName(x, y, r) {
   let best = null, bd = r;
@@ -1058,7 +1071,7 @@ function viewOf(db, p, now, CROPS, SHOPS, t, box) {
 }
 
 module.exports = {
-  W, H, OLD_W, OLD_H, opened, GEO, MAP, ROADS, MAP_VERSION, PLACES, MAX_PLOTS, clusterBoost, HUNGER_MAX, HUNGER_MEAL, HUNGER_DAY, NEWBIE_DAYS, HUNGER_EAT_COST, HUNGER_NEED,
+  W, H, OLD_W, OLD_H, opened, REGIONS, regionById, inRegionOf, GEO, MAP, ROADS, MAP_VERSION, PLACES, MAX_PLOTS, clusterBoost, HUNGER_MAX, HUNGER_MEAL, HUNGER_DAY, NEWBIE_DAYS, HUNGER_EAT_COST, HUNGER_NEED,
   invalidate, riverRow, terrainAt, priceAt, canBuy, canBuild, shopRate, shopDaily,
   setLandIndex, landIndex, cellIndex, PARCEL_DISCOUNT, buildParcels, parcelCells, anchorIndex, anchorAt, parcelBox, parcelPrice, setParcelOwner, clearParcel, frontOf, roadName, landmarkAt, landmarkList, clearPlot, blankPlots, index, plotAt, plotsOf, findFreeSpot,
   grantStarterPlot, initWorld, settleHunger, plotView

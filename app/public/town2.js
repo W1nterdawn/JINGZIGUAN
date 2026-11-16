@@ -214,6 +214,13 @@
       UI.api('/api/g2/fert/buy', { qty: n }).then(function (r) { if (r.town) UI.render(r.town); UI.toast(r.msg); if (then) then(); }).catch(function (e) { UI.toast(e.message); });
     });
   }
+  // 作坊「工具」里的生产计划：第二层打开，设好或「返回作坊」都回到作坊页
+  function openWorkshopPlan(p) {
+    var back = function () { setTimeout(function () { var q = UI.plotAt(p.x, p.y); openWorkshop(q || p); }, 0); };
+    UI.open(TownEcon.workshopPlanHTML(p) + '<button class="ghost" id="wpBack">返回作坊</button>');
+    TownEcon.bindWorkshopPlan(p, back);
+    var b = $('wpBack'); if (b) b.addEventListener('click', back);
+  }
   function openWorkshop(p) {
     var C = cfg(), R = C.recipes || {}, G = C.goods || {}, bag = UI.data().bag || {}, x = p.ax != null ? p.ax : p.x, y = p.ay != null ? p.ay : p.y;
     var work = p.work || [], ready = work.filter(function (j) { return j.readyAt <= Date.now(); });
@@ -223,26 +230,25 @@
       return '<div class="t2-row tight">' + ic(j.recipe) + '<span><b>' + esc(G[j.recipe].name) + ' ' + (j.out || j.qty) + ' ' + BU(j.recipe) + '</b><em>' + j.qty + ' 批</em></span><b>' + (j.readyAt <= Date.now() ? '好了' : left(j.readyAt)) + '</b></div>';
     }).join('') + '</div>';
     if (ready.length) html += '<button class="pri" id="wsGet">收货</button>';
-    if (window.TownEcon) html += TownEcon.workshopPlanHTML(p);
     html += '<h4 class="bk-h">手动下单</h4><div class="t2-menu">' + Object.keys(R).map(function (k) {
       var need = Object.keys(R[k].in).map(function (i) { return R[k].in[i] + ' ' + BU(i) + itemName(i) + '（有 ' + (bag[i] || 0) + '）'; }).join('、');
       var lp = window.TownEcon ? TownEcon.price(k) : G[k].sell, out = R[k].out || 1;
       return '<button data-r="' + k + '"' + (R[k].illegal ? ' class="danger"' : '') + '>' + ic(k) + '<b>' + esc(G[k].name) + (R[k].illegal ? ' · 违法，只能夜里去码头卖' : ' · 行情 ' + lp + '/' + BU(k)) + '<i>一批：' + need + ' → ' + out + ' ' + BU(k) + esc(G[k].name) + '</i></b><span>' + UI.span(R[k].time) + '</span></button>';
     }).join('') + '</div>'
-      + '<div class="bz-acts"><button data-wa="convert">' + ic('build') + '<span>改造</span></button><button data-wa="estate">' + ic('buy') + '<span>' + (p.forSale ? '改价 / 撤牌' : '挂牌') + '</span></button><button data-wa="demolish" class="danger">' + ic('demolish') + '<span>拆掉</span></button></div>'
+      + '<h5 class="t2-h5">工具</h5><div class="bz-acts">' + (window.TownEcon ? '<button data-wa="plan">' + ic('scroll') + '<span>' + (p.wplan && p.wplan.recipe ? '在做：' + esc((G[p.wplan.recipe] || {}).name || p.wplan.recipe) : '生产计划') + '</span></button>' : '') + '<button data-wa="convert">' + ic('build') + '<span>改造</span></button><button data-wa="estate">' + ic('buy') + '<span>' + (p.forSale ? '改价 / 撤牌' : '挂牌') + '</span></button><button data-wa="demolish" class="danger">' + ic('demolish') + '<span>拆掉</span></button></div>'
       + '<button class="ghost" data-close>关闭</button>';
     if (UI.page) UI.page(html, { title: '作坊', hero: UI.hero(p), badge: p.title || p.name || '' }); else UI.open(html);
     UI.sheet().querySelectorAll('[data-wa]').forEach(function (b) {
       b.addEventListener('click', function () {
         var a = b.getAttribute('data-wa');
         if (a === 'estate') return openEstate(p);
+        if (a === 'plan') return openWorkshopPlan(p);
         if (a === 'convert' && window.TownBiz && TownBiz.convert) return TownBiz.convert(p);
         if (a === 'demolish') { if ((p.work || []).length) return UI.toast('作坊里还有活没干完'); if (!confirm('拆掉作坊？退建筑的三成。')) return; UI.close(); act('/api/world/demolish', { x: x, y: y }); }
       });
     });
     var g = $('wsGet');
     if (g) g.addEventListener('click', function () { UI.close(); act('/api/g2/workshop/collect', { x: x, y: y }); });
-    if (window.TownEcon) TownEcon.bindWorkshopPlan(p, function () { setTimeout(function () { var q = UI.plotAt(p.x, p.y); if (q) openWorkshop(q); }, 0); });
     UI.sheet().querySelectorAll('[data-r]').forEach(function (b) {
       b.addEventListener('click', function () {
         var k = b.getAttribute('data-r'), inp = R[k].in, max = 200;
@@ -1051,7 +1057,7 @@
         },
         bar: function (t, n) { return t === 'ready' ? '<button class="pri" data-iact="rcollect"' + (n ? '' : ' disabled') + '>' + ic('harvest') + '收' + (n ? ' ' + n + ' 座' : '') + '</button>' : '<button class="pri" data-iact="rfeed"' + (n ? '' : ' disabled') + '>' + ic('corn') + '喂' + (n ? ' ' + n + ' 座' : '') + '</button>'; },
         note: '选好养殖场即可喂，也可以指定猪优先吃什么' },
-      work: { title: '作坊', cap: shopCap, unit: '座', role: '店伙计', weighted: true, collect: ['done', 'wcollect', 'harvest', '收货'], help: '一位一批。单座不用伙计，批量需店伙计。<br>点「›」进作坊设生产计划。',
+      work: { title: '作坊', cap: shopCap, unit: '座', role: '店伙计', weighted: true, collect: ['done', 'wcollect', 'harvest', '收货'], help: '一位一批。单座不用伙计，批量需店伙计。<br>进作坊在「工具」里设生产计划。',
         tabs: [['done', '待收', status.workReady, 1], ['idle', '有空位', status.workIdle, 1], ['busy', '在做', res.filter(function (p) { return !(p.sealedUntil > nowT) && (p.work || []).some(function (j) { return j.readyAt > nowT; }); }), 0]]
           .concat(sealedWork.length ? [['sealed', '查封', sealedWork, 0]] : []),
         row: function (p) { var w = p.work || [], dn = w.filter(function (j) { return j.readyAt <= nowT; }), nx = w.filter(function (j) { return j.readyAt > nowT; }).sort(function (a, b) { return a.readyAt - b.readyAt; })[0];
