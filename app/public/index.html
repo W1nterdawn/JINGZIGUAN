@@ -2609,6 +2609,30 @@
   // 操作（非 GET）一开始就让在途的后台刷新作废，操作期间不发后台刷新；后台刷新（轮询、切回前台、到点刷新）共用一把锁
   var actEpoch = 0, actBusy = 0, bgBusy = false;
   /*TOWNDELTA-BEGIN*/
+  // 地块瘦身的反过程（规则见 server.js packCell）：字符串格子 "mountain" / "road|泰安街" 和省掉的字段补回原样
+  function unpackCell(o, i, w) {
+    if (typeof o === 'string') {
+      var bar = o.indexOf('|'), c = { x: i % w, y: Math.floor(i / w), terrain: bar < 0 ? o : o.slice(0, bar), owner: null, kind: null };
+      if (bar >= 0) c.road = o.slice(bar + 1);
+      return c;
+    }
+    if (!o || typeof o !== 'object' || 'x' in o) return o;
+    o.x = i % w; o.y = Math.floor(i / w);
+    if (!('owner' in o)) o.owner = null;
+    if (!('kind' in o)) o.kind = null;
+    if ('anchor' in o) {
+      if (!('pid' in o)) o.pid = i;
+      if (!('ax' in o)) { o.ax = o.x; o.ay = o.y; }
+      if (!('pw' in o)) { o.pw = 1; o.ph = 1; o.n = 1; }
+      if (o.owner == null) { if (!('front' in o)) o.front = ''; if (!('shopRate' in o)) o.shopRate = 1; }
+    }
+    return o;
+  }
+  function unpackPlots(plots, w) {
+    if (!Array.isArray(plots) || !w) return plots;
+    for (var i = 0; i < plots.length; i++) plots[i] = unpackCell(plots[i], i, w);
+    return plots;
+  }
   // 小镇差量：服务器只发变了的地块和字段，这里拼回完整数据再交给渲染（渲染代码不变）。
   // 底稿原样保存不交出去；交给渲染的是副本（地块浅复制、其他字段深复制），渲染里改了也不污染底稿。
   var TownDelta = (function () {
@@ -2634,9 +2658,9 @@
       if (t.__delta) {
         var b = find(t.base);
         if (!b || b.plots.length !== t.n) return null;
-        var plots = b.plots.slice(), sent = {};
+        var plots = b.plots.slice(), sent = {}, pw = ((t.k && t.k.cfg) || b.top.cfg || {}).w;
         (t.p || []).forEach(function (e) {
-          if (e[2] !== 1) { plots[e[0]] = e[1]; sent[e[0]] = 1; return; }
+          if (e[2] !== 1) { plots[e[0]] = unpackCell(e[1], e[0], pw); sent[e[0]] = 1; return; }
           // 只发了变了的几个字段：在底稿上改这几个、删掉没了的
           var r = Object.assign({}, plots[e[0]] || {}), k;
           for (k in e[1]) r[k] = e[1][k];
@@ -2656,6 +2680,7 @@
         keep(rec); return out(rec);
       }
       if (t.__ver && Array.isArray(t.plots)) {
+        unpackPlots(t.plots, (t.cfg || {}).w);
         var top2 = {};
         Object.keys(t).forEach(function (k) { if (k !== 'plots' && k !== '__ver') top2[k] = t[k]; });
         var rec2 = { ver: t.__ver, plots: t.plots, top: top2 };
@@ -2721,7 +2746,7 @@
       tries++;
       return fetch(path, {
         method: m,
-        headers: Object.assign(body ? { 'Content-Type': 'application/json' } : {}, opt && opt.townOnly ? { 'X-Town-Only': '1' } : {}, reqId ? { 'X-Req-Id': reqId } : {},
+        headers: Object.assign({ 'X-Town-Pack': '1' }, body ? { 'Content-Type': 'application/json' } : {}, opt && opt.townOnly ? { 'X-Town-Only': '1' } : {}, reqId ? { 'X-Req-Id': reqId } : {},
           !(opt && opt.fullTown) && TownDelta.base() ? { 'X-Town-Base': TownDelta.base() } : {}, typeof state !== 'undefined' && !state ? { 'X-Town-Gid': guestGid() } : {}),
         credentials: 'same-origin',
         body: payload,
@@ -2761,6 +2786,9 @@
       if (isAct && (tries > 1 || data.replay)) setTimeout(function () { try { bgRefresh(true); } catch (x) {} }, 400);
       // 小镇数据可能是差量：拼回完整的；底稿对不上（很少见）就清掉底稿，地图接口重要一次完整的
       try {
+        // 没走差量的小镇数据（关了差量、或者只有完整数据）也要把瘦身的格子补回来
+        if (data && data.packed && !data.__delta && !data.__ver) unpackPlots(data.plots, (data.cfg || {}).w);
+        if (data && data.town && data.town.packed && !data.town.__delta && !data.town.__ver) unpackPlots(data.town.plots, (data.town.cfg || {}).w);
         if (data && (data.__delta || data.__ver)) {
           var full = TownDelta.take(data);
           if (full) return full;
@@ -4465,7 +4493,7 @@
       sub = o.info.terrain === 'road' ? '路边的空地能买' : (o.info.terrain === 'bridge' ? '连通江两岸' : '不能买');
     } else if (o.lm) {
       var lm = o.lm;
-      ico = { market: 'market', sanshengbei: 'stele', barber: 'barber', station: 'bus', clinic: 'clinic', school: 'school', gov: 'flag' }[lm.id] || 'hall';
+      ico = { market: 'market', sanshengbei: 'stele', barber: 'barber', station: 'bus', clinic: 'clinic', school: 'school', gov: 'flag' }[lm.id] || { school: 'school', mall: 'market', plaza: 'market' }[lm.look] || 'hall';
       title = lm.name; sub = lm.desc;
       if (lm.id === 'barber') {
         // 理发店：打卡、广场的入口。没登录先登录

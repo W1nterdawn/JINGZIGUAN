@@ -897,7 +897,47 @@ function idemEnd(res, code, body) {
   IDEM.set(key, { at: Date.now(), code: code, body: body.length <= IDEM_BODY ? body : null });
 }
 
+/* 小镇地块瘦身（浏览器请求头带 X-Town-Pack: 1 才做；没刷新的旧页面照旧拿完整的）：
+ *   只有地形、没主人的格子（山、江、路、桥）发成字符串 "mountain" / "road|泰安街"；
+ *   其他格子去掉能从格子编号推出来的字段：x、y，空的 owner / kind，锚格编号 pid、左上角 ax / ay，1×1 的尺寸，空地的空 front、shopRate 1。
+ *   浏览器 unpackCell 按同一套规则补回来（index.html），渲染代码拿到的还是原样。 */
+function packCell(v, i, w) {
+  if (!v || typeof v !== 'object') return v;
+  const x = i % w, y = (i - x) / w;
+  if (v.x !== x || v.y !== y) return v;
+  let n = 0, plain = v.owner == null && v.kind == null && typeof v.terrain === 'string' && v.terrain.indexOf('|') < 0;
+  for (const k in v) { n++; if (k !== 'x' && k !== 'y' && k !== 'terrain' && k !== 'owner' && k !== 'kind' && !(k === 'road' && typeof v.road === 'string')) plain = false; }
+  if (plain) return v.road != null ? v.terrain + '|' + v.road : v.terrain;
+  const o = {};
+  for (const k in v) {
+    const val = v[k];
+    if (k === 'x' || k === 'y') continue;
+    if ((k === 'owner' || k === 'kind') && val == null) continue;
+    if ('anchor' in v) {
+      if (k === 'pid' && val === i) continue;
+      if ((k === 'ax' || k === 'ay') && v.ax === x && v.ay === y) continue;
+      if ((k === 'pw' || k === 'ph' || k === 'n') && v.pw === 1 && v.ph === 1 && v.n === 1) continue;
+      if (v.owner == null && ((k === 'front' && val === '') || (k === 'shopRate' && val === 1))) continue;
+    }
+    o[k] = val;
+  }
+  return n ? o : v;
+}
+function packTown(town) {
+  if (!town || !Array.isArray(town.plots) || !town.cfg || !town.cfg.w) return town;
+  const w = town.cfg.w, out = Object.assign({}, town);
+  out.plots = town.plots.map(function (v, i) { return packCell(v, i, w); });
+  out.packed = 1;
+  if (town.__town) markTown(out);
+  return out;
+}
+
 function json(res, code, obj) {
+  // 地块瘦身在差量之前：差量比的、发的都是瘦身后的格子
+  if (obj && res && res._tdPack) {
+    if (obj.__town) obj = packTown(obj);
+    else if (obj.town && obj.town.__town) obj = Object.assign({}, obj, { town: packTown(obj.town) });
+  }
   // 登录用户的小镇数据：浏览器带了上一版的版本号，就只发变了的地块和字段（见 townEncode）
   if (obj && res && res._tdUid) {
     if (obj.__town) obj = townEncode(obj, res._tdUid, res._tdBase);
@@ -1707,6 +1747,7 @@ function api(req, res, url) {
   const p = url.pathname;
   const method = req.method;
   const me = currentUser(req);
+  res._tdPack = req.headers['x-town-pack'] === '1';
   if (me) { res._tdUid = me.id; res._tdBase = String(req.headers['x-town-base'] || '').slice(0, 40); }
   else {
     // 游客也走差量：浏览器每个标签页一个随机号，按它存底稿（总数有上限，见 townEncode）

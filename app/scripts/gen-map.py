@@ -466,7 +466,23 @@ def load_dem():
     if not os.path.exists(f):
         return None
     t = open(f, encoding='utf-8').read()
-    return json.loads(t[t.index('{'):t.rindex('}') + 1])
+    if '})({' not in t:          # 老格式：直接是 JSON
+        return json.loads(t[t.index('{'):t.rindex('}') + 1])
+    # 4.0 起的紧凑格式（见 build-terrain.js）：每行第一个点绝对值，之后是和左边的差
+    meta, b = json.JSONDecoder().raw_decode(t, t.index('})({') + 3)
+    s = t[b + 2:t.rindex('");')]
+    A = [chr(k) for k in range(35, 127) if k != 92]
+    idx = {ch: j for j, ch in enumerate(A)}
+    d, i, v = [], 0, 0
+    for _ in range((meta['rows'] + 1) * (meta['cols'] + 1)):
+        j = idx[s[i]]; i += 1
+        if j == 89:
+            v = idx[s[i]] * 91 + idx[s[i + 1]]; i += 2
+        else:
+            v += j - 44
+        d.append(v)
+    meta['data'] = d
+    return meta
 
 
 def main(paths):

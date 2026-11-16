@@ -32,6 +32,7 @@ node server.js     # 或 npm start
 | `public/townicons.js` | 小镇全部物品、按钮的 SVG 图标 |
 | `public/terrain.js` | 真实高程（生成文件，别手改） |
 | `scripts/gen-map.py` `scripts/build-terrain.js` | 生成地图、地形 |
+| `scripts/extend-map.py` `scripts/amap-routes.py` | 4.0 往东南扩图到吴村：老地图不动，按高德路线、OSM 水面接出新片区（步骤见脚本开头） |
 | `public/vendor/three.min.js` | Three.js r158，本地化，不走 CDN |
 | `public/assets/jzg-mark.*` | 荆紫关徽标（SVG 源 + 96/192/180 三档 PNG） |
 | `data.json` | **全部业务数据**：用户、密码哈希、帖子、打卡、金币、`world`（地图地块）、集市 |
