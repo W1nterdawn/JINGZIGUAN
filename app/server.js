@@ -1271,6 +1271,9 @@ const hungerDeps = {
   dateKey: (ts) => dateKey(ts),
   dayIndex: (k) => dayIndex(k),
   note: (t) => townNote(t),
+  // 饿死重开：开局资金和新人一样，从金库出
+  restartGold: GOLD_START,
+  restartPay: (u, n) => { try { G2.ledger('grant', -n, '饿死重开的开局资金'); } catch (e) {} },
   starter: (u) => {
     const p = world.grantStarterPlot(db.world, u.id, Date.now());
     if (p) { u.gotStarter = true; u.freeUsed = true; }

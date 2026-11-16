@@ -775,9 +775,11 @@ function settleHunger(db, u, now, CROPS, deps) {
   u.lastFedDay = today;
 
   if (starved) {
-    const lost = u.gold || 0;
-    u.hunger = 50;
-    u.gold = 80;
+    // 饿死 = 重开：金币回到新人开局资金（金库出）、0 块地、仓库清空、饱食回满
+    const lost = u.gold || 0, start = deps.restartGold || 10000;
+    u.hunger = 100;
+    u.gold = start;
+    if (deps.restartPay) deps.restartPay(u, start);
     u.bag = {};
     u.deaths = (u.deaths || 0) + 1;
     // 土地全部释放
@@ -785,11 +787,8 @@ function settleHunger(db, u, now, CROPS, deps) {
       if (p && p.owner === u.id) clearPlot(p);
     });
     db.market = (db.market || []).filter((m) => m.sellerId !== u.id);
-    // 从零开始也得有块地，否则复活后连萝卜都种不上
-    const back = deps.starter ? deps.starter(u) : null;
-    deps.note(u.name + ' 断粮饿死了，家产散尽（-' + lost + ' 金币），名下的地全部收归镇里，从零开始'
-      + (back ? '，村里分了块荒地（' + back.x + ',' + back.y + '）' : ''));
-    return { starved: true, lost: lost, back: back };
+    deps.note(u.name + ' 断粮饿死了，家产散尽、名下的地全部收归镇里，拿 ' + start + ' 金币从头再来');
+    return { starved: true, lost: lost };
   }
 
   if (ate) notes.push('吃掉 ' + ate + ' 份口粮');
