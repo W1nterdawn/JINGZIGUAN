@@ -608,6 +608,7 @@
   /* 进小镇的加载页 */
   .town-load{position:absolute;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;
     background:radial-gradient(120% 90% at 50% 30%,#f6f0e0 0%,#e9dfc6 60%,#d9cca9 100%);transition:opacity .5s ease,visibility .5s}
+  #townLoadRetry{margin-top:8px;padding:7px 14px;border:1px solid #d6c4a1;border-radius:8px;background:#fff8e9;color:#593e25}
   .town-load.off{opacity:0;visibility:hidden}
   /* 加载快（脚本已在缓存里）就什么都不显示，只有超过 0.4 秒才露出图标和进度条，免得每次进来都闪一遍动画 */
   .town-load>*{opacity:0;animation:tlShow .25s ease .4s forwards}
@@ -2458,6 +2459,7 @@
             <span>一脚踏三省</span>
             <i class="tl-bar"><i></i></i>
             <em id="townLoadTip">正在搭古街…</em>
+            <button type="button" id="townLoadRetry" hidden>重新加载</button>
           </div>
         </div>
       </div>
@@ -2793,7 +2795,7 @@
           var full = TownDelta.take(data);
           if (full) return full;
           TownDelta.reset();
-          if (m === 'GET') return api(path, body, method, Object.assign({}, opt, { fullTown: true }));
+          if (m === 'GET' && !(opt && opt.fullTown)) return api(path, body, method, Object.assign({}, opt, { fullTown: true }));
           return { ok: true };
         }
         if (data && data.town && (data.town.__delta || data.town.__ver)) {
@@ -2804,7 +2806,7 @@
         // 拼装出错不影响操作结果：丢掉这份小镇数据，下次轮询要完整的
         TownDelta.reset();
         if (data && data.town) delete data.town;
-        if (data && (data.__delta || data.__ver)) return api(path, body, method, Object.assign({}, opt, { fullTown: true }));
+        if (data && (data.__delta || data.__ver) && !(opt && opt.fullTown)) return api(path, body, method, Object.assign({}, opt, { fullTown: true }));
       }
       return data;
     }).then(function (data) { done(); return data; }, function (e) {
@@ -3665,10 +3667,23 @@
     return ((state && state.users) || []).filter(function (u) { return u.id === id; })[0] || null;
   }
 
+  function townLoadFailed(message) {
+    var layer = $('townLoad'), retry = $('townLoadRetry');
+    layer.classList.remove('off');
+    $('townLoadTip').textContent = message;
+    retry.hidden = false;
+    retry.onclick = function () { location.reload(); };
+  }
   function loadTown() {
-    return api('/api/town').then(function (d) {
-      if (d && d.ok) renderTown(d);
-    }).catch(function () {});
+    var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    var timer = ctrl && setTimeout(function () { ctrl.abort(); }, 20000);
+    return api('/api/town', null, null, ctrl ? { signal: ctrl.signal } : null).then(function (d) {
+      if (!d || !d.ok || !Array.isArray(d.plots)) throw new Error('小镇数据未加载');
+      if (!townScriptsFailed && !mapInitFailed) $('townLoadRetry').hidden = true;
+      renderTown(d);
+    }).catch(function () {
+      if (!mapReady && !townScriptsFailed && !mapInitFailed) townLoadFailed('小镇数据加载失败，请重试');
+    }).finally(function () { if (timer) clearTimeout(timer); });
   }
 
   // 在地块上方飘一行字，比如「+40」「+1 番茄」
@@ -4249,7 +4264,7 @@
     return out.join(' · ');
   }
 
-  var townScripts = null, townScriptsOK = false;   // 七个脚本全部执行成功才算好；有一个失败就不建地图
+  var townScripts = false, townScriptsOK = false;
   window.TownUI = {
     api: function (a, b, c) { return api(a, b, c); }, cached: function (p, fn) { return cachedGet(p, fn); }, act: function (a, b, c) { return townAct(a, b, c); },
     open: function (h) { openModal(h); }, close: function () { closeModal(); }, sheet: function () { return sheet; },
@@ -4292,127 +4307,110 @@
     eat: function (k) { return townAct('/api/food/eat', { crop: k }); }, sellForm: function (k) { openSellForm(k); }, listForm: function (k) { openMarketForm(k); }, buyOrder: function (id) { openBuyOrder(id); },
     fx: function (t, x, y, k, dl) { townFx(t, x, y, k, dl); }, rename: function (p) { openRename(p); }
   };
+  var townScriptsFailed = false, mapInitFailed = false;
   function loadTownScripts(done) {
-    if (townScripts) { townScripts.push(done); return; }
-    townScripts = [done];
+    if (townScripts) return;
+    townScripts = true;
     var base = (document.querySelector('script[src*="townicons.js"]') || {}).src || '/townicons.js';
     base = base.replace(/townicons\.js.*$/, '');
-    var files = ['vendor/three.min.js', 'terrain.js', 'town3d.js', 'townmap.js', 'town2.js', 'townbiz.js', 'townecon.js', 'towngames.js'];
-    var tip = $('townLoadTip');
-    var myVer = window.__APPV || '';
-    // 页面是旧版（开着的时候线上部署了新版）：先整页刷新拿新页面，别让旧页面配新脚本。每个版本最多刷一次，防止来回刷
-    if (myVer && liveVer && liveVer !== myVer) {
-      var tried = '';
-      try { tried = sessionStorage.getItem('jzg-ver-reload') || ''; sessionStorage.setItem('jzg-ver-reload', liveVer); } catch (e) {}
-      if (tried !== liveVer) { if (tip) tip.textContent = '小镇更新了，正在刷新…'; location.reload(); return; }
+    var files = ['vendor/three.min.js', 'terrain.js', 'town3d.js', 'town2.js', 'townbiz.js', 'townecon.js', 'towngames.js'];
+    var tip = $('townLoadTip'), version = window.__APPV || '', left = files.length, watch;
+    function fail(message) {
+      if (townScriptsFailed) return;
+      townScriptsFailed = true;
+      clearTimeout(watch);
+      townLoadFailed(message);
     }
-    // 七个脚本同时下载、按顺序执行（async=false）；全部执行完才进小镇
-    // 网络波动全在后台自动处理，不让人点：连续 20 秒一个脚本都没下完、或者下载报错，就整页刷新重来
-    // （已经下完的脚本走缓存，每刷一次都往前走一点）。报错按 2、4、8…最多 30 秒退避；断网等联网再刷；
-    // 人不在小镇（去打卡、广场写东西）或页面在后台时不刷，等回到小镇再续，免得冲掉正在输入的内容
-    var RK = 'jzg-load-retry', retrying = false, watch = 0, slow = 0;
-    var rs = function () { try { var o = JSON.parse(sessionStorage.getItem(RK) || 'null'); if (o && Date.now() - o.at < 600000) return o; } catch (e) {} return { n: 0, at: 0 }; };
-    var again = rs().n > 0;
-    var retry = function (why) {
-      if (retrying) return;
-      retrying = true; clearTimeout(watch); clearTimeout(slow);
-      var st = rs(), wait = why === 'stall' ? 0 : Math.min(30000, 2000 * Math.pow(2, st.n));
-      var go = function () {
-        // 小镇画面真的在前台才刷（游客点离开会弹登录框，这时 view 还是 town，要看 town-on）
-        if (view !== 'town' || !document.body.classList.contains('town-on') || document.visibilityState === 'hidden' || modal.classList.contains('open')) { setTimeout(go, 2000); return; }
-        if (navigator.onLine === false) { window.addEventListener('online', function () { setTimeout(go, 800); }, { once: true }); return; }
-        try { sessionStorage.setItem(RK, JSON.stringify({ n: st.n + 1, at: Date.now() })); } catch (e) {}
-        location.reload();
-      };
-      if (tip) tip.textContent = '网络有点慢，正在重新连接…';
-      setTimeout(go, wait);
-    };
-    var arm = function () {
-      clearTimeout(watch); clearTimeout(slow);
-      if (retrying || !left) return;
-      watch = setTimeout(function () { retry('stall'); }, 20000);
-      slow = setTimeout(function () { if (tip && !retrying) tip.textContent = '网络有点慢，还在加载…'; }, 8000);
-    };
-    // 页面切到后台时浏览器会停下载、停计时：回来重新计时，不算卡住
-    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') arm(); });
-    var left = files.length;
-    var fail = function () { retry('error'); };
-    if (tip) tip.textContent = again ? '正在重新连接…' : '正在搭古街…';
-    files.forEach(function (f, i) {
+    if (version && liveVer && liveVer !== version) {
+      fail('小镇已更新，请重新加载');
+      return;
+    }
+    function arm() {
+      clearTimeout(watch);
+      watch = setTimeout(function () { fail('3D 地图资源加载超时，请重试'); }, 25000);
+    }
+    tip.textContent = '正在加载 3D 地图…';
+    files.forEach(function (file) {
       var sc = document.createElement('script');
       sc.async = false;
-      sc.src = base + f + (myVer ? '?v=' + encodeURIComponent(myVer) : '');
+      sc.src = base + file + (version ? '?v=' + encodeURIComponent(version) : '');
       sc.onload = function () {
-        if (retrying) return;
-        left--;
-        arm();
-        if (tip) tip.textContent = ['正在搭古街…', '正在铺山水…', '正在盖房子…', '马上就好…'][Math.min(3, Math.floor((files.length - left) / 2))];
-        if (!left) {
-          try { sessionStorage.removeItem(RK); } catch (e) {}
-          townScriptsOK = true; var cbs = townScripts; townScripts = []; cbs.forEach(function (fn) { fn(); });
-        }
+        if (townScriptsFailed) return;
+        if (--left) { arm(); return; }
+        clearTimeout(watch);
+        if (!window.Town3D) return fail('3D 地图脚本未启动，请重试');
+        townScriptsOK = true;
+        done();
       };
-      sc.onerror = fail;
+      sc.onerror = function () { fail('3D 地图资源加载失败，请重试'); };
       document.head.appendChild(sc);
     });
     arm();
   }
 
-  function ensureMap(d) {
-    // 3D 引擎、地形、地图脚本约 750KB：打卡、广场用不到，进小镇才加载
-    if (!townScriptsOK) {
-      loadTownScripts(function () { if (townData) ensureMap(townData); });
-      return false;
-    }
-    if (!mapReady && !ensureMap.waited) {
-      // 第一次进来：先露出加载页，下一帧再建模（建模会占住主线程几百毫秒）
-      ensureMap.waited = true;
-      var tip = $('townLoadTip');
-      if (tip) tip.textContent = '正在搭古街…';
-      setTimeout(function () { ensureMap(townData || d); }, 60);
-      return false;
-    }
-    if (!mapReady) {
-      // 手机（尤其 iPhone）直接走 2D 导览图：3D 场景顶点约 50 万、真实地形 9 万三角面，
-      // iPhone 的 WebGL 内存顶不住，第一次建模就把主线程卡死甚至白屏；2D 接口一样、功能完整
-      var mobile = !!((window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || ''));
-      // 有 WebGL 用 3D 小镇，没有（或手机）就用 2D 导览图，两边接口一样
-      MapView = (!mobile && window.Town3D && Town3D.available) ? Town3D : TownMap;
-      mapReady = MapView.init({
-        el: $('townMap'),
-        onPick: function (hit) { plotClick(hit); },
-        onLandmark: function (lm) { landmarkClick(lm); }
-      });
-      // 3D 没建成（显卡/内存不够）退回 2D 导览图，别让手机卡在白屏
-      if (!mapReady && MapView !== TownMap) {
-        MapView = TownMap;
-        mapReady = MapView.init({
-          el: $('townMap'),
-          onPick: function (hit) { plotClick(hit); },
-          onLandmark: function (lm) { landmarkClick(lm); }
-        });
-      }
-      $('mtGo').addEventListener('click', function (e) { e.stopPropagation(); toggleGoList(); });
-      document.addEventListener('pointerdown', function (e) {
-        var gl = $('goList');
-        if (gl && !gl.hidden && !gl.contains(e.target) && e.target.closest('#mtGo') == null) gl.hidden = true;
-      });
-      $('mtIn').addEventListener('click', function () { MapView.zoom(1.35); });
-      $('mtOut').addEventListener('click', function () { MapView.zoom(1 / 1.35); });
-      $('mtHome').addEventListener('click', function () {
-        // 两块地以上：打开「我的地」列表，按类型筛、点哪块飞到哪块；只有一块直接飞过去
-        if (window.TownGames && townData && (townData.plots || []).filter(function (q) { return q && q.owner === townMe() && q.anchor !== false; }).length > 1) return TownGames.mine();
-        var p = MapView.focusMine();
-        if (!p) return toast('还没有地，点空地买一块');
-        // 多按几次轮流看自己的每块地，顺手打开那块地的卡片
-        if (p.x != null) { tileSel = { x: p.x, y: p.y }; refreshTile(); }
-      });
-    }
-    MapView.setWorld(d, townMe());
+  function finishMapLoad() {
     var ld = $('townLoad');
     if (ld && !ld.classList.contains('off')) requestAnimationFrame(function () { ld.classList.add('off'); });
     if (state && !prefetchPages.done) setTimeout(prefetchPages, 4000);
     if (tileSel) refreshTile();
+  }
+  function failMapLoad(message) {
+    mapInitFailed = true;
+    mapReady = false;
+    townLoadFailed(message);
+  }
+  function ensureMap(d) {
+    if (townScriptsFailed || mapInitFailed) return false;
+    $('townLoadRetry').hidden = true;
+    if (!townScriptsOK) {
+      loadTownScripts(function () { if (townData) ensureMap(townData); });
+      return false;
+    }
+    if (!mapReady) {
+      MapView = Town3D;
+      if (!ensureMap.started) {
+        ensureMap.started = true;
+        $('townLoadTip').textContent = '正在搭建 3D 小镇…';
+        var started = false;
+        try {
+          started = MapView.init({
+            el: $('townMap'),
+            onPick: function (hit) { if (mapReady) plotClick(hit); },
+            onLandmark: function (lm) { if (mapReady) landmarkClick(lm); },
+            onReady: function () {
+              mapReady = true;
+              var wx = (townData || {}).weather;
+              if (wx && MapView.setWeather) MapView.setWeather(wx.k);
+              finishMapLoad();
+            },
+            onError: function () { failMapLoad('3D 地图渲染失败，请重试'); }
+          });
+        } catch (e) { console.error('[3D 小镇]', e); }
+        if (!started) {
+          failMapLoad('无法启动 3D 地图，请重新加载');
+          return false;
+        }
+        $('mtGo').addEventListener('click', function (e) { e.stopPropagation(); toggleGoList(); });
+        document.addEventListener('pointerdown', function (e) {
+          var gl = $('goList');
+          if (gl && !gl.hidden && !gl.contains(e.target) && e.target.closest('#mtGo') == null) gl.hidden = true;
+        });
+        $('mtIn').addEventListener('click', function () { MapView.zoom(1.35); });
+        $('mtOut').addEventListener('click', function () { MapView.zoom(1 / 1.35); });
+        $('mtHome').addEventListener('click', function () {
+          // 两块地以上：打开「我的地」列表，按类型筛、点哪块飞到哪块；只有一块直接飞过去
+          if (window.TownGames && townData && (townData.plots || []).filter(function (q) { return q && q.owner === townMe() && q.anchor !== false; }).length > 1) return TownGames.mine();
+          var p = MapView.focusMine();
+          if (!p) return toast('还没有地，点空地买一块');
+          // 多按几次轮流看自己的每块地，顺手打开那块地的卡片
+          if (p.x != null) { tileSel = { x: p.x, y: p.y }; refreshTile(); }
+        });
+      }
+      MapView.setWorld(d, townMe());
+      return false;
+    }
+    MapView.setWorld(d, townMe());
+    finishMapLoad();
     return true;
   }
 
@@ -4566,6 +4564,11 @@
     }
 
     if (window.Town2) { var x2 = Town2.tile(o, acts, { sub: sub, title: title, ownerLink: ownerLink }); if (x2) { if (x2.sub != null) sub = x2.sub; if (x2.title != null) title = x2.title; } }
+    if (o.p && o.p.owner === me && o.p.reclaimAt) {
+      var left = o.p.reclaimAt - Date.now();
+      var until = left >= 86400000 ? Math.ceil(left / 86400000) + ' 天' : fmtSpan(left);
+      facts = (left > 0 ? until + '后回收' : '等待回收') + ' · 退 ' + fmtGold(o.p.reclaimRefund) + ' 金币';
+    }
     if (ownerLink) acts = acts.filter(function (a) { return a[1] !== 'villager'; });
     var lead = acts.find(function (a) { return !a[2] && a[4] === 'go'; }) || acts.find(function (a) { return !a[2] && !a[3]; }) || (acts.length === 1 && !acts[0][2] ? acts[0] : null);
     // 盖了房的地：左边换成这栋楼的实景小图，右上角「展开」进大页面

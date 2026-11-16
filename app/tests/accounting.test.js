@@ -944,3 +944,53 @@ test('奖励从金库出、金库可以为负；外销不走金库', () => {
   addGold(f.owner, 97, '出口', 'station');
   assert.equal(f.db.gov.treasury, -500, '外销是外面的钱，不动金库');
 });
+
+test('荒废回收满七天才清整块地，半数购地价入账且只退一次', () => {
+  const f = fixture(), now = Date.now(), sevenDays = 7 * 86400000;
+  Object.assign(f.plot, { shelf: {}, price: 201, landTreasury: true, pending: -3, builtAt: now - 30 * 86400000 });
+  f.db.world.part = [0, 0];
+  f.db.world.plots.push({ x: 1, y: 0, owner: f.owner.id, kind: 'shop', old: true });
+  f.W.parcelCells = (w, i) => w.part.flatMap((a, j) => a === i ? [j] : []);
+  assert.equal(f.G.reclaimIdle(now), true);
+  assert.equal(f.plot.reclaimAt, now + sevenDays);
+  assert.equal(f.G.reclaimIdle(now + sevenDays - 1), false);
+  assert.equal(f.G.reclaimIdle(now + sevenDays), true);
+  assert.deepEqual(f.db.world.plots, [
+    { x: 0, y: 0, owner: null, kind: null },
+    { x: 1, y: 0, owner: null, kind: null }
+  ]);
+  assert.equal(f.owner.gold, 10098);
+  assert.equal(f.owner.book.in.refund, 101);
+  assert.equal(f.owner.book.out.upkeep, 3);
+  assert.equal(f.db.gov.treasury, 9899);
+  assert.equal(f.G.reclaimIdle(now + sevenDays + 1), false);
+  assert.equal(f.owner.book.in.refund, 101);
+});
+
+test('荒废回收保护在用资产；两次巡检之间上架再下架会重计', () => {
+  const f = fixture(), now = Date.now(), sevenDays = 7 * 86400000;
+  const slots = [
+    { kind: 'farm', crop: 'radish' }, { kind: 'farm', starter: true }, { kind: 'farm', order: 'radish' },
+    { shopType: 'inn' }, { shopType: 'home' }, { shopType: 'coop', readyAt: now - 1000 },
+    { shopType: 'grocery', open: { radish: 2 } }, { shopType: 'grocery', pending: 12 },
+    { shopType: 'workshop', work: [{ readyAt: now - 1000 }] },
+    { kind: 'farm', sealedUntil: now + 2 * sevenDays },
+    {}, {}, {}, {}, {}
+  ];
+  const plots = slots.map((extra, x) => ({ ...f.plot, x, shelf: {}, ...extra }));
+  f.db.world.plots = plots;
+  f.db.estate.push({ a: 10 });
+  f.db.takeovers.push({ a: 11, state: 'open' });
+  f.db.contracts.push({ shop: 12, state: 'active' });
+  f.db.chambers.push({ hall: 13 });
+  const shop = plots[14];
+  f.G.reclaimIdle(now);
+  assert.ok(plots.slice(0, 14).every(p => !p.reclaimAt));
+  assert.equal(shop.reclaimAt, now + sevenDays);
+  f.owner.bag.fert = 1;
+  assert.equal(f.B.stockFrom(f.owner, shop, 'fert', 1), 1);
+  f.B.unshelf(shop, f.owner);
+  f.G.reclaimIdle(now + sevenDays);
+  assert.equal(shop.reclaimAt, now + 2 * sevenDays);
+  assert.ok(plots.every(p => p.owner === f.owner.id));
+});

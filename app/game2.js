@@ -257,6 +257,71 @@ module.exports = function (D) {
     return Math.round(v);
   }
   function settlePendingTo(spot, owner, why) { return D.Biz().collect(owner, spot, ' ' + why + '前结清的营业税'); }
+  function settlePlotDebt(spot, owner, note) {
+    if (!(spot.pending < 0)) return;
+    const due = Math.floor(-spot.pending);
+    if (owner && due > 0) {
+      const cash = Math.min(due, Math.max(0, owner.gold || 0));
+      const bank = Math.min(due - cash, Math.max(0, owner.bank || 0));
+      if (bank > 0) owner.bank -= bank;
+      owner.gold = (owner.gold || 0) - (due - bank);
+      book(owner, 'out', 'upkeep', due, note);
+    }
+    spot.pending = 0;
+  }
+
+  const RECLAIM_DELAY = 7 * DAY;
+  function plotInUse(spot, now) {
+    if (spot.starter || spot.sealedUntil > now || spot.protectUntil > now || spot.crop || spot.order) return true;
+    if (!spot.kind || spot.kind === 'farm') return false;
+    if (spot.kind !== 'shop') return true;
+    const use = D.Biz().useOf(spot);
+    if (!use || use.res || use.tourist) return true; // 住宅及持续接客的民宿视为在用
+    return !!(spot.readyAt || spot.pending > 0 || spot.bplan || spot.wplan || (spot.partners || []).length
+      || (spot.offers || []).length || (spot.imports || []).length || (spot.work || []).length
+      || Object.values(spot.shelf || {}).some((n) => n > 0) || Object.values(spot.open || {}).some((n) => n > 0));
+  }
+
+  function reclaimIdle(now) {
+    const d = db(), w = d.world;
+    const protectedPlots = new Set();
+    (d.estate || []).forEach((e) => protectedPlots.add(e.a));
+    (d.takeovers || []).forEach((t) => { if (t.state === 'open') protectedPlots.add(t.a); });
+    (d.contracts || []).forEach((c) => { if (c.state !== 'done' && c.shop != null) protectedPlots.add(c.shop); });
+    (d.chambers || []).forEach((c) => { if (c.hall != null) protectedPlots.add(c.hall); });
+    const owners = new Map(d.users.map((u) => [u.id, u]));
+    let changed = false, reclaimed = false;
+    w.plots.forEach((spot, i) => {
+      if (!spot || !spot.owner || (w.part && w.part[i] >= 0 && w.part[i] !== i)) return;
+      const owner = owners.get(spot.owner);
+      if (!owner || protectedPlots.has(i) || plotInUse(spot, now)) {
+        if (spot.reclaimAt) { delete spot.reclaimAt; changed = true; }
+        return;
+      }
+      if (!spot.reclaimAt) {
+        // 旧存档首次观察到空置时开始计时，留满七天。
+        spot.reclaimAt = now + RECLAIM_DELAY; changed = true;
+        return;
+      }
+      if (spot.reclaimAt > now) return;
+      const back = Math.max(0, Math.round((spot.price || 0) / 2));
+      owner.gold = (owner.gold || 0) + back;
+      book(owner, 'in', 'refund', back, '荒废回收退款');
+      if (spot.landTreasury && back > 0) ledger('land', -back, owner.name + ' 的荒地回收退款');
+      settlePlotDebt(spot, owner, '荒废回收前结清开支');
+
+      // 地块分组存在 world.part，清除所有经营字段，下一任地主拿到干净的地。
+      W.parcelCells(w, i).forEach((cellIndex) => {
+        const cell = w.plots[cellIndex];
+        w.plots[cellIndex] = { x: cell.x, y: cell.y, owner: null, kind: null };
+      });
+      D.townNote(owner.name + ' 的一块闲置地产已回收，退 ' + back + ' 金币');
+      changed = reclaimed = true;
+    });
+    if (reclaimed) D.Biz().invalidate();
+    return changed;
+  }
+
   // 整块地过户：先把铺子的账结给原主、作坊的活还给原主。
   // price 只记地价部分（退地按它退一半），整笔成交价另记 paid，估值不受成交价影响
   function transfer(spot, toId, price, taxPaid = 0) {
@@ -269,23 +334,13 @@ module.exports = function (D) {
     returnWork(spot, from);
     D.Biz().unshelf(spot, from);                       // 货架上的货归原主
     D.Biz().payPartnersOnSale(spot, price, from);      // 合伙人按股分卖价
-    if (spot.pending < 0) {
-      // 过户前结清旧账。沿用整金币扣费，余额不足的部分记在原主身上。
-      const due = Math.floor(-spot.pending);
-      if (from && due > 0) {
-        const fromCash = Math.min(due, Math.max(0, from.gold || 0));
-        const fromBank = Math.min(due - fromCash, Math.max(0, from.bank || 0));
-        if (fromBank > 0) from.bank -= fromBank;
-        from.gold = (from.gold || 0) - (due - fromBank);
-        book(from, 'out', 'upkeep', due, '过户结清旧开支');
-      }
-      spot.pending = 0;
-    }
+    settlePlotDebt(spot, from, '过户结清旧开支');
     delete spot.offers;
     W.setParcelOwner(db().world, aIdx(spot), toId);
     spot.price = Math.min(Math.round(price), landPrice(spot));
     spot.paid = Math.round(price);
     spot.boughtAt = Date.now();
+    delete spot.reclaimAt;
     delete spot.starter;
     spot.protectUntil = Date.now() + TAKEOVER.protect;
     delete spot.title;
@@ -350,9 +405,11 @@ module.exports = function (D) {
     return l && l.d === D.dateKey(Date.now()) && l.grow || 1;
   }
   function plantOn(q, crop, now) {
+    delete q.reclaimAt;
     q.crop = crop; q.plantedAt = now; q.readyAt = now + Math.round(D.CROPS[crop].grow * growMul(q.owner)); delete q.fert;
   }
   function finishFarmRound(q) {
+    delete q.reclaimAt;
     if (!q.orderGrowing) return;
     delete q.orderGrowing;
     if (!(q.orderLeft > 0)) { delete q.order; delete q.orderLeft; }
@@ -644,6 +701,10 @@ module.exports = function (D) {
     if (spot.scarecrowUntil > now) v.scarecrow = true;
     if (spot.stealers) v.stolenBy = spot.stealers.length;
     if (spot.sealedUntil > now) v.sealedUntil = spot.sealedUntil;
+    if (spot.owner === meId && spot.reclaimAt && !e && !t && !plotInUse(spot, now)) {
+      v.reclaimAt = spot.reclaimAt;
+      v.reclaimRefund = Math.max(0, Math.round((spot.price || 0) / 2));
+    }
     return D.Biz().view(v, spot, meId);
   }
 
@@ -1027,6 +1088,7 @@ module.exports = function (D) {
       if (spot.sealedUntil > Date.now()) return bad('这块地被查封了');
       if (!spot.crop) return bad('地里没东西');
       const nm = itemName(spot.crop);
+      delete spot.reclaimAt;
       spot.crop = null; spot.plantedAt = 0; spot.readyAt = 0; delete spot.fert;
       D.save(); ok('铲掉了' + nm);
     });
@@ -1050,6 +1112,7 @@ module.exports = function (D) {
       const slots = Math.min(free, qty), per = Math.floor(qty / slots);
       for (let i = 0; i < slots; i++) {
         const q = per + (i < qty % slots ? 1 : 0);
+        delete spot.reclaimAt;
         spot.work.push({ recipe: String(b.recipe), qty: q, out: q * (r.out || 1), readyAt: now + r.time * q });
       }
       D.save(); ok('开工了：' + qty + ' 批，分到 ' + slots + ' 个位子一起做，出 ' + qty * (r.out || 1) + ' ' + unitOf(String(b.recipe)) + itemName(String(b.recipe)) + (r.illegal ? '（私烟违法，小心被查）' : ''));
@@ -1113,6 +1176,7 @@ module.exports = function (D) {
         let free = (s.size || 1) - s.work.length;
         while (free > 0 && left > 0) {
           const remainSlots = slots - used, q = Math.max(1, Math.ceil(left / Math.max(1, remainSlots)));
+          delete s.reclaimAt;
           s.work.push({ recipe: key, qty: q, out: q * (r.out || 1), readyAt: now + r.time * q });
           left -= q; free--; used++;
         }
@@ -1272,7 +1336,7 @@ module.exports = function (D) {
 
   return {
     TAX, GOODS, RECIPES, OTHER, POPPY, tradeRate, FARM_ITEMS,
-    book, unitOf, migrate, tick, gate, payload, plotExtra, route, onReset, dropDeals, bankInterest, ledger, tax, settlePendingTo,
+    book, unitOf, migrate, tick, reclaimIdle, gate, payload, plotExtra, route, onReset, dropDeals, bankInterest, ledger, tax, settlePendingTo,
     itemName, sellable, tradable, detained, notice, remap, openTakeover, returnWork, harvestOne, finishFarmRound, plantOn, valueOf,
     fertPrice: fertPrice, cpi: cpi, STEAL, FISHING, CONTRA, TAKEOVER
   };

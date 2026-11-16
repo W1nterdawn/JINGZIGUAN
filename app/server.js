@@ -732,6 +732,7 @@ globalThis.__salonTick = function () {
     if (db.world.part && db.world.part[i] >= 0 && db.world.part[i] !== i) return;
     settleShop(p, now);
   });
+  if (G2.reclaimIdle(now)) changed = true;
   if (changed || econSig() !== before) { save(); return true; }
   return false;
 };
@@ -2417,6 +2418,7 @@ function api(req, res, url) {
       spot.readyAt = 0;
       spot.price = price;
       spot.boughtAt = Date.now();
+      delete spot.reclaimAt;
       townNote(me.name + (freeFirst
         ? ' 领下了第一块地（免费）'
         : ' 花 ' + price + ' 金币买下' + (n > 1 ? '一块 ' + n + ' 格的大' : '一块') + '地'));
@@ -2443,6 +2445,7 @@ function api(req, res, url) {
         return json(res, 400, { error: '买不起种子，还差 ' + (seed - (me.gold || 0)) });
       }
       me.gold -= seed; G2.book(me, 'out', 'seed', seed, '种' + c.name + ' ' + (spot.size || 1) + ' 格');
+      delete spot.reclaimAt;
       spot.crop = String(body.crop);
       spot.plantedAt = Date.now();
       spot.readyAt = spot.plantedAt + c.grow;
@@ -2474,6 +2477,7 @@ function api(req, res, url) {
         if ((me.gold || 0) < seed) { poor++; return; }
         me.gold -= seed; cost += seed; cells += spot.size || 1; n++; room--;
         const lk = me.luck && me.luck.d === dateKey(now) && me.luck.grow || 1;   // 城隍庙丰收签
+        delete spot.reclaimAt;
         spot.crop = String(body.crop); spot.plantedAt = now; spot.readyAt = now + Math.round(c.grow * lk); delete spot.fert; delete spot.order; delete spot.orderLeft; delete spot.orderGrowing;
       });
       if (!n) return json(res, 400, { error: poor ? '买不起种子' : '没有能种的空地' });
@@ -2565,6 +2569,7 @@ function api(req, res, url) {
       }
       if (G2.openTakeover(spot)) return json(res, 400, { error: '正被收购，公示期间不能盖房' });
       me.gold -= cost; G2.book(me, 'out', 'build', cost);
+      delete spot.reclaimAt;
       spot.kind = 'shop';
       spot.shopType = String(body.shop);
       spot.bld = s.bld;
@@ -2622,6 +2627,7 @@ function api(req, res, url) {
         me.gold += back; G2.book(me, 'in', 'refund', back, '拆房退款');
         delete spot.stockUntil; delete spot.stockFrom; delete spot.bld; delete spot.shelf; delete spot.price2; delete spot.offers; delete spot.today; delete spot.look;
         Biz.invalidate();
+        delete spot.reclaimAt;
         spot.kind = 'farm';
         spot.shopType = null;
         spot.pending = 0;

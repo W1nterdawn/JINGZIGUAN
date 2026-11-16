@@ -218,6 +218,7 @@ module.exports = function (D) {
     const got = Math.floor(p.pending || 0);
     if (got <= 0 || !owner) return 0;
     p.pending -= got;
+    delete p.reclaimAt;
     const t = G().tax('shop', got * G().TAX.shop, owner.name + ' 的' + (p.title || (useOf(p) || {}).name || '铺子') + (why ? why : '营业税'), owner);
     let net = got - t;
     (p.partners || []).forEach((s) => {
@@ -253,6 +254,7 @@ module.exports = function (D) {
     who.bag[k] -= n; if (!who.bag[k]) delete who.bag[k];
     p.shelf = p.shelf || {};
     p.shelf[k] = (p.shelf[k] || 0) + n;
+    delete p.reclaimAt;
     return n;
   }
   // 货架上的东西退回仓库（改造、过户、拆房时）
@@ -454,6 +456,7 @@ module.exports = function (D) {
     while ((q.work || []).length < (q.size || 1) && Object.keys(r.in).every((k) => (u.bag[k] || 0) >= r.in[k] * per)) {
       Object.keys(r.in).forEach((k) => { u.bag[k] -= r.in[k] * per; if (!u.bag[k]) delete u.bag[k]; });
       q.work = q.work || [];
+      delete q.reclaimAt;
       q.work.push({ recipe: q.wplan.recipe, qty: per, out: per * (r.out || 1), readyAt: now + r.time * per });
     }
   }
@@ -515,6 +518,7 @@ module.exports = function (D) {
     if (cost) { u.gold -= cost; G().book(u, 'out', 'feed', cost); }
     p.readyAt = now + r.hours * HOUR;
     p.fedAt = now;
+    delete p.reclaimAt;
     return true;
   }
   // 拆养殖、改造养殖前：熟了先收；还在长就不让动（和作坊有活没干完一样），免得新建筑接上旧的出栏时间
@@ -588,6 +592,7 @@ module.exports = function (D) {
             settle(p, now);
             p.shelf = p.shelf || {};
             p.shelf[c.item] = (p.shelf[c.item] || 0) + put;
+            delete p.reclaimAt;
             left -= put;
           }
         }
@@ -800,6 +805,7 @@ module.exports = function (D) {
       const cost = buildCost(bk, uk, n);
       if ((me.gold || 0) < cost) return bad('要 ' + cost + '，还差 ' + (cost - (me.gold || 0)));
       me.gold -= cost; G().book(me, 'out', 'build', cost, '盖' + B.name + ' · ' + U.name);
+      delete s.reclaimAt;
       s.kind = 'shop'; s.bld = bk; s.shopType = uk; s.look = Math.max(0, Math.min(5, Math.floor(Number(b.look) || 0)));
       s.builtAt = now; s.lastSettle = now; s.pending = 0; s.shelf = {}; s.price2 = 2;
       s.readyAt = 0; delete s.fedAt; if (s.imports) importsHome(me, s);   // 新房子从头开始，不接上旧建筑的出栏时间
@@ -836,6 +842,7 @@ module.exports = function (D) {
       ranchClear(me, s, now);   // 熟了的先收，出栏时间清掉
       // 换用途后由玩家重新安排任务；旧任务不能在新建筑继续或改回来后复活。
       if (s.shopType !== uk) { delete s.bplan; delete s.wplan; delete s.priceAt; }
+      delete s.reclaimAt;
       s.bld = bk; s.shopType = uk; s.lastSettle = now; s.pending = 0;
       if (U.res) { unshelf(s, me); delete s.partners; }
       importsHome(me, s, U.res ? null : (k) => (U.sells || []).indexOf(k) > -1);
@@ -1159,6 +1166,7 @@ module.exports = function (D) {
       if ((me.gold || 0) < cost) return bad('进口要 ' + cost);
       me.gold -= cost; G().book(me, 'out', 'import', cost, '进口' + G().itemName(k) + ' ' + qty + ' ' + G().unitOf(k));
       s.impDay.n += qty;
+      delete s.reclaimAt;
       (s.imports = s.imports || []).push({ k: k, n: qty, at: now + E.ECON.importDelay });
       save(); ok('订了 ' + qty + ' ' + G().unitOf(k) + G().itemName(k) + '，花 ' + cost + '，3 小时后到货');
     });

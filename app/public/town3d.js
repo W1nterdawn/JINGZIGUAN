@@ -2,7 +2,7 @@
  * 地图格子来自 /api/town（world.js 定义）：丹江、古街、码头巷、会馆、集市、玩家的地。
  * 静态场景按顶点色合并成一个网格，手机上也只有几次 draw call；玩家地块单独一份，数据变了才重建。
  * 文字（路名、地标、门牌）用 HTML 叠在画布上，字体清晰不糊。
- * 接口和 townmap.js 一样，没有 WebGL 时页面退回 2D 导览图。
+ * 手机和电脑使用同一个 3D 场景和建模流程。
  */
 (function () {
   'use strict';
@@ -92,8 +92,15 @@
   Batch.prototype.mesh = function (mat) {
     var g = new T.BufferGeometry();
     g.setAttribute('position', new T.Float32BufferAttribute(this.p, 3));
-    g.setAttribute('normal', new T.Float32BufferAttribute(this.n, 3));
-    g.setAttribute('color', new T.Float32BufferAttribute(this.c, 3));
+    // 法线和顶点色只在 -1..1、0..1 范围内，GPU 会把归一化字节还原成小数。
+    // 与三组 float 相比，合并模型的属性缓冲少用一半内存。
+    var normals = new Int8Array(this.n.length), colors = new Uint8Array(this.c.length);
+    for (var i = 0; i < normals.length; i++) {
+      normals[i] = Math.round(this.n[i] * 127);
+      colors[i] = Math.round(this.c[i] * 255);
+    }
+    g.setAttribute('normal', new T.BufferAttribute(normals, 3, true));
+    g.setAttribute('color', new T.BufferAttribute(colors, 3, true));
     g.computeBoundingSphere();
     var me = new T.Mesh(g, mat);
     me.castShadow = true; me.receiveShadow = true;
@@ -180,7 +187,7 @@
   /* ---------------- 状态 ---------------- */
   var S = {
     W: 22, H: 20, data: null, me: '', opts: {}, plots: [],
-    renderer: null, scene: null, cam: null, root: null, staticMesh: null, plotMesh: null, water: null, boats: [],
+    renderer: null, scene: null, cam: null, root: null, staticGroup: null, plotMesh: null, water: null, boats: [],
     markers: [], sel: null, labels: [], labelBox: null, homeLabels: [],
     target: new T.Vector3(0, 0, 0), dist: 18, yaw: 0, pitch: 0.95,
     vw: 1, vh: 1, active: true, dirty: true, t0: 0, built: false, mat: null, selX: -1, selY: -1, sig: ''
@@ -260,10 +267,10 @@
   }
 
   /* ---------------- 静态场景 ---------------- */
-  function buildStatic(B) {
-    var W = S.W, H = S.H, x, y, t, c, X, Z, gy;
+  function buildStatic(B, from, to) {
+    var W = S.W, x, y, t, c, X, Z, gy;
     // 地基：每格一块，江里的格子只铺河床
-    for (y = 0; y < H; y++) for (x = 0; x < W; x++) {
+    for (y = from; y < to; y++) for (x = 0; x < W; x++) {
       t = terr(x, y); X = cellX(x); Z = cellZ(y);
       if (t === 'water' || t === 'bridge') { box(B, null, X, -0.6, Z, 1, 0.4, 1, P.bed); continue; }
       if (t === 'mountain' && window.JZG_TERRAIN) continue;
@@ -275,7 +282,7 @@
       prism(B, cellQ(x, y), -0.6, gy, col, t === 'road' ? P.loessSide : (t === 'hill' ? P.hill2 : P.loessSide));
     }
     // 江岸石堤：陆地挨着江的那一面
-    for (y = 0; y < H; y++) for (x = 0; x < W; x++) {
+    for (y = from; y < to; y++) for (x = 0; x < W; x++) {
       t = terr(x, y);
       if (t === 'water' || t === 'far' || t === 'bridge') continue;
       if (terr(x + 1, y) === 'water') box(B, null, cellX(x) + 0.47, -0.32, cellZ(y), 0.08, 0.3 + groundY(x, y), 1, P.stone);
@@ -284,7 +291,7 @@
       if (terr(x, y + 1) === 'water') box(B, null, cellX(x), -0.32, cellZ(y) + 0.47, 1, 0.3 + groundY(x, y), 0.08, P.stone);
     }
 
-    for (y = 0; y < H; y++) for (x = 0; x < W; x++) {
+    for (y = from; y < to; y++) for (x = 0; x < W; x++) {
       c = cell(x, y); t = c.terrain; X = cellX(x); Z = cellZ(y); gy = groundY(x, y);
       if (t === 'road' && !(S.data.cfg.roads || []).length) road(B, x, y, c);
       else if (t === 'bridge' && !(S.data.cfg.roads || []).length) bridge(B, x, y);
@@ -294,7 +301,7 @@
       else if (t === 'hill' && !c.owner && hash(x, y) > .72) tree(B, X + (hash(x + 1, y) - .5) * .4, gy, Z + (hash(x, y + 1) - .5) * .4, 0.75, 'pine');
     }
     // 古街两侧的灯笼柱（有道路折线时沿折线摆，见 buildRoads）
-    if (!(S.data.cfg.roads || []).length) for (y = 1; y < H; y += 2) {
+    if (!(S.data.cfg.roads || []).length) for (y = Math.max(1, from | 1); y < to; y += 2) {
       for (x = 0; x < W; x++) {
         c = cell(x, y);
         if (!c || c.terrain !== 'road' || !/^(北|中|南)街$/.test(c.road || '')) continue;
@@ -304,6 +311,8 @@
         }
       }
     }
+  }
+  function buildStaticDetails(B) {
     (S.data.cfg.landmarks || []).forEach(function (lm) { landmark(B, lm); });
     buildRoads(B);
     gates(B);
@@ -2927,7 +2936,7 @@
   function pickCell(sx, sy) {
     _ndc.set(sx / S.vw * 2 - 1, -(sy / S.vh) * 2 + 1);
     RAY.setFromCamera(_ndc, S.cam);
-    var hits = RAY.intersectObjects(S.plotGroup ? S.plotGroup.children.concat([S.staticMesh]) : [S.staticMesh], false);
+    var hits = RAY.intersectObjects((S.plotGroup ? S.plotGroup.children : []).concat(S.staticGroup.children), false);
     var pt = hits.length ? hits[0].point : null;
     if (!pt) {
       // 兜底：和 y=0 平面求交
@@ -3152,7 +3161,7 @@
   function ease(u) { return 1 - Math.pow(1 - u, 3); }
   function loop(ts) {
     raf = 0;
-    if (!S.active) return;
+    if (!S.active || S.failed) return;
     var t = ts / 1000;
     if (S.wxObj) { wxStep(Math.min(0.05, S.wxT ? t - S.wxT : 0.016), t); S.wxT = t; S.dirty = true; }
     if (S.fly) {
@@ -3237,7 +3246,7 @@
         });
       }
       if (S.sel.visible && S.selFill) S.selFill.opacity = 0.14 + Math.sin(t * 4) * 0.06;
-      S.renderer.render(S.scene, S.cam);
+      try { S.renderer.render(S.scene, S.cam); } catch (e) { mapError(e); return; }
       placeLabels();
     }
     raf = requestAnimationFrame(loop);
@@ -3262,12 +3271,13 @@
     }
     return s.join('|');
   }
-  function rebuildPlots(force) {
+  function rebuildPlots(force, limit) {
     if (!S.plotGroup) { S.plotGroup = new T.Group(); S.scene.add(S.plotGroup); S.plotMesh = S.plotGroup; S.chunks = {}; }
-    var now = Date.now() - (S.skew || 0), changed = false;
+    var now = Date.now() - (S.skew || 0), changed = false, built = 0;
     for (var y0 = 0; y0 < S.H; y0 += CH) for (var x0 = 0; x0 < S.W; x0 += CH) {
       var key = x0 + ',' + y0, x1 = Math.min(S.W, x0 + CH), y1 = Math.min(S.H, y0 + CH), sig = chunkSig(x0, y0, x1, y1, now), ch = S.chunks[key];
       if (!force && ch && ch.sig === sig) continue;
+      if (limit && built++ >= limit) return false;
       if (ch) {
         if (ch.mesh) { S.plotGroup.remove(ch.mesh); ch.mesh.geometry.dispose(); }
         ch.homeLabels.forEach(function (l) { l.el.remove(); });
@@ -3278,7 +3288,7 @@
       S.chunks[key] = { sig: sig, mesh: mesh, winLights: S.winLights, chimneys: S.chimneys, vacant: S.vacant, bframes: S.bframes, markers: S.markers, homeLabels: S.homeLabels };
       changed = true;
     }
-    if (!changed) return;
+    if (!changed && !limit) return true;
     // 各片拼回全图
     S.winLights = []; S.chimneys = []; S.vacant = {}; S.bframes = {}; S.markers = []; S.homeLabels = [];
     Object.keys(S.chunks).forEach(function (k) {
@@ -3292,6 +3302,7 @@
     buildMarkers();
     if (S.renderer) S.renderer.shadowMap.needsUpdate = true;
     S.dirty = true; kick();
+    return true;
   }
   // 建筑的实景照：从门前斜 45° 拍一张（16:9 JPEG）。用主画布渲染一帧马上取图再画回原视角，看不到闪
   function snapshot(x, y, opt) {
@@ -3338,7 +3349,7 @@
     if (JSON.stringify(nx) !== JSON.stringify(S.override)) { S.override = nx; rebuildPlots(); }
     return snapshot(x, y);
   }
-  function kick() { if (!raf && S.active) raf = requestAnimationFrame(loop); }
+  function kick() { if (!raf && S.active && S.built && !S.failed) raf = requestAnimationFrame(loop); }
 
   function measure() {
     var r = S.el.getBoundingClientRect();
@@ -3354,22 +3365,22 @@
   }
 
 
-  function supported() {
-    try {
-      var c = document.createElement('canvas');
-      return !!(window.WebGLRenderingContext && (c.getContext('webgl') || c.getContext('experimental-webgl')));
-    } catch (e) { return false; }
+  function mapError(err) {
+    if (S.failed) return;
+    S.failed = true;
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+    if (err) console.error('[3D 小镇]', err);
+    if (S.opts.onError) S.opts.onError();
   }
-
   var Town3D = {
-    available: supported(),
     init: function (opts) {
-      if (!Town3D.available) return false;
       S.opts = opts; S.el = opts.el;
       // 手机（尤其 iPhone）GPU/内存弱：关掉抗锯齿和阴影、像素比降到 1，否则 100×80 的大场景直接卡死或白屏
       S.mobile = !!((window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || ''));
       var cv = document.createElement('canvas');
       cv.className = 't3-canvas';
+      cv.addEventListener('webglcontextlost', function () { mapError(); });
       S.el.appendChild(cv);
       S.labelBox = document.createElement('div');
       S.labelBox.className = 't3-labels';
@@ -3407,7 +3418,7 @@
       S.scene.add(S.sel);
       bindGestures(cv);
       // 尺寸一变画布就被清空：马上补画一帧，不等下一轮（手机上往下拉、地址栏伸缩时不闪白）
-      if (window.ResizeObserver) new ResizeObserver(function () { measure(); placeCam(); if (S.active) { try { S.dirty = true; S.renderer.render(S.scene, S.cam); placeLabels(); } catch (e) {} } kick(); }).observe(S.el);
+      if (window.ResizeObserver) new ResizeObserver(function () { measure(); placeCam(); if (S.active && S.built && !S.failed) { try { S.dirty = true; S.renderer.render(S.scene, S.cam); placeLabels(); } catch (e) {} } kick(); }).observe(S.el);
       return true;
     },
     setWorld: function (d, me) {
@@ -3415,18 +3426,51 @@
       S.data = d; S.plots = d.plots; S.me = me || '';
       S.W = d.cfg.w; S.H = d.cfg.h;
       S.skew = d.now ? Date.now() - d.now : 0;
-      if (!S.built) {
-        S.built = true;
-        S.net = null;
-        buildWarp();
-        var B = new Batch();
-        buildStatic(B);
-        S.staticMesh = B.mesh(S.mat);
-        S.scene.add(S.staticMesh);
-        S.water = buildWater();
-        S.scene.add(S.water);
-        var dem = buildTerrain();
-        if (dem) S.scene.add(dem);
+      if (S.failed) return;
+      if (S.built) {
+        try { rebuildPlots(); } catch (e) { mapError(e); return; }
+        S.dirty = true;
+        kick();
+        return;
+      }
+      if (S.starting) return;
+      S.starting = true;
+      var row = 0, phase = 0;
+      function buildNext() {
+        if (S.failed) return;
+        try {
+          if (phase === 0) {
+            buildWarp();
+            S.staticGroup = new T.Group();
+            S.scene.add(S.staticGroup);
+            phase++;
+          } else if (phase === 1) {
+            var batch = new Batch(), end = Math.min(S.H, row + 8);
+            buildStatic(batch, row, end);
+            if (batch.p.length) S.staticGroup.add(batch.mesh(S.mat));
+            row = end;
+            if (row >= S.H) phase++;
+          } else if (phase === 2) {
+            var details = new Batch();
+            buildStaticDetails(details);
+            if (details.p.length) S.staticGroup.add(details.mesh(S.mat));
+            S.water = buildWater();
+            S.scene.add(S.water);
+            phase++;
+          } else if (phase === 3) {
+            var dem = buildTerrain();
+            if (dem) S.scene.add(dem);
+            phase++;
+          } else if (phase === 4) {
+            if (rebuildPlots(false, 2)) phase++;
+          } else {
+            finish();
+            return;
+          }
+          setTimeout(buildNext, 0);
+        } catch (e) { mapError(e); }
+      }
+      function finish() {
         S.boats = buildBoats();
         S.boats.forEach(function (b) { S.scene.add(b); });
         S.glow = buildGlow();
@@ -3452,14 +3496,17 @@
           S.dist = S.intro.from.dist; S.yaw = S.intro.from.yaw; S.pitch = S.intro.from.pitch;
         }
         placeCam();
+        S.renderer.render(S.scene, S.cam);
+        S.built = true;
+        S.dirty = true;
+        if (S.opts.onReady) S.opts.onReady();
+        kick();
       }
-      rebuildPlots();   // 每片自己比对，有变化的片才重建
-      S.dirty = true;
-      kick();
+      setTimeout(buildNext, 0);
     },
     tick: function () {
       // 庄稼按时间长大：每 5 秒看一次有没有哪片该换样子
-      if (!S.data || !S.plotGroup) return;
+      if (!S.built || S.failed || !S.plotGroup) return;
       var t = Date.now();
       if (t - (S.lastTick || 0) < 5000) return;
       S.lastTick = t;
