@@ -67,10 +67,11 @@
       return { sub: tr0 ? '船 ' + left(tr0.back) + '后回来' : nt ? '夜市开着 · 租船打鱼' : '租船下江打鱼 · 晚上有夜市' };
     }
     if (!o.p && o.lm) {
-      if (o.lm.id === 'gov') { acts.push(['镇务', 'gov', false, false, 'go']); return { sub: '财政 · 钱庄 · 商会' }; }
+      var fid = o.lm.fn || o.lm.id;   // 新片区的地标和老地标同一套玩法（world.js LANDMARKS 的 fn）
+      if (fid === 'gov') { acts.push(['镇务', 'gov', false, false, 'go']); return { sub: '财政 · 钱庄 · 商会' }; }
       if (o.lm.id === 'market' && UI.state()) { var fz = (UI.data() || {}).fair || {}; acts.unshift([fz.on ? '逛' + fz.name : '集市活动', 'fair', false, false, 'go']); acts.push(['行情', 'board', false, true]); }
       // 地标互动：每个地标一件事
-      var L = lm(), id = o.lm.id, R = L.rule || {};
+      var L = lm(), id = fid, R = L.rule || {};
       if (id === 'chenghuang') { acts.push([L.pray ? '看签' : '求签', 'lm-pray', false, false, 'go']); acts.push(['庙会福签', 'lm-fu']); return { sub: L.luck ? '今日 ' + L.luck.name + ' · ' + L.luck.text : '求签得当天好运 · 香火 ' + ((R.pray || {}).cost || 20) }; }
       if (id === 'clinic') { acts.push(['看诊', 'lm-clinic', false, false, 'go']); return { sub: '花钱补满饱食' }; }
       if (id === 'school') { acts.push(['捐资', 'lm-school', false, false, 'go']); return { sub: L.donated ? '已捐 ' + gold(L.donated) : '捐资助学 · 功德榜' }; }
@@ -78,7 +79,7 @@
       if (id === 'sanshengbei') { acts.push([L.sign ? '已打卡' : '打卡', 'lm-sign', !!L.sign, false, 'go']); return { sub: L.signDays ? '已打卡 ' + L.signDays + ' 天' : '豫 · 鄂 · 陕三省交界' }; }
       if (id === 'post') { var LTc = (UI.data() || {}).letters || {}; acts.push([LTc.open ? '看信 · ' + LTc.open + ' 封' : '进邮局', 'lm-post', false, false, 'go']); return { sub: (LTc.open ? LTc.open + ' 封街坊来信' + (LTc.ready ? '，' + LTc.ready + ' 封现在就能送' : '') : '今天的信办完了') + (L.mail ? ' · ' + L.mail + ' 件新包裹' : '') }; }
       if (id === 'teahouse') { acts.push(['进茶馆', 'lm-tea', false, false, 'go']); return { sub: '棋牌 · 拿作物当筹码' }; }
-      if (HALLS[id]) { acts.push(['街坊告示', 'lm-board', false, false, 'go']); return { sub: L.unread ? L.unread + ' 条新回复' : '求购、出售、招人、闲聊' }; }
+      if (HALLS[id] || id === 'board') { acts.push(['街坊告示', 'lm-board', false, false, 'go']); return { sub: L.unread ? L.unread + ' 条新回复' : '求购、出售、招人、闲聊' }; }
       return null;
     }
     var p = o.p;

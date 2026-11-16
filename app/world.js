@@ -11,7 +11,8 @@
  *   丹江呈 S 形自北向南，古街在东岸，泰安街（S330）在古街东边；西岸是码头村、魏村，西北白浪有「一脚踏三省」。
  *   集市、码头是游戏里加的。
  *   4.0 往东南扩到 150×146：荆关大桥过江、001 乡道到吴村（scripts/extend-map.py：高德路线 + OSM 县乡道），老的 100×80 一格没动；
- *   新片区每片一个高德上的地标：武当山、会沟完全小学、尚佳来购物中心、冯营广场、第四中心小学。
+ *   新片区每片一个高德上的公共建筑（不放真实商家）：武当山、会沟完全小学、全庄村委会、冯营广场、第四中心小学，玩法和老地标互通。
+ *   这张图到此为止不再变大：再往外扩就做成单独的区域、传送过去才加载（3D 只按镜头附近建细节，成本和地图大小、建筑多少无关）。
  *
  *   ^ 坡地（便宜，能买）  M 山（不能买）  . 空地（都能种、都能盖）
  *   = 古街   + 公路（泰安街 / 白寺路）   G 古街关门   H 桥（村道不画，只留古街和主路）
@@ -337,12 +338,13 @@ const LANDMARKS = {
   // 3.1 东扩新加：每个都有用处
   U: { id: 'post', name: '邮局', desc: '给街坊寄货' },
   E: { id: 'teahouse', name: '茶馆', desc: '棋牌，拿作物当筹码' },
-  // 4.0 往东南扩到吴村：每片一个高德上真实的地标（scripts/extend-map.py 放的位置），look 是 3D 里的样子
-  A: { id: 'wudang', name: '武当山', desc: '龙泉观村南的山头', look: 'temple' },
-  F: { id: 'huigou', name: '会沟完全小学', desc: '会沟村的小学', look: 'school' },
-  L: { id: 'shangjia', name: '尚佳来购物中心', desc: '西头村、全庄村买东西的地方', look: 'mall' },
-  O: { id: 'fengying', name: '冯营广场', desc: '吴村街上的广场', look: 'plaza' },
-  R: { id: 'school4', name: '第四中心小学', desc: '山根村的荆紫关镇第四中心小学', look: 'school' }
+  // 4.0 往东南扩到吴村：每片一个高德上真实的公共建筑（不放商店、商场这类真实商家；scripts/extend-map.py 放的位置）。
+  // look 是 3D 里的样子；fn 是和哪个老地标同一套玩法（求签、捐资、镇务、街坊告示），数据互通
+  A: { id: 'wudang', name: '武当山', desc: '龙泉观村南的山头，上炷香求个签', look: 'temple', fn: 'chenghuang' },
+  F: { id: 'huigou', name: '会沟完全小学', desc: '会沟村的小学，捐资助学', look: 'school', fn: 'school' },
+  L: { id: 'quanzhuang', name: '全庄村委会', desc: '全庄村、西头村办事的地方', look: 'gov', fn: 'gov' },
+  O: { id: 'fengying', name: '冯营广场', desc: '吴村街上的广场，贴街坊告示', look: 'plaza', fn: 'board' },
+  R: { id: 'school4', name: '第四中心小学', desc: '山根村的小学，捐资助学', look: 'school', fn: 'school' }
 };
 
 // 点到线段的距离（格）
@@ -484,6 +486,7 @@ function landmarkList() {
     const l = LANDMARKS[k];
     const o = { id: l.id, name: l.name, desc: l.desc, x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
     if (l.look) o.look = l.look;
+    if (l.fn) o.fn = l.fn;
     out.push(o);
   });
   return out;

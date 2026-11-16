@@ -4493,7 +4493,7 @@
       sub = o.info.terrain === 'road' ? '路边的空地能买' : (o.info.terrain === 'bridge' ? '连通江两岸' : '不能买');
     } else if (o.lm) {
       var lm = o.lm;
-      ico = { market: 'market', sanshengbei: 'stele', barber: 'barber', station: 'bus', clinic: 'clinic', school: 'school', gov: 'flag' }[lm.id] || { school: 'school', mall: 'market', plaza: 'market' }[lm.look] || 'hall';
+      ico = { market: 'market', sanshengbei: 'stele', barber: 'barber', station: 'bus', clinic: 'clinic', school: 'school', gov: 'flag' }[lm.fn || lm.id] || { plaza: 'market' }[lm.look] || 'hall';
       title = lm.name; sub = lm.desc;
       if (lm.id === 'barber') {
         // 理发店：打卡、广场的入口。没登录先登录
