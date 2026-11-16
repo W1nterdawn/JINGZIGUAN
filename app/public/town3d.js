@@ -474,7 +474,7 @@
       var d3 = Math.max(0, -mx3, mx3 - S.W, -my3, my3 - S.H);
       // 近处密、远处稀；山腰最密
       // 一格 50 米：格点是原来的 4 倍，密度减半，树的总数和原来差不多
-      var dens = ((h3 > 1 && h3 < 4.5 ? 0.62 : 0.4) - d3 * 0.003) * (S.mobile ? 0.21 : 0.42);
+      var dens = ((h3 > 1 && h3 < 4.5 ? 0.62 : 0.4) - d3 * 0.003) * (S.mobile && S.q < 3 ? 0.21 : 0.42);   // 手机到最高档才种满
       if (hash(c * 3.1, r * 7.3) > dens) continue;
       spots.push([mx3 - S.W / 2 + (hash(c, r + 5) - .5) * .7, h3 - 0.04, my3 - S.H / 2 + (hash(c + 5, r) - .5) * .7, 0.9 + hash(r, c) * 0.9, h3]);
     }
@@ -3232,6 +3232,7 @@
   function loop(ts) {
     raf = 0;
     if (!S.active || S.failed) return;
+    qTick(ts);
     var t = ts / 1000;
     if (S.wxObj) { wxStep(Math.min(0.05, S.wxT ? t - S.wxT : 0.016), t); S.wxT = t; }
     if (S.fly) {
@@ -3446,7 +3447,58 @@
     if (err) console.error('[3D 小镇]', err);
     if (S.opts.onError) S.opts.onError(S.loadPhase || '渲染', err ? (err.message || String(err)) : 'WebGL 上下文丢失');
   }
+  /* 手机画质自动分档（电脑不用，一直是最高）：
+   *   0 像素比 1、无阴影（能打开的保底档）  1 像素比 1.5  2 像素比 2  3 像素比 2 + 阴影（1024），下次打开树也种满
+   * 地图建好 5 秒后量帧间隔：连着流畅（≥ 约 50 帧）升一档，卡（≤ 约 25 帧）降一档。
+   * 升档先在本机记「正在试第几档」，撑过 8 秒不卡才算数；试的时候崩了，下次打开看到这个记号就退回上一档，不会每次都崩 */
+  var QMAX = 3, QK = 'jzg-q3d';
+  function qLoad() {
+    var o = null;
+    try { o = JSON.parse(localStorage.getItem(QK) || 'null'); } catch (e) {}
+    o = o && typeof o.lv === 'number' ? o : { lv: 0 };
+    if (o.tr != null) { o.lv = Math.max(0, o.tr - 1); o.cap = o.tr - 1; delete o.tr; qSave(o); }   // 上次试这一档时页面没撑住
+    return o;
+  }
+  function qSave(o) { try { localStorage.setItem(QK, JSON.stringify(o)); } catch (e) {} }
+  function qPR(lv) { var dpr = window.devicePixelRatio || 1; return Math.min(dpr, [1, 1.5, 2, 2][lv]); }
+  function qApply(lv) {
+    if (!S.renderer) return;
+    S.q = lv;
+    S.renderer.setPixelRatio(S.mobile ? qPR(lv) : Math.min(2, window.devicePixelRatio || 1));
+    var sh = !S.mobile || lv >= 3;
+    if (S.renderer.shadowMap.enabled !== sh) {
+      S.renderer.shadowMap.enabled = sh;
+      if (S.sun && S.mobile) { S.sun.shadow.mapSize.set(1024, 1024); if (S.sun.shadow.map) { S.sun.shadow.map.dispose(); S.sun.shadow.map = null; } }
+      if (S.scene) S.scene.traverse(function (o) { var m = o.material; if (m) (Array.isArray(m) ? m : [m]).forEach(function (x) { x.needsUpdate = true; }); });
+      S.renderer.shadowMap.needsUpdate = true;
+    }
+    if (S.vw) measure();
+    S.dirty = true;
+  }
+  // 每帧调用：只在手机、地图建好、页面在前台时量
+  var QM = { t0: 0, n: 0, sum: 0, last: 0, trying: 0 };
+  function qTick(ts) {
+    if (!S.mobile || !S.built || S.failed || S.fillingPlots || document.hidden) { QM.last = 0; return; }
+    if (!QM.t0) { QM.t0 = ts + 5000; QM.last = 0; return; }
+    if (ts < QM.t0) { QM.last = ts; return; }
+    if (QM.last) { var dt = ts - QM.last; if (dt < 250) { QM.n++; QM.sum += dt; } }
+    QM.last = ts;
+    if (QM.n < 90) return;
+    var avg = QM.sum / QM.n, st = S.qs;
+    QM.avg = Math.round(avg * 10) / 10;
+    QM.n = 0; QM.sum = 0;
+    if (avg > 40 && S.q > 0) {                       // 卡：降一档，记住以后最高只到这里
+      st.lv = S.q - 1; st.cap = S.q - 1; delete st.tr; qSave(st); qApply(st.lv); QM.trying = 0; QM.t0 = ts + 3000; return;
+    }
+    if (QM.trying && ts - QM.trying > 8000) { st.lv = S.q; delete st.tr; qSave(st); QM.trying = 0; }   // 新档撑住了
+    var cap = st.cap != null ? st.cap : QMAX;
+    if (!QM.trying && avg < 20 && S.q < Math.min(QMAX, cap)) {
+      st.tr = S.q + 1; qSave(st); qApply(S.q + 1); QM.trying = ts; QM.t0 = ts + 2000;
+    }
+  }
   var Town3D = {
+    // 查手机画质档位用（只读）：lv 当前档、avg 最近一轮平均帧间隔（毫秒）
+    quality: function () { return { mobile: !!S.mobile, lv: S.q, avg: QM.avg || 0, pr: S.renderer ? S.renderer.getPixelRatio() : 0, shadow: !!(S.renderer && S.renderer.shadowMap.enabled) }; },
     init: function (opts) {
       S.opts = opts; S.el = opts.el; S.loadPhase = 'WebGL 初始化';
       // 手机（尤其 iPhone）GPU/内存弱：关掉抗锯齿和阴影、像素比降到 1，否则 100×80 的大场景直接卡死或白屏
@@ -3463,8 +3515,11 @@
         // 不在每次编译着色器后同步查错：查错会逼浏览器当场等编译完，首次画雪、窗灯这类新材质时卡一两秒
         if (S.renderer.debug && !/[?&]glcheck=1/.test(location.search)) S.renderer.debug.checkShaderErrors = false;
       } catch (e) { cv.remove(); S.labelBox.remove(); mapError(e); return false; }
-      S.renderer.setPixelRatio(S.mobile ? 1 : Math.min(2, window.devicePixelRatio || 1));
-      S.renderer.shadowMap.enabled = !S.mobile;
+      // 手机按上次量出来的档位开（第一次是保底档 0），电脑一直最高
+      S.qs = S.mobile ? qLoad() : { lv: QMAX };
+      S.q = S.qs.lv;
+      S.renderer.setPixelRatio(S.mobile ? qPR(S.q) : Math.min(2, window.devicePixelRatio || 1));
+      S.renderer.shadowMap.enabled = !S.mobile || S.q >= 3;
       S.renderer.shadowMap.type = T.PCFSoftShadowMap;
       // 太阳和阴影范围是固定的：阴影图只在地图变了的时候重算（盖房、拆房、换外观），不再每帧重算一遍整张图
       S.renderer.shadowMap.autoUpdate = false;
@@ -3480,7 +3535,7 @@
       S.sun = sun;
       sun.position.set(-14, 24, 12);
       sun.castShadow = true;
-      sun.shadow.mapSize.set(2048, 2048);
+      sun.shadow.mapSize.set(S.mobile ? 1024 : 2048, S.mobile ? 1024 : 2048);
       var sc = sun.shadow.camera;
       sc.left = -24; sc.right = 24; sc.top = 24; sc.bottom = -24; sc.near = 1; sc.far = 80;
       sun.shadow.bias = -0.0008;
