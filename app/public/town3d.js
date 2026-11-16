@@ -267,6 +267,10 @@
   }
 
   /* ---------------- 静态场景 ---------------- */
+  function groundEdgeVisible(x, y, height) {
+    var type = terr(x, y);
+    return !type || type === 'water' || type === 'bridge' || type === 'mountain' || groundY(x, y) < height;
+  }
   function buildStatic(B, from, to) {
     var W = S.W, x, y, t, c, X, Z, gy;
     // 地基：每格一块，江里的格子只铺河床
@@ -279,7 +283,12 @@
         : t === 'far' ? P.grassDeep
           : (t === 'bank' || t === 'dock') ? P.sand
             : t === 'road' ? (/^(北|中|南)街$/.test((cell(x, y) || {}).road || '') ? 0xcfc6b0 : P.verge) : P.loess;   // 古街两边剩下的路肩铺成石板地
-      prism(B, cellQ(x, y), -0.6, gy, col, t === 'road' ? P.loessSide : (t === 'hill' ? P.hill2 : P.loessSide));
+      var sides = 0;
+      if (groundEdgeVisible(x, y - 1, gy)) sides |= 1;
+      if (groundEdgeVisible(x + 1, y, gy)) sides |= 2;
+      if (groundEdgeVisible(x, y + 1, gy)) sides |= 4;
+      if (groundEdgeVisible(x - 1, y, gy)) sides |= 8;
+      prism(B, cellQ(x, y), -0.6, gy, col, t === 'hill' ? P.hill2 : P.loessSide, sides);
     }
     // 江岸石堤：陆地挨着江的那一面
     for (y = from; y < to; y++) for (x = 0; x < W; x++) {
@@ -839,11 +848,12 @@
     return out;
   }
   // 柱体：四边形（格子坐标）从 y0 到 y1，顶面 + 四个侧面
-  function prism(B, q, y0, y1, color, sideColor) {
+  function prism(B, q, y0, y1, color, sideColor, sides) {
     var P4 = q.map(function (p) { return [p[0] - S.W / 2, p[1] - S.H / 2]; });
     var cx = (P4[0][0] + P4[1][0] + P4[2][0] + P4[3][0]) / 4, cz = (P4[0][1] + P4[1][1] + P4[2][1] + P4[3][1]) / 4;
     quad(B, [P4[0][0], y1, P4[0][1]], [P4[1][0], y1, P4[1][1]], [P4[2][0], y1, P4[2][1]], [P4[3][0], y1, P4[3][1]], color);
     for (var k = 0; k < 4; k++) {
+      if (sides != null && !(sides & (1 << k))) continue;
       var a = P4[k], b = P4[(k + 1) % 4];
       var mx = (a[0] + b[0]) / 2 - cx, mz = (a[1] + b[1]) / 2 - cz;
       var A1 = [a[0], y1, a[1]], A0 = [a[0], y0, a[1]], B0 = [b[0], y0, b[1]], B1 = [b[0], y1, b[1]];
@@ -3371,11 +3381,11 @@
     if (raf) cancelAnimationFrame(raf);
     raf = 0;
     if (err) console.error('[3D 小镇]', err);
-    if (S.opts.onError) S.opts.onError();
+    if (S.opts.onError) S.opts.onError(S.loadPhase || '渲染', err ? (err.message || String(err)) : 'WebGL 上下文丢失');
   }
   var Town3D = {
     init: function (opts) {
-      S.opts = opts; S.el = opts.el;
+      S.opts = opts; S.el = opts.el; S.loadPhase = 'WebGL 初始化';
       // 手机（尤其 iPhone）GPU/内存弱：关掉抗锯齿和阴影、像素比降到 1，否则 100×80 的大场景直接卡死或白屏
       S.mobile = !!((window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || ''));
       var cv = document.createElement('canvas');
@@ -3389,7 +3399,7 @@
         S.renderer = new T.WebGLRenderer({ canvas: cv, antialias: !S.mobile, alpha: true, powerPreference: S.mobile ? 'default' : 'high-performance' });
         // 不在每次编译着色器后同步查错：查错会逼浏览器当场等编译完，首次画雪、窗灯这类新材质时卡一两秒
         if (S.renderer.debug && !/[?&]glcheck=1/.test(location.search)) S.renderer.debug.checkShaderErrors = false;
-      } catch (e) { cv.remove(); S.labelBox.remove(); return false; }
+      } catch (e) { cv.remove(); S.labelBox.remove(); mapError(e); return false; }
       S.renderer.setPixelRatio(S.mobile ? 1 : Math.min(2, window.devicePixelRatio || 1));
       S.renderer.shadowMap.enabled = !S.mobile;
       S.renderer.shadowMap.type = T.PCFSoftShadowMap;
@@ -3435,22 +3445,25 @@
       }
       if (S.starting) return;
       S.starting = true;
-      var row = 0, phase = 0;
+      var row = 0, phase = 0, initialCamera;
       function buildNext() {
         if (S.failed) return;
         try {
           if (phase === 0) {
+            S.loadPhase = '道路布局';
             buildWarp();
             S.staticGroup = new T.Group();
             S.scene.add(S.staticGroup);
             phase++;
           } else if (phase === 1) {
+            S.loadPhase = '地面建模';
             var batch = new Batch(), end = Math.min(S.H, row + 8);
             buildStatic(batch, row, end);
             if (batch.p.length) S.staticGroup.add(batch.mesh(S.mat));
             row = end;
             if (row >= S.H) phase++;
           } else if (phase === 2) {
+            S.loadPhase = '街道与地标建模';
             var details = new Batch();
             buildStaticDetails(details);
             if (details.p.length) S.staticGroup.add(details.mesh(S.mat));
@@ -3458,10 +3471,7 @@
             S.scene.add(S.water);
             phase++;
           } else if (phase === 3) {
-            var dem = buildTerrain();
-            if (dem) S.scene.add(dem);
-            phase++;
-          } else if (phase === 4) {
+            S.loadPhase = '地块建模';
             if (rebuildPlots(false, 2)) phase++;
           } else {
             finish();
@@ -3471,36 +3481,62 @@
         } catch (e) { mapError(e); }
       }
       function finish() {
-        S.boats = buildBoats();
-        S.boats.forEach(function (b) { S.scene.add(b); });
-        S.glow = buildGlow();
-        if (S.glow) S.scene.add(S.glow);
-        S.walkers = buildWalkers();
-        if (S.walkers) S.scene.add(S.walkers);
-        S.birds = buildBirds();
-        S.scene.add(S.birds);
+        S.loadPhase = '3D 首帧';
         daylight();
         setInterval(daylight, 60000);
         buildLabels();
         measure();
         S.dist = fitDist();
-        // 默认看古街：江、丹江桥、古街和会馆都在画面里，往西拖就是村子
+        // 先在近景绘制可交互的古街，再分批加上远山和装饰。
         S.target.set(cellX(57), 0, cellZ(24));
-        // 先从高空俯瞰，再转到街面视角
-        // 先从高空俯瞰，再转到街面视角——只在第一次进小镇时放（遮一下首次加载），以后直接显示
-        var seen = false;
-        try { seen = localStorage.getItem('jzg-intro') === '1'; localStorage.setItem('jzg-intro', '1'); } catch (e) {}
-        if (!seen) {
-          var to = { dist: S.dist, yaw: S.yaw, pitch: S.pitch };
-          S.intro = { t0: performance.now(), ms: 1800, from: { dist: to.dist * 2.1, yaw: to.yaw - 0.7, pitch: 1.3 }, to: to };
-          S.dist = S.intro.from.dist; S.yaw = S.intro.from.yaw; S.pitch = S.intro.from.pitch;
-        }
         placeCam();
+        initialCamera = { x: S.target.x, z: S.target.z, dist: S.dist, yaw: S.yaw, pitch: S.pitch };
         S.renderer.render(S.scene, S.cam);
         S.built = true;
         S.dirty = true;
+        S.loadPhase = '3D 渲染';
         if (S.opts.onReady) S.opts.onReady();
         kick();
+        // 留出一次绘制机会，确保首帧和加载遮罩先更新。
+        requestAnimationFrame(function () {
+          requestAnimationFrame(function () { setTimeout(addTerrain, 0); });
+        });
+      }
+      function addTerrain() {
+        if (S.failed) return;
+        S.loadPhase = '远山建模';
+        try {
+          var dem = buildTerrain();
+          if (dem) S.scene.add(dem);
+          S.renderer.shadowMap.needsUpdate = true;
+          setTimeout(addDetails, 0);
+        } catch (e) { if (S.opts.onDetailError) S.opts.onDetailError(S.loadPhase, e); }
+      }
+      function addDetails() {
+        if (S.failed) return;
+        S.loadPhase = '景观动画';
+        try {
+          S.boats = buildBoats();
+          S.boats.forEach(function (b) { S.scene.add(b); });
+          S.glow = buildGlow();
+          if (S.glow) S.scene.add(S.glow);
+          S.walkers = buildWalkers();
+          if (S.walkers) S.scene.add(S.walkers);
+          S.birds = buildBirds();
+          S.scene.add(S.birds);
+          daylight();
+          var seen = false;
+          try { seen = localStorage.getItem('jzg-intro') === '1'; localStorage.setItem('jzg-intro', '1'); } catch (e) {}
+          var from = initialCamera;
+          if (!seen && !S.fly && !S.glide && S.selX < 0 && from.x === S.target.x && from.z === S.target.z
+              && from.dist === S.dist && from.yaw === S.yaw && from.pitch === S.pitch) {
+            var wide = { dist: from.dist * 2.1, yaw: from.yaw - 0.7, pitch: 1.3 };
+            S.intro = { t0: performance.now(), ms: 1800, from: wide, to: from };
+            S.dist = wide.dist; S.yaw = wide.yaw; S.pitch = wide.pitch;
+            placeCam();
+          }
+        } catch (e) { if (S.opts.onDetailError) S.opts.onDetailError(S.loadPhase, e); }
+        S.loadPhase = '3D 渲染';
       }
       setTimeout(buildNext, 0);
     },
