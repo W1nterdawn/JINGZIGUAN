@@ -2651,7 +2651,7 @@
     el.setAttribute('aria-label', '我的地');
     el.addEventListener('click', function (e) {
       e.stopPropagation();
-      Town3D.focus(x, y);
+      flyTo(x, y);
       select(x, y);
       if (S.opts.onPick) S.opts.onPick({ x: x, y: y });
     });
@@ -2684,7 +2684,7 @@
       (function (px, py) {
         el.addEventListener('click', function (e) {
           e.stopPropagation();
-          Town3D.focus(px, py);
+          flyTo(px, py);
           select(-1, -1);
           if (S.opts.onPick) S.opts.onPick({ x: px, y: py, info: cell(px, py) });   // 和点码头那格一样走「地形」分支
         });
@@ -2702,7 +2702,7 @@
     el.setAttribute('aria-label', '茶馆：斗地主、炸金花');
     el.addEventListener('click', function (e) {
       e.stopPropagation();
-      Town3D.focus(lm.x, lm.y);
+      flyTo(lm.x, lm.y);
       selectLm(lm);
       if (S.opts.onLandmark) S.opts.onLandmark(lm);
     });
@@ -3514,6 +3514,13 @@
       st.tr = S.q + 1; qSave(st); qApply(S.q + 1); QM.trying = ts; QM.t0 = ts + 2000;
     }
   }
+  // 镜头飞到（区内坐标的）格子。town3d 里面自己用这个：Town3D.focus 被外面包了一层按整张图坐标算（见 index.html RegionView），
+  // 里面再走 Town3D.focus 会把区内坐标当成整张图坐标，在不从 0,0 开始的区里落到区外、被当成「去别的区」又传送走
+  function flyTo(x, y, dist) {
+    S.intro = null; S.glide = null;
+    S.fly = { t0: performance.now(), ms: 700, from: { x: S.target.x, z: S.target.z, dist: S.dist }, to: { x: cellX(x), z: cellZ(y), dist: dist || Math.min(S.dist, 8) } };
+    kick();
+  }
   var Town3D = {
     // 现在画的是哪个区（只读，排查用）
     region: function () { return S.data && S.data.cfg ? S.data.cfg.regionId || '' : ''; },
@@ -3736,11 +3743,7 @@
     clear: function () { select(-1, -1); },
     zoom: function (f) { S.glide = null; zoomAt(f, S.vw / 2, S.vh / 2); },
     // 镜头平滑飞到某格
-    focus: function (x, y, dist) {
-      S.intro = null; S.glide = null;
-      S.fly = { t0: performance.now(), ms: 700, from: { x: S.target.x, z: S.target.z, dist: S.dist }, to: { x: cellX(x), z: cellZ(y), dist: dist || Math.min(S.dist, 8) } };
-      kick();
-    },
+    focus: function (x, y, dist) { flyTo(x, y, dist); },
     // 「我家」：每按一次轮到下一块自己的地（家排第一）
     focusMine: function () {
       var mine = (S.plots || []).filter(function (p) { return p.owner && p.owner === S.me; });
@@ -3748,7 +3751,7 @@
       mine.sort(function (a, b) { return (b.home ? 1 : 0) - (a.home ? 1 : 0) || (a.y - b.y) || (a.x - b.x); });
       S.mineIdx = ((S.mineIdx == null ? -1 : S.mineIdx) + 1) % mine.length;
       var p = mine[S.mineIdx];
-      Town3D.focus(p.x, p.y);
+      flyTo(p.x, p.y);
       select(p.x, p.y);
       return p;
     },

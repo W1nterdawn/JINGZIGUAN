@@ -87,3 +87,10 @@ test('折线裁到矩形：出界断开、端点落在边上', () => {
   assert.deepStrictEqual(out[0][out[0].length - 1], [5, 20]);
   assert.strictEqual(RV.clipLine([[20, 20], [30, 30]], 0, 0, 10, 10).length, 0);
 });
+
+test('town3d 里面自己移镜头不走 Town3D.focus（外面包了一层按整张图坐标算，区内坐标进去会被当成去别的区）', () => {
+  const t3 = fs.readFileSync(path.join(__dirname, '..', 'public', 'town3d.js'), 'utf8');
+  ['focus', 'select', 'snapshot', 'preview', 'vacantAt', 'screenOf', 'burst'].forEach((k) => {
+    assert.ok(!new RegExp('Town3D\\.' + k + '\\(').test(t3), 'town3d.js 里不该调用 Town3D.' + k + '(');
+  });
+});
