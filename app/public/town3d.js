@@ -3515,6 +3515,8 @@
     }
   }
   var Town3D = {
+    // 现在画的是哪个区（只读，排查用）
+    region: function () { return S.data && S.data.cfg ? S.data.cfg.regionId || '' : ''; },
     // 查手机画质档位用（只读）：lv 当前档、avg 最近一轮平均帧间隔（毫秒）
     quality: function () { return { mobile: !!S.mobile, lv: S.q, manual: S.qs && typeof S.qs.manual === 'number' ? S.qs.manual : null, avg: QM.avg || 0, pr: S.renderer ? S.renderer.getPixelRatio() : 0, shadow: !!(S.renderer && S.renderer.shadowMap.enabled) }; },
     // 手动选档：'auto' 回到自动（手机按帧率、电脑最高），0~3 固定在那一档（记在本机）

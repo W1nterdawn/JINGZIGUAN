@@ -2616,7 +2616,8 @@
   /* 地图分区：数据（townData）始终是整张图、整张图坐标，金币、我的地、集市、排行全镇通用；
    * 只有 3D 地图一次画一个区：RegionView.view 把整张数据切出当前区，坐标换成区内的（区左上角 0,0）交给 3D，
    * RegionView.wrap 让 3D 带坐标的接口进出都用整张图坐标（别的模块照旧传整张图坐标）。区号记在本机 */
-  function curRegion() { try { return localStorage.getItem('jzg-region') || ''; } catch (e) { return ''; } }
+  var curRegionId = (function () { try { return localStorage.getItem('jzg-region') || ''; } catch (e) { return ''; } })();
+  function curRegion() { return curRegionId; }
   var RegionView = (function () {
     var memo = {};
     function region(cfg) {
@@ -2695,7 +2696,7 @@
         var cfg = (townData || {}).cfg || {}, R = region(cfg);
         if (R && typeof x === 'number' && !inR(R, x, y)) {
           var to = (cfg.regions || []).filter(function (r) { return inR(r, x, y); })[0];
-          if (to) { pendingFocus = [x, y, dist]; teleport(to.id, to.name); return; }
+          if (to) { teleport(to.id, to.name, [x, y, dist]); return; }
         }
         var o = off(); return fo.call(V, x - o[0], y - o[1], dist);
       };
@@ -2724,20 +2725,26 @@
   /*REGIONVIEW-END*/
   // 传送：不刷新页面、不重新下数据（数据本来就是全镇的），只把 3D 换成另一个区重新画：
   // 销毁当前的 3D（停循环、放显卡），再执行一遍 town3d.js 得到一个全新的 3D，按新区建模
-  var reuse3D = null, pendingFocus = null;
-  function teleport(id, name) {
+  // reuse3D：上一个 3D 留下的渲染器；pendingFocus：传送到了以后要飞去的地方（只有「飞到某块地」的传送才有）；
+  // teleporting：新的 town3d.js 还在加载（这期间后台刷新不碰地图，再点传送只换目标区）
+  var reuse3D = null, pendingFocus = null, teleporting = false;
+  function teleport(id, name, focusAt) {
+    curRegionId = id;
     try { localStorage.setItem('jzg-region', id); } catch (e) {}
+    pendingFocus = focusAt || null;           // 选区传送不带定位：清掉上一次没用上的，免得到了又被拉回别的区
     hideTile();
     var ld = $('townLoad'), tip = $('townLoadTip');
     if (tip) tip.textContent = '传送到' + (name || '') + '…';
     if (ld) ld.classList.remove('off');
+    var bn = document.querySelector('.hud-brand b'); if (bn) bn.textContent = name || bn.textContent;
+    if (teleporting) return;                  // 正在换：新的 3D 起来时按最后选的区画
     if (!townData || !window.Town3D || !Town3D.destroy) { setTimeout(function () { location.hash = '#/town'; location.reload(); }, 60); return; }
+    teleporting = true;
     try { reuse3D = Town3D.destroy(true); } catch (e) { reuse3D = null; }   // 渲染器、画布留给新的 3D
     mapReady = false; ensureMap.started = false;
-    var bn = document.querySelector('.hud-brand b'); if (bn) bn.textContent = name || bn.textContent;
     var old = document.querySelector('script[src*="town3d.js"]'), sc = document.createElement('script');
     sc.src = old ? old.src : '/town3d.js';
-    sc.onload = function () { if (old) old.remove(); ensureMap(townData); };
+    sc.onload = function () { if (old) old.remove(); teleporting = false; ensureMap(townData); };
     sc.onerror = function () { location.hash = '#/town'; location.reload(); };
     document.head.appendChild(sc);
   }
@@ -4509,7 +4516,11 @@
   }
 
   function finishMapLoad() {
-    if (pendingFocus && MapView && MapView.focus) { var pf = pendingFocus; pendingFocus = null; setTimeout(function () { MapView.focus(pf[0], pf[1], pf[2] || 10); }, 50); }
+    if (pendingFocus && MapView && MapView.focus) {
+      var pf = pendingFocus, R0 = RegionView.region((townData || {}).cfg);
+      pendingFocus = null;
+      if (R0 && pf[0] >= R0.x0 && pf[1] >= R0.y0 && pf[0] < R0.x0 + R0.w && pf[1] < R0.y0 + R0.h) setTimeout(function () { MapView.focus(pf[0], pf[1], pf[2] || 10); }, 50);
+    }
     var ld = $('townLoad');
     if (ld && !ld.classList.contains('off')) requestAnimationFrame(function () {
       if (!mapInitFailed) ld.classList.add('off');
@@ -4525,6 +4536,7 @@
   }
   function ensureMap(d) {
     if (townScriptsFailed || mapInitFailed) return false;
+    if (teleporting) return false;
     if (!mapReady && liveVer && window.__APPV && liveVer !== window.__APPV) {
       failMapLoad('小镇已更新，请重新加载');
       return false;
