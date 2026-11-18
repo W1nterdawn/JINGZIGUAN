@@ -66,6 +66,34 @@ npx --yes wrangler@4 secret list --name jingziguan
 - 要换 token：Cloudflare → 管理帐户 → 帐户 API 令牌，新建后覆盖 `~/.cloudflare/jingziguan.env` 和项目 `.env` 两处即可；`.env` 永远不进仓库。
 - 本机 wrangler 登录态里还有另一个账户（`499780931@qq.com`），`.env` 里的 token 会盖过它，不用退出登录。
 
+## 测试：改完先走本地
+
+三层，按改动大小选，越往下越接近线上：
+
+| 层 | 命令 | 覆盖什么 | 耗时 |
+|---|---|---|---|
+| 1 单元 | `cd app && npm test` | 经济、地块、账本、执法、天气、前端渲染…… 133 个用例，纯内存、不连网 | 约 11 秒 |
+| 2 整站冒烟 | `cd app && node scripts/smoke.js` | 把源码复制到临时目录（带上 data.json），随机端口起一份，打 health / 首页 / 小镇快照 / manifest / 站点配置。**不碰你正在用的 data.json，也不碰线上** | 约 5 秒 |
+| 3 Cloudflare 适配层 | `wrangler dev` + `cf/import.js` | 真正跑 `cf/worker.js`：Durable Object、R2 模拟、静态资源，和线上同一套入口 | 约 1 分钟 |
+
+第 3 层（本机 wrangler 装在 `C:\Users\49978\jzg-tools`，比 BOTGO 里那份旧的好用）：
+
+```powershell
+cd D:\JINGZIGUAN
+& "$env:USERPROFILE\jzg-tools\node_modules\.bin\wrangler.cmd" dev --port 8787 --var IMPORT_KEY:devkey --ip 127.0.0.1
+# 另开一个窗口，把本地数据导进这个本地 worker
+$env:IMPORT_KEY = "devkey"; node cf/import.js "D:\JINGZIGUAN\app" "http://127.0.0.1:8787"
+# 浏览器开 http://127.0.0.1:8787
+```
+
+- 本地 dev 的数据存在 `.wrangler/state`，测完建议删掉（里面有导入过的真实数据副本）。
+- `wrangler dev` 会把 `.env` 里的 token 也当成变量塞进本地 worker（只本地，不会上传线上）；介意就把 `.env` 临时改名。
+- 数据/结构类改动（迁移、加字段）先演练：`cd app && node server.js --dry-run`，看 `migrate-report.json`。
+
+推 `main` 时 GitHub 会自动跑「测试」工作流（`.github/workflows/test.yml`，就是 `npm test`），但它不拦部署，别把它当门禁。
+
+纪律：本地怎么测都行，线上只有一条路 —— 合进 `main` 推上去让 Cloudflare 自动部署；不要拿本地 `data.json` 覆盖线上，也不要直接 `wrangler deploy`。
+
 ## 查线上 Cloudflare 状态（CI 备用）
 
 Actions →「Cloudflare 运维」→ Run workflow，选 `info` / `deployments` / `versions` / `secrets` / `r2` / `tail`。

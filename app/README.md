@@ -46,6 +46,7 @@ node server.js     # 或 npm start
 | `scripts/pull-source.js` | 从仓库 `app/` 拉回源码（拉之前自动快照当前源码） |
 | `scripts/autosync.js` | 源码变更 90 秒内自动推送，`AUTOSYNC=0` 可关 |
 | `scripts/restore.js` | 从备份包还原 |
+| `scripts/smoke.js` | 本地冒烟：复制一份到临时目录起服务，打几个关键接口；不碰本地数据和线上 |
 | `scripts/watchdog.js` | 15 分钟自检 + 每日日报 |
 
 ## 三块玩法
