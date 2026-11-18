@@ -8,7 +8,7 @@
 | 位置 | 是什么 | 本机现状 |
 |---|---|---|
 | GitHub | 私有仓库 `Gnep-AiJ/JINGZIGUAN`，`main` 是源码，`data` 是每天的数据备份 | `gh` 已登录 `Gnep-AiJ`，可直接 commit / push |
-| Cloudflare | 账户 `7b853e673b94568d60a20ae3c2b6e771`（邮箱 `gnepaij666@gmail.com`）里的 Worker `jingziguan` | 本机 wrangler 登录的是**另一个账户**（`499780931@qq.com`），看不到正式站；仓库机密 `CLOUDFLARE_API_TOKEN` 能访问，走 `.github/workflows/cf-ops.yml` |
+| Cloudflare | 账户 `7b853e673b94568d60a20ae3c2b6e771`（邮箱 `gnepaij666@gmail.com`）里的 Worker `jingziguan` | 已接上：账户级 API Token「jingziguan-local」存在 `~/.cloudflare/jingziguan.env`，并复制成仓库根 `.env`（`.gitignore` 挡着），wrangler 自动读；`npx wrangler whoami` 应显示这个账户 |
 | 线上 | <https://jingziguan.vip>（`www` 同域），健康检查 `GET /api/health` | 2026-11-18 实测 200，返回 16 人、51 条帖子 |
 
 ## 本地跑起来（2026-11-18 验证通过）
@@ -50,15 +50,31 @@ Town 发现入口版本比自己新会自己重启。业务数据在 Durable Obj
 - 想马上备份：Actions →「数据备份」→ Run workflow（不需要密钥，用 OIDC 向线上证明身份）。
 - `/__export`、`/__import`、`/__backup` 要 `IMPORT_KEY`；这串密钥只在 Cloudflare 的机密里，仓库和本机都没有。
 
-## 查线上 Cloudflare 状态
+## 本机连 Cloudflare（2026-11-18 接上）
+
+在项目根目录直接跑 wrangler 就行（`.env` 里是 token + 账户 ID，wrangler 会自动读）：
+
+```bash
+npx --yes wrangler@4 whoami                       # 应显示 Gnepaij666@gmail.com's Account
+npx --yes wrangler@4 deployments list --name jingziguan
+npx --yes wrangler@4 tail jingziguan              # 实时日志，Ctrl+C 停
+npx --yes wrangler@4 r2 bucket list
+npx --yes wrangler@4 secret list --name jingziguan
+```
+
+- token 名 `jingziguan-local`，权限：Workers Scripts / Workers Routes / Workers KV / R2 Storage / Workers Tail / Account Settings Read。
+- 要换 token：Cloudflare → 管理帐户 → 帐户 API 令牌，新建后覆盖 `~/.cloudflare/jingziguan.env` 和项目 `.env` 两处即可；`.env` 永远不进仓库。
+- 本机 wrangler 登录态里还有另一个账户（`499780931@qq.com`），`.env` 里的 token 会盖过它，不用退出登录。
+
+## 查线上 Cloudflare 状态（CI 备用）
 
 Actions →「Cloudflare 运维」→ Run workflow，选 `info` / `deployments` / `versions` / `secrets` / `r2` / `tail`。
-只读，不改线上。用仓库机密 `CLOUDFLARE_API_TOKEN` 访问正式站账户，所以本机没登录那个账户也能查。
+只读，不改线上。用仓库机密 `CLOUDFLARE_API_TOKEN` 访问正式站账户，本机没 token 时也能查。
 
 ## 本机环境要注意
 
-1. **不要在本机直接 `wrangler deploy`**：本机 wrangler 登录的是 `499780931@qq.com` 的账户，不是正式站账户，会部署错地方；上线只走 push `main`。
-2. `IMPORT_KEY` 不在本地：要导数据 / 开维护模式（`cf/maint.js`、`cf/import.js`）先拿到密钥。
+1. **正式上线只走 push `main`**：本机能 `wrangler deploy`，但那样绕过 Workers Builds，版本记录和应用内版本号对不上；除非线上出问题要紧急回滚，否则别用。
+2. `IMPORT_KEY` 不在本地仓库：要导数据 / 开维护模式（`cf/maint.js`、`cf/import.js`）得先从 Cloudflare 机密里拿（或换一个新的再 `wrangler secret put IMPORT_KEY`）。
 3. `app/public/index.html` 是 449KB 的单页；3D 在 `town3d.js`（220KB）；改前端后手机端要下拉硬刷新。
 4. 改地图尺寸 `W/H` 要同时改 `app/world.js`、`app/public/town3d.js` 和 `data.json` 里的 `world.plots` 长度，改前先备份。
 5. `settleHunger` 必须在 `settleShop` 之前跑；`migrate()` 是加字段的唯一入口。

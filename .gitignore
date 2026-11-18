@@ -1,6 +1,9 @@
 # Cloudflare 本地调试的临时文件
 .wrangler/
 .dev.vars
+# 本机 Cloudflare 凭据（账户 7b853e… 的 API Token），wrangler 自动读，绝对不进仓库
+.env
+.env.local
 node_modules/
 # 业务数据和密钥永远不进仓库（数据每天备份到 data 分支）
 app/data.json
