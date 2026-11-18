@@ -3,8 +3,6 @@
 # 正式站在 Cloudflare 账户 7b853e673b94568d60a20ae3c2b6e771 的 Worker `jingziguan`。
 name: Cloudflare 运维
 on:
-  push:
-    branches: [chore/cf-ops]
   workflow_dispatch:
     inputs:
       task:
