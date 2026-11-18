@@ -3,6 +3,8 @@
 # 正式站在 Cloudflare 账户 7b853e673b94568d60a20ae3c2b6e771 的 Worker `jingziguan`。
 name: Cloudflare 运维
 on:
+  push:
+    branches: [chore/cf-ops]
   workflow_dispatch:
     inputs:
       task:
@@ -38,7 +40,10 @@ jobs:
         run: |
           set -euo pipefail
           W="npx --yes wrangler@4"
-          case "${{ inputs.task }}" in
+          TASK="${{ inputs.task }}"
+          TASK="${TASK:-info}"
+          echo "task=$TASK"
+          case "$TASK" in
             info)
               $W whoami
               $W deployments list --name jingziguan
@@ -59,7 +64,7 @@ jobs:
               timeout 30 $W tail jingziguan --format pretty || true
               ;;
             *)
-              echo "不认识的 task：${{ inputs.task }}"
+              echo "不认识的 task：$TASK"
               exit 1
               ;;
           esac
