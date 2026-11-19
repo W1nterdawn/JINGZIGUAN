@@ -14,6 +14,8 @@ const RULE = {
   // 底注超过 tiltStake 才有 tiltBase；今天对 NPC 净赢超过 tiltFrom 筐，每多 tiltPer 筐再加 0.1；最多 tiltMax。
   // 按「净赢」算：输回去了就松下来，有赢有输
   tiltBase: { ddz: 0.2, zjh: 0.1 }, tiltStake: 500, tiltFrom: 1000, tiltPer: 2500, tiltMax: { ddz: 0.5, zjh: 0.3 },   // 封顶时：斗地主胜率约 37%，炸金花两人约 35%
+  // 赢多了强制回收：当天对 NPC 净赢超过 rigFrom 筐，就按概率把该赢的好牌换给 NPC，赢回 rigFrom 以内后自动恢复公平
+  rigFrom: 1000, rigBase: 0.5, rigGain: 0.4, rigSpan: 1000, rigMax: 0.9,
   turnMs: 25000, bidMs: 15000, npcMs: 1200, showMs: 6000, idleMs: 120000,
   ddz: { seats: 3, multCap: 4 },
   zjh: { min: 2, max: 5, capMul: 4, rounds: 8 }
@@ -393,6 +395,15 @@ module.exports = function (D) {
     const tm = RULE.tiltMax, mx = typeof tm === 'number' ? tm : (tm[game] || 0.5);
     return Math.min(mx, b + extra);
   }
+  // 赢多了的「回收费」：只看当天对 NPC 的净赢。超过 rigFrom 筐后，越赢越可能被换走好牌；
+  // 净赢掉回 rigFrom 以内就归零，恢复公平。和 tiltOdds 取大的那个生效。
+  function rigOdds(u) {
+    const dd = u && u.cardDay && u.cardDay.d === D.dateKey(Date.now()) ? u.cardDay : null;
+    const net = dd ? (dd.npcNet != null ? dd.npcNet : (dd.net || 0)) : 0;
+    if (!(net > RULE.rigFrom)) return 0;
+    const over = Math.min(1, (net - RULE.rigFrom) / RULE.rigSpan);
+    return Math.min(RULE.rigMax, RULE.rigBase + RULE.rigGain * over);
+  }
   // 斗地主：最好的一手在真人手里，就按概率和一个 NPC 换（底牌不动；叫地主照常按手里的牌叫）
   function ddzTilt(t) {
     const npcs = [0, 1, 2].filter((i) => t.seats[i] && t.seats[i].npc);
@@ -400,7 +411,7 @@ module.exports = function (D) {
     const pw = t.hands.map(ddzPower);
     let best = 0; for (let i = 1; i < 3; i++) if (pw[i] > pw[best]) best = i;
     const s0 = t.seats[best]; if (s0.npc) return;
-    const u = userOf(s0.uid), p = tiltOdds(u, 'ddz', t.stake);
+    const u = userOf(s0.uid), p = Math.max(tiltOdds(u, 'ddz', t.stake), rigOdds(u));
     if (p > 0 && Math.random() < p) {
       const j = npcs.sort((a, b) => pw[b] - pw[a])[0], tmp = t.hands[best];
       t.hands[best] = t.hands[j]; t.hands[j] = tmp;
@@ -415,7 +426,7 @@ module.exports = function (D) {
     const s0 = t.seats[best];
     if (s0.npc) return;
     const u = userOf(s0.uid); if (!u) return;
-    const p = tiltOdds(u, 'zjh', t.stake);
+    const p = Math.max(tiltOdds(u, 'zjh', t.stake), rigOdds(u));
     if (p > 0 && Math.random() < p) {
       const j = npcs[Math.floor(Math.random() * npcs.length)], tmp = t.hands[best];
       t.hands[best] = t.hands[j]; t.hands[j] = tmp;
@@ -757,5 +768,5 @@ module.exports = function (D) {
     });
   }
   function onDelete(uid) { const st = store(); st.tables = st.tables.filter((t) => { t.seats = t.seats.filter((s) => s.uid !== uid); return t.seats.some((s) => !s.npc); }); }
-  return { route, tick, onDelete, RULE, npcFlush, _t: { tiltOdds, npcMaxStake, ddzType, ddzBeats, ddzMoves, ddzAI, ddzSmart, ddzTurns, ddzBidSmart, ddzPower, zjhPct, zjhCmp, zjhClass, zjhLabel, zjhSort, rankOf, step, startHand } };
+  return { route, tick, onDelete, RULE, npcFlush, _t: { tiltOdds, rigOdds, npcMaxStake, ddzType, ddzBeats, ddzMoves, ddzAI, ddzSmart, ddzTurns, ddzBidSmart, ddzPower, zjhPct, zjhCmp, zjhClass, zjhLabel, zjhSort, rankOf, step, startHand } };
 };

@@ -246,7 +246,7 @@ test('NPC 桌可以大底注，只看金库撑不撑得住最坏一局；炸金�
   const fair = rate(0), mid = rate(1000), tilted = rate(50000);
   assert.ok(fair > 0.25 && fair < 0.42, '小底注公平，约 1/3：' + fair);
   assert.ok(mid > 0.25, '净赢 1000 以内不压：' + mid);
-  assert.ok(tilted > 0.15 && tilted < 0.3, '净赢很多也最多压三成，还能拿到好牌：' + tilted);
+  assert.ok(tilted < 0.12, '净赢很多时强制回收，好牌基本拿不到：' + tilted);
 });
 
 test('防刷：斗地主赢 NPC 多了，NPC 拿好牌的概率变高（赢了照付、不提示上限）', () => {
@@ -266,7 +266,7 @@ test('防刷：斗地主赢 NPC 多了，NPC 拿好牌的概率变高（赢了�
   };
   const fair = rate(0), tilted = rate(50000);
   assert.ok(fair > 0.22 && fair < 0.45, '小底注公平，约 1/3：' + fair);
-  assert.ok(tilted > 0.08 && tilted < 0.26, '净赢很多也最多压一半：' + tilted);
+  assert.ok(tilted < 0.08, '净赢很多时强制回收，好牌基本拿不到：' + tilted);
 });
 
 test('NPC 输赢走金库：真人净赢多少筐，金库按行情付多少；金库紧张 NPC 不陪打', () => {
@@ -334,6 +334,26 @@ test('炸金花 NPC 不怕「一直闷着加注」：两人桌这么打占不到
   assert.ok(hands >= 500, '打了 ' + hands + ' 局');
   assert.ok(net / hands / 20 < 2, '一直闷着加注平均每局 ' + (net / hands / 20).toFixed(2) + ' 倍底注');
   } finally { Math.random = realRandom; }
+});
+
+test('赢多了强制回收：超过 1000 筐才启动，越赢越狠，掉回 1000 以内恢复公平；只看当天对 NPC 的净赢', () => {
+  const f = fixture(1), u = f.users[0], T = f.C._t, dk = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+  u.cardDay = { d: dk, npcWin: 0, npcNet: 0, net: 0 };
+  assert.equal(T.rigOdds(u), 0, '没赢不回收');
+  u.cardDay.npcNet = 1000;
+  assert.equal(T.rigOdds(u), 0, '正好 1000 筐不回收');
+  u.cardDay.npcNet = 900;
+  assert.equal(T.rigOdds(u), 0, '900 筐不回收');
+  u.cardDay.npcNet = 1001;
+  assert.ok(T.rigOdds(u) >= 0.5, '刚过 1000 就开始回收：' + T.rigOdds(u));
+  u.cardDay.npcNet = 2000;
+  assert.equal(T.rigOdds(u), 0.9, '超过 2000 筐封顶 0.9');
+  u.cardDay.npcNet = 50000;
+  assert.equal(T.rigOdds(u), 0.9, '赢再多也不超过 0.9，还留一成公平');
+  u.cardDay = { d: dk, npcWin: 5000, npcNet: -2800, net: -2800 };
+  assert.equal(T.rigOdds(u), 0, '当天净输不回收');
+  u.cardDay = { d: '2000-01-01', npcNet: 50000, net: 50000 };
+  assert.equal(T.rigOdds(u), 0, '昨天赢的不算，只看当天');
 });
 
 test('茶位费：每局固定交，底注越大越贵（底注 × 1 金币，最少 5），不抽水', () => {
