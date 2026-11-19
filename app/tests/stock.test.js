@@ -54,16 +54,23 @@ test('估值达标只开放筹备，确认清单和金币后收费一次并挂�
   const preview = () => f.call(f.founder, null, 'GET').data.listing;
   assert.equal(preview().qualified, false, '仓库货和现金不得计入估值');
   assert.equal(f.spot.stock, undefined, '没有任何交易的旧占位挂牌退出');
-  f.spot.testPrice = 10000 - f.B.buildValue({ ...f.spot, shelf: {} });
+  f.spot.testPrice = 99999 - f.B.buildValue({ ...f.spot, shelf: {} });
   const home = { x: 1, y: 0, kind: 'shop', shopType: 'home', owner: 'a', testPrice: 500000 };
   f.db.world.plots.push(home);
+  const attempt = (draft) => f.call(f.founder, { op: 'list', total: 500, price: 20, draft });
+  const below = preview();
+  assert.equal(below.estimate, 99999);
+  assert.equal(below.qualified, false);
+  const rejected = attempt(below.draft);
+  assert.equal(rejected.status, 400);
+  assert.equal(rejected.data.error, '可上市资产估值不足 100,000 金币');
+  f.spot.testPrice++;
   const d = preview();
-  assert.equal(d.estimate, 10000);
+  assert.equal(d.estimate, 100000);
   assert.equal(d.qualified, true);
   assert.equal(d.assets.length, 1, '私宅不计入估值');
   assert.equal(f.db.stockCompanies, undefined);
   assert.equal(f.founder.gold, 1000000);
-  const attempt = (draft) => f.call(f.founder, { op: 'list', total: 500, price: 20, draft });
   assert.equal(attempt('stale').status, 400);
   f.founder.gold = 499999;
   assert.equal(attempt(d.draft).status, 400);
@@ -82,8 +89,8 @@ test('估值达标只开放筹备，确认清单和金币后收费一次并挂�
 test('商号股份按总股数分红，禁止拆分收购，收齐股份后统一过户并可以退出上市', () => {
   const f = fixture();
   f.founder.gold = 600000;
-  f.spot.testPrice = 10000;
-  const farm = { x: 1, y: 0, kind: 'farm', owner: 'a', testPrice: 10000 };
+  f.spot.testPrice = 50000;
+  const farm = { x: 1, y: 0, kind: 'farm', owner: 'a', testPrice: 50000 };
   f.db.world.plots.push(farm);
   const d = f.call(f.founder, null, 'GET').data.listing;
   const opened = f.call(f.founder, { op: 'list', total: 1000, price: 10, draft: d.draft });

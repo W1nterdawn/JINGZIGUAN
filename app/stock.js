@@ -2,7 +2,7 @@
 
 const DAY = 86400000;
 const FISCAL = '@fiscal';
-const RULE = { minValue: 10000, listingFee: 500000, issues: [100, 500, 1000], shares: 100, fiscalShares: 20, fiscalDaily: 5000, reserve: 20000 };
+const RULE = { minValue: 100000, listingFee: 500000, issues: [100, 500, 1000], shares: 100, fiscalShares: 20, fiscalDaily: 5000, reserve: 20000 };
 
 module.exports = function (D) {
   const db = D.getDb, W = D.world, G = D.G2, B = D.Biz;
@@ -260,7 +260,7 @@ module.exports = function (D) {
         if (G().detained(me, now)) return bad('拘留期间不能上市');
         const draft = listing(me, now);
         if (draft.listed) return bad('你已经有一个上市商号');
-        if (!draft.qualified) return bad('可上市资产估值不足 10,000 金币');
+        if (!draft.qualified) return bad('可上市资产估值不足 ' + RULE.minValue.toLocaleString('en-US') + ' 金币');
         if (b.draft !== draft.key) return bad('资产清单已变化，请重新查看');
         if ((me.gold || 0) < RULE.listingFee) return bad('可用金币不足 500,000，无法缴纳上市费');
         const units = Number(b.total), price = Number(b.price);
