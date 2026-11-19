@@ -248,6 +248,13 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const p = url.pathname;
+    // 旧页面已经载入的商铺股脚本读不懂商号接口。HTML 503 会走旧客户端已有的跳过重试、整页刷新流程。
+    if (p === '/api/stock' && url.searchParams.get('ui') !== '2') {
+      return stampVer(new Response('<p>商号股已更新，请刷新页面。</p>', {
+        status: 503,
+        headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }
+      }), env);
+    }
     if (p === '/__export' && request.method === 'GET') return exportData(request, env);
     if (p.startsWith('/__amap/') && request.method === 'GET') return amapProxy(request, env, url);
     if (request.method === 'POST' && p === '/api/upload/video' && env.MEDIA) return uploadVideo(request, env);

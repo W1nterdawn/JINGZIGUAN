@@ -676,6 +676,7 @@
 
   /* 商号股：市场 → 商铺 → 买入 / 挂牌。财政从独立账户操作。 */
   function stockMarket(start, returnTo) {
+    var stockApi = '/api/stock?ui=2';
     var entryBack = returnTo || function () { UI.pane('market'); };
     var tab = 'all', fiscalMode = false, request = 0;
     var icons = { grocery: 'grocery', diner: 'eat', flower: 'flower', cafe: 'coffee', depot: 'depot', inn: 'home', farmshop: 'fert' };
@@ -686,7 +687,7 @@
     function load(id, render, back) {
       var seq = ++request;
       var box = mount('<p class="t2-note">载入中…</p>', '商号股', back);
-      return UI.api('/api/stock' + (id ? '?id=' + encodeURIComponent(id) : '')).then(function (r) {
+      return UI.api(stockApi + (id ? '&id=' + encodeURIComponent(id) : '')).then(function (r) {
         if (seq === request && box === $('stockPage') && box.closest('.modal.open')) render(r);
       }).catch(function (e) {
         if (seq === request && box === $('stockPage') && box.closest('.modal.open')) mount('<p class="t2-note">' + esc(e.message) + '</p>', '商号股', back);
@@ -755,7 +756,7 @@
         if (!Number.isInteger(p) || p < 1 || p > 999999) return UI.toast('请输入有效的每股挂牌价');
         if (!confirm('支付 ' + gold(rule.listingFee) + ' 金币，发行 ' + n + ' 股并挂牌交易？')) return;
         submit.disabled = true;
-        UI.api('/api/stock', { op: 'list', total: n, price: p, draft: d.draft }, 'POST').then(function (out) {
+        UI.api(stockApi, { op: 'list', total: n, price: p, draft: d.draft }, 'POST').then(function (out) {
           UI.toast(out.msg);
           if (box === $('stockPage') && box.closest('.modal.open')) info(out);
         }).catch(function (e) { UI.toast(e.message); submit.disabled = false; });
@@ -804,7 +805,7 @@
         if (!confirm('退出上市并撤回卖单？已缴上市费不会退回。')) return;
         var button = this;
         button.disabled = true;
-        UI.api('/api/stock', { op: 'withdraw', id: p.id }, 'POST').then(function (out) {
+        UI.api(stockApi, { op: 'withdraw', id: p.id }, 'POST').then(function (out) {
           UI.toast(out.msg);
           if (box === $('stockPage') && box.closest('.modal.open')) home();
         }).catch(function (e) { UI.toast(e.message); button.disabled = false; });
@@ -833,7 +834,7 @@
       if (button.disabled) return;
       button.disabled = true;
       var box = $('stockPage');
-      UI.api('/api/stock', Object.assign({ id: r.shop.id, fiscal: fiscalMode }, values), 'POST').then(function (out) {
+      UI.api(stockApi, Object.assign({ id: r.shop.id, fiscal: fiscalMode }, values), 'POST').then(function (out) {
         UI.toast(out.msg);
         if (box === $('stockPage') && box.closest('.modal.open')) info(out);
       }).catch(function (e) { UI.toast(e.message); button.disabled = false; });

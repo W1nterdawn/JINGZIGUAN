@@ -1,0 +1,38 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+test('商号股接口引导旧标签页刷新，新页面继续读写', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '../../cf/worker.js'), 'utf8');
+  const client = fs.readFileSync(path.join(__dirname, '../public/townecon.js'), 'utf8');
+  const worker = vm.runInNewContext(source.replace(/^import .*\n|^export \{ Town \};\n/gm, '')
+    .replace('export default {', 'globalThis.worker = {') + '\nworker', { Request, Response, Headers, URL });
+  const forwarded = [];
+  const town = { fetch(request) {
+    forwarded.push(request);
+    return Response.json({ ok: true });
+  } };
+  const env = { TOWN: { idFromName: () => 'town', get: () => town }, VERSION: { id: 'version-two' } };
+  const old = 'https://town.example/api/stock';
+  const current = 'https://town.example' + client.match(/var stockApi = '([^']+)';/)[1];
+
+  for (const method of ['GET', 'POST']) {
+    const legacy = await worker.fetch(new Request(old + '?id=example', { method }), env);
+    assert.equal(legacy.status, 503);
+    assert.match(legacy.headers.get('content-type'), /^text\/html/);
+    assert.equal(legacy.headers.get('cache-control'), 'no-store');
+    assert.match(await legacy.text(), /请刷新页面/);
+    assert.equal(forwarded.length, 0);
+  }
+
+  const detail = await worker.fetch(new Request(current + '&id=example'), env);
+  assert.equal(detail.status, 200);
+  assert.equal(new URL(forwarded[0].url).searchParams.get('id'), 'example');
+  const trade = await worker.fetch(new Request(current, { method: 'POST', body: '{}' }), env);
+  assert.equal(trade.status, 200);
+  assert.equal(forwarded[1].method, 'POST');
+  assert.equal(await forwarded[1].text(), '{}');
+});
