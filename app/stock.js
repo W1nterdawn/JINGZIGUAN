@@ -1,6 +1,7 @@
 'use strict';
 
 const DAY = 86400000;
+const HOUR = 3600000;
 const FISCAL = '@fiscal';
 const RULE = { minValue: 100000, listingFee: 500000, issues: [100, 500, 1000], shares: 100, fiscalShares: 20, fiscalDaily: 5000, reserve: 20000 };
 
@@ -21,6 +22,7 @@ module.exports = function (D) {
   const shops = () => B().allShops();
   const isUnusedListing = (p) => p.stock && !shared(p) && !p.stock.orders.length && !p.stock.trades.length;
   const markets = () => companies().concat(shops().filter((p) => p.stock && !isUnusedListing(p)));
+  const find = (id) => markets().find((p) => p.stock.id === id);
   const assetsOf = (company) => W.plotsOf(db().world, company.owner).filter((p) => p.stockCompany === company.stock.id);
   const propertyValue = (p) => Math.max(0, W.parcelPrice(db().world, W.index(p.x, p.y)) + B().buildValue({ ...p, shelf: {} }));
   const assetValue = (p) => p.company ? assetsOf(p).reduce((n, asset) => n + propertyValue(asset), 0) : propertyValue(p);
@@ -214,6 +216,99 @@ module.exports = function (D) {
     return Math.max(0, Math.min(RULE.fiscalDaily - spent, (gov.treasury || 0) - RULE.reserve));
   }
 
+  function canTransfer(p, seller, n, buyerAfter) {
+    return seller !== p.owner || shares(p, seller) !== n || (p.company ? buyerAfter === total(p) : buyerAfter > total(p) / 2);
+  }
+
+  function trade(p, o, n, buyer, now) {
+    const s = p.stock, fiscal = buyer === FISCAL, me = fiscal ? null : user(buyer);
+    const after = shares(p, buyer) + n, cost = n * o.price;
+    const cash = () => fiscal ? fiscalRoom(now) : (me.gold || 0);
+    if (cost > cash()) return '金币不足';
+    settleMarket(p, ' 股份成交前结清');
+    if (cost > cash()) {
+      D.save();
+      return '结清经营账款后，余额不足';
+    }
+    if (fiscal) {
+      const gov = db().gov, day = D.dateKey(now);
+      if (!gov.stockDay || gov.stockDay.day !== day) gov.stockDay = { day, spent: 0 };
+      gov.stockDay.spent += cost;
+      G().ledger('stock', -cost, title(p) + ' · 财政买入 ' + n + ' 股');
+    } else {
+      me.gold -= cost;
+      G().book(me, 'out', o.by === FISCAL ? 'stockGov' : 'stock', cost, title(p) + ' · 买入 ' + n + ' 股');
+    }
+    credit(p, o.by, cost, '卖出 ' + n + ' 股');
+    s.holders[buyer] = after;
+    s.holders[o.by] -= n;
+    if (!s.holders[o.by]) delete s.holders[o.by];
+    o.n -= n;
+    if (!o.n) s.orders = s.orders.filter((q) => q !== o);
+    s.trades.unshift({ at: now, price: o.price, n, fiscal: fiscal || o.by === FISCAL });
+    if (s.trades.length > 40) s.trades.length = 40;
+    s.cursor = 0;
+    if (buyer !== p.owner && !fiscal) {
+      if (p.company && after === total(p)) changeCompanyController(p, buyer);
+      else if (!p.company && after > total(p) / 2) changeController(p, buyer);
+    }
+    D.save();
+    return '';
+  }
+
+  const referencePrice = (p) => Math.max(1, Math.ceil(assetValue(p) / total(p)));
+
+  function fiscalQuantity(p, o, now, ref) {
+    if (o.by === FISCAL || !user(o.by) || o.price < 1 || o.price > ref) return 0;
+    const held = shares(p, FISCAL), cap = Math.floor(total(p) * RULE.fiscalShares / RULE.shares);
+    const n = Math.min(o.n, shares(p, o.by), cap - held, Math.floor(fiscalRoom(now) / o.price));
+    if (n <= 0) return 0;
+    // 财政无法接管经营，不能买走掌柜必须随经营权一起转让的最后一股。
+    return canTransfer(p, o.by, n, held + n) ? n : n - 1;
+  }
+
+  function fiscalReview(now = Date.now()) {
+    const hour = Math.floor(now / HOUR), gov = db().gov;
+    if (gov.stockReviewHour === hour) return null;
+    const buys = [], sells = [];
+    for (const p of markets()) {
+      if (phase(p, now) || p.stock.orders.some((o) => o.by === FISCAL)) continue;
+      const ref = referencePrice(p), held = shares(p, FISCAL);
+      const info = { ref, held, last: p.stock.trades[0]?.price || 0, previous: p.stock.trades[1]?.price || 0,
+        dividends: p.stock.dividends.filter((d) => d.day >= minDate(now, 6)).reduce((n, d) => n + d.amount, 0) / total(p) };
+      const best = p.stock.orders.filter((o) => fiscalQuantity(p, o, now, ref) > 0)
+        .sort((a, b) => a.price - b.price || a.at - b.at)[0];
+      if (best) buys.push({ id: p.stock.id, order: best.id, quote: { ...info, op: 'buy', price: best.price, n: fiscalQuantity(p, best, now, ref) } });
+      if (held) sells.push({ id: p.stock.id, quote: { ...info, op: 'sell', price: Math.min(999999, ref), n: held } });
+    }
+    buys.sort((a, b) => a.quote.price / a.quote.ref - b.quote.price / b.quote.ref);
+    sells.sort((a, b) => a.quote.dividends / a.quote.ref - b.quote.dividends / b.quote.ref);
+    const options = buys.slice(0, 6).concat(sells.slice(0, 6));
+    if (!options.length) return null;
+    gov.stockReviewHour = hour;
+    D.save();
+    let used = false;
+    return {
+      choices: options.map(({ quote }) => ({ ...quote })),
+      apply(pick, at = Date.now()) {
+        if (used || !Number.isInteger(pick) || !options[pick] || db().gov !== gov || Math.floor(at / HOUR) !== hour) return false;
+        used = true;
+        const { id, order, quote } = options[pick], p = find(id);
+        if (!p || phase(p, at) || p.stock.orders.some((o) => o.by === FISCAL)) return false;
+        const ref = referencePrice(p);
+        if (quote.op === 'buy') {
+          const o = p.stock.orders.find((q) => q.id === order);
+          if (!o || o.price !== quote.price || fiscalQuantity(p, o, at, ref) < quote.n) return false;
+          return !trade(p, o, quote.n, FISCAL, at);
+        }
+        if (shares(p, FISCAL) < quote.n || Math.min(999999, ref) !== quote.price) return false;
+        p.stock.orders.push({ id: D.uid('so_'), by: FISCAL, price: quote.price, n: quote.n, at });
+        D.save();
+        return true;
+      }
+    };
+  }
+
   function summary(p, me, now) {
     const s = p.stock, last = s.trades[0];
     return {
@@ -241,8 +336,7 @@ module.exports = function (D) {
     const json = (code, data) => D.json(res, code, data);
     const bad = (error) => json(400, { error });
     const now = Date.now();
-    const find = (id) => markets().find((p) => p.stock.id === id);
-    const purse = () => ({ cash: me.gold || 0, admin: !!me.isAdmin, fiscalRoom: me.isAdmin ? fiscalRoom(now) : 0, rule: RULE });
+    const purse = () => ({ cash: me.gold || 0, rule: RULE });
     if (method === 'GET') {
       if (tick(now)) D.save();
       const id = new URL(req.url, 'http://x').searchParams.get('id');
@@ -255,6 +349,7 @@ module.exports = function (D) {
     }
     if (method !== 'POST') return json(405, { error: '操作不支持' });
     return D.withBody(req, res, (b) => {
+      if (b.fiscal === true) return json(403, { error: '财政交易已由系统自动处理' });
       const op = String(b.op || '');
       if (op === 'list') {
         if (G().detained(me, now)) return bad('拘留期间不能上市');
@@ -293,8 +388,7 @@ module.exports = function (D) {
       }
       const p = find(String(b.id || ''));
       if (!p) return bad('这家铺子已下市');
-      if (b.fiscal === true && !me.isAdmin) return json(403, { error: '只有管理员可操作财政账户' });
-      const id = b.fiscal === true ? FISCAL : me.id, s = p.stock;
+      const id = me.id, s = p.stock;
       const ok = (msg) => { D.save(); json(200, Object.assign(purse(), { ok: true, msg, shop: detail(p, me, now) })); };
       if (op === 'withdraw') {
         if (!p.company || p.owner !== me.id || shares(p, me.id) !== total(p)) return bad('收齐全部股份后才能退出上市');
@@ -325,48 +419,14 @@ module.exports = function (D) {
       if (op !== 'buy') return bad('操作不支持');
       const o = s.orders.find((q) => q.id === b.order);
       if (!o || o.n < n || o.price !== Number(b.price) || shares(p, o.by) < n) return bad('挂单已更新，请刷新后再买');
-      if (id === o.by || ((id === FISCAL && o.by === me.id) || (o.by === FISCAL && me.isAdmin))) return bad('财政和经办人不能互相交易');
+      if (id === o.by) return bad('不能买入自己挂出的股份');
       if (o.by !== FISCAL && !user(o.by)) return bad('卖家已注销');
-      const cost = n * o.price, after = shares(p, id) + n;
-      if (o.by === p.owner && shares(p, o.by) === n && (p.company ? after !== units : after <= units / 2)) {
+      if (!canTransfer(p, o.by, n, shares(p, id) + n)) {
         return bad(p.company ? '掌柜最后一股须随整个商号一起转让' : '掌柜最后的股份须随控股权一起转让');
       }
-      if (id === FISCAL) {
-        const fiscalMax = Math.floor(units * RULE.fiscalShares / RULE.shares);
-        if (after > fiscalMax) return bad('财政持股最多 ' + fiscalMax + ' 股');
-        if (o.price > Math.max(1, Math.ceil(assetValue(p) / units))) return bad('财政买入价不得高于每股资产估值');
-        if (cost > fiscalRoom(now)) return bad('超过今日可用的财政额度');
-      } else if ((me.gold || 0) < cost) return bad('金币不足');
-
-      settleMarket(p, ' 股份成交前结清');
-      if (cost > (id === FISCAL ? fiscalRoom(now) : (me.gold || 0))) {
-        D.save();
-        return bad('结清经营账款后，余额不足');
-      }
-      if (id === FISCAL) {
-        const gov = db().gov, day = D.dateKey(now);
-        if (!gov.stockDay || gov.stockDay.day !== day) gov.stockDay = { day, spent: 0 };
-        gov.stockDay.spent += cost;
-        G().ledger('stock', -cost, title(p) + ' · 财政买入 ' + n + ' 股');
-      } else {
-        me.gold -= cost;
-        G().book(me, 'out', o.by === FISCAL ? 'stockGov' : 'stock', cost, title(p) + ' · 买入 ' + n + ' 股');
-      }
-      credit(p, o.by, cost, '卖出 ' + n + ' 股');
-      s.holders[id] = after;
-      s.holders[o.by] -= n;
-      if (!s.holders[o.by]) delete s.holders[o.by];
-      o.n -= n;
-      if (!o.n) s.orders = s.orders.filter((q) => q !== o);
-      s.trades.unshift({ at: now, price: o.price, n, fiscal: id === FISCAL || o.by === FISCAL });
-      if (s.trades.length > 40) s.trades.length = 40;
-      s.cursor = 0;
-      if (id !== p.owner && id !== FISCAL) {
-        if (p.company && after === units) changeCompanyController(p, id);
-        else if (!p.company && after > units / 2) changeController(p, id);
-      }
-      return ok('已买入 ' + n + ' 股');
+      const error = trade(p, o, n, id, now);
+      return error ? bad(error) : json(200, Object.assign(purse(), { ok: true, msg: '已买入 ' + n + ' 股', shop: detail(p, me, now) }));
     });
   }
-  return { tick, route, dividends, marketFor, shared, blockRestructure, wholeSale, onReset, shares, total, assetValue, companies, assetsOf };
+  return { tick, fiscalReview, route, dividends, marketFor, shared, blockRestructure, wholeSale, onReset, shares, total, assetValue, companies, assetsOf };
 };

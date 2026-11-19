@@ -123,6 +123,13 @@ const G2 = require('./game2.js')({
 const Stock = require('./stock.js')({
   getDb: () => db, world, Biz: () => Biz, G2: () => G2, uid, townNote, dateKey, save, json, withBody
 });
+globalThis.__salonStockReview = async (choose) => {
+  const review = Stock.fiscalReview();
+  if (!review) return;
+  flush();
+  review.apply(await choose(review.choices));
+  flush();
+};
 
 // 一人付：支付宝买积分、游戏里换金币（没配 opcpay_api_key 就整个关掉）。见 pay.js
 const Pay = require('./pay.js')({

@@ -37,9 +37,9 @@ function fixture() {
     spot.stock = { id: 'st_legacy', holders: { a: 100 }, orders: [], trades: [{ price: 5, n: 1, at: now }], dividends: [] };
   }
   function order(me, body) { return call(me, { id: spot.stock.id, ...body }); }
-  function offer(me, n, price, fiscal = false) {
-    assert.equal(order(me, { op: 'offer', n, price, fiscal }).status, 200);
-    return spot.stock.orders.find((o) => o.by === (fiscal ? '@fiscal' : me.id));
+  function offer(me, n, price) {
+    assert.equal(order(me, { op: 'offer', n, price }).status, 200);
+    return spot.stock.orders.find((o) => o.by === me.id);
   }
   function buy(me, o, n, fiscal = false) { return order(me, { op: 'buy', n, price: o.price, order: o.id, fiscal }); }
   function take(me, path, body) { const res = {}; G.route({ body }, res, '/api/g2/takeover' + path, 'POST', me); return res; }
@@ -140,24 +140,58 @@ test('分批买到 51 股取得经营权，买齐取得整铺；旧收益按旧�
   assert.equal(f.founder.gold + f.buyer.gold + f.db.gov.treasury, 62100);
 });
 
-test('财政交易独立记账，只可用预算，拒绝自成交和超估值买入', () => {
+test('财政自动交易按实价成交，保留金库和持股上限，只允许系统操作', () => {
   const f = fixture();
   f.legacy();
-  let o = f.offer(f.founder, 30, 999);
-  assert.equal(f.buy(f.admin, o, 1, true).status, 400);
-  o = f.offer(f.founder, 30, 5);
+  f.offer(f.founder, 30, 999);
+  assert.equal(f.S.fiscalReview(f.now), null, '超估值的标的不进入候选');
+  const o = f.offer(f.founder, 30, 5);
   assert.equal(f.buy(f.buyer, o, 1, true).status, 403);
-  assert.equal(f.buy(f.admin, o, 21, true).status, 400);
-  assert.equal(f.buy(f.admin, o, 20, true).status, 200);
+  assert.equal(f.buy(f.admin, o, 1, true).status, 403);
+  assert.equal(f.order(f.admin, { op: 'offer', n: 1, price: 5, fiscal: true }).status, 403);
+  const review = f.S.fiscalReview(f.now);
+  assert.equal(review.choices[0].n, 20);
+  assert.equal(review.apply(0, f.now), true);
+  assert.equal(review.apply(0, f.now), false);
+  assert.equal(f.S.fiscalReview(f.now), null);
   assert.equal(f.admin.gold, 20000);
   assert.equal(f.db.gov.treasury, 20000);
+  assert.equal(f.db.gov.stockDay.spent, 100);
   assert.equal(f.founder.gold, 20100);
   assert.equal(f.spot.stock.holders['@fiscal'], 20);
-  const fiscalOffer = f.offer(f.admin, 10, 6, true);
-  assert.equal(f.buy(f.admin, fiscalOffer, 1).status, 400);
-  assert.equal(f.buy(f.buyer, fiscalOffer, 10).status, 200);
-  assert.equal(f.db.gov.treasury, 20060);
+  const nextHour = f.now + 3600000;
+  const sell = f.S.fiscalReview(nextHour);
+  assert.equal(sell.choices.length, 1);
+  assert.equal(sell.choices[0].op, 'sell');
+  assert.equal(sell.apply(0, nextHour), true);
+  assert.equal(f.spot.stock.trades[0].price, 5, '挂牌本身不改变股价');
+  const fiscalOffer = f.spot.stock.orders.find((q) => q.by === '@fiscal');
+  assert.equal(f.order(f.admin, { op: 'cancel', order: fiscalOffer.id }).status, 400);
+  const result = f.buy(f.admin, fiscalOffer, 10);
+  assert.equal(result.status, 200, '管理员使用个人账户也可以买');
+  assert.equal(result.data.shop.price, fiscalOffer.price);
+  assert.equal(result.data.shop.previous, 5);
+  assert.equal(f.db.gov.treasury, 20000 + 10 * fiscalOffer.price);
   assert.equal(f.spot.stock.holders['@fiscal'], 10);
+});
+
+test('财政候选受当日预算限制，生成后撤单或金库缩水均不成交', () => {
+  const f = fixture();
+  f.legacy();
+  f.db.gov.treasury = 30000;
+  f.db.gov.stockDay = { day: day(f.now), spent: 4995 };
+  const o = f.offer(f.founder, 30, 5);
+  const review = f.S.fiscalReview(f.now);
+  assert.equal(review.choices[0].n, 1);
+  f.order(f.founder, { op: 'cancel', order: o.id });
+  f.offer(f.founder, 30, 5);
+  assert.equal(review.apply(0, f.now), false);
+  const later = f.now + 3600000;
+  const next = f.S.fiscalReview(later);
+  f.db.gov.treasury = 20004;
+  assert.equal(next.apply(0, later), false);
+  assert.equal(f.spot.stock.holders['@fiscal'], undefined);
+  assert.equal(f.db.gov.ledger.length, 0);
 });
 
 test('公示阻止股份交易及掌柜提前接受，收购到期把全价按股分给股东', () => {

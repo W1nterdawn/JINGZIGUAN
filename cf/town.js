@@ -64,6 +64,21 @@ export class Town extends DurableObject {
     // 一人付：还没确认的积分兑换，后台补查
     try { if (globalThis.__salonPayRecover) await globalThis.__salonPayRecover(); } catch (e) { console.log('[pay] ' + e.message); }
     await this.ctx.storage.setAlarm(Date.now() + 5 * 60000);
+    try { await this.fiscalStock(); } catch (e) { console.log('[stock] ' + e.message); }
+  }
+
+  async fiscalStock() {
+    if (!this.env.AI || !globalThis.__salonStockReview) return;
+    await globalThis.__salonStockReview(async (choices) => {
+      const r = await this.env.AI.run('@cf/mistralai/mistral-small-3.1-24b-instruct', {
+        messages: [
+          { role: 'system', content: '你负责游戏中的镇财政投资。只能从候选中选一项，或观望。优先买入挂价相对估值便宜、已有分红的股份；可把收益较弱的持股按估值挂牌。last 和 previous 是最近两笔成交价，0 表示无记录。dividends 是近七日每股分红。不要为了让股价上涨或下跌而交易。没有好机会时观望。只回 JSON 如 {"pick":0}，观望回 {"pick":-1}。' },
+          { role: 'user', content: JSON.stringify(choices.map((q, pick) => ({ pick, ...q }))) }
+        ], max_tokens: 32, temperature: 0.4
+      });
+      const answer = String(r?.response || '').match(/\{[^{}]*\}/);
+      return answer ? JSON.parse(answer[0]).pick : -1;
+    });
   }
 
   // 市场随机事件：规则出了候选，请 Workers AI 挑一个、写一句镇上的话。
