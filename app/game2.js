@@ -272,7 +272,7 @@ module.exports = function (D) {
 
   const RECLAIM_DELAY = 7 * DAY;
   function plotInUse(spot, now) {
-    if ((D.Stock && D.Stock().shared(spot)) || spot.starter || spot.sealedUntil > now || spot.protectUntil > now || spot.crop || spot.order) return true;
+    if (spot.stockCompany || (D.Stock && D.Stock().shared(spot)) || spot.starter || spot.sealedUntil > now || spot.protectUntil > now || spot.crop || spot.order) return true;
     if (!spot.kind || spot.kind === 'farm') return false;
     if (spot.kind !== 'shop') return true;
     const use = D.Biz().useOf(spot);
@@ -704,9 +704,11 @@ module.exports = function (D) {
     if (spot.stockUntil && spot.stockUntil > now) v.stockUntil = spot.stockUntil;
     if (spot.work && spot.work.length) v.work = spot.work.map((j) => ({ recipe: j.recipe, qty: j.qty, readyAt: j.readyAt }));
     v.value = spot.stock && D.Stock ? D.Stock().assetValue(spot) : valueOf(spot);
-    if (spot.stock && D.Stock) {
-      v.stockId = spot.stock.id;
+    const market = D.Stock && D.Stock().marketFor(spot);
+    if (market) {
+      v.stockId = market.stock.id;
       v.stockShared = D.Stock().shared(spot);
+      if (market.company) v.stockCompany = true;
     }
     if (t) { v.takeover.defended = !!t.defend; v.takeover.freeze = Math.round(t.offer * (t.rate || TAKEOVER.defend)); }
     else { const n = (spot.tkHist || []).filter((x) => x > now - TAKEOVER.window).length; v.tkRate = TAKEOVER.ladder[Math.min(n, TAKEOVER.ladder.length - 1)]; }
@@ -914,6 +916,7 @@ module.exports = function (D) {
       if (!spot || !spot.owner) return bad('这块地没人，直接买');
       if (spot.owner === me.id) return bad('这是你自己的地');
       if (D.Biz().isRes(spot)) return bad('住宅不能强制收购');
+      if (spot.stockCompany) return bad('这块资产已纳入上市商号，请在商号股页面交易');
       if (spot.protectUntil && spot.protectUntil > now) return bad('保护期内，' + Math.ceil((spot.protectUntil - now) / HOUR) + ' 小时后再来');
       const k = aIdx(spot);
       // 已经有人在收：竞价加价。至少比现价高 10%；被压过的人出价、服务费都原数退回；

@@ -674,7 +674,7 @@
     (function wait() { if (G().payOn && G().me) return openPay(); if (++tries < 40) setTimeout(wait, 500); })();
   })();
 
-  /* 商铺股：市场 → 商铺 → 买入 / 挂牌。财政从独立账户操作。 */
+  /* 商号股：市场 → 商铺 → 买入 / 挂牌。财政从独立账户操作。 */
   function stockMarket(start, returnTo) {
     var entryBack = returnTo || function () { UI.pane('market'); };
     var tab = 'all', fiscalMode = false, request = 0;
@@ -685,11 +685,11 @@
     }
     function load(id, render, back) {
       var seq = ++request;
-      var box = mount('<p class="t2-note">载入中…</p>', '商铺股', back);
+      var box = mount('<p class="t2-note">载入中…</p>', '商号股', back);
       return UI.api('/api/stock' + (id ? '?id=' + encodeURIComponent(id) : '')).then(function (r) {
         if (seq === request && box === $('stockPage') && box.closest('.modal.open')) render(r);
       }).catch(function (e) {
-        if (seq === request && box === $('stockPage') && box.closest('.modal.open')) mount('<p class="t2-note">' + esc(e.message) + '</p>', '商铺股', back);
+        if (seq === request && box === $('stockPage') && box.closest('.modal.open')) mount('<p class="t2-note">' + esc(e.message) + '</p>', '商号股', back);
       });
     }
     function line(icon, label, sub, attr, right) {
@@ -708,27 +708,67 @@
       var tabs = [['all', '全镇'], ['mine', '我的持股'], ['fiscal', '财政持股']];
       var html = '<div class="t2-tabs">' + tabs.map(function (t) {
         return '<button class="' + (tab === t[0] ? 'on' : '') + '" data-st-tab="' + t[0] + '"><span>' + t[1] + '</span></button>';
-      }).join('') + '</div><p class="t2-note">100 股为一铺，过半接管经营。股价随实际成交变化。</p>'
-        + (tab === 'fiscal' ? '<p class="t2-note">财政每日买入最多 ' + gold(rule.fiscalDaily) + ' 金币，每铺最多买到 ' + rule.fiscalShares + ' 股。</p>' : '')
+      }).join('') + '</div><p class="t2-note">营业资产达标后可申请上市。股价按实际成交显示。</p>'
+        + (tab === 'fiscal' ? '<p class="t2-note">财政每日买入最多 ' + gold(rule.fiscalDaily) + ' 金币，每个标的最多买到 ' + rule.fiscalShares + '%。</p>' : '')
         + (r.admin ? '<button class="ghost bz-line" id="stMode">' + K.ic('hall') + (fiscalMode ? '财政交易 · 可用 ' + gold(r.fiscalRoom) : '切换到财政交易') + '</button>' : '')
+        + (tab === 'all' && r.listing && !r.listing.listed ? '<div class="t2-rows">'
+          + line('chart', r.listing.qualified ? '筹备上市' : '上市资格', '可上市资产 ' + gold(r.listing.estimate) + ' / ' + gold(rule.minValue) + ' 金币', 'id="stListing"')
+          + '</div>' : '')
         + '<div class="t2-rows">' + (rows.length ? rows.map(function (p) {
           var detail = p.phase || (p.held ? '持有 ' + p.held + ' 股' : p.owner + ' 掌柜') + ' · ' + (p.offers ? p.offers + ' 单出售' : '暂无卖单');
           var up = p.previous && p.price !== p.previous ? (p.price > p.previous ? '↑ ' : '↓ ') : '';
           return line(icons[p.use] || 'grocery', p.title, detail, 'data-st-shop="' + esc(p.id) + '"', '<b>' + (p.price ? up + gold(p.price) : '—') + '</b>');
-        }).join('') : K.empty(tab === 'all' ? '暂无上市商铺' : '暂无持股', tab === 'all' ? '营业满 ' + rule.ageDays + ' 天，近七日有一日非玩家营业额达 ' + rule.revenue + ' 金币的商铺可自动上市。' : '前往全镇选铺')) + '</div>';
-      var box = mount(html, '商铺股', entryBack);
+        }).join('') : K.empty(tab === 'all' ? '暂无上市商号' : '暂无持股', tab === 'all' ? '新商号挂牌后会显示在这里。' : '前往全镇选股')) + '</div>';
+      var box = mount(html, '商号股', entryBack);
       box.querySelectorAll('[data-st-tab]').forEach(function (b) { b.onclick = function () { tab = b.dataset.stTab; board(r); }; });
       box.querySelectorAll('[data-st-shop]').forEach(function (b) { b.onclick = function () { shop(b.dataset.stShop); }; });
+      if ($('stListing')) $('stListing').onclick = function () { listingPage(r); };
       if ($('stMode')) $('stMode').onclick = function () { fiscalMode = !fiscalMode; board(r); };
+    }
+    function listingPage(r) {
+      var d = r.listing, rule = r.rule;
+      var html = '<div class="bz-stats">' + stat('可上市估值', gold(d.estimate)) + stat('上市费', gold(rule.listingFee))
+        + stat('可用金币', gold(r.cash)) + '</div>'
+        + '<p class="t2-note">土地和经营建筑合并为一个商号。首批挂牌发行股数的 60%，股款在成交后到账。</p>'
+        + '<div class="pane-head"><h3>拟上市资产 · ' + d.assets.length + ' 处</h3></div>'
+        + '<div class="t2-list">' + (d.assets.length ? d.assets.map(function (p) {
+          return '<div class="t2-row">' + K.ic('lot') + '<span>' + esc(p.title) + '<em>(' + p.x + ', ' + p.y + ')</em></span><b>' + gold(p.value) + '</b></div>';
+        }).join('') : K.empty('暂无可上市资产')) + '</div>';
+      if (!d.qualified) html += '<p class="t2-note">距离上市门槛还差 ' + gold(rule.minValue - d.estimate) + ' 金币估值。</p>';
+      else if (r.cash < rule.listingFee) html += '<p class="t2-note">还差 ' + gold(rule.listingFee - r.cash) + ' 金币上市费。</p>';
+      else html += '<label class="fl" for="stIssue">发行股数</label><select class="fi" id="stIssue">'
+        + rule.issues.map(function (n) { return '<option value="' + n + '"' + (n === 1000 ? ' selected' : '') + '>' + n + ' 股</option>'; }).join('')
+        + '</select><label class="fl" for="stIssuePrice">首批每股挂牌价</label>'
+        + '<input class="fi" id="stIssuePrice" type="number" min="1" max="999999" step="1" inputmode="numeric">'
+        + '<p class="t2-note" id="stIssueHint"></p><button class="pri pg-cta" id="stPublish">缴费并上市</button>';
+      var box = mount(html, '筹备上市', home), submit = $('stPublish');
+      if (!submit) return;
+      var issue = $('stIssue'), price = $('stIssuePrice');
+      function updateIssue() {
+        price.value = Math.min(999999, Math.max(1, Math.ceil(d.estimate / Number(issue.value))));
+        $('stIssueHint').textContent = '首批挂牌 ' + Math.floor(Number(issue.value) * 0.6) + ' 股';
+      }
+      issue.onchange = updateIssue;
+      updateIssue();
+      submit.onclick = function () {
+        var n = Number(issue.value), p = Number(price.value);
+        if (!Number.isInteger(p) || p < 1 || p > 999999) return UI.toast('请输入有效的每股挂牌价');
+        if (!confirm('支付 ' + gold(rule.listingFee) + ' 金币，发行 ' + n + ' 股并挂牌交易？')) return;
+        submit.disabled = true;
+        UI.api('/api/stock', { op: 'list', total: n, price: p, draft: d.draft }, 'POST').then(function (out) {
+          UI.toast(out.msg);
+          if (box === $('stockPage') && box.closest('.modal.open')) info(out);
+        }).catch(function (e) { UI.toast(e.message); submit.disabled = false; });
+      };
     }
     function info(r) {
       var p = r.shop, held = fiscalMode ? p.fiscal : p.held;
       var history = p.trades.slice().reverse();
       var back = start && returnTo ? entryBack : home;
       var html = '<div class="guide-hero">' + K.ic(icons[p.use] || 'grocery', 'xl') + '<div><b>' + esc(p.title) + '</b><span>'
-        + esc(p.owner) + ' 掌柜 · ' + (fiscalMode ? '财政持股 ' : '我持有 ') + held + ' 股</span></div></div>'
-        + '<div class="bz-stats">' + stat('最近成交 / 股', p.price ? gold(p.price) : '—') + stat('近七日分红', gold(p.week)) + stat('整铺估值', gold(p.estimate)) + '</div>'
-        + '<p class="t2-note">' + time(p.at) + ' · 公示期间暂停交易；整铺收购款按股分配。</p>'
+        + esc(p.owner) + ' 掌柜 · ' + (p.company ? p.total + ' 股发行 · ' : '') + (fiscalMode ? '财政持股 ' : '我持有 ') + held + ' 股</span></div></div>'
+        + '<div class="bz-stats">' + stat('最近成交 / 股', p.price ? gold(p.price) : '—') + stat('近七日分红', gold(p.week)) + stat(p.company ? '商号估值' : '整铺估值', gold(p.estimate)) + '</div>'
+        + '<p class="t2-note">' + time(p.at) + (p.company ? ' · 按股分配商铺经营分红。' : ' · 公示期间停牌，整铺收购款按股分配。') + '</p>'
         + (history.length > 1 ? '<div class="pane-head"><h3>成交走势</h3>' + spark(history.map(function (t) { return t.price; }), 128, 30) + '</div>' : '')
         + (p.phase ? '<p class="t2-note">' + esc(p.phase) + ' · 暂停交易</p>' : '')
         + (held && !p.phase ? '<button class="pri pg-cta" id="stOffer">' + K.ic('sell') + ' 挂牌出售</button>' : '')
@@ -744,8 +784,11 @@
         + '<div class="pane-head"><h3>最近成交</h3></div><div class="t2-list">' + (p.trades.length ? p.trades.slice(0, 6).map(function (t) {
           return '<div class="t2-row">' + K.ic(t.fiscal ? 'hall' : 'coin') + '<span>' + time(t.at) + '<em>' + t.n + ' 股' + (t.fiscal ? ' · 财政成交' : '') + '</em></span><b>' + gold(t.price) + ' / 股</b></div>';
         }).join('') : K.empty('暂无成交')) + '</div>'
-        + '<button class="ghost bz-line" id="stLocate">' + K.ic('pin') + ' 在地图上查看</button>';
-      var box = mount(html, '商铺详情', back);
+        + (p.company ? '<div class="pane-head"><h3>商号资产 · ' + p.assets.length + ' 处</h3></div><div class="t2-rows">' + p.assets.map(function (a, i) {
+          return line('lot', a.title, '(' + a.x + ', ' + a.y + ')', 'data-st-asset="' + i + '"');
+        }).join('') + '</div>' + (p.mine && p.held === p.total && !fiscalMode ? '<button class="ghost bz-line" id="stWithdraw">退出上市</button>' : '')
+          : '<button class="ghost bz-line" id="stLocate">' + K.ic('pin') + ' 在地图上查看</button>');
+      var box = mount(html, p.company ? '商号详情' : '商铺详情', back);
       if ($('stOffer')) $('stOffer').onclick = function () { form(r, null, held); };
       box.querySelectorAll('[data-st-order]').forEach(function (b) {
         b.onclick = function () {
@@ -754,7 +797,18 @@
           else form(r, o, o.n);
         };
       });
-      $('stLocate').onclick = function () { var q = UI.plotAt(p.x, p.y); if (q) { UI.close(); UI.focus(q); } };
+      function locate(a) { var q = UI.plotAt(a.x, a.y); if (q) { UI.close(); UI.focus(q); } }
+      if ($('stLocate')) $('stLocate').onclick = function () { locate(p); };
+      box.querySelectorAll('[data-st-asset]').forEach(function (b) { b.onclick = function () { locate(p.assets[Number(b.dataset.stAsset)]); }; });
+      if ($('stWithdraw')) $('stWithdraw').onclick = function () {
+        if (!confirm('退出上市并撤回卖单？已缴上市费不会退回。')) return;
+        var button = this;
+        button.disabled = true;
+        UI.api('/api/stock', { op: 'withdraw', id: p.id }, 'POST').then(function (out) {
+          UI.toast(out.msg);
+          if (box === $('stockPage') && box.closest('.modal.open')) home();
+        }).catch(function (e) { UI.toast(e.message); button.disabled = false; });
+      };
     }
     function form(r, order, max) {
       var p = r.shop, mode = fiscalMode ? '财政账户' : '个人账户';

@@ -1361,7 +1361,7 @@ function townAsset(u) {
     if (Econ.ITEMS[k]) v += Econ.stationPrice(k) * Math.round(bag[k] || 0);
   });
   world.plotsOf(db.world, u.id).forEach(function (p) {
-    if (p.stock) { v += Math.round(Biz.shelfValue(p) * 0.5); return; }
+    if (p.stock || p.stockCompany) { v += Math.round(Biz.shelfValue(p) * 0.5); return; }
     v += Math.round((p.price || 0) * 0.6);
     if (p.kind === 'shop') {
       v += Math.round(Biz.buildValue(p) * 0.5) + Math.max(0, Math.floor(p.pending || 0));
@@ -1374,6 +1374,13 @@ function townAsset(u) {
     if (!held) continue;
     const bookValue = (p.price || 0) * 0.6 + (Biz.buildValue(p) - Biz.shelfValue(p)) * 0.5 + Math.max(0, p.pending || 0);
     v += Math.round(bookValue * held / 100);
+  }
+  for (const company of Stock.companies()) {
+    const held = Stock.shares(company, u.id);
+    if (!held) continue;
+    const book = Stock.assetsOf(company).reduce((sum, p) => sum + (p.price || 0) * 0.6
+      + (Biz.buildValue(p) - Biz.shelfValue(p)) * 0.5 + Math.max(0, p.pending || 0), 0);
+    v += book * held / Stock.total(company);
   }
   return Math.round(v);
 }
@@ -2558,6 +2565,7 @@ function api(req, res, url) {
       if (spot.sealedUntil > Date.now()) return json(res, 400, { error: '这块地被查封了，' + Math.ceil((spot.sealedUntil - Date.now()) / 3600000) + ' 小时后解封' });
       if (spot.kind === 'shop') return json(res, 400, { error: '这里已经盖了房子' });
       if (spot.crop) return json(res, 400, { error: '先把地里的庄稼收了' });
+      if (spot.stockCompany) return json(res, 400, { error: '资产已纳入上市商号，退市后可盖房' });
       if (G2.openTakeover(spot)) return json(res, 400, { error: '正被收购，公示期间不能盖房' });
       if (!world.canBuild(spot.x, spot.y)) {
         return json(res, 400, { error: '这里不能盖房' });
@@ -2598,12 +2606,12 @@ function api(req, res, url) {
       if (spot.sealedUntil > Date.now()) return json(res, 400, { error: '这块地被查封了，' + Math.ceil((spot.sealedUntil - Date.now()) / 3600000) + ' 小时后解封' });
       if (spot.kind !== 'shop') return json(res, 400, { error: '这里没有铺子' });
       const receipt = {}, net = Biz.collect(me, spot, null, receipt);
-      if (!net && !(spot.stock && receipt.collected)) return json(res, 400, { error: '还没进账' });
+      if (!net && !((spot.stock || spot.stockCompany) && receipt.collected)) return json(res, 400, { error: '还没进账' });
       const nm = spot.title || (SHOPS[spot.shopType] || {}).name || '铺子';
       townNote(me.name + ' 的' + nm + '进账 +' + net);
       save();
       return json(res, 200, {
-        ok: true, msg: spot.stock ? '已收账并分红，个人进账 ' + net : '进账 ' + net + '（已扣税）', gain: net,
+        ok: true, msg: (spot.stock || spot.stockCompany) ? '已收账并分红，个人进账 ' + net : '进账 ' + net + '（已扣税）', gain: net,
         town: worldPayload(me), state: statePayload(me)
       });
     });

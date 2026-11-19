@@ -13,8 +13,9 @@ function fixture() {
   const db = { users, world: { plots: [spot] }, gov: { treasury: 20100, ledger: [] }, estate: [], takeovers: [],
     chambers: [], contracts: [], jobs: [], reports: [] };
   const w = {
-    index: () => 0, anchorAt: () => spot, parcelPrice: () => 100, shopRate: () => 1,
-    plotsOf: (_, id) => spot.owner === id ? [spot] : [], setParcelOwner: (_, i, id) => { spot.owner = id; }
+    index: (x) => x, anchorAt: (_, x) => db.world.plots[x], parcelPrice: (_, i) => db.world.plots[i].testPrice || 100, shopRate: () => 1,
+    plotsOf: (_, id) => db.world.plots.filter((p) => p.owner === id),
+    setParcelOwner: (_, i, id) => { db.world.plots[i].owner = id; }
   };
   let i = 0, G, B, S;
   const D = {
@@ -26,36 +27,91 @@ function fixture() {
   G = require('../game2')(D);
   B = require('../biz')(D);
   S = require('../stock')(D);
-  function order(me, body) { const res = {}; S.route({ body: { ...body, id: spot.stock.id } }, res, 'POST', me); return res; }
+  function call(me, body, method = 'POST', url = '/api/stock') {
+    const res = {};
+    S.route({ body, url }, res, method, me);
+    return res;
+  }
+  function legacy() {
+    // A legacy listing with actual history must remain tradable after the new rule starts.
+    spot.stock = { id: 'st_legacy', holders: { a: 100 }, orders: [], trades: [{ price: 5, n: 1, at: now }], dividends: [] };
+  }
+  function order(me, body) { return call(me, { id: spot.stock.id, ...body }); }
   function offer(me, n, price, fiscal = false) {
     assert.equal(order(me, { op: 'offer', n, price, fiscal }).status, 200);
     return spot.stock.orders.find((o) => o.by === (fiscal ? '@fiscal' : me.id));
   }
   function buy(me, o, n, fiscal = false) { return order(me, { op: 'buy', n, price: o.price, order: o.id, fiscal }); }
   function take(me, path, body) { const res = {}; G.route({ body }, res, '/api/g2/takeover' + path, 'POST', me); return res; }
-  return { db, founder, buyer, challenger, admin, spot, S, G, B, now, order, offer, buy, take };
+  return { db, founder, buyer, challenger, admin, spot, S, G, B, now, call, legacy, order, offer, buy, take };
 }
 
-test('商铺自动上市只建立原主的股份；未达标、旧合伙、售地中保持原样', () => {
+test('估值达标只开放筹备，确认清单和金币后收费一次并挂牌', () => {
   const f = fixture();
-  f.spot.today.ply = 250;
-  assert.equal(f.S.tick(f.now), false);
-  f.spot.today.ply = 0;
-  f.db.estate.push({ a: 0 });
-  assert.equal(f.S.tick(f.now + 60000), false);
-  f.db.estate = [];
-  f.spot.partners = [{ uid: f.buyer.id, pct: 0.2 }];
-  assert.equal(f.S.tick(f.now + 120000), false);
-  delete f.spot.partners;
-  assert.equal(f.S.tick(f.now + 180000), true);
-  assert.deepEqual(f.spot.stock.holders, { a: 100 });
-  assert.equal(f.spot.stock.orders.length, 0);
-  assert.equal(f.founder.gold, 20000);
+  f.founder.gold = 1000000;
+  f.spot.shelf.radish = 100000;
+  f.spot.stock = { id: 'old_empty', holders: { a: 100 }, orders: [], trades: [], dividends: [] };
+  const preview = () => f.call(f.founder, null, 'GET').data.listing;
+  assert.equal(preview().qualified, false, '仓库货和现金不得计入估值');
+  assert.equal(f.spot.stock, undefined, '没有任何交易的旧占位挂牌退出');
+  f.spot.testPrice = 10000 - f.B.buildValue({ ...f.spot, shelf: {} });
+  const home = { x: 1, y: 0, kind: 'shop', shopType: 'home', owner: 'a', testPrice: 500000 };
+  f.db.world.plots.push(home);
+  const d = preview();
+  assert.equal(d.estimate, 10000);
+  assert.equal(d.qualified, true);
+  assert.equal(d.assets.length, 1, '私宅不计入估值');
+  assert.equal(f.db.stockCompanies, undefined);
+  assert.equal(f.founder.gold, 1000000);
+  const attempt = (draft) => f.call(f.founder, { op: 'list', total: 500, price: 20, draft });
+  assert.equal(attempt('stale').status, 400);
+  f.founder.gold = 499999;
+  assert.equal(attempt(d.draft).status, 400);
+  f.founder.gold = 500000;
+  const r = attempt(d.draft);
+  assert.equal(r.status, 200);
+  assert.equal(f.founder.gold, 0);
+  assert.equal(f.db.gov.treasury, 520100);
+  assert.equal(r.data.shop.total, 500);
+  assert.equal(r.data.shop.orders[0].n, 300);
+  assert.equal(r.data.shop.held, 500);
+  assert.equal(attempt(d.draft).status, 400);
+  assert.equal(f.db.gov.treasury, 520100);
+});
+
+test('商号股份按总股数分红，禁止拆分收购，收齐股份后统一过户并可以退出上市', () => {
+  const f = fixture();
+  f.founder.gold = 600000;
+  f.spot.testPrice = 10000;
+  const farm = { x: 1, y: 0, kind: 'farm', owner: 'a', testPrice: 10000 };
+  f.db.world.plots.push(farm);
+  const d = f.call(f.founder, null, 'GET').data.listing;
+  const opened = f.call(f.founder, { op: 'list', total: 1000, price: 10, draft: d.draft });
+  assert.equal(opened.status, 200);
+  const shop = opened.data.shop;
+  assert.equal(shop.assets.length, 2);
+  const trade = (who, body) => f.call(who, { id: shop.id, ...body });
+  assert.equal(trade(f.buyer, { op: 'buy', n: 600, price: 10, order: shop.orders[0].id }).status, 200);
+  assert.equal(f.spot.owner, 'a', '普通增持不强行迁移经营权');
+  f.spot.pending = 1000;
+  f.B.collect(f.founder, f.spot);
+  assert.equal(f.buyer.book.in.dividend, 564);
+  assert.equal(f.founder.book.in.shop, 376);
+  assert.equal(f.take(f.challenger, '', { x: 0, y: 0, offer: 20000 }).status, 400);
+  assert.equal(trade(f.founder, { op: 'withdraw' }).status, 400);
+  const o = trade(f.founder, { op: 'offer', n: 400, price: 11 });
+  assert.equal(trade(f.buyer, { op: 'buy', n: 400, price: 11, order: o.data.shop.orders[0].id }).status, 200);
+  assert.equal(f.spot.owner, 'b');
+  assert.equal(farm.owner, 'b');
+  assert.equal(trade(f.buyer, { op: 'withdraw' }).status, 200);
+  assert.equal(farm.stockCompany, undefined);
+  assert.equal(f.spot.stockCompany, undefined);
+  assert.equal(f.db.stockCompanies.length, 0);
 });
 
 test('分批买到 51 股取得经营权，买齐取得整铺；旧收益按旧持股结清', () => {
   const f = fixture();
-  assert.equal(f.S.tick(f.now), true);
+  f.legacy();
   const o = f.offer(f.founder, 100, 10);
   f.spot.pending = 1000;
   assert.equal(f.buy(f.buyer, o, 50).status, 200);
@@ -79,7 +135,7 @@ test('分批买到 51 股取得经营权，买齐取得整铺；旧收益按旧�
 
 test('财政交易独立记账，只可用预算，拒绝自成交和超估值买入', () => {
   const f = fixture();
-  f.S.tick(f.now);
+  f.legacy();
   let o = f.offer(f.founder, 30, 999);
   assert.equal(f.buy(f.admin, o, 1, true).status, 400);
   o = f.offer(f.founder, 30, 5);
@@ -99,7 +155,7 @@ test('财政交易独立记账，只可用预算，拒绝自成交和超估值�
 
 test('公示阻止股份交易及掌柜提前接受，收购到期把全价按股分给股东', () => {
   const f = fixture();
-  f.S.tick(f.now);
+  f.legacy();
   const o = f.offer(f.founder, 40, 10);
   assert.equal(f.buy(f.buyer, o, 30).status, 200);
   assert.equal(f.take(f.challenger, '', { x: 0, y: 0, offer: 2000 }).status, 200);
@@ -121,7 +177,7 @@ test('公示阻止股份交易及掌柜提前接受，收购到期把全价按�
 
 test('掌柜重开仍保留其他股东权益；经营收入按原股份结清', () => {
   const f = fixture();
-  f.S.tick(f.now);
+  f.legacy();
   const o = f.offer(f.founder, 30, 10);
   f.buy(f.buyer, o, 20);
   f.spot.pending = 1000;

@@ -129,7 +129,8 @@
       if (p.scarecrow) out.sub = (out.sub || info.sub || '') + ' · 稻草人';
     }
     if (p.forSale) acts.unshift(['买 ' + gold(p.forSale), 'estate-buy', false, false, 'go']);
-    if (!p.residential && !p.takeover && !(p.protectUntil > Date.now())) acts.push(['收购', 'takeover', false, true]);
+    if (p.stockCompany && window.TownEcon) acts.push(['商号股', 'stock-company', false, true]);
+    else if (!p.residential && !p.takeover && !(p.protectUntil > Date.now())) acts.push(['收购', 'takeover', false, true]);
     if (p.takeover && !p.takeover.mineBy) acts.push(['加价', 'takeover', false, true]);
     if (p.takeover) out.sub = (p.takeover.mineBy ? '你出价最高 · ' : '正被 ' + p.takeover.by + ' 收购 · ') + gold(p.takeover.offer) + ' · 剩 ' + left(p.takeover.endsAt);
     else if (p.protectUntil > Date.now()) out.sub = (info.sub ? info.sub + ' · ' : '') + '保护期';
@@ -138,6 +139,10 @@
 
   function act2(a, o) {
     var p = o.p;
+    if (a === 'stock-company' && p && p.stockId && window.TownEcon) {
+      TownEcon.stock(p.stockId);
+      return true;
+    }
     switch (a) {
       case 'gov': UI.hide(); UI.pane('gov'); return true;
       case 'lm-pray': if (needLogin()) return true; openTemple(); return true;
@@ -832,7 +837,7 @@
       pane.querySelector('[data-fair]').addEventListener('click', function () { if (window.TownGames) TownGames.fair(); });
     }
     if (window.TownEcon && TownEcon.stock && UI.state()) {
-      pane.insertAdjacentHTML('afterbegin', '<button class="lt-entry" data-stock-market>' + ic('chart') + '<span><b>商铺股</b><em>交易 · 分红 · 控股</em></span><i>›</i></button>');
+      pane.insertAdjacentHTML('afterbegin', '<button class="lt-entry" data-stock-market>' + ic('chart') + '<span><b>商号股</b><em>上市 · 交易 · 分红</em></span><i>›</i></button>');
       pane.querySelector('[data-stock-market]').onclick = function () { TownEcon.stock(); };
     }
     var body = $('t2mBody');
