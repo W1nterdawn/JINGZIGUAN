@@ -495,8 +495,8 @@
 
   /* ================= 今日账本：钱从哪来、到哪去 ================= */
   var BOOK = {
-    in: { reward: ['coin', '活动奖励'], interest: ['coin', '存款利息'], wage: ['coin', '帮工收入'], partner: ['coin', '合伙收入'], chamber: ['coin', '商会拨款'], unfreeze: ['coin', '解冻退回'], fee: ['coin', '手续费退回'], compensation: ['coin', '守地补偿'], shop: ['collect', '铺子收账'], station: ['sell', '出口'], market: ['market', '集市卖货'], contract: ['scroll', '合同交货'], deposit: ['coin', '押金退回'], grant: ['hall', '镇政府拨款'], refund: ['coin', '退款补偿'], topup: ['pay', '充值换金币'], land: ['buy', '卖地'], transfer: ['transfer', '街坊转来'] },
-    out: { fine: ['coin', '罚款'], partner: ['coin', '合伙支出'], chamber: ['coin', '商会支出'], freeze: ['coin', '冻结款'], fee: ['coin', '手续费'], seed: ['plant', '种子'], wage: ['user', '伙计工钱'], upkeep: ['grocery', '建筑开支（铺子、作坊、养殖、民宿）'], build: ['build', '盖房改造'], land: ['buy', '买地'], market: ['market', '集市进货'], shopbuy: ['grocery', '进店买货'], contract: ['scroll', '合同押金'], deposit: ['coin', '合同押金'], import: ['boat', '进口'], fert: ['fert', '化肥'], feed: ['fish', '饲料和鱼苗'], food: ['eat', '下馆子'], transfer: ['transfer', '转给街坊'], other: ['coin', '其他'] }
+    in: { stock: ['chart', '股份收入'], dividend: ['coin', '商铺分红'], reward: ['coin', '活动奖励'], interest: ['coin', '存款利息'], wage: ['coin', '帮工收入'], partner: ['coin', '合伙收入'], chamber: ['coin', '商会拨款'], unfreeze: ['coin', '解冻退回'], fee: ['coin', '手续费退回'], compensation: ['coin', '守地补偿'], shop: ['collect', '铺子收账'], station: ['sell', '出口'], market: ['market', '集市卖货'], contract: ['scroll', '合同交货'], deposit: ['coin', '押金退回'], grant: ['hall', '镇政府拨款'], refund: ['coin', '退款补偿'], topup: ['pay', '充值换金币'], land: ['buy', '卖地'], transfer: ['transfer', '街坊转来'] },
+    out: { stock: ['chart', '买入股份'], stockGov: ['hall', '向财政购股'], fine: ['coin', '罚款'], partner: ['coin', '合伙支出'], chamber: ['coin', '商会支出'], freeze: ['coin', '冻结款'], fee: ['coin', '手续费'], seed: ['plant', '种子'], wage: ['user', '伙计工钱'], upkeep: ['grocery', '建筑开支（铺子、作坊、养殖、民宿）'], build: ['build', '盖房改造'], land: ['buy', '买地'], market: ['market', '集市进货'], shopbuy: ['grocery', '进店买货'], contract: ['scroll', '合同押金'], deposit: ['coin', '合同押金'], import: ['boat', '进口'], fert: ['fert', '化肥'], feed: ['fish', '饲料和鱼苗'], food: ['eat', '下馆子'], transfer: ['transfer', '转给街坊'], other: ['coin', '其他'] }
   };
   function bookHTML(which) {
     var M = G().me || {}, b = which === 'prev' ? M.bookPrev : M.book;
@@ -674,7 +674,121 @@
     (function wait() { if (G().payOn && G().me) return openPay(); if (++tries < 40) setTimeout(wait, 500); })();
   })();
 
+  /* 商铺股：市场 → 商铺 → 买入 / 挂牌。财政从独立账户操作。 */
+  function stockMarket(start, returnTo) {
+    var entryBack = returnTo || function () { UI.pane('market'); };
+    var tab = 'all', fiscalMode = false, request = 0;
+    var icons = { grocery: 'grocery', diner: 'eat', flower: 'flower', cafe: 'coffee', depot: 'depot', inn: 'home', farmshop: 'fert' };
+    function mount(html, title, back) {
+      UI.page('<div id="stockPage">' + html + '</div>', { title: title, back: back, backTo: null });
+      return $('stockPage');
+    }
+    function load(id, render, back) {
+      var seq = ++request;
+      var box = mount('<p class="t2-note">载入中…</p>', '商铺股', back);
+      return UI.api('/api/stock' + (id ? '?id=' + encodeURIComponent(id) : '')).then(function (r) {
+        if (seq === request && box === $('stockPage') && box.closest('.modal.open')) render(r);
+      }).catch(function (e) {
+        if (seq === request && box === $('stockPage') && box.closest('.modal.open')) mount('<p class="t2-note">' + esc(e.message) + '</p>', '商铺股', back);
+      });
+    }
+    function line(icon, label, sub, attr, right) {
+      return '<button class="t2-line" ' + attr + '>' + K.ic(icon) + '<span class="t2-row-m"><b>' + esc(label) + '</b><em>' + esc(sub) + '</em></span>' + (right || '') + '<i class="t2-chev-r"></i></button>';
+    }
+    function stat(label, value) { return '<div><em>' + esc(label) + '</em><b>' + esc(value) + '</b></div>'; }
+    function time(at) {
+      if (!at) return '尚无成交';
+      var d = new Date(at + 8 * 3600000);
+      return (d.getUTCMonth() + 1) + '/' + d.getUTCDate() + ' ' + String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0');
+    }
+    function home() { load('', board, entryBack); }
+    function shop(id) { load(id, info, start && returnTo ? entryBack : home); }
+    function board(r) {
+      var rule = r.rule, rows = r.list.filter(function (p) { return tab === 'all' || (tab === 'mine' ? p.held : p.fiscal); });
+      var tabs = [['all', '全镇'], ['mine', '我的持股'], ['fiscal', '财政持股']];
+      var html = '<div class="t2-tabs">' + tabs.map(function (t) {
+        return '<button class="' + (tab === t[0] ? 'on' : '') + '" data-st-tab="' + t[0] + '"><span>' + t[1] + '</span></button>';
+      }).join('') + '</div><p class="t2-note">100 股为一铺，过半接管经营。股价随实际成交变化。</p>'
+        + (tab === 'fiscal' ? '<p class="t2-note">财政每日买入最多 ' + gold(rule.fiscalDaily) + ' 金币，每铺最多买到 ' + rule.fiscalShares + ' 股。</p>' : '')
+        + (r.admin ? '<button class="ghost bz-line" id="stMode">' + K.ic('hall') + (fiscalMode ? '财政交易 · 可用 ' + gold(r.fiscalRoom) : '切换到财政交易') + '</button>' : '')
+        + '<div class="t2-rows">' + (rows.length ? rows.map(function (p) {
+          var detail = p.phase || (p.held ? '持有 ' + p.held + ' 股' : p.owner + ' 掌柜') + ' · ' + (p.offers ? p.offers + ' 单出售' : '暂无卖单');
+          var up = p.previous && p.price !== p.previous ? (p.price > p.previous ? '↑ ' : '↓ ') : '';
+          return line(icons[p.use] || 'grocery', p.title, detail, 'data-st-shop="' + esc(p.id) + '"', '<b>' + (p.price ? up + gold(p.price) : '—') + '</b>');
+        }).join('') : K.empty(tab === 'all' ? '暂无上市商铺' : '暂无持股', tab === 'all' ? '营业满 ' + rule.ageDays + ' 天，近七日有一日非玩家营业额达 ' + rule.revenue + ' 金币的商铺可自动上市。' : '前往全镇选铺')) + '</div>';
+      var box = mount(html, '商铺股', entryBack);
+      box.querySelectorAll('[data-st-tab]').forEach(function (b) { b.onclick = function () { tab = b.dataset.stTab; board(r); }; });
+      box.querySelectorAll('[data-st-shop]').forEach(function (b) { b.onclick = function () { shop(b.dataset.stShop); }; });
+      if ($('stMode')) $('stMode').onclick = function () { fiscalMode = !fiscalMode; board(r); };
+    }
+    function info(r) {
+      var p = r.shop, held = fiscalMode ? p.fiscal : p.held;
+      var history = p.trades.slice().reverse();
+      var back = start && returnTo ? entryBack : home;
+      var html = '<div class="guide-hero">' + K.ic(icons[p.use] || 'grocery', 'xl') + '<div><b>' + esc(p.title) + '</b><span>'
+        + esc(p.owner) + ' 掌柜 · ' + (fiscalMode ? '财政持股 ' : '我持有 ') + held + ' 股</span></div></div>'
+        + '<div class="bz-stats">' + stat('最近成交 / 股', p.price ? gold(p.price) : '—') + stat('近七日分红', gold(p.week)) + stat('整铺估值', gold(p.estimate)) + '</div>'
+        + '<p class="t2-note">' + time(p.at) + ' · 公示期间暂停交易；整铺收购款按股分配。</p>'
+        + (history.length > 1 ? '<div class="pane-head"><h3>成交走势</h3>' + spark(history.map(function (t) { return t.price; }), 128, 30) + '</div>' : '')
+        + (p.phase ? '<p class="t2-note">' + esc(p.phase) + ' · 暂停交易</p>' : '')
+        + (held && !p.phase ? '<button class="pri pg-cta" id="stOffer">' + K.ic('sell') + ' 挂牌出售</button>' : '')
+        + '<div class="pane-head"><h3>卖单</h3></div><div class="t2-rows">' + (p.orders.length ? p.orders.map(function (o, i) {
+          var mine = fiscalMode ? o.fiscal : o.mine;
+          var blocked = !mine && (p.phase || ((!fiscalMode && o.fiscal && r.admin) || (fiscalMode && o.mine)));
+          if (blocked) return '<div class="t2-row">' + K.ic(o.fiscal ? 'hall' : 'coin') + '<span>' + esc(o.seller) + '<em>剩 ' + o.n + ' 股</em></span><b>' + gold(o.price) + ' / 股</b></div>';
+          return line(o.fiscal ? 'hall' : 'coin', o.seller, '剩 ' + o.n + ' 股 · ' + (mine ? '撤单' : '买入'), 'data-st-order="' + i + '"', '<b>' + gold(o.price) + ' / 股</b>');
+        }).join('') : K.empty('暂无卖单')) + '</div>'
+        + '<div class="pane-head"><h3>股东</h3></div><div class="t2-list">' + p.holders.map(function (h) {
+          return '<div class="t2-row">' + K.ic(h.controls ? 'flag' : 'user') + '<span>' + esc(h.name) + (h.controls ? ' <em>经营权</em>' : '') + '</span><b>' + h.n + ' 股</b></div>';
+        }).join('') + '</div>'
+        + '<div class="pane-head"><h3>最近成交</h3></div><div class="t2-list">' + (p.trades.length ? p.trades.slice(0, 6).map(function (t) {
+          return '<div class="t2-row">' + K.ic(t.fiscal ? 'hall' : 'coin') + '<span>' + time(t.at) + '<em>' + t.n + ' 股' + (t.fiscal ? ' · 财政成交' : '') + '</em></span><b>' + gold(t.price) + ' / 股</b></div>';
+        }).join('') : K.empty('暂无成交')) + '</div>'
+        + '<button class="ghost bz-line" id="stLocate">' + K.ic('pin') + ' 在地图上查看</button>';
+      var box = mount(html, '商铺详情', back);
+      if ($('stOffer')) $('stOffer').onclick = function () { form(r, null, held); };
+      box.querySelectorAll('[data-st-order]').forEach(function (b) {
+        b.onclick = function () {
+          var o = p.orders[Number(b.dataset.stOrder)];
+          if (fiscalMode ? o.fiscal : o.mine) { if (confirm('撤掉这张卖单？')) send(r, b, { op: 'cancel', order: o.id }); }
+          else form(r, o, o.n);
+        };
+      });
+      $('stLocate').onclick = function () { var q = UI.plotAt(p.x, p.y); if (q) { UI.close(); UI.focus(q); } };
+    }
+    function form(r, order, max) {
+      var p = r.shop, mode = fiscalMode ? '财政账户' : '个人账户';
+      var back = function () { info(r); };
+      var html = '<p class="t2-note">' + esc(p.title) + ' · ' + mode + '</p>'
+        + '<label class="fl" for="stQty">股数（最多 ' + max + ' 股）</label><input class="fi" id="stQty" type="number" inputmode="numeric" min="1" max="' + max + '" step="1" value="1">'
+        + (order ? '<p class="t2-note">每股 ' + gold(order.price) + ' 金币 · 可用 ' + gold(fiscalMode ? r.fiscalRoom : r.cash) + '</p>'
+          : '<label class="fl" for="stPrice">每股金币</label><input class="fi" id="stPrice" type="number" inputmode="numeric" min="1" max="999999" step="1">')
+        + '<p class="t2-note" id="stTotal"></p><button class="pri pg-cta" id="stSubmit">' + (order ? '确认买入' : '确认挂牌') + '</button>';
+      mount(html, order ? '买入股份' : '挂牌出售', back);
+      var n = $('stQty'), pr = $('stPrice'), go = $('stSubmit');
+      function update() {
+        var qty = Number(n.value), price = order ? order.price : Number(pr.value);
+        var valid = Number.isInteger(qty) && qty >= 1 && qty <= max && Number.isInteger(price) && price >= 1 && price <= 999999;
+        go.disabled = !valid;
+        $('stTotal').textContent = valid ? '合计 ' + gold(qty * price) + ' 金币' : '';
+      }
+      n.oninput = update; if (pr) pr.oninput = update; update();
+      go.onclick = function () { send(r, go, { op: order ? 'buy' : 'offer', order: order && order.id, price: order ? order.price : +pr.value, n: +n.value }); };
+    }
+    function send(r, button, values) {
+      if (button.disabled) return;
+      button.disabled = true;
+      var box = $('stockPage');
+      UI.api('/api/stock', Object.assign({ id: r.shop.id, fiscal: fiscalMode }, values), 'POST').then(function (out) {
+        UI.toast(out.msg);
+        if (box === $('stockPage') && box.closest('.modal.open')) info(out);
+      }).catch(function (e) { UI.toast(e.message); button.disabled = false; });
+    }
+    if (start) shop(start); else home();
+  }
+
   window.TownEcon = {
+    stock: stockMarket,
     shopFlowHTML: shopFlowHTML, shelfMarketHTML: shelfMarketHTML, bindShelfMarket: bindShelfMarket, buyFromShop: buyFromShop, bizPlan: openBizPlan, workshopPlanHTML: workshopPlanHTML, bindWorkshopPlan: bindWorkshopPlan, sellPlan: openSellPlan, bookFold: bookFold, bookBody: bookBody, bindBook: bindBook, bu: bu, su: su, board: openBoard, boardHTML: boardHTML, eventHTML: eventHTML, salesHTML: salesHTML, popSales: popSales, ranch: openRanch, eatHTML: eatHTML, bindEat: bindEat,
     stealInfo: stealInfo, steal: steal, scarecrow: scarecrow, dock: openDock, autoDefend: openAutoDefend, 
     mineTools: mineTools, bindMine: bindMine, pay: openPay, price: price, itemName: itemName

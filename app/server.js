@@ -103,7 +103,7 @@ function marketTrade(me, order, qty) {
 const Biz = require('./biz.js')({
   goldStart: GOLD_START,
   marketTrade: (u, o, q) => marketTrade(u, o, q),
-  getDb: () => db, world: world, CROPS: CROPS, G2: () => G2, Econ: () => Econ, uid: (x) => uid(x), townNote: (t) => townNote(t),
+  getDb: () => db, world: world, CROPS: CROPS, G2: () => G2, Econ: () => Econ, Stock: () => Stock, uid: (x) => uid(x), townNote: (t) => townNote(t),
   dateKey: (ts) => dateKey(ts), save: () => save(), clean: (a, b) => clean(a, b), json: (a, b, c) => json(a, b, c),
   withBody: (a, b, c) => withBody(a, b, c), worldPayload: (me) => worldPayload(me), statePayload: (me) => statePayload(me)
 });
@@ -117,7 +117,11 @@ const G2 = require('./game2.js')({
   uid: (x) => uid(x), clean: (a, b) => clean(a, b), json: (a, b, c) => json(a, b, c), withBody: (a, b, c) => withBody(a, b, c),
   worldPayload: (me) => worldPayload(me), statePayload: (me) => statePayload(me),
   CROPS: CROPS, SHOPS: SHOPS, world: world, settleShop: (p, n) => settleShop(p, n),
-  BIG_FIELD: BIG_FIELD, Biz: () => Biz, Econ: () => Econ, dayRoll: (u) => dayRoll(u), dateKey: (t) => dateKey(t)
+  BIG_FIELD: BIG_FIELD, Biz: () => Biz, Econ: () => Econ, Stock: () => Stock, dayRoll: (u) => dayRoll(u), dateKey: (t) => dateKey(t)
+});
+
+const Stock = require('./stock.js')({
+  getDb: () => db, world, Biz: () => Biz, G2: () => G2, uid, townNote, dateKey, save, json, withBody
 });
 
 // 一人付：支付宝买积分、游戏里换金币（没配 opcpay_api_key 就整个关掉）。见 pay.js
@@ -732,6 +736,7 @@ globalThis.__salonTick = function () {
     if (db.world.part && db.world.part[i] >= 0 && db.world.part[i] !== i) return;
     settleShop(p, now);
   });
+  if (Stock.tick(now)) changed = true;
   if (G2.reclaimIdle(now)) changed = true;
   if (changed || econSig() !== before) { save(); return true; }
   return false;
@@ -1314,6 +1319,7 @@ const hungerDeps = {
   note: (t) => townNote(t),
   // 饿死重开：开局资金和新人一样，从金库出
   restartGold: GOLD_START,
+  beforeReset: (u) => Stock.onReset(u),
   restartPay: (u, n) => { try { G2.ledger('grant', -n, '饿死重开的开局资金'); } catch (e) {} },
   starter: (u) => {
     const p = world.grantStarterPlot(db.world, u.id, Date.now());
@@ -1355,6 +1361,7 @@ function townAsset(u) {
     if (Econ.ITEMS[k]) v += Econ.stationPrice(k) * Math.round(bag[k] || 0);
   });
   world.plotsOf(db.world, u.id).forEach(function (p) {
+    if (p.stock) { v += Math.round(Biz.shelfValue(p) * 0.5); return; }
     v += Math.round((p.price || 0) * 0.6);
     if (p.kind === 'shop') {
       v += Math.round(Biz.buildValue(p) * 0.5) + Math.max(0, Math.floor(p.pending || 0));
@@ -1362,7 +1369,13 @@ function townAsset(u) {
       v += Math.round(CROPS[p.crop].sell * (p.size || 1) * 0.5);
     }
   });
-  return v;
+  for (const p of Biz.allShops()) {
+    const held = p.stock ? Stock.shares(p, u.id) : 0;
+    if (!held) continue;
+    const bookValue = (p.price || 0) * 0.6 + (Biz.buildValue(p) - Biz.shelfValue(p)) * 0.5 + Math.max(0, p.pending || 0);
+    v += Math.round(bookValue * held / 100);
+  }
+  return Math.round(v);
 }
 
 // 排行榜里「每天大概赚多少」是估算，算一次要扫全部铺子：缓存 30 秒（金币、身家照常实时）
@@ -1877,6 +1890,7 @@ function api(req, res, url) {
   if (p === '/api/lm/letters') return Letters.route(req, res, p, method, me);
   if (p === '/api/fair') return Fair.route(req, res, p, method, me);
   if (p.startsWith('/api/lm/')) return Lm.route(req, res, p, method, me);
+  if (p === '/api/stock') return Stock.route(req, res, method, me);
   if (p === '/api/cards') return Cards.route(req, res, p, method, me);
   if (p.startsWith('/api/biz/')) return Biz.route(req, res, p, method, me);
 
@@ -2583,13 +2597,13 @@ function api(req, res, url) {
       if (!spot || spot.owner !== me.id) return json(res, 400, { error: '这块地不是你的' });
       if (spot.sealedUntil > Date.now()) return json(res, 400, { error: '这块地被查封了，' + Math.ceil((spot.sealedUntil - Date.now()) / 3600000) + ' 小时后解封' });
       if (spot.kind !== 'shop') return json(res, 400, { error: '这里没有铺子' });
-      const net = Biz.collect(me, spot);
-      if (!net) return json(res, 400, { error: '还没进账' });
+      const receipt = {}, net = Biz.collect(me, spot, null, receipt);
+      if (!net && !(spot.stock && receipt.collected)) return json(res, 400, { error: '还没进账' });
       const nm = spot.title || (SHOPS[spot.shopType] || {}).name || '铺子';
       townNote(me.name + ' 的' + nm + '进账 +' + net);
       save();
       return json(res, 200, {
-        ok: true, msg: '进账 ' + net + '（已扣税）', gain: net,
+        ok: true, msg: spot.stock ? '已收账并分红，个人进账 ' + net : '进账 ' + net + '（已扣税）', gain: net,
         town: worldPayload(me), state: statePayload(me)
       });
     });
@@ -2602,6 +2616,8 @@ function api(req, res, url) {
       if (!spot || spot.owner !== me.id) return json(res, 400, { error: '这块地不是你的' });
       if (spot.sealedUntil > Date.now()) return json(res, 400, { error: '这块地被查封了，' + Math.ceil((spot.sealedUntil - Date.now()) / 3600000) + ' 小时后解封' });
       if (G2.openTakeover(spot)) return json(res, 400, { error: '正被收购，公示期间不能拆、不能退' });
+      const stockBlock = Stock.blockRestructure(spot);
+      if (stockBlock) return json(res, 400, { error: stockBlock });
       if (spot.kind === 'shop') {
         const s = SHOPS[spot.shopType] || { cost: 0, name: '房子' };
         if ((spot.work || []).length) return json(res, 400, { error: '作坊里还有活没干完' });
@@ -2614,7 +2630,7 @@ function api(req, res, url) {
         Biz.unshelf(spot, me);
         const back = Math.round((Biz.bldOf(spot).cost + ((Biz.useOf(spot) || {}).fit || 0)) * (spot.size || 1) * 0.3);   // 建筑加装修退三成
         me.gold += back; G2.book(me, 'in', 'refund', back, '拆房退款');
-        delete spot.stockUntil; delete spot.stockFrom; delete spot.bld; delete spot.shelf; delete spot.price2; delete spot.offers; delete spot.today; delete spot.look;
+        delete spot.stock; delete spot.stockUntil; delete spot.stockFrom; delete spot.bld; delete spot.shelf; delete spot.price2; delete spot.offers; delete spot.today; delete spot.look;
         Biz.invalidate();
         delete spot.reclaimAt;
         spot.kind = 'farm';

@@ -121,7 +121,7 @@ function serverBlock(start, end, context) {
 function landFixture(marked) {
   const f = fixture(); f.plot.kind = 'farm'; f.plot.owner = null; f.owner.freeUsed = true;
   Object.assign(f.W, { MAX_PLOTS: 999, canBuy: () => true, terrainAt: () => 'field', parcelCells: () => [0], clearParcel: () => { f.plot.owner = null; f.plot.price = 0; delete f.plot.landTreasury; } });
-  const c = { req: {}, res: {}, p: '/api/world/buy', method: 'POST', me: f.owner, db: f.db, world: f.W, G2: f.G, Biz: f.B, SHOPS: {}, Date, withBody: (_, __, fn) => fn({ x: 0, y: 0 }), json: (_, status, data) => ({ status, data }), townNote: () => {}, save: () => {}, worldPayload: () => ({}), statePayload: () => ({}) };
+  const c = { req: {}, res: {}, p: '/api/world/buy', method: 'POST', me: f.owner, db: f.db, world: f.W, G2: f.G, Biz: f.B, Stock: { blockRestructure: () => '' }, SHOPS: {}, Date, withBody: (_, __, fn) => fn({ x: 0, y: 0 }), json: (_, status, data) => ({ status, data }), townNote: () => {}, save: () => {}, worldPayload: () => ({}), statePayload: () => ({}) };
   if (marked !== undefined) Object.assign(f.plot, { owner: 'a', price: 100, landTreasury: marked });
   return { ...f, c };
 }

@@ -213,14 +213,16 @@ module.exports = function (D) {
   function ref(k) { return D.Econ().price(k); }
 
   /* ---------------- 收账：交税、按股分给合伙人 ---------------- */
-  function collect(owner, p, why) {
+  function collect(owner, p, why, receipt) {
     settle(p, Date.now());
     const got = Math.floor(p.pending || 0);
     if (got <= 0 || !owner) return 0;
     p.pending -= got;
+    if (receipt) receipt.collected = got;
     delete p.reclaimAt;
     const t = G().tax('shop', got * G().TAX.shop, owner.name + ' 的' + (p.title || (useOf(p) || {}).name || '铺子') + (why ? why : '营业税'), owner);
     let net = got - t;
+    if (p.stock && D.Stock) net = D.Stock().dividends(p, net);
     (p.partners || []).forEach((s) => {
       const u = userOf(s.uid);
       if (!u) return;
@@ -820,6 +822,8 @@ module.exports = function (D) {
       const s = mine(b);
       if (!s || s.kind !== 'shop') return bad('这里还没盖房');
       if (G().openTakeover(s)) return bad('正被收购，公示期间不能改造');
+      const stockBlock = D.Stock && D.Stock().blockRestructure(s);
+      if (stockBlock) return bad(stockBlock);
       if ((s.work || []).length) return bad('作坊里还有活没干完');
       const bk = String(b.bld || s.bld), uk = String(b.use || ''), B = BUILDINGS[bk], U = USES[uk];
       if (!B || !U || B.uses.indexOf(uk) < 0) return bad('这种房子不能这么用');
@@ -843,6 +847,7 @@ module.exports = function (D) {
       // 换用途后由玩家重新安排任务；旧任务不能在新建筑继续或改回来后复活。
       if (s.shopType !== uk) { delete s.bplan; delete s.wplan; delete s.priceAt; }
       delete s.reclaimAt;
+      if (s.stock) { delete s.stock; delete s.today; delete s.hist; s.builtAt = now; }
       s.bld = bk; s.shopType = uk; s.lastSettle = now; s.pending = 0;
       if (U.res) { unshelf(s, me); delete s.partners; }
       importsHome(me, s, U.res ? null : (k) => (U.sells || []).indexOf(k) > -1);
@@ -1098,7 +1103,11 @@ module.exports = function (D) {
         const need = s.size || 1;
         if (need > room) { over++; return; }
         if (s.sealedUntil > now) return;
-        if (op === 'collect') { const net = collect(me, s); if (net) { sum += net; n++; room -= need; } return; }
+        if (op === 'collect') {
+          const receipt = {}, net = collect(me, s, null, receipt);
+          if (net || (s.stock && receipt.collected)) { sum += net; n++; room -= need; }
+          return;
+        }
         if (op === 'price') { if (!isComm(s)) return; settle(s, now); s.price2 = lv.k; n++; room -= need; return; }
         if (op === 'off') {
           if (settle(s, now)) save();
@@ -1184,8 +1193,8 @@ module.exports = function (D) {
         if (s.sealedUntil > now || (s.pending || 0) < 1) return;
         const need = s.size || 1;
         if (need > room) { over++; return; }
-        const net = collect(me, s);
-        if (net) { sum += net; n++; room -= need; }
+        const receipt = {}, net = collect(me, s, null, receipt);
+        if (net || (s.stock && receipt.collected)) { sum += net; n++; room -= need; }
       });
       if (!n) return bad(over ? '工人不足，还有 ' + over + ' 家没收' : '还没进账');
       D.townNote(me.name + ' 收了 ' + n + ' 家铺子的账 +' + sum);
@@ -1194,7 +1203,8 @@ module.exports = function (D) {
     if (p === '/api/biz/collect' && method === 'POST') return body((b) => {
       const s = mine(b);
       if (!s || s.kind !== 'shop') return bad('这里没有铺子');
-      const net = collect(me, s);
+      const receipt = {}, net = collect(me, s, null, receipt);
+      if (s.stock && receipt.collected) { save(); return ok('已收账并分红，个人进账 ' + net, { gain: net }); }
       if (!net) return bad('还没进账');
       D.townNote(me.name + ' 的' + (s.title || (useOf(s) || {}).name) + '进账 +' + net);
       save(); ok('进账 ' + net + '（已扣税' + ((s.partners || []).length ? '、分给合伙人' : '') + '）', { gain: net });
@@ -1317,6 +1327,7 @@ module.exports = function (D) {
       if (op === 'offer') {
         const s = mine(b);
         if (!s || s.kind !== 'shop' || isRes(s)) return bad('只有铺子能合伙');
+        if (s.stock) return bad('这家铺子已上市，请到商铺股挂牌');
         const to = userOf(String(b.to || ''));
         if (!to || to.id === me.id) return bad('找不到这个人');
         const pct = Math.round(Number(b.pct) * 100) / 100, price = Math.floor(Number(b.price) || 0);
@@ -1330,6 +1341,7 @@ module.exports = function (D) {
         let shop = null, offer = null;
         allShops().forEach((q) => { const o = (q.offers || []).find((x) => x.id === b.id && x.to === me.id); if (o) { shop = q; offer = o; } });
         if (!offer) return bad('邀请已经没了');
+        if (shop.stock) return bad('这家铺子已上市，请到商铺股交易');
         shop.offers = shop.offers.filter((o) => o !== offer);
         if (op === 'decline') { save(); return ok('婉拒了'); }
         const owner = userOf(shop.owner);
@@ -1366,7 +1378,7 @@ module.exports = function (D) {
   return {
     BUILDINGS, USES, PRICES, STAFF, BIZ, CONTRACT, LEGACY_BLD,
     migrate, settle, collect, demandOf, estDaily, upkeepOf, buildCost, buildValue, bldOf, useOf, isRes, isComm,
-    wageOf, staffWage, batchCap: (u, role) => ((u && u.staff) || []).filter((x) => x.role === role).length * ((STAFF[role] || {}).cap || 0), priceLevel: markupOf, PRICES_LIST: PRICES, isRanch, ranchFeed, ranchCollect, ranchClear, importsHome, bestCrop, shelfCap, shelfCount, unshelf, stockFrom, canSell, lodging, runStaff, tickContracts, payPartnersOnSale, view, payload, route, invalidate, ref
+    allShops, shelfValue, wageOf, staffWage, batchCap: (u, role) => ((u && u.staff) || []).filter((x) => x.role === role).length * ((STAFF[role] || {}).cap || 0), priceLevel: markupOf, PRICES_LIST: PRICES, isRanch, ranchFeed, ranchCollect, ranchClear, importsHome, bestCrop, shelfCap, shelfCount, unshelf, stockFrom, canSell, lodging, runStaff, tickContracts, payPartnersOnSale, view, payload, route, invalidate, ref
   };
 };
 

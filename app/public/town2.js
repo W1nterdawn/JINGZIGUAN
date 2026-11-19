@@ -305,10 +305,10 @@
       + '<div class="bz-stats"><div><em>出价</em><b>' + gold(t.offer) + '</b></div><div><em>剩</em><b>' + left(t.endsAt) + '</b></div><div><em>守地冻结</em><b>' + gold(cost) + '</b></div></div>';
     var comp = Math.round(t.offer * (R.feeToOwner || 0.03)), ph = Math.round((R.protect || 86400000) / 3600000);
     if (t.defended) html += '<div class="bz-trade hot"><i></i><b>已经守住</b><span>' + esc(t.defendBy) + '冻结了 ' + gold(cost) + '，到期原数退回，另得补偿 ' + gold(comp) + '，地保护 ' + ph + ' 小时</span></div>';
-    else html += '<p class="sub">不理会：到期自动过户，你拿全部出价。守地：冻结出价的 ' + pct(cost / t.offer) + '，不花钱，到期原数退回，还能拿 ' + gold(comp) + ' 补偿。公示期间这块地不能盖、拆、改造。</p>'
+    else html += '<p class="sub">' + (p.stockShared ? '到期未守住时，整铺过户，价款按持股分配。公示期间停牌。' : '不理会：到期自动过户，你拿全部出价。') + '守地：冻结出价的 ' + pct(cost / t.offer) + '，不花钱，到期原数退回，还能拿 ' + gold(comp) + ' 补偿。公示期间这块地不能盖、拆、改造。</p>'
       + '<button class="pri" id="rsDef">' + ic('lock') + ' 守住：冻结 ' + gold(cost) + '</button>'
       + (ch && ch.lead ? '<button class="ghost" id="rsCh">用商会公款冻结（公款 ' + gold(ch.fund) + '）</button>' : ch ? '<p class="sub">也可以请会长「' + esc(ch.leader) + '」用公款帮你守</p>' : '');
-    html += '<button class="ghost" id="rsAcc">现在就卖，到手 ' + gold(t.offer) + '</button>'
+    html += (p.stockShared ? '' : '<button class="ghost" id="rsAcc">现在就卖，到手 ' + gold(t.offer) + '</button>')
       + (window.TownEcon ? '<button class="ghost" id="rsAuto">' + ic('lock') + ' 设置自动守地，下次不用守着</button>' : '')
       + '<button class="ghost" data-close>再想想</button>';
     UI.open(html);
@@ -830,6 +830,10 @@
       var ftxt = fz.on ? '正在办，还剩 ' + Math.max(1, Math.ceil((fz.end - Date.now()) / 3600000)) + ' 小时 · ' + fz.stalls + ' 个摊，去摆摊、逛摊' : fz.soon ? '今天 ' + new Date(fz.start + 8 * 3600000).getUTCHours() + ' 点开市，先备好货' : '下一场' + (fnx.days === 1 ? '明天' : ' ' + fnx.days + ' 天后') + ' ' + new Date(fnx.start + 8 * 3600000).getUTCHours() + ' 点开市';
       pane.insertAdjacentHTML('afterbegin', '<button class="lt-entry fa-entry' + (fz.on ? ' on' : '') + '" data-fair="1">' + ic('market') + '<span><b>' + (fz.on || fz.soon ? fz.name : '集市活动 · ' + fnx.name) + '</b><em>' + ftxt + '</em></span><i>›</i></button>');
       pane.querySelector('[data-fair]').addEventListener('click', function () { if (window.TownGames) TownGames.fair(); });
+    }
+    if (window.TownEcon && TownEcon.stock && UI.state()) {
+      pane.insertAdjacentHTML('afterbegin', '<button class="lt-entry" data-stock-market>' + ic('chart') + '<span><b>商铺股</b><em>交易 · 分红 · 控股</em></span><i>›</i></button>');
+      pane.querySelector('[data-stock-market]').onclick = function () { TownEcon.stock(); };
     }
     var body = $('t2mBody');
     if (tab === 'goods') { orig(d, body); body.insertAdjacentHTML('beforeend', '<button class="ghost" data-close>关闭</button>'); return; }

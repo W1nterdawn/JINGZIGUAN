@@ -272,7 +272,7 @@ module.exports = function (D) {
 
   const RECLAIM_DELAY = 7 * DAY;
   function plotInUse(spot, now) {
-    if (spot.starter || spot.sealedUntil > now || spot.protectUntil > now || spot.crop || spot.order) return true;
+    if ((D.Stock && D.Stock().shared(spot)) || spot.starter || spot.sealedUntil > now || spot.protectUntil > now || spot.crop || spot.order) return true;
     if (!spot.kind || spot.kind === 'farm') return false;
     if (spot.kind !== 'shop') return true;
     const use = D.Biz().useOf(spot);
@@ -327,12 +327,19 @@ module.exports = function (D) {
   function transfer(spot, toId, price, taxPaid = 0) {
     const from = userOf(spot.owner);
     settlePendingTo(spot, from, '过户');
-    if (from) {
+    if (spot.stock && D.Stock) D.Stock().wholeSale(spot, price - taxPaid, toId);
+    else if (from) {
       from.gold = (from.gold || 0) + price - taxPaid;
       book(from, 'in', 'land', price - taxPaid, taxPaid ? '卖地成交' : '地产成交');
     }
     returnWork(spot, from);
     D.Biz().unshelf(spot, from);                       // 货架上的货归原主
+    if (spot.stock && from) {
+      D.Biz().importsHome(from, spot);
+      delete spot.open;
+      delete spot.bplan;
+      delete spot.wplan;
+    }
     D.Biz().payPartnersOnSale(spot, price, from);      // 合伙人按股分卖价
     settlePlotDebt(spot, from, '过户结清旧开支');
     delete spot.offers;
@@ -343,7 +350,7 @@ module.exports = function (D) {
     delete spot.reclaimAt;
     delete spot.starter;
     spot.protectUntil = Date.now() + TAKEOVER.protect;
-    delete spot.title;
+    if (!spot.stock) delete spot.title;
     const k = aIdx(spot);
     db().estate = db().estate.filter((e) => e.a !== k);
     db().takeovers.filter((t) => t.a === k && t.state === 'open').forEach((t) => voidTk(t));
@@ -518,6 +525,7 @@ module.exports = function (D) {
 
   /* ---------------- 有人饿死 / 被删号：清理他占着的东西 ---------------- */
   function onReset(u, deleted) {
+    if (deleted && D.Stock) D.Stock().onReset(u);
     const d = db();
     d.estate = d.estate.filter((e) => e.seller !== u.id);
     d.takeovers.forEach((t) => {
@@ -583,7 +591,7 @@ module.exports = function (D) {
   function fertPrice() { return Math.round(FERT_PRICE * cpi()); }
   function fishCost() { return Math.round(FISHING.cost * cpi()); }
   function scareCost() { return Math.round(STEAL.scarecrow * cpi()); }
-  const INNER_CATS = { market: 1, land: 1, transfer: 1, shopbuy: 1, food: 1 };
+  const INNER_CATS = { stock: 1, market: 1, land: 1, transfer: 1, shopbuy: 1, food: 1 };
   const SINK_CATS = { seed: 1, wage: 1, upkeep: 1, build: 1, import: 1, fert: 1, feed: 1, other: 1 };
   function book(u, dir, cat, n, note) {
     n = Math.round(Number(n) || 0);
@@ -695,7 +703,11 @@ module.exports = function (D) {
     if (spot.fert) v.fert = true;
     if (spot.stockUntil && spot.stockUntil > now) v.stockUntil = spot.stockUntil;
     if (spot.work && spot.work.length) v.work = spot.work.map((j) => ({ recipe: j.recipe, qty: j.qty, readyAt: j.readyAt }));
-    v.value = valueOf(spot);
+    v.value = spot.stock && D.Stock ? D.Stock().assetValue(spot) : valueOf(spot);
+    if (spot.stock && D.Stock) {
+      v.stockId = spot.stock.id;
+      v.stockShared = D.Stock().shared(spot);
+    }
     if (t) { v.takeover.defended = !!t.defend; v.takeover.freeze = Math.round(t.offer * (t.rate || TAKEOVER.defend)); }
     else { const n = (spot.tkHist || []).filter((x) => x > now - TAKEOVER.window).length; v.tkRate = TAKEOVER.ladder[Math.min(n, TAKEOVER.ladder.length - 1)]; }
     if (spot.scarecrowUntil > now) v.scarecrow = true;
@@ -861,6 +873,8 @@ module.exports = function (D) {
       const spot = anchorOf(b.x, b.y);
       if (!spot || spot.owner !== me.id) return bad('这块地不是你的');
       if (spot.sealedUntil > Date.now()) return bad('这块地被查封了');
+      const stockBlock = D.Stock && D.Stock().blockRestructure(spot);
+      if (stockBlock) return bad(stockBlock);
       const price = Math.floor(Number(b.price) || 0);
       if (price < 1 || price > 9999999) return bad('价格不对');
       const k = aIdx(spot);
@@ -877,6 +891,8 @@ module.exports = function (D) {
       if (e.seller === me.id) return bad('这是你自己的地');
       const spot = db().world.plots[e.a], seller = userOf(e.seller);
       if (!spot || !seller || spot.owner !== e.seller) { db().estate = db().estate.filter((x) => x !== e); D.save(); return bad('这块地已经不归他了', 404); }
+      const stockBlock = D.Stock && D.Stock().blockRestructure(spot);
+      if (stockBlock) return bad(stockBlock);
       if ((me.gold || 0) < e.price) return bad('金币不够，还差 ' + (e.price - (me.gold || 0)));
       me.gold -= e.price; book(me, 'out', 'land', e.price);
       const t = tax('estate', e.price * TAX.estate, '地产成交税', seller);
@@ -927,7 +943,8 @@ module.exports = function (D) {
         D.save(); return ok('加价成功：出价 ' + offer + ' 冻结，服务费 ' + fee + ' 已交；被别人再压过，出价和服务费都原数退回');
       }
       // 同时收几块不设限：出价全额冻结，钱够就能收
-      const min = Math.ceil(valueOf(spot) * TAKEOVER.mult);
+      const assessed = spot.stock && D.Stock ? D.Stock().assetValue(spot) : valueOf(spot);
+      const min = Math.ceil(assessed * TAKEOVER.mult);
       const offer = Math.max(min, Math.floor(Number(b.offer) || 0));
       const fee = Math.round(offer * TAKEOVER.fee);
       if ((me.gold || 0) < offer + fee) return bad('出价 ' + offer + ' 冻结，另交服务费 ' + fee + '，钱不够');
@@ -970,6 +987,8 @@ module.exports = function (D) {
       }
       if (t.owner !== me.id) return bad('这不是你的地', 403);
       if (m[2] === 'accept') {
+        if (!spot || !buyer || spot.owner !== t.owner) return bad('这场收购已失效');
+        if (D.Stock && D.Stock().shared(spot)) return bad('这家铺子有其他股东，须等收购公示结束');
         unfreeze(t);
         t.state = 'done';
         transfer(spot, buyer.id, t.offer);
@@ -1336,7 +1355,7 @@ module.exports = function (D) {
 
   return {
     TAX, GOODS, RECIPES, OTHER, POPPY, tradeRate, FARM_ITEMS,
-    book, unitOf, migrate, tick, reclaimIdle, gate, payload, plotExtra, route, onReset, dropDeals, bankInterest, ledger, tax, settlePendingTo,
+    book, unitOf, migrate, tick, reclaimIdle, gate, payload, plotExtra, route, onReset, dropDeals, bankInterest, ledger, tax, settlePendingTo, settlePlotDebt,
     itemName, sellable, tradable, detained, notice, remap, openTakeover, returnWork, harvestOne, finishFarmRound, plantOn, valueOf,
     fertPrice: fertPrice, cpi: cpi, STEAL, FISHING, CONTRA, TAKEOVER
   };

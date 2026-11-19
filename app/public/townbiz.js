@@ -230,7 +230,8 @@
           + (priceHTML ? row('price', 'coin', priceT, priceHint) : U.wholesale ? '<p class="t2-note">固定批发价：行情加一成，不单独调价。</p>' : '')
           + (flowHTML ? row('flow', 'chart', '流水', '今天 ' + gold((p.today || {}).rev || 0)) : '')
           + row('plan', 'scroll', '补货', !hasHand ? '没有店伙计' : bp ? '按货单 · ' + Object.keys(bp.items).length + ' 样' : '不设计划')
-          + row('partner', 'transfer', '合伙', pt.length ? pt.length + ' 人' : '没有')
+          + (p.stockId ? '<button class="t2-line" id="spEquity">' + K.ic('chart') + '<span class="t2-row-m"><b>商铺股</b><em>查看股东和卖单</em></span><i class="t2-chev-r"></i></button>'
+             : row('partner', 'transfer', '合伙', pt.length ? pt.length + ' 人' : '没有'))
           + '</div>';
       }
     }
@@ -255,6 +256,7 @@
     var back = function () { setTimeout(function () { openShop(p0); }, 0); };
     var sub = function (open) { UI.sub(open, '铺子', function () { openShop(p0); }); };
     sh.querySelectorAll('[data-sp]').forEach(function (b) { b.addEventListener('click', function () { SP.scroll = sh.scrollTop; openShop(p0, b.getAttribute('data-sp')); }); });
+    bind('spEquity', function () { if (window.TownEcon) TownEcon.stock(p.stockId, function () { openShop(p0, ''); }); });
     bind('spBack', function () { openShop(p0, ''); sh.scrollTop = SP.scroll; });
     sh.querySelectorAll('[data-help]').forEach(function (b) { b.addEventListener('click', function () { var h = sh.querySelector('.t2-help'); if (h) h.hidden = !h.hidden; }); });
     bind('bzRen', function () { sub(function () { rename(p); }); });

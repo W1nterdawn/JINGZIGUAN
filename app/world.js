@@ -532,7 +532,7 @@ function riverRow() { return H + 10; }
 function clearPlot(p) {
   p.owner = null; p.kind = null; p.crop = null;
   p.plantedAt = 0; p.readyAt = 0; p.price = 0; p.boughtAt = 0; delete p.landTreasury; delete p.reclaimAt;
-  delete p.shopType; delete p.builtAt; delete p.lastSettle; delete p.pending; delete p.starter; delete p.title;
+  delete p.stock; delete p.shopType; delete p.builtAt; delete p.lastSettle; delete p.pending; delete p.starter; delete p.title;
 }
 
 function blankPlots() {
@@ -957,6 +957,7 @@ function settleHunger(db, u, now, CROPS, deps) {
   u.lastFedDay = today;
 
   if (starved) {
+    if (deps.beforeReset) deps.beforeReset(u);
     // 饿死 = 重开：金币回到新人开局资金（金库出）、0 块地、仓库清空、饱食回满
     const lost = u.gold || 0, start = deps.restartGold || 10000;
     u.hunger = 100;
