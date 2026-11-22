@@ -710,7 +710,7 @@
       var html = '<div class="t2-tabs">' + tabs.map(function (t) {
         return '<button class="' + (tab === t[0] ? 'on' : '') + '" data-st-tab="' + t[0] + '"><span>' + t[1] + '</span></button>';
       }).join('') + '</div><p class="t2-note">营业资产达标后可申请上市。股价按实际成交显示。</p>'
-        + (tab === 'fiscal' ? '<p class="t2-note">财政自动交易，每日买入最多 ' + gold(rule.fiscalDaily) + ' 金币，每个标的最多买到 ' + rule.fiscalShares + '%。</p>' : '')
+        + (tab === 'fiscal' ? '<p class="t2-note">财政 AI 每日买入最多 ' + gold(rule.fiscalDaily) + ' 金币，每个标的最多买到 ' + rule.fiscalShares + '%。</p>' : '')
         + (tab === 'all' && r.listing && !r.listing.listed ? '<div class="t2-rows">'
           + line('chart', r.listing.qualified ? '筹备上市' : '上市资格', '可上市资产 ' + gold(r.listing.estimate) + ' / ' + gold(rule.minValue) + ' 金币', 'id="stListing"')
           + '</div>' : '')
@@ -810,30 +810,50 @@
     function form(r, order, max) {
       var p = r.shop;
       var back = function () { info(r); };
+      var canBuyFiscal = order && !order.fiscal && !order.mine && Number.isFinite(r.fiscalCash);
       var html = '<p class="t2-note">' + esc(p.title) + '</p>'
+        + (canBuyFiscal ? '<label class="fl" for="stAccount">付款账户</label><select class="fi" id="stAccount">'
+          + '<option value="personal">个人 · ' + gold(r.cash) + ' 金币</option>'
+          + '<option value="fiscal">镇财政 · ' + gold(r.fiscalCash) + ' 金币</option></select>' : '')
         + '<label class="fl" for="stQty">股数（最多 ' + max + ' 股）</label><input class="fi" id="stQty" type="number" inputmode="numeric" min="1" max="' + max + '" step="1" value="1">'
-        + (order ? '<p class="t2-note">每股 ' + gold(order.price) + ' 金币 · 可用 ' + gold(r.cash) + '</p>'
+        + (order ? '<p class="t2-note">每股 ' + gold(order.price) + ' 金币' + (canBuyFiscal ? '' : ' · 可用 ' + gold(r.cash)) + '</p>'
           : '<label class="fl" for="stPrice">每股金币</label><input class="fi" id="stPrice" type="number" inputmode="numeric" min="1" max="999999" step="1">')
         + '<p class="t2-note" id="stTotal"></p><button class="pri pg-cta" id="stSubmit">' + (order ? '确认买入' : '确认挂牌') + '</button>';
       mount(html, order ? '买入股份' : '挂牌出售', back);
-      var n = $('stQty'), pr = $('stPrice'), go = $('stSubmit');
+      var n = $('stQty'), pr = $('stPrice'), go = $('stSubmit'), account = $('stAccount');
+      function usesFiscal() { return !!account && account.value === 'fiscal'; }
       function update() {
         var qty = Number(n.value), price = order ? order.price : Number(pr.value);
         var valid = Number.isInteger(qty) && qty >= 1 && qty <= max && Number.isInteger(price) && price >= 1 && price <= 999999;
-        go.disabled = !valid;
-        $('stTotal').textContent = valid ? '合计 ' + gold(qty * price) + ' 金币' : '';
+        var insufficient = usesFiscal() && qty * price > r.fiscalCash;
+        go.disabled = !!go.dataset.sending || !valid || insufficient;
+        if (account) go.textContent = usesFiscal() ? '确认用财政买入' : '确认买入';
+        $('stTotal').textContent = valid ? '合计 ' + gold(qty * price) + ' 金币' + (insufficient ? ' · 财政余额不足' : '') : '';
       }
-      n.oninput = update; if (pr) pr.oninput = update; update();
-      go.onclick = function () { send(r, go, { op: order ? 'buy' : 'offer', order: order && order.id, price: order ? order.price : +pr.value, n: +n.value }); };
+      n.oninput = update;
+      if (pr) pr.oninput = update;
+      if (account) account.onchange = update;
+      update();
+      go.onclick = function () {
+        var fiscal = usesFiscal(), price = order ? order.price : +pr.value, qty = +n.value;
+        if (fiscal && !confirm('用镇财政支付 ' + gold(qty * price) + ' 金币，买入 ' + qty + ' 股？')) return;
+        send(r, go, { op: order ? 'buy' : 'offer', order: order && order.id, price: price, n: qty, fiscal: fiscal }, update);
+      };
     }
-    function send(r, button, values) {
+    function send(r, button, values, onError) {
       if (button.disabled) return;
       button.disabled = true;
+      button.dataset.sending = '1';
       var box = $('stockPage');
       UI.api(stockApi, Object.assign({ id: r.shop.id }, values), 'POST').then(function (out) {
         UI.toast(out.msg);
         if (box === $('stockPage') && box.closest('.modal.open')) info(out);
-      }).catch(function (e) { UI.toast(e.message); button.disabled = false; });
+      }).catch(function (e) {
+        UI.toast(e.message);
+        delete button.dataset.sending;
+        button.disabled = false;
+        if (onError) onError();
+      });
     }
     if (start) shop(start); else home();
   }

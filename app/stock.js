@@ -216,24 +216,32 @@ module.exports = function (D) {
     return Math.max(0, Math.min(RULE.fiscalDaily - spent, (gov.treasury || 0) - RULE.reserve));
   }
 
-  function canTransfer(p, seller, n, buyerAfter) {
-    return seller !== p.owner || shares(p, seller) !== n || (p.company ? buyerAfter === total(p) : buyerAfter > total(p) / 2);
+  function canTransfer(p, seller, n, buyer) {
+    if (seller !== p.owner || shares(p, seller) !== n) return true;
+    if (buyer === FISCAL) return false;
+    const after = shares(p, buyer) + n;
+    return p.company ? after === total(p) : after > total(p) / 2;
   }
 
-  function trade(p, o, n, buyer, now) {
+  function trade(p, o, n, buyer, now, manualFiscal = false) {
     const s = p.stock, fiscal = buyer === FISCAL, me = fiscal ? null : user(buyer);
     const after = shares(p, buyer) + n, cost = n * o.price;
-    const cash = () => fiscal ? fiscalRoom(now) : (me.gold || 0);
-    if (cost > cash()) return '金币不足';
+    const cash = () => {
+      if (!fiscal) return me.gold || 0;
+      return manualFiscal ? db().gov.treasury || 0 : fiscalRoom(now);
+    };
+    if (cost > cash()) return manualFiscal ? '财政余额不足' : '金币不足';
     settleMarket(p, ' 股份成交前结清');
     if (cost > cash()) {
       D.save();
       return '结清经营账款后，余额不足';
     }
     if (fiscal) {
-      const gov = db().gov, day = D.dateKey(now);
-      if (!gov.stockDay || gov.stockDay.day !== day) gov.stockDay = { day, spent: 0 };
-      gov.stockDay.spent += cost;
+      if (!manualFiscal) {
+        const gov = db().gov, day = D.dateKey(now);
+        if (!gov.stockDay || gov.stockDay.day !== day) gov.stockDay = { day, spent: 0 };
+        gov.stockDay.spent += cost;
+      }
       G().ledger('stock', -cost, title(p) + ' · 财政买入 ' + n + ' 股');
     } else {
       me.gold -= cost;
@@ -264,7 +272,7 @@ module.exports = function (D) {
     const n = Math.min(o.n, shares(p, o.by), cap - held, Math.floor(fiscalRoom(now) / o.price));
     if (n <= 0) return 0;
     // 财政无法接管经营，不能买走掌柜必须随经营权一起转让的最后一股。
-    return canTransfer(p, o.by, n, held + n) ? n : n - 1;
+    return canTransfer(p, o.by, n, FISCAL) ? n : n - 1;
   }
 
   function fiscalReview(now = Date.now()) {
@@ -336,7 +344,8 @@ module.exports = function (D) {
     const json = (code, data) => D.json(res, code, data);
     const bad = (error) => json(400, { error });
     const now = Date.now();
-    const purse = () => ({ cash: me.gold || 0, rule: RULE });
+    const purse = () => ({ cash: me.gold || 0, rule: RULE,
+      ...(me.isAdmin ? { fiscalCash: Math.max(0, db().gov.treasury || 0) } : {}) });
     if (method === 'GET') {
       if (tick(now)) D.save();
       const id = new URL(req.url, 'http://x').searchParams.get('id');
@@ -349,8 +358,9 @@ module.exports = function (D) {
     }
     if (method !== 'POST') return json(405, { error: '操作不支持' });
     return D.withBody(req, res, (b) => {
-      if (b.fiscal === true) return json(403, { error: '财政交易已由系统自动处理' });
       const op = String(b.op || '');
+      const fiscal = b.fiscal === true;
+      if (fiscal && (!me.isAdmin || op !== 'buy')) return json(403, { error: '仅管理员可用财政买入股份' });
       if (op === 'list') {
         if (G().detained(me, now)) return bad('拘留期间不能上市');
         const draft = listing(me, now);
@@ -388,7 +398,7 @@ module.exports = function (D) {
       }
       const p = find(String(b.id || ''));
       if (!p) return bad('这家铺子已下市');
-      const id = me.id, s = p.stock;
+      const id = fiscal ? FISCAL : me.id, s = p.stock;
       const ok = (msg) => { D.save(); json(200, Object.assign(purse(), { ok: true, msg, shop: detail(p, me, now) })); };
       if (op === 'withdraw') {
         if (!p.company || p.owner !== me.id || shares(p, me.id) !== total(p)) return bad('收齐全部股份后才能退出上市');
@@ -419,12 +429,14 @@ module.exports = function (D) {
       if (op !== 'buy') return bad('操作不支持');
       const o = s.orders.find((q) => q.id === b.order);
       if (!o || o.n < n || o.price !== Number(b.price) || shares(p, o.by) < n) return bad('挂单已更新，请刷新后再买');
+      if (fiscal && (o.by === FISCAL || o.by === me.id)) return bad('财政不能买入自己的卖单或经办人的卖单');
       if (id === o.by) return bad('不能买入自己挂出的股份');
       if (o.by !== FISCAL && !user(o.by)) return bad('卖家已注销');
-      if (!canTransfer(p, o.by, n, shares(p, id) + n)) {
+      if (!canTransfer(p, o.by, n, id)) {
+        if (fiscal) return bad('掌柜须保留至少一股经营股份');
         return bad(p.company ? '掌柜最后一股须随整个商号一起转让' : '掌柜最后的股份须随控股权一起转让');
       }
-      const error = trade(p, o, n, id, now);
+      const error = trade(p, o, n, id, now, fiscal);
       return error ? bad(error) : json(200, Object.assign(purse(), { ok: true, msg: '已买入 ' + n + ' 股', shop: detail(p, me, now) }));
     });
   }

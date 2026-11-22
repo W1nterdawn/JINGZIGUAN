@@ -140,14 +140,13 @@ test('分批买到 51 股取得经营权，买齐取得整铺；旧收益按旧�
   assert.equal(f.founder.gold + f.buyer.gold + f.db.gov.treasury, 62100);
 });
 
-test('财政自动交易按实价成交，保留金库和持股上限，只允许系统操作', () => {
+test('财政自动交易按实价成交，保留金库和持股上限', () => {
   const f = fixture();
   f.legacy();
   f.offer(f.founder, 30, 999);
   assert.equal(f.S.fiscalReview(f.now), null, '超估值的标的不进入候选');
   const o = f.offer(f.founder, 30, 5);
   assert.equal(f.buy(f.buyer, o, 1, true).status, 403);
-  assert.equal(f.buy(f.admin, o, 1, true).status, 403);
   assert.equal(f.order(f.admin, { op: 'offer', n: 1, price: 5, fiscal: true }).status, 403);
   const review = f.S.fiscalReview(f.now);
   assert.equal(review.choices[0].n, 20);
@@ -173,6 +172,41 @@ test('财政自动交易按实价成交，保留金库和持股上限，只允�
   assert.equal(result.data.shop.previous, 5);
   assert.equal(f.db.gov.treasury, 20000 + 10 * fiscalOffer.price);
   assert.equal(f.spot.stock.holders['@fiscal'], 10);
+});
+
+test('管理员可用财政余额不限额买入，普通用户无权操作且手动买入不占 AI 额度', () => {
+  const f = fixture();
+  f.legacy();
+  f.db.gov.treasury = 36000;
+  f.db.gov.stockDay = { day: day(f.now), spent: 5000 };
+  const o = f.offer(f.founder, 60, 1000);
+  assert.equal(f.buy(f.buyer, o, 1, true).status, 403);
+  assert.equal(f.call(f.buyer, null, 'GET').data.fiscalCash, undefined);
+  assert.equal(f.call(f.admin, null, 'GET').data.fiscalCash, 36000);
+  assert.equal(f.buy(f.admin, o, 37, true).data.error, '财政余额不足');
+  const result = f.buy(f.admin, o, 36, true);
+  assert.equal(result.status, 200);
+  assert.equal(result.data.fiscalCash, 0);
+  assert.equal(f.db.gov.treasury, 0);
+  assert.equal(f.db.gov.stockDay.spent, 5000);
+  assert.equal(f.admin.gold, 20000);
+  assert.equal(f.founder.gold, 56000);
+  assert.equal(f.spot.stock.holders['@fiscal'], 36);
+  assert.equal(f.db.gov.ledger[0].amount, -36000);
+  assert.equal(f.buy(f.admin, o, 1, true).data.error, '财政余额不足');
+});
+
+test('管理员不能用财政买自己的卖单，财政不能买尽掌柜股份', () => {
+  const f = fixture();
+  f.legacy();
+  f.spot.stock.holders = { a: 90, admin: 10 };
+  const own = f.offer(f.admin, 10, 1);
+  assert.match(f.buy(f.admin, own, 1, true).data.error, /经办人/);
+  const all = f.offer(f.founder, 90, 1);
+  assert.match(f.buy(f.admin, all, 90, true).data.error, /保留至少一股/);
+  assert.equal(f.buy(f.admin, all, 89, true).status, 200);
+  assert.equal(f.spot.owner, f.founder.id);
+  assert.equal(f.spot.stock.holders.a, 1);
 });
 
 test('财政候选受当日预算限制，生成后撤单或金库缩水均不成交', () => {
