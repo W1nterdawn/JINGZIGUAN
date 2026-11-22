@@ -762,6 +762,8 @@
     }
     function info(r) {
       var p = r.shop, held = p.held;
+      var canManageFiscal = Number.isFinite(r.fiscalCash);
+      var fiscalOrder = canManageFiscal && p.orders.find(function (o) { return o.fiscal; });
       var history = p.trades.slice().reverse();
       var back = start && returnTo ? entryBack : home;
       var html = '<div class="guide-hero">' + K.ic(icons[p.use] || 'grocery', 'xl') + '<div><b>' + esc(p.title) + '</b><span>'
@@ -771,8 +773,10 @@
         + (history.length > 1 ? '<div class="pane-head"><h3>成交走势</h3>' + spark(history.map(function (t) { return t.price; }), 128, 30) + '</div>' : '')
         + (p.phase ? '<p class="t2-note">' + esc(p.phase) + ' · 暂停交易</p>' : '')
         + (held && !p.phase ? '<button class="pri pg-cta" id="stOffer">' + K.ic('sell') + ' 挂牌出售</button>' : '')
+        + (canManageFiscal && p.fiscal && !p.phase ? '<button class="ghost bz-line" id="stOfferFiscal">' + K.ic('hall') + (fiscalOrder ? '重挂财政卖单' : '出售财政持股') + ' · ' + p.fiscal + ' 股</button>' : '')
+        + (fiscalOrder ? '<button class="ghost bz-line" id="stCancelFiscal">撤销财政卖单 · 剩 ' + fiscalOrder.n + ' 股</button>' : '')
         + '<div class="pane-head"><h3>卖单</h3></div><div class="t2-rows">' + (p.orders.length ? p.orders.map(function (o, i) {
-          if (!o.mine && p.phase) return '<div class="t2-row">' + K.ic(o.fiscal ? 'hall' : 'coin') + '<span>' + esc(o.seller) + '<em>剩 ' + o.n + ' 股</em></span><b>' + gold(o.price) + ' / 股</b></div>';
+          if (!o.mine && (p.phase || o.fiscalSeller)) return '<div class="t2-row">' + K.ic(o.fiscal ? 'hall' : 'coin') + '<span>' + esc(o.seller) + '<em>剩 ' + o.n + ' 股</em></span><b>' + gold(o.price) + ' / 股</b></div>';
           return line(o.fiscal ? 'hall' : 'coin', o.seller, '剩 ' + o.n + ' 股 · ' + (o.mine ? '撤单' : '买入'), 'data-st-order="' + i + '"', '<b>' + gold(o.price) + ' / 股</b>');
         }).join('') : K.empty('暂无卖单')) + '</div>'
         + '<div class="pane-head"><h3>股东</h3></div><div class="t2-list">' + p.holders.map(function (h) {
@@ -787,6 +791,10 @@
           : '<button class="ghost bz-line" id="stLocate">' + K.ic('pin') + ' 在地图上查看</button>');
       var box = mount(html, p.company ? '商号详情' : '商铺详情', back);
       if ($('stOffer')) $('stOffer').onclick = function () { form(r, null, held); };
+      if ($('stOfferFiscal')) $('stOfferFiscal').onclick = function () { form(r, null, p.fiscal, true); };
+      if ($('stCancelFiscal')) $('stCancelFiscal').onclick = function () {
+        if (confirm('撤销这张财政卖单？')) send(r, this, { op: 'cancel', order: fiscalOrder.id, fiscal: true });
+      };
       box.querySelectorAll('[data-st-order]').forEach(function (b) {
         b.onclick = function () {
           var o = p.orders[Number(b.dataset.stOrder)];
@@ -807,11 +815,11 @@
         }).catch(function (e) { UI.toast(e.message); button.disabled = false; });
       };
     }
-    function form(r, order, max) {
+    function form(r, order, max, sellFiscal) {
       var p = r.shop;
       var back = function () { info(r); };
       var canBuyFiscal = order && !order.fiscal && !order.mine && Number.isFinite(r.fiscalCash);
-      var html = '<p class="t2-note">' + esc(p.title) + '</p>'
+      var html = '<p class="t2-note">' + esc(p.title) + (sellFiscal ? ' · 镇财政' : '') + '</p>'
         + (canBuyFiscal ? '<label class="fl" for="stAccount">付款账户</label><select class="fi" id="stAccount">'
           + '<option value="personal">个人 · ' + gold(r.cash) + ' 金币</option>'
           + '<option value="fiscal">镇财政 · ' + gold(r.fiscalCash) + ' 金币</option></select>' : '')
@@ -819,7 +827,7 @@
         + (order ? '<p class="t2-note">每股 ' + gold(order.price) + ' 金币' + (canBuyFiscal ? '' : ' · 可用 ' + gold(r.cash)) + '</p>'
           : '<label class="fl" for="stPrice">每股金币</label><input class="fi" id="stPrice" type="number" inputmode="numeric" min="1" max="999999" step="1">')
         + '<p class="t2-note" id="stTotal"></p><button class="pri pg-cta" id="stSubmit">' + (order ? '确认买入' : '确认挂牌') + '</button>';
-      mount(html, order ? '买入股份' : '挂牌出售', back);
+      mount(html, order ? '买入股份' : sellFiscal ? '出售财政持股' : '挂牌出售', back);
       var n = $('stQty'), pr = $('stPrice'), go = $('stSubmit'), account = $('stAccount');
       function usesFiscal() { return !!account && account.value === 'fiscal'; }
       function update() {
@@ -835,8 +843,9 @@
       if (account) account.onchange = update;
       update();
       go.onclick = function () {
-        var fiscal = usesFiscal(), price = order ? order.price : +pr.value, qty = +n.value;
-        if (fiscal && !confirm('用镇财政支付 ' + gold(qty * price) + ' 金币，买入 ' + qty + ' 股？')) return;
+        var fiscal = !!sellFiscal || usesFiscal(), price = order ? order.price : +pr.value, qty = +n.value;
+        if (sellFiscal && !confirm('以每股 ' + gold(price) + ' 金币挂牌出售 ' + qty + ' 股财政持股？')) return;
+        if (usesFiscal() && !confirm('用镇财政支付 ' + gold(qty * price) + ' 金币，买入 ' + qty + ' 股？')) return;
         send(r, go, { op: order ? 'buy' : 'offer', order: order && order.id, price: price, n: qty, fiscal: fiscal }, update);
       };
     }

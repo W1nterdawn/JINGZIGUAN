@@ -335,7 +335,8 @@ module.exports = function (D) {
       assets: p.company ? assetsOf(p).map((asset) => ({ x: asset.x, y: asset.y, title: asset.kind === 'shop' ? title(asset) : (asset.title || '土地') })) : undefined,
       holders: Object.entries(s.holders).map(([id, n]) => ({ name: name(id), n, controls: id === p.owner })).sort((a, b) => b.n - a.n),
       orders: s.orders.slice().sort((a, b) => a.price - b.price || a.at - b.at)
-        .map((o) => ({ id: o.id, n: o.n, price: o.price, seller: name(o.by), mine: o.by === me.id, fiscal: o.by === FISCAL })),
+        .map((o) => ({ id: o.id, n: o.n, price: o.price, seller: name(o.by), mine: o.by === me.id, fiscal: o.by === FISCAL,
+          fiscalSeller: o.by === FISCAL && o.placedBy === me.id })),
       trades: s.trades.slice(0, 20)
     });
   }
@@ -360,7 +361,7 @@ module.exports = function (D) {
     return D.withBody(req, res, (b) => {
       const op = String(b.op || '');
       const fiscal = b.fiscal === true;
-      if (fiscal && (!me.isAdmin || op !== 'buy')) return json(403, { error: '仅管理员可用财政买入股份' });
+      if (fiscal && (!me.isAdmin || !['buy', 'offer', 'cancel'].includes(op))) return json(403, { error: '仅管理员可操作财政持股交易' });
       if (op === 'list') {
         if (G().detained(me, now)) return bad('拘留期间不能上市');
         const draft = listing(me, now);
@@ -411,7 +412,7 @@ module.exports = function (D) {
         const order = s.orders.find((o) => o.by === id && o.id === b.order);
         if (!order) return bad('挂单已经结束');
         s.orders = s.orders.filter((o) => o !== order);
-        return ok('已撤单');
+        return ok(fiscal ? '财政卖单已撤销' : '已撤单');
       }
       const paused = phase(p, now);
       if (paused) return bad(paused + '期间暂停交易');
@@ -423,14 +424,17 @@ module.exports = function (D) {
         const price = Number(b.price);
         if (!Number.isInteger(price) || price < 1 || price > 999999) return bad('单价须为 1 到 999999 的整数');
         s.orders = s.orders.filter((o) => o.by !== id);
-        s.orders.push({ id: D.uid('so_'), by: id, n, price, at: now });
-        return ok('已挂牌');
+        const order = { id: D.uid('so_'), by: id, n, price, at: now };
+        if (fiscal) order.placedBy = me.id;
+        s.orders.push(order);
+        return ok(fiscal ? '财政卖单已挂牌' : '已挂牌');
       }
       if (op !== 'buy') return bad('操作不支持');
       const o = s.orders.find((q) => q.id === b.order);
       if (!o || o.n < n || o.price !== Number(b.price) || shares(p, o.by) < n) return bad('挂单已更新，请刷新后再买');
       if (fiscal && (o.by === FISCAL || o.by === me.id)) return bad('财政不能买入自己的卖单或经办人的卖单');
       if (id === o.by) return bad('不能买入自己挂出的股份');
+      if (o.by === FISCAL && o.placedBy === me.id) return bad('不能用个人账户买入自己挂出的财政卖单');
       if (o.by !== FISCAL && !user(o.by)) return bad('卖家已注销');
       if (!canTransfer(p, o.by, n, id)) {
         if (fiscal) return bad('掌柜须保留至少一股经营股份');

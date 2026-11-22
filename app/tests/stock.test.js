@@ -147,7 +147,6 @@ test('财政自动交易按实价成交，保留金库和持股上限', () => {
   assert.equal(f.S.fiscalReview(f.now), null, '超估值的标的不进入候选');
   const o = f.offer(f.founder, 30, 5);
   assert.equal(f.buy(f.buyer, o, 1, true).status, 403);
-  assert.equal(f.order(f.admin, { op: 'offer', n: 1, price: 5, fiscal: true }).status, 403);
   const review = f.S.fiscalReview(f.now);
   assert.equal(review.choices[0].n, 20);
   assert.equal(review.apply(0, f.now), true);
@@ -207,6 +206,37 @@ test('管理员不能用财政买自己的卖单，财政不能买尽掌柜股�
   assert.equal(f.buy(f.admin, all, 89, true).status, 200);
   assert.equal(f.spot.owner, f.founder.id);
   assert.equal(f.spot.stock.holders.a, 1);
+});
+
+test('管理员可挂牌及撤销财政卖单，部分成交只把实际股款计入金库', () => {
+  const f = fixture();
+  f.legacy();
+  const found = f.offer(f.founder, 30, 100);
+  assert.equal(f.buy(f.admin, found, 3).status, 200);
+  const personal = f.offer(f.admin, 3, 101);
+  assert.equal(f.buy(f.admin, found, 12, true).status, 200);
+  const treasury = f.db.gov.treasury;
+  const offer = { op: 'offer', n: 12, price: 83, fiscal: true };
+  assert.equal(f.order(f.buyer, offer).status, 403);
+  assert.equal(f.order(f.admin, { ...offer, n: 13 }).data.error, '持股不足');
+  const posted = f.order(f.admin, offer);
+  assert.equal(posted.status, 200);
+  assert.equal(f.db.gov.treasury, treasury);
+  const order = posted.data.shop.orders.find((o) => o.fiscal);
+  assert.equal(order.fiscalSeller, true);
+  assert.match(f.buy(f.admin, order, 1).data.error, /自己挂出/);
+  const cancel = { op: 'cancel', order: order.id, fiscal: true };
+  assert.equal(f.order(f.buyer, cancel).status, 403);
+  assert.equal(f.buy(f.buyer, order, 4).status, 200);
+  assert.equal(f.db.gov.treasury, treasury + 332);
+  assert.equal(f.db.gov.ledger[0].amount, 332);
+  assert.equal(f.buyer.gold, 20000 - 332);
+  assert.equal(f.admin.gold, 20000 - 300);
+  const withdrawn = f.order(f.admin, cancel);
+  assert.equal(withdrawn.status, 200);
+  assert.equal(withdrawn.data.shop.fiscal, 8);
+  assert.equal(withdrawn.data.shop.orders.some((o) => o.fiscal), false);
+  assert.equal(withdrawn.data.shop.orders.some((o) => o.id === personal.id), true);
 });
 
 test('财政候选受当日预算限制，生成后撤单或金库缩水均不成交', () => {
