@@ -16,7 +16,8 @@ function fixture() {
     index: (x) => x, anchorAt: (_, x) => db.world.plots[x], parcelPrice: (_, i) => db.world.plots[i].testPrice || 100,
     shopRate: () => 1, canBuild: () => true,
     plotsOf: (_, id) => db.world.plots.filter((p) => p.owner === id),
-    setParcelOwner: (_, i, id) => { db.world.plots[i].owner = id; }
+    setParcelOwner: (_, i, id) => { db.world.plots[i].owner = id; },
+    parcelCells: (_, i) => db.world.parcels?.[i] || [i]
   };
   let i = 0, G, B, S;
   const D = {
@@ -61,6 +62,7 @@ test('估值达标开放筹备，固定1000股按发行价全额挂牌且不可�
   f.founder.gold = 1000000;
   f.spot.shelf.radish = 100000;
   f.spot.stock = { id: 'old_empty', holders: { a: 100 }, orders: [], trades: [], dividends: [] };
+  f.S.tick(f.now);
   const preview = () => f.call(f.founder, null, 'GET').data.listing;
   assert.equal(preview().qualified, false, '仓库货和现金不得计入估值');
   assert.equal(f.spot.stock, undefined, '没有任何交易的旧占位挂牌退出');
@@ -101,7 +103,7 @@ test('估值达标开放筹备，固定1000股按发行价全额挂牌且不可�
   assert.equal(f.call(f.founder, { op: 'offer', id: r.data.shop.id, n: 10, price: 79 }).status, 400);
 });
 
-test('发行股买回要付钱，价格带内改挂，收账分红，超过60%经营者易主', () => {
+test('发行股买回要付钱，价格带内改挂，收账分红，500 股不易主，501 股接管', () => {
   const f = fixture();
   f.founder.gold = 600000;
   f.buyer.gold = 200000;
@@ -125,34 +127,35 @@ test('发行股买回要付钱，价格带内改挂，收账分红，超过60%�
   assert.equal(buyback.data.shop.free, 40);
   assert.equal(buyback.data.shop.held, 1000);
   assert.equal(f.call(f.founder, { id: shop.id, op: 'offer', n: 40, price: 121 }).status, 400);
-  // 买家从发行单买 600 股：正好 60%，尚未易主；钱进原持有人账（扣 5% 税）
+  // 买家从发行单买 500 股：正好 50%，尚未易主；钱进原持有人账（扣 5% 税）
   const ipoLeft = co.stock.orders.find((o) => o.ipo);
-  assert.equal(f.call(f.buyer, { id: shop.id, op: 'buy', order: ipoLeft.id, n: 600, price: 100 }).status, 200);
-  assert.equal(co.stock.holders.b, 600);
+  assert.equal(f.call(f.buyer, { id: shop.id, op: 'buy', order: ipoLeft.id, n: 500, price: 100 }).status, 200);
+  assert.equal(co.stock.holders.b, 500);
   assert.equal(co.owner, 'a');
   assert.equal(f.spot.owner, 'a');
-  assert.equal(f.buyer.gold, 200000 - 600 * 100);
-  assert.equal(f.founder.gold, listedGold - 200 + Math.round(600 * 100 * 0.95));
-  assert.equal(f.founder.book.in.stock, Math.round(40 * 100 * 0.95) + Math.round(600 * 100 * 0.95));
+  assert.equal(f.buyer.gold, 200000 - 500 * 100);
+  assert.equal(f.founder.gold, listedGold - 200 + Math.round(500 * 100 * 0.95));
+  assert.equal(f.founder.book.in.stock, Math.round(40 * 100 * 0.95) + Math.round(500 * 100 * 0.95));
   assert.equal(co.owner, 'a');
   f.spot.pending = 1000;
   f.B.collect(f.founder, f.spot);
-  assert.equal(f.buyer.book.in.dividend, 564);
-  assert.equal(f.founder.book.in.shop, 376);
+  assert.equal(f.buyer.book.in.dividend, 470);
+  assert.equal(f.founder.book.in.shop, 470);
   assert.equal(f.take(f.challenger, '', { x: 0, y: 0, offer: 20000 }).status, 400);
   assert.ok(f.S.blockRestructure(f.spot));
-  // 再买 1 股（共 601 股 > 60%）：没退市前资产仍是原掌柜的
+  // 再买 1 股（共 501 股）：经营权随即交接，商号归属仍保留
   assert.equal(f.call(f.founder, { id: shop.id, op: 'offer', n: 1, price: 120 }).status, 200);
   const last = co.stock.orders.find((o) => !o.ipo);
   const controlBuy = f.call(f.buyer, { id: shop.id, op: 'buy', order: last.id, n: 1, price: 120 });
   assert.equal(controlBuy.status, 200);
-  assert.equal(co.owner, 'a');
-  assert.equal(f.spot.owner, 'a');
-  assert.equal(farm.owner, 'a');
-  assert.equal(f.spot.shelf.radish, 4, '没退市前货架还在原掌柜手里');
+  assert.equal(co.owner, 'b');
+  assert.equal(f.spot.owner, 'b');
+  assert.equal(farm.owner, 'b');
+  assert.equal(f.spot.stockCompany, shop.id);
+  assert.equal(f.founder.bag.radish, 4, '交接退还原掌柜的商品库存');
   assert.equal(f.call(f.founder, { id: shop.id, op: 'withdraw', due: 1 }).status, 400);
-  const due = f.call(f.buyer, null, 'GET', '/api/stock?id=' + shop.id).data.shop.buyout.due;
-  assert.equal(f.call(f.buyer, { id: shop.id, op: 'withdraw', due }).status, 200);
+  const { due, per } = f.call(f.buyer, null, 'GET', '/api/stock?id=' + shop.id).data.shop.buyout;
+  assert.equal(f.call(f.buyer, { id: shop.id, op: 'withdraw', due, per }).status, 200);
   assert.equal(f.spot.owner, 'b');
   assert.equal(farm.owner, 'b');
   assert.equal(farm.stockCompany, undefined);
@@ -232,208 +235,131 @@ test('上市后资产仍可盖房改造、注入新地，且动态估值随之�
   assert.ok(afterProfit.value > afterInject.data.shop.value, '经营盈利提高商号动态估值');
 });
 
-test('亏损风险警示与强制退市机制：连续亏损7天或估值跌破5万清算退市', () => {
-  const f = fixture();
+const DAY = 86400000;
+function openCompany(f) {
   f.founder.gold = 600000;
-  f.buyer.gold = 100000;
-  f.spot.testPrice = 100000;
-  const d = f.call(f.founder, null, 'GET').data.listing;
-  const opened = f.call(f.founder, { op: 'list', draft: d.draft });
-  const co = f.db.stockCompanies[0];
-  const ipo = opened.data.shop.orders[0];
-  assert.equal(f.call(f.buyer, { id: co.stock.id, op: 'buy', order: ipo.id, n: 100, price: ipo.price }).status, 200);
-  // 模拟连续亏损：通过 dividends 记入亏损并推进日期
-  let t = f.now;
-  for (let k = 1; k <= 3; k++) {
-    co.stock.dividends.unshift({ day: day(t), amount: 0, loss: 500 });
-    t += 86400000;
-    f.S.tick(t);
+  f.spot.testPrice = 100000 - f.B.buildValue({ ...f.spot, shelf: {} });
+  const { draft } = f.call(f.founder, null, 'GET').data.listing;
+  assert.equal(f.call(f.founder, { op: 'list', draft }).status, 200);
+  return f.db.stockCompanies[0];
+}
+function tickDays(f, count, first = 1) {
+  for (let i = first; i < first + count; i++) f.S.tick(f.now + i * DAY);
+}
+
+test('亏损与空盘只提示，哪怕价格历史极低也不强退', () => {
+  const f = fixture(), co = openCompany(f);
+  f.spot.testPrice += 50000;
+  co.stock.orders = [];
+  co.stock.marketPrice = 1;
+  for (let i = 0; i < 8; i++) {
+    co.stock.dividends.unshift({ day: day(f.now + i * DAY), amount: 0, loss: 100 });
+    tickDays(f, 1, i + 1);
   }
   assert.equal(f.db.stockCompanies.length, 1);
-  const warned = f.call(f.founder, null, 'GET', '/api/stock?id=' + co.stock.id).data.shop;
-  assert.match(warned.risk, /连续亏损 3 天/);
-  // 再亏损 4 天（累计 7 天）：强制退市并按每股资产净值清算给外部股东
-  const buyerGoldBefore = f.buyer.gold;
-  for (let k = 4; k <= 7; k++) {
-    co.stock.dividends.unshift({ day: day(t), amount: 0, loss: 500 });
-    t += 86400000;
-    f.S.tick(t);
-  }
-  assert.equal(f.db.stockCompanies.length, 0, '连续亏损 7 天应强制退市');
-  assert.equal(f.spot.stockCompany, undefined);
-  assert.ok(f.buyer.gold > buyerGoldBefore, '退市清算应赔偿外部股东');
-  assert.match(f.db.stockDelisted[0].why, /连续亏损 7 天/);
+  assert.equal(co.stock.lossDays, 8);
+  assert.equal(co.stock.lowDays, 0);
 });
 
-test('估值跌破5万触发强制退市', () => {
-  const f = fixture();
-  f.founder.gold = 600000;
-  f.spot.testPrice = 100000;
-  const d = f.call(f.founder, null, 'GET').data.listing;
-  f.call(f.founder, { op: 'list', draft: d.draft });
-  assert.equal(f.db.stockCompanies.length, 1);
+test('低估值须连续七次日检，回升后重计，股权分散时原掌柜足额回购', () => {
+  const f = fixture(), co = openCompany(f);
+  const id = co.stock.id, ipo = co.stock.orders[0];
+  f.buyer.gold = f.challenger.gold = 80000;
+  assert.equal(f.buy(f.buyer, ipo, 350, false, id).status, 200);
+  assert.equal(f.buy(f.challenger, ipo, 350, false, id).status, 200);
   f.spot.testPrice = 20000;
-  f.S.tick(f.now + 86400000);
-  assert.equal(f.db.stockCompanies.length, 0, '估值跌破 50000 强制退市');
-  assert.match(f.db.stockDelisted[0].why, /估值跌破/);
-});
-
-test('成交把市值锚逐步推高，下一档挂单跟着放宽', () => {
-  const f = fixture();
-  f.founder.gold = 600000;
-  f.buyer.gold = 200000;
-  f.spot.testPrice = 100000 - f.B.buildValue({ ...f.spot, shelf: {} });
-  const d = f.call(f.founder, null, 'GET').data.listing;
-  const opened = f.call(f.founder, { op: 'list', draft: d.draft });
-  const id = opened.data.shop.id;
-  assert.equal(opened.data.shop.band.mid, 100);
-  const ipo = opened.data.shop.orders[0];
-  assert.equal(f.call(f.founder, { id, op: 'buy', order: ipo.id, n: 10, price: ipo.price }).status, 200);
-  assert.equal(f.call(f.founder, { id, op: 'offer', n: 10, price: 120 }).status, 200);
-  const ask = f.db.stockCompanies[0].stock.orders.find((o) => !o.ipo);
-  assert.equal(f.call(f.buyer, { id, op: 'buy', order: ask.id, n: 10, price: 120 }).status, 200);
-  const again = f.call(f.founder, null, 'GET', '/api/stock?id=' + id).data.shop;
-  assert.equal(again.band.market, 120);
-  assert.equal(again.band.mid, 120);
-  assert.equal(again.band.high, 144);
-  const ipo2 = again.orders.find((o) => o.ipo);
-  const treasury = f.db.gov.treasury;
-  assert.equal(f.call(f.founder, { id, op: 'buy', order: ipo2.id, n: 10, price: ipo2.price }).status, 200);
-  assert.equal(f.db.gov.treasury, treasury + Math.round(10 * ipo2.price * 0.05));
-  assert.equal(f.call(f.founder, { id, op: 'offer', n: 10, price: 145 }).status, 400);
-  assert.equal(f.call(f.founder, { id, op: 'offer', n: 10, price: 144 }).status, 200);
-});
-
-test('估值冲出价格带后，市值锚每小时最多靠拢两成', () => {
-  const f = fixture();
-  f.founder.gold = 600000;
-  f.spot.testPrice = 100000 - f.B.buildValue({ ...f.spot, shelf: {} });
-  const d = f.call(f.founder, null, 'GET').data.listing;
-  const opened = f.call(f.founder, { op: 'list', draft: d.draft });
-  const co = f.db.stockCompanies[0];
-  co.stock.marketPrice = 100;
-  co.stock.marketSet = true;
-  co.stock.anchorHour = Math.floor(f.now / 3600000);
-  co.stock.npcHour = Math.floor((f.now + 3600000) / 3600000);
-  co.stock.crowdHour = co.stock.npcHour;
-  f.spot.testPrice += 200000;
-  f.S.tick(f.now + 3600000);
-  assert.equal(Math.ceil(f.S.valuation(co) / 1000), 300);
-  assert.equal(co.stock.marketPrice, 120);
-});
-
-test('已上市商号按估值退回股份后自动重挂，不再收上市费', () => {
-  const f = fixture();
-  f.founder.gold = 100000;
-  f.buyer.gold = 0;
+  tickDays(f, 6);
+  assert.equal(co.stock.lowDays, 6);
   f.spot.testPrice = 100000;
-  const id = 'co_old';
-  f.spot.stockCompany = id;
-  f.db.stockCompanies = [{
-    company: true, title: '旧商号', owner: 'a',
-    stock: {
-      id, total: 1000, holders: { a: 700, b: 300 },
-      orders: [{ id: 'so_old', by: 'b', n: 50, price: 999999, at: f.now }],
-      trades: [{ price: 50, n: 1, at: f.now }], dividends: [],
-      issuePrice: 80, issueValue: 80000
-    }
-  }];
-  f.S.tick(f.now);
-  const co = f.db.stockCompanies[0];
-  assert.equal(co.stock.rules, 3);
-  assert.equal(co.stock.holders.b, undefined);
-  assert.equal(Object.values(co.stock.holders).reduce((n, k) => n + k, 0), 1000);
-  const ipo = co.stock.orders.find((o) => o.ipo);
-  assert.ok(ipo && ipo.by === 'a' && ipo.n >= 900 && ipo.n <= 1000 && ipo.price < 999999);
-  assert.equal(f.buyer.gold, 30000);
-  assert.equal(f.buyer.book.in.stock, 30000);
-  assert.ok(f.db.gov.treasury < 20100 + 500000, '重新上市不收 50 万上市费');
-  const buyerGold = f.buyer.gold;
-  f.S.tick(f.now + 120000);
-  assert.equal(f.buyer.gold, buyerGold);
-  assert.equal(f.db.stockCompanies.length, 1);
-});
-
-test('散户人群会互相买卖，把股价抬离发行价', () => {
-  const f = fixture();
-  f.founder.gold = 600000;
-  f.spot.testPrice = 100000 - f.B.buildValue({ ...f.spot, shelf: {} });
-  const d = f.call(f.founder, null, 'GET').data.listing;
-  assert.equal(f.call(f.founder, { op: 'list', draft: d.draft }).status, 200);
-  const co = f.db.stockCompanies[0];
-  const hour = Math.floor((f.now + 3600000) / 3600000);
-  f.db.gov.stockMood = { hour, bias: 2, note: '散户在追高' };
-  f.S.tick(f.now + 3600000);
-  assert.ok(Object.keys(co.stock.holders).some((id) => id.startsWith('@n')), '应当有多名镇外散户买到股份');
-  assert.ok(co.stock.marketPrice > co.stock.issuePrice, '追高的散户应当把市值锚抬上去');
-});
-
-test('易主后仍按股份分红，退市才并入新掌柜已有商号', () => {
-  const f = fixture();
-  f.founder.gold = 1600000;
-  f.buyer.gold = 1600000;
-  f.spot.testPrice = 100000 - f.B.buildValue({ ...f.spot, shelf: {} });
-  const buyerShop = { x: 1, y: 0, kind: 'shop', shopType: 'grocery', bld: 'store', owner: 'b', size: 1, shelf: {}, pending: 0, testPrice: 100000 };
-  f.db.world.plots.push(buyerShop);
-  const bList = f.call(f.buyer, null, 'GET').data.listing;
-  assert.equal(f.call(f.buyer, { op: 'list', draft: bList.draft, price: bList.price }).status, 200);
-  const home = f.db.stockCompanies.find((c) => c.owner === 'b');
-  const before = f.S.valuation(home);
-  const aList = f.call(f.founder, null, 'GET').data.listing;
-  assert.equal(f.call(f.founder, { op: 'list', draft: aList.draft, price: aList.price }).status, 200);
-  const taken = f.db.stockCompanies.find((c) => c.owner === 'a');
-  const ipo = taken.stock.orders[0];
-  assert.equal(f.call(f.buyer, { id: taken.stock.id, op: 'buy', order: ipo.id, n: 601, price: ipo.price }).status, 200);
-  assert.equal(f.db.stockCompanies.length, 2, '未退市前两家商号都还在');
-  assert.equal(taken.owner, 'a');
-  assert.equal(f.spot.owner, 'a');
-  assert.equal(f.spot.stockCompany, taken.stock.id);
-  assert.equal(f.S.valuation(home), before, '未退市前不并入、不改另一家估值');
-  f.spot.pending = 1000;
-  f.B.collect(f.founder, f.spot);
-  assert.equal((f.founder.book.in.shop || 0) + (f.buyer.book.in.dividend || 0), 940);
-  assert.ok(f.buyer.book.in.dividend > f.founder.book.in.shop);
-  assert.equal(f.call(f.founder, { id: taken.stock.id, op: 'withdraw', due: 1 }).status, 400);
-  const due = f.call(f.buyer, null, 'GET', '/api/stock?id=' + taken.stock.id).data.shop.buyout.due;
-  assert.equal(f.call(f.buyer, { id: taken.stock.id, op: 'withdraw', due }).status, 200);
-  assert.equal(f.spot.owner, 'b');
-  assert.equal(f.db.stockCompanies.length, 1);
-  assert.equal(f.db.stockCompanies[0], home);
-  assert.equal(f.spot.stockCompany, home.stock.id);
-  assert.ok(f.S.valuation(home) > before);
-});
-
-test('盘口无卖单时每 6 小时基准价降一档，跌破退市线按资产价清算', () => {
-  const f = fixture();
-  f.founder.gold = 600000;
-  f.buyer.gold = 200000;
-  f.spot.testPrice = 100000 - f.B.buildValue({ ...f.spot, shelf: {} });
-  const d = f.call(f.founder, null, 'GET').data.listing;
-  const opened = f.call(f.founder, { op: 'list', draft: d.draft });
-  const co = f.db.stockCompanies[0];
-  const ipo = opened.data.shop.orders[0];
-  assert.equal(f.call(f.buyer, { id: co.stock.id, op: 'buy', order: ipo.id, n: 100, price: ipo.price }).status, 200);
-  co.stock.orders = [];
-  co.stock.idleSince = f.now;
-  co.stock.npcHour = Math.floor((f.now + 6 * 3600000) / 3600000);
-  co.stock.crowdHour = co.stock.npcHour;
-  f.S.tick(f.now + 6 * 3600000);
-  assert.equal(co.stock.marketPrice, 80);
-  assert.equal(f.db.stockCompanies.length, 1);
-  co.stock.orders = [{ id: 'so_keep', by: 'a', n: 1, price: 80, at: f.now }];
-  const kept = co.stock.marketPrice;
-  co.stock.npcHour = Math.floor((f.now + 12 * 3600000) / 3600000);
-  co.stock.crowdHour = co.stock.npcHour;
-  f.S.tick(f.now + 12 * 3600000);
-  assert.equal(co.stock.marketPrice, kept, '有卖单就停止下降');
-  co.stock.orders = [];
-  co.stock.idleSince = f.now + 12 * 3600000;
-  const buyerGold = f.buyer.gold;
-  f.S.tick(f.now + 36 * 3600000);
+  tickDays(f, 1, 7);
+  assert.equal(co.stock.lowDays, 0);
+  f.spot.testPrice = 20000;
+  const founderShares = co.stock.holders.a;
+  const goldBefore = f.founder.gold, buyerBefore = f.buyer.gold;
+  const per = Math.ceil(f.S.assetValue(co) / 1000);
+  tickDays(f, 7, 8);
   assert.equal(f.db.stockCompanies.length, 0);
-  assert.match(f.db.stockDelisted[0].why, /无人挂牌/);
-  assert.equal(f.buyer.gold - buyerGold, 100 * 100, '外部股东按资产价清算');
+  assert.equal(f.spot.owner, f.founder.id);
   assert.equal(f.spot.stockCompany, undefined);
+  assert.equal(f.founder.gold, goldBefore - (1000 - founderShares) * per);
+  assert.equal(f.buyer.gold, buyerBefore + 350 * per);
+});
+
+test('改瓦房降低估值，控股股东无力买断时财政折价收地并按股清算一次', () => {
+  const f = fixture(), co = openCompany(f);
+  const id = co.stock.id, ipo = co.stock.orders[0];
+  f.buyer.gold = 60000;
+  assert.equal(f.buy(f.buyer, ipo, 501, false, id).status, 200);
+  const before = f.S.assetValue(co);
+  assert.equal(f.biz(f.buyer, '/api/biz/convert', { x: 0, y: 0, bld: 'house', use: 'home' }).status, 200);
+  assert.ok(f.S.assetValue(co) < before);
+  f.spot.testPrice = 20001;
+  f.db.world.plots.push({ x: 1, y: 0, owner: f.buyer.id, kind: null });
+  f.db.world.parcels = { 0: [0, 1] };
+  f.buyer.gold = 0;
+  const fiscalBefore = f.db.gov.treasury;
+  const founderBefore = f.founder.gold;
+  const refund = Math.floor(f.S.assetValue(co) * 0.5);
+  tickDays(f, 6);
+  assert.equal(f.db.stockCompanies.length, 1);
+  tickDays(f, 2, 7);
+  assert.equal(f.db.stockCompanies.length, 0);
+  assert.equal(f.db.gov.treasury, fiscalBefore - refund);
+  assert.equal(f.buyer.gold + f.founder.gold - founderBefore, refund);
+  assert.ok(Math.abs(f.buyer.gold - refund * 0.501) < 1);
+  assert.deepEqual(f.db.world.plots.map((plot) => plot.owner), [null, null]);
+  assert.equal(f.db.world.plots[0].bld, undefined);
+  assert.equal(f.db.stockDelisted.length, 1);
+  assert.equal(f.db.gov.ledger.filter((entry) => entry.text.includes('财政折价回收')).length, 1);
+});
+
+test('发行单及存量卖单保持原价，存量股东与记录不重置', () => {
+  const f = fixture(), co = openCompany(f);
+  const id = co.stock.id, ipo = co.stock.orders[0];
+  const price = ipo.price;
+  assert.equal(f.buy(f.buyer, ipo, 5, false, id).status, 200);
+  const previousTrade = co.stock.trades[0];
+  const order = f.offer(f.buyer, 2, 115, id);
+  f.spot.testPrice += 200000;
+  f.S.tick(f.now + 60000);
+  const view = f.call(f.buyer, null, 'GET', '/api/stock?id=' + id).data.shop;
+  assert.ok(view.band.low > 115);
+  assert.equal(ipo.price, price);
+  assert.equal(order.price, 115);
+  assert.equal(co.stock.holders.b, 5);
+  assert.ok(co.stock.trades.includes(previousTrade));
+  assert.equal(f.call(f.buyer, { id, op: 'offer', n: 2, price: 115 }).status, 400);
+  assert.equal(f.buy(f.challenger, order, 1, false, id).status, 200);
+});
+
+test('主动退市按资产底价并足额回购，买方的两家商号各自独立', () => {
+  const f = fixture(), co = openCompany(f);
+  const id = co.stock.id, ipo = co.stock.orders[0];
+  f.buyer.gold = 900000;
+  f.db.world.plots.push({ x: 1, y: 0, kind: 'farm', owner: 'b', testPrice: 100000 });
+  const { draft } = f.call(f.buyer, null, 'GET').data.listing;
+  assert.equal(f.call(f.buyer, { op: 'list', draft }).status, 200);
+  const home = f.db.stockCompanies[1];
+  assert.equal(f.buy(f.buyer, ipo, 501, false, id).status, 200);
+  assert.equal(co.owner, 'b');
+  assert.equal(f.S.assetsOf(home).length, 1);
+  co.stock.dividends = [{ day: day(f.now), amount: 0, loss: 11000 }];
+  const { per, due } = f.call(f.buyer, null, 'GET', '/api/stock?id=' + id).data.shop.buyout;
+  assert.equal(per, 100);
+  assert.equal(due, 49900);
+  const initial = f.buyer.gold;
+  assert.equal(f.order(f.buyer, { op: 'withdraw', per: per - 1, due }, id).status, 400);
+  assert.equal(f.buyer.gold, initial);
+  f.buyer.gold = due - 1;
+  assert.equal(f.order(f.buyer, { op: 'withdraw', per, due }, id).status, 400);
+  assert.equal(f.db.stockCompanies.length, 2);
+  f.buyer.gold = due;
+  const sellerBefore = f.founder.gold;
+  assert.equal(f.order(f.buyer, { op: 'withdraw', per, due }, id).status, 200);
+  assert.equal(f.founder.gold, sellerBefore + due);
+  assert.equal(f.buyer.gold, 0);
+  assert.equal(f.spot.stockCompany, undefined);
+  assert.deepEqual(f.db.stockCompanies, [home]);
 });
 
 test('兼容旧版商铺股：公示阻止交易与掌柜重开按原股保留权益', () => {

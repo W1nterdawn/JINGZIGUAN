@@ -613,7 +613,7 @@
     var tab = list.some(function (t) { return t[0] === cur.gov; }) ? cur.gov : 'money';
     if (!UI.state()) tab = 'money';
     pane.className = 'town-pane t2-pane';
-    pane.innerHTML = tabs('t2vTabs', UI.state() ? list : [list[0]], tab) + '<div id="t2vBody"></div>';
+    pane.innerHTML = '<div class="mkt-heading"><img src="/assets/jzg-mark-2x.png" alt="" width="32" height="32"><h3>镇务</h3></div>' + tabs('t2vTabs', UI.state() ? list : [list[0]], tab) + '<div id="t2vBody"></div>';
     bindTabs(pane, 't2vTabs', function (t) { setTab('gov', t); });
     var body = $('t2vBody'), G = d.g2 || {};
     ({ money: govMoney, bank: govBank, chamber: govChamber, law: govLaw, grant: govGrant })[tab](body, G, d);
@@ -632,7 +632,7 @@
     if (stale) L = [];
     var ledLabel = stale ? '待刷新' : '收 ' + gold(inSum) + ' · 支 ' + gold(outSum);
     var ledgerNote = !stale && G.ledgerPartial ? '<p class="t2-note">仅含已留存流水</p>' : '';
-    var html = hero('hall', '镇政府金库', '只花库里有的钱，不印钱', '<b class="t2-num">' + gold(G.treasury || 0) + '</b>')
+    var html = hero('hall', '镇政府金库', G.treasury < 0 ? '支出暂超收入，后续财政收入抵扣' : '全镇财政余额', '<b class="t2-num">' + gold(G.treasury || 0) + '</b>')
       + fold('v-tax', 'coin', '税率', '自己吃、自己用不收', '<div class="t2-chips"><i>铺子收账 ' + pct(T.shop) + '</i><i>农产品卖出 ' + pct(T.farm != null ? T.farm : 0.03) + '</i><i>集市、合同 ' + pct(T.market) + '</i><i>卖地 ' + pct(T.estate) + '</i><i>加工品出口 ' + pct(T.goods) + '</i></div>', true)
       + fold('v-ledger', 'scroll', '今日收支', ledLabel, ledgerNote + (L.length ? '<div class="gv-led">' + L.map(function (l, i) {
         return '<div class="gv-li' + (i >= 12 ? ' more' : '') + '"><span><b>' + esc(l.text) + '</b><em>' + hm(l.at, true) + '</em></span><i class="' + (l.amount >= 0 ? 'in' : 'out') + '">' + (l.amount >= 0 ? '+' : '') + gold(l.amount) + '</i></div>';
@@ -829,9 +829,6 @@
     var nE = (G.estate || []).length + (G.takeovers || []).length, nJ = (G.jobs || []).filter(function (j) { return !j.mine; }).length;
     pane.className = 'town-pane t2-pane';
     var nK = (((d.biz || {}).contracts) || []).filter(function (c) { return c.state === 'open' && !c.mineBuyer; }).length;
-    var stockCard = (window.TownEcon && TownEcon.stock && UI.state())
-      ? '<button class="mkt-ent stock" data-stock-market>' + ic('chart') + '<span><b>商号股</b><em>1000股 · 分红</em></span><i>›</i></button>'
-      : '';
     var fz = d.fair || {}, fnx = fz.next, fairCard = '';
     if (UI.state() && (fz.on || fz.soon || fnx)) {
       var ftitle = fz.on || fz.soon ? fz.name : (fnx.name || '赶集活动');
@@ -840,11 +837,9 @@
         : (fnx.days === 1 ? '明天 ' : fnx.days + ' 天后 ') + new Date(fnx.start + 8 * 3600000).getUTCHours() + ' 点';
       fairCard = '<button class="mkt-ent fair' + (fz.on ? ' on' : '') + '" data-fair="1">' + ic('market') + '<span><b>' + esc(ftitle) + '</b><em>' + esc(fsub) + '</em></span><i>›</i></button>';
     }
-    var topEntries = (stockCard || fairCard) ? '<div class="mkt-entries">' + stockCard + fairCard + '</div>' : '';
-    pane.innerHTML = topEntries + tabs('t2mTabs', [['goods', '挂单', 'market'], ['shelf', '货架', 'grocery'], ['contract', '合同' + (nK ? ' ' + nK : ''), 'scroll'], ['estate', '地产' + (nE ? ' ' + nE : ''), 'buy'], ['jobs', '招工' + (nJ ? ' ' + nJ : ''), 'user']], tab) + '<div id="t2mBody"></div>';
+    var topEntries = fairCard ? '<div class="mkt-entries">' + fairCard + '</div>' : '';
+    pane.innerHTML = '<div class="mkt-heading"><img src="/assets/jzg-mark-2x.png" alt="" width="32" height="32"><h3>集市</h3></div>' + tabs('t2mTabs', [['goods', '挂单', 'market'], ['shelf', '货架', 'grocery'], ['contract', '合同' + (nK ? ' ' + nK : ''), 'scroll'], ['estate', '地产' + (nE ? ' ' + nE : ''), 'buy'], ['jobs', '招工' + (nJ ? ' ' + nJ : ''), 'user']], tab) + (tab === 'goods' ? topEntries : '') + '<div id="t2mBody"></div>';
     bindTabs(pane, 't2mTabs', function (t) { setTab('market', t); });
-    var sb = pane.querySelector('[data-stock-market]');
-    if (sb) sb.onclick = function () { TownEcon.stock(); };
     var fb = pane.querySelector('[data-fair]');
     if (fb) fb.addEventListener('click', function () { if (window.TownGames) TownGames.fair(); });
     var body = $('t2mBody');
@@ -1475,6 +1470,7 @@
     } else if (jail) jail.remove();
     var seen = 0; try { seen = Number(localStorage.getItem('jzg-notice-seen')) || 0; } catch (e) {}
     var fresh = (G.notices || []).filter(function (n) { return n.at > seen; }).length;
+    badge('badge-more', fresh);
     badge('badge-guide', fresh);
     var mineTk = (G.takeovers || []).filter(function (t) { return t.mineOwner; }).length;
     badge('badge-market', mineTk, true);

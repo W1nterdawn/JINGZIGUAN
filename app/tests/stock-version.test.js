@@ -16,11 +16,11 @@ test('商号股接口引导旧标签页刷新，新页面继续读写', async ()
     return Response.json({ ok: true });
   } };
   const env = { TOWN: { idFromName: () => 'town', get: () => town }, VERSION: { id: 'version-two' } };
-  const old = 'https://town.example/api/stock';
+  const old = ['https://town.example/api/stock?id=example', 'https://town.example/api/stock?ui=3&id=example'];
   const current = 'https://town.example' + client.match(/var stockApi = '([^']+)';/)[1];
 
-  for (const method of ['GET', 'POST']) {
-    const legacy = await worker.fetch(new Request(old + '?id=example', { method }), env);
+  for (const path of old) for (const method of ['GET', 'POST']) {
+    const legacy = await worker.fetch(new Request(path, { method }), env);
     assert.equal(legacy.status, 503);
     assert.match(legacy.headers.get('content-type'), /^text\/html/);
     assert.equal(legacy.headers.get('cache-control'), 'no-store');

@@ -280,6 +280,26 @@ module.exports = function (D) {
       || Object.values(spot.shelf || {}).some((n) => n > 0) || Object.values(spot.open || {}).some((n) => n > 0));
   }
 
+  // 保留多格地的分组，回收到公共土地。
+  function releasePlot(spot) {
+    const w = db().world;
+    W.parcelCells(w, aIdx(spot)).forEach((i) => {
+      const { x, y } = w.plots[i];
+      w.plots[i] = { x, y, owner: null, kind: null };
+    });
+  }
+
+  function reclaimStockPlot(spot, owner) {
+    if (owner) {
+      returnWork(spot, owner);
+      D.Biz().unshelf(spot, owner);
+      D.Biz().importsHome(owner, spot);
+      settlePlotDebt(spot, owner, '退市回收前结清开支');
+    }
+    dropDeals(spot);
+    releasePlot(spot);
+  }
+
   function reclaimIdle(now) {
     const d = db(), w = d.world;
     const protectedPlots = new Set();
@@ -308,11 +328,7 @@ module.exports = function (D) {
       if (spot.landTreasury && back > 0) ledger('land', -back, owner.name + ' 的荒地回收退款');
       settlePlotDebt(spot, owner, '荒废回收前结清开支');
 
-      // 地块分组存在 world.part，清除所有经营字段，下一任地主拿到干净的地。
-      W.parcelCells(w, i).forEach((cellIndex) => {
-        const cell = w.plots[cellIndex];
-        w.plots[cellIndex] = { x: cell.x, y: cell.y, owner: null, kind: null };
-      });
+      releasePlot(spot);
       D.townNote(owner.name + ' 的一块闲置地产已回收，退 ' + back + ' 金币');
       changed = reclaimed = true;
     });
@@ -1356,7 +1372,7 @@ module.exports = function (D) {
 
   return {
     TAX, GOODS, RECIPES, OTHER, POPPY, tradeRate, FARM_ITEMS,
-    book, unitOf, migrate, tick, reclaimIdle, gate, payload, plotExtra, route, onReset, dropDeals, bankInterest, ledger, tax, settlePendingTo, settlePlotDebt,
+    book, unitOf, migrate, tick, reclaimIdle, reclaimStockPlot, gate, payload, plotExtra, route, onReset, dropDeals, bankInterest, ledger, tax, settlePendingTo, settlePlotDebt,
     itemName, sellable, tradable, detained, notice, remap, openTakeover, returnWork, harvestOne, finishFarmRound, plantOn, valueOf,
     fertPrice: fertPrice, cpi: cpi, STEAL, FISHING, CONTRA, TAKEOVER
   };

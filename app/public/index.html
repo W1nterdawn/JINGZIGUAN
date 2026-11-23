@@ -396,10 +396,11 @@
   .chip.food.crit{animation:warn 1.2s ease-in-out infinite}
   @keyframes warn{50%{box-shadow:0 0 0 4px rgba(194,86,58,.25)}}
 
-  .map-tools{position:absolute;right:10px;top:96px;z-index:4;display:flex;flex-direction:column;gap:7px}
-  .map-tools button{width:38px;height:38px;border-radius:12px;border:1px solid rgba(205,186,146,.9);
-    background:rgba(255,251,242,.95);color:#5a4a2a;font-size:19px;line-height:1;cursor:pointer;
-    box-shadow:0 3px 10px rgba(90,70,30,.14);display:grid;place-items:center;font-weight:700;font-family:inherit}
+  .map-tools{position:absolute;right:10px;top:96px;z-index:4;display:grid;gap:3px;padding:4px;
+    border:1px solid #ddd1b9;border-radius:16px;background:rgba(255,251,242,.96);box-shadow:0 4px 16px #48351d23}
+  .map-tools button{width:38px;height:38px;border-radius:11px;border:0;background:transparent;color:#5a4a2a;
+    cursor:pointer;display:grid;place-items:center;font:inherit}
+  .map-tools button:hover{background:#f4ead6}
   .map-tools button .ti{width:24px;height:24px}
   .map-tools button:active,.dock button:active{transform:scale(.92)}
   .map-tools button:focus-visible,.dock button:focus-visible{outline:2px solid #ff6b5b;outline-offset:2px}
@@ -417,7 +418,6 @@
   .hud-top{top:calc(10px + env(safe-area-inset-top,0px));left:calc(10px + env(safe-area-inset-left,0px));right:calc(10px + env(safe-area-inset-right,0px))}
   .map-tools,.go-list{top:calc(96px + env(safe-area-inset-top,0px))}
   .map-tools{right:calc(10px + env(safe-area-inset-right,0px))}
-  .dock{bottom:calc(12px + env(safe-area-inset-bottom,0px))}
   .tile-card{bottom:calc(12px + env(safe-area-inset-bottom,0px))}
   .hud-back{border:none;background:#3b3226;color:#fbf3df;width:30px;height:30px;border-radius:9px;font-size:22px;line-height:1;
     display:grid;place-items:center;cursor:pointer;padding:0 0 3px;font-family:inherit;flex:0 0 auto}
@@ -425,7 +425,7 @@
   .hud-brand{padding-left:4px}
 
   /* 去哪儿：快速飞到某个地方 */
-  .go-list{position:absolute;right:56px;top:96px;z-index:6;background:rgba(255,252,246,.98);border:1px solid #e0d2b2;border-radius:16px;
+  .go-list{position:absolute;right:66px;top:96px;z-index:6;background:rgba(255,252,246,.98);border:1px solid #e0d2b2;border-radius:16px;
     box-shadow:0 12px 28px rgba(80,60,25,.22);padding:6px;display:flex;flex-direction:column;min-width:132px;animation:goIn .16s ease}
   .go-list[hidden]{display:none}
   @keyframes goIn{from{opacity:0;transform:translateX(6px)}to{opacity:1;transform:none}}
@@ -437,14 +437,16 @@
   #townMap,#townMap canvas{touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 
   /* 底部图标栏 */
-  .dock{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);z-index:4;display:flex;gap:4px;
+  .dock{position:absolute;left:50%;bottom:calc(12px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:4;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;width:min(380px,calc(100% - 24px));
     background:rgba(255,251,242,.95);border:1px solid rgba(205,186,146,.85);border-radius:20px;padding:5px;
     box-shadow:0 8px 22px rgba(80,60,25,.2);transition:opacity .2s,transform .2s}
   .dock.off{opacity:0;pointer-events:none;transform:translate(-50%,14px)}
-  .dock button{position:relative;border:none;background:transparent;width:58px;padding:5px 0 4px;border-radius:15px;cursor:pointer;
+  .dock button{position:relative;border:none;background:transparent;min-width:0;min-height:53px;padding:5px 0 4px;border-radius:14px;cursor:pointer;
     display:flex;flex-direction:column;align-items:center;gap:2px;font-family:inherit;transition:background .15s}
   .dock button:hover{background:#f4ead6}
-  .dock button .ti{width:32px;height:32px}
+  .dock button .ti{width:26px;height:26px}
+  .dock .dock-stock{background:#e9eddf}
+  .dock .dock-stock:hover{background:#dce5d2}
   .dock button > span:not(.ti){font-size:11px;font-weight:700;color:#6b5a3e;letter-spacing:1px}
 
   .badge{position:absolute;top:1px;right:8px;min-width:17px;height:17px;padding:0 5px;border-radius:9px;background:#ff6b5b;color:#fff;
@@ -753,6 +755,25 @@
   .bag-ops button.pri:hover{background:#2a8d6b}
   .bag-ops button:disabled{opacity:.4;cursor:default}
 
+  .mkt-heading{display:flex;align-items:center;gap:10px;margin:0 0 14px;padding:4px 0}
+  .mkt-heading img{flex:0 0 auto;border-radius:9px}
+  .mkt-heading h3{margin:0}
+  #pane-more .t2-line{position:relative}
+  #pane-more .t2-line .badge{top:7px;right:24px}
+  #stockPage .stock-overview{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;margin-bottom:12px;
+    background:#f2eee2;border:1px solid #e6dcc8;border-radius:14px}
+  #stockPage .stock-overview span{font-size:12px;color:#6b5a3e}
+  #stockPage .stock-overview b{display:block;margin-top:3px;font-variant-numeric:tabular-nums}
+  #stockPage .stock-overview button{padding:8px 12px;white-space:nowrap}
+  #stockPage .stock-list{display:grid;gap:4px}
+  #stockPage .stock-list .t2-line{border:1px solid #ebe2d1;border-radius:12px;background:#fffdf8}
+  #stockPage .stock-price{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  #stockPage .stock-price small{display:block;font-size:10px;font-weight:500;color:#6b5a3e}
+  #stockPage .stock-fold{border-top:1px solid #e8ddc8;margin-top:10px;padding:8px 0}
+  #stockPage .stock-fold summary{font-weight:700;cursor:pointer;padding:5px 0}
+  #stockPage .stock-fold[open] summary{margin-bottom:8px}
+  #stockPage .stock-actions{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin:10px 0}
+  #stockPage .stock-actions button{margin:0;width:auto;min-height:40px}
   /* ---------- 集市 ---------- */
   .mkt-entries{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:0 0 10px}
   .mkt-ent{display:flex;align-items:center;gap:9px;padding:10px 11px;border-radius:14px;border:1px solid #ead7ae;
@@ -1502,7 +1523,6 @@
     /* 小镇：窄屏贴边铺满 */
     #view-town .map-card{margin-left:-14px;margin-right:-14px;border-radius:0;border-left:none;border-right:none}
     .stage{height:calc(100vh - 150px);height:calc(100dvh - 150px);min-height:440px}
-    .dock button{width:54px}
     .town-tabs button{font-size:11.5px;padding:7px 0}
     .plot-card{padding:10px 11px;gap:9px}
     .plot-card .pc-ico{width:44px;height:44px}
@@ -2467,7 +2487,13 @@
           </div>
           <div class="go-list" id="goList" hidden></div>
           <div class="tile-card" id="tileCard" role="dialog" aria-live="polite"></div>
-          <nav class="dock" id="townDock"><button data-pane="guide" aria-label="公告"><span class="ti" data-icon="scroll"></span><span>公告</span><em class="badge" id="badge-guide"></em></button><button data-pane="mine" aria-label="仓库"><span class="ti" data-icon="barn"></span><span>仓库</span><em class="badge" id="badge-mine"></em></button><button data-pane="market" aria-label="集市"><span class="ti" data-icon="market"></span><span>集市</span><em class="badge" id="badge-market"></em></button><button data-pane="gov" aria-label="镇务"><span class="ti" data-icon="hall"></span><span>镇务</span><em class="badge" id="badge-gov"></em></button><button data-pane="rank" aria-label="排行"><span class="ti" data-icon="trophy"></span><span>排行</span><em class="badge" id="badge-rank"></em></button><button data-pane="log" aria-label="动态"><span class="ti" data-icon="guide"></span><span>动态</span><em class="badge" id="badge-log"></em></button></nav>
+          <nav class="dock" id="townDock" aria-label="小镇工具栏">
+            <button type="button" data-pane="mine"><span class="ti" data-icon="barn"></span><span>仓库</span><em class="badge" id="badge-mine"></em></button>
+            <button type="button" data-pane="market"><span class="ti" data-icon="market"></span><span>集市</span><em class="badge" id="badge-market"></em></button>
+            <button type="button" data-pane="stock" class="dock-stock"><span class="ti" data-icon="chart"></span><span>股市</span></button>
+            <button type="button" data-pane="gov"><span class="ti" data-icon="hall"></span><span>镇务</span><em class="badge" id="badge-gov"></em></button>
+            <button type="button" data-pane="more"><span class="ti" data-icon="guide"></span><span>更多</span><em class="badge" id="badge-more"></em></button>
+          </nav>
           <div class="fx-layer" id="townFx"></div>
           <div class="town-load" id="townLoad">
             <img src="/assets/jzg-mark-2x.png" alt="" width="72" height="72">
@@ -2608,7 +2634,7 @@
     var b = e.target && e.target.closest && e.target.closest('#townDock [data-pane]');
     if (!b) return;
     var pn = b.getAttribute('data-pane');
-    setTimeout(function () { if (!($('pane-' + pn) && modal.classList.contains('open'))) clientLog('deadclick', 'dock ' + pn, 'modal=' + modal.classList.contains('open') + ' townData=' + !!townData + ' busy=' + actBusy); }, 2000);
+    setTimeout(function () { if (!(($('pane-' + pn) || (pn === 'stock' && $('stockPage'))) && modal.classList.contains('open'))) clientLog('deadclick', 'dock ' + pn, 'modal=' + modal.classList.contains('open') + ' townData=' + !!townData + ' busy=' + actBusy); }, 2000);
   }, true);
 
   function toast(msg) {
@@ -4338,7 +4364,7 @@
   }
 
   var townPane = null, townModalBack = null;
-  var PANES = { guide: renderGuidePane, mine: renderMinePane, market: renderMarketPane, rank: renderRankPane, log: renderLogPane };
+  var PANES = { guide: renderGuidePane, mine: renderMinePane, market: renderMarketPane, rank: renderRankPane, log: renderLogPane, more: renderMorePane };
   function renderPane(t) {
     if (!townData) return;
     if (window.Town2 && Town2.panes[t]) Town2.panes[t](townData, PANES[t]);
@@ -4348,15 +4374,35 @@
   function paneBack() {
     if (!modal.classList.contains('open') || !townPane || !$('pane-' + townPane)) return null;
     var t = townPane, back = townModalBack, scroll = sheet.scrollTop;
-    var labels = { mine: '仓库', guide: '公告', market: '集市', gov: '镇务', rank: '排行', log: '动态' };
+    var labels = { mine: '仓库', guide: '公告', market: '集市', gov: '镇务', rank: '排行', log: '动态', more: '更多' };
     return { label: labels[t], stable: true, restore: function () { openPane(t, back, true); sheet.scrollTop = scroll; } };
   }
   function openPane(t, back, resume) {
-    if (!state && t !== 'guide' && t !== 'gov') { askLogin('town', '登录后经营你的地'); return; }
+    if (!state && t !== 'guide' && t !== 'gov' && t !== 'more') { askLogin('town', t === 'stock' ? '登录后进入股市' : '登录后经营你的地'); return; }
+    if (t === 'stock') {
+      if (window.TownEcon) { hideTile(); TownEcon.stock(); }
+      return;
+    }
     hideTile();
     townPane = t;
     openModal('<div class="town-pane" id="pane-' + t + '"' + (resume && t === 'mine' ? ' data-nav="1"' : '') + '></div>', back || null, true);
     renderPane(t);
+  }
+  function renderMorePane() {
+    var pane = $('pane-more');
+    if (!pane) return;
+    var entries = [
+      ['guide', 'scroll', '公告', '镇上消息与玩法'],
+      ['rank', 'trophy', '排行', '镇民排名'],
+      ['log', 'guide', '动态', '近期镇务与交易']
+    ];
+    pane.innerHTML = '<div class="mkt-heading"><img src="/assets/jzg-mark-2x.png" alt="" width="32" height="32"><h3>更多</h3></div><div class="t2-rows">' + entries.map(function (row) {
+      return '<button type="button" class="t2-line" data-more-pane="' + row[0] + '">' + Town2.ui.ic(row[1]) + '<span class="t2-row-m"><b>' + row[2] + '</b><em>' + row[3] + '</em></span>'
+        + '<em class="badge" id="badge-' + row[0] + '"></em><i class="t2-chev-r"></i></button>';
+    }).join('') + '</div>';
+    pane.querySelectorAll('[data-more-pane]').forEach(function (button) {
+      button.onclick = function () { openPane(button.dataset.morePane, paneBack()); };
+    });
   }
   // 指南：几句话讲清楚怎么玩，没有任务，随便逛
   function renderGuidePane(d, el) {
