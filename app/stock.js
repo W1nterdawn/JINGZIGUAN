@@ -393,43 +393,12 @@ module.exports = function (D) {
   }
 
   function changeCompanyController(company, to) {
-    const home = companies().find((c) => c !== company && c.company && c.owner === to);
-    if (home) return absorbCompany(company, home, to);
     for (const p of assetsOf(company)) {
       G().returnWork(p, user(p.owner));
       changeController(p, to);
     }
     company.owner = to;
     D.townNote(name(to) + ' 持股过 ' + RULE.control + '%，接管了「' + title(company) + '」');
-  }
-  // 新掌柜已有上市商号：资产并进去，估值随资产重算；被并入的商号清掉，其余股东按资产价拿钱
-  function absorbCompany(company, home, to) {
-    const plots = assetsOf(company);
-    const per = assetPrice(company), owner = user(to);
-    let due = 0;
-    for (const [id, n] of Object.entries(company.stock.holders)) {
-      if (!n || id === to) continue;
-      if (!isNpcId(id) && id !== FISCAL && !user(id)) continue;
-      const pay = n * Math.max(0, per);
-      if (pay > 0) credit(company, id, pay, '并入清算 ' + n + ' 股');
-      due += pay;
-    }
-    if (owner && due > 0) {
-      const bank = Math.min(Math.max(0, due - Math.max(0, owner.gold || 0)), Math.max(0, owner.bank || 0));
-      owner.bank = (owner.bank || 0) - bank;
-      owner.gold = (owner.gold || 0) - (due - bank);
-      G().book(owner, 'out', 'stock', due, title(company) + ' · 并入清算');
-    }
-    for (const p of plots) {
-      G().returnWork(p, user(p.owner));
-      changeController(p, to);
-      p.stockCompany = home.stock.id;
-    }
-    const d = db();
-    d.stockCompanies = companies().filter((c) => c !== company);
-    (d.stockDelisted ||= []).unshift({ title: title(company), owner: name(to), why: '并入「' + title(home) + '」', at: Date.now() });
-    d.stockDelisted.length = Math.min(d.stockDelisted.length, 12);
-    D.townNote(name(to) + ' 持股过 ' + RULE.control + '%，把「' + title(company) + '」并入「' + title(home) + '」');
   }
   // 任一玩家持股超过 60% 即接管经营
   function checkControl(p) {
@@ -442,11 +411,16 @@ module.exports = function (D) {
   }
 
   function closeCompany(company, why) {
-    for (const p of assetsOf(company)) delete p.stockCompany;
+    const home = companies().find((c) => c !== company && c.company && c.owner === company.owner);
+    const plots = assetsOf(company);
+    for (const p of plots) p.stockCompany = home ? home.stock.id : undefined;
+    for (const p of plots) if (!home) delete p.stockCompany;
     const d = db();
     d.stockCompanies = companies().filter((c) => c !== company);
-    (d.stockDelisted ||= []).unshift({ title: title(company), owner: name(company.owner), why, at: Date.now() });
+    const note = home ? why + '，并入「' + title(home) + '」' : why;
+    (d.stockDelisted ||= []).unshift({ title: title(company), owner: name(company.owner), why: note, at: Date.now() });
     d.stockDelisted.length = Math.min(d.stockDelisted.length, 12);
+    return home || null;
   }
   // 每股回购价：强制退市按资产价；主动退市取资产价与最近成交价中较高的
   const assetPrice = (p) => Math.floor(assetValue(p) / total(p));
@@ -469,8 +443,8 @@ module.exports = function (D) {
       owner.gold = (owner.gold || 0) - (due - bank);
       G().book(owner, 'out', 'stock', due, title(p) + ' · 退市清算回购');
     }
-    closeCompany(p, why);
-    D.townNote('「' + title(p) + '」' + why + '，强制退市' + (due > 0 ? '，每股按 ' + fmt(per) + ' 金币清算' : ''));
+    const home = closeCompany(p, why);
+    D.townNote('「' + title(p) + '」' + why + '，强制退市' + (due > 0 ? '，每股按 ' + fmt(per) + ' 金币清算' : '') + (home ? '，资产并入「' + title(home) + '」' : ''));
     return true;
   }
   // 每天一次：记昨日盈亏，判断风险警示和强制退市
@@ -862,10 +836,10 @@ module.exports = function (D) {
           me.gold -= due;
           G().book(me, 'out', 'stock', due, title(p) + ' · 私有化回购');
         }
-        closeCompany(p, '经营者私有化');
-        D.townNote('「' + title(p) + '」私有化退市' + (due ? '，每股回购价 ' + fmt(per) : ''));
+        const home = closeCompany(p, '经营者私有化');
+        D.townNote('「' + title(p) + '」私有化退市' + (due ? '，每股回购价 ' + fmt(per) : '') + (home ? '，资产并入「' + title(home) + '」' : ''));
         D.save();
-        return json(200, { ok: true, msg: '已退市，资产归你所有' });
+        return json(200, { ok: true, msg: home ? '已退市，资产并入你的上市商号' : '已退市，资产归你所有' });
       }
       if (op === 'inject') {
         if (!p.company || p.owner !== me.id) return bad('只有经营者能注入资产');

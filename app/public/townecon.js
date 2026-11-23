@@ -712,7 +712,7 @@
       var html = '<div class="t2-tabs">' + tabs.map(function (t) {
         return '<button class="' + (tab === t[0] ? 'on' : '') + '" data-st-tab="' + t[0] + '"><span>' + t[1] + '</span></button>';
       }).join('') + '</div><p class="t2-note">1,000 股按基准价挂出 · 挂单限基准 ±' + Math.round((rule.band || 0.2) * 100) + '% · 成交税 ' + Math.round((rule.tax || 0.05) * 100) + '% · 收账按股分红 · 持股超 ' + (rule.control || 60) + '% 易主</p>'
-        + (r.crowd ? '<p class="t2-note">镇外散户' + (r.crowd.note ? '：' + esc(r.crowd.note) : (r.crowd.bias > 0 ? '偏买' : r.crowd.bias < 0 ? '偏卖' : '买卖都有')) + '</p>' : '');
+        + (r.crowd ? '<p class="t2-note">镇外散户' + (r.crowd.note ? '：' + esc(r.crowd.note) : (r.crowd.bias > 0 ? '偏买' : r.crowd.bias < 0 ? '偏卖' : '买卖都有')) + '</p>' : '')
         + (tab === 'fiscal' ? '<p class="t2-note">财政 AI 每日最多买 ' + gold(rule.fiscalDaily) + '，上限 ' + rule.fiscalShares + '%；管理员可用财政余额不限额购股或挂卖。</p>' : '')
         + (tab === 'all' && r.listing && !r.listing.listed ? '<div class="t2-rows">'
           + line('chart', r.listing.qualified ? '筹备上市' : '上市资格', '可上市资产 ' + gold(r.listing.estimate) + ' / ' + gold(rule.minValue) + ' 金币', 'id="stListing"')

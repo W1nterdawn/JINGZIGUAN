@@ -364,7 +364,7 @@ test('散户人群会互相买卖，把股价抬离发行价', () => {
   assert.ok(co.stock.marketPrice > co.stock.issuePrice, '追高的散户应当把市值锚抬上去');
 });
 
-test('易主并入新掌柜已有商号，原股东按资产价拿钱', () => {
+test('易主后仍按股份分红，退市才并入新掌柜已有商号', () => {
   const f = fixture();
   f.founder.gold = 1600000;
   f.buyer.gold = 1600000;
@@ -380,12 +380,20 @@ test('易主并入新掌柜已有商号，原股东按资产价拿钱', () => {
   const taken = f.db.stockCompanies.find((c) => c.owner === 'a');
   const ipo = taken.stock.orders[0];
   assert.equal(f.call(f.buyer, { id: taken.stock.id, op: 'buy', order: ipo.id, n: 601, price: ipo.price }).status, 200);
+  assert.equal(f.db.stockCompanies.length, 2, '未退市前两家商号都还在');
+  assert.equal(taken.owner, 'b');
+  assert.equal(f.spot.stockCompany, taken.stock.id);
+  assert.equal(f.S.valuation(home), before, '未退市前不并入、不改另一家估值');
+  f.spot.pending = 1000;
+  f.B.collect(f.buyer, f.spot);
+  assert.equal(f.founder.book.in.dividend, 375);
+  assert.equal(f.buyer.book.in.shop, 565);
+  const due = f.call(f.buyer, null, 'GET', '/api/stock?id=' + taken.stock.id).data.shop.buyout.due;
+  assert.equal(f.call(f.buyer, { id: taken.stock.id, op: 'withdraw', due }).status, 200);
   assert.equal(f.db.stockCompanies.length, 1);
   assert.equal(f.db.stockCompanies[0], home);
-  assert.equal(f.spot.owner, 'b');
   assert.equal(f.spot.stockCompany, home.stock.id);
   assert.ok(f.S.valuation(home) > before);
-  assert.ok(f.founder.book.in.stock >= 399 * 100);
 });
 
 test('盘口无卖单时每 6 小时基准价降一档，跌破退市线按资产价清算', () => {
