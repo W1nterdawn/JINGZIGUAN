@@ -78,7 +78,7 @@ const BIG_FIELD = 9;         // 9 格以上的田收成 +25%
 const TOWN_LOG_MAX = 120;
 
 // 市场引擎：全镇居民、游客、外地客商按预算买东西，价格由供需决定（见 econ.js）
-const Econ = require('./econ.js')({ CROPS: CROPS, RECIPES: () => (typeof G2 !== 'undefined' ? G2.RECIPES : {}), getDb: () => db, world: world, Biz: () => Biz, dateKey: (ts) => dateKey(ts), townNote: (t) => townNote(t), book: (u, d, c, n) => G2.book(u, d, c, n) });
+const Econ = require('./econ.js')({ CROPS: CROPS, RECIPES: () => (typeof G2 !== 'undefined' ? G2.RECIPES : {}), getDb: () => db, world: world, Biz: () => Biz, Stock: () => Stock, dateKey: (ts) => dateKey(ts), townNote: (t) => townNote(t), book: (u, d, c, n) => G2.book(u, d, c, n) });
 // 2.0 商业（建筑、铺子经营、伙计、供货合同、合伙）见 biz.js
 // 非锚格不重复带的大字段（同一块地的锚格里都有）
 const HEAVY_CELL_KEYS = ['sales', 'salesAll', 'hist', 'buy', 'shelf', 'demand', 'imports', 'partners', 'bplan', 'wplan', 'open', 'today', 'work', 'takeover'];
@@ -1387,7 +1387,8 @@ function townAsset(u) {
     if (!held) continue;
     const book = Stock.assetsOf(company).reduce((sum, p) => sum + (p.price || 0) * 0.6
       + (Biz.buildValue(p) - Biz.shelfValue(p)) * 0.5 + Math.max(0, p.pending || 0), 0);
-    v += book * held / Stock.total(company);
+    const val = Stock.valuation ? Stock.valuation(company) : book;
+    v += val * held / Stock.total(company);
   }
   return Math.round(v);
 }
@@ -2572,7 +2573,6 @@ function api(req, res, url) {
       if (spot.sealedUntil > Date.now()) return json(res, 400, { error: '这块地被查封了，' + Math.ceil((spot.sealedUntil - Date.now()) / 3600000) + ' 小时后解封' });
       if (spot.kind === 'shop') return json(res, 400, { error: '这里已经盖了房子' });
       if (spot.crop) return json(res, 400, { error: '先把地里的庄稼收了' });
-      if (spot.stockCompany) return json(res, 400, { error: '资产已纳入上市商号，退市后可盖房' });
       if (G2.openTakeover(spot)) return json(res, 400, { error: '正被收购，公示期间不能盖房' });
       if (!world.canBuild(spot.x, spot.y)) {
         return json(res, 400, { error: '这里不能盖房' });

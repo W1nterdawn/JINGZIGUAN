@@ -1,14 +1,33 @@
 'use strict';
 
+/* 商号股（V2）
+ * 上市：固定 1000 股，发行价 = 上市估值 ÷ 1000，系统把 1000 股按发行价挂出（价格锁定），掌柜可随时回购发行股。
+ * 交易：玩家、镇外散户（NPC）、镇财政都可以买；买到手的股份可以自定价重新挂牌。管理员可用个人或财政账户交易。
+ * 分红：每次收账（手动、伙计、每日自动结算）按持股分营业利润。
+ * 估值：资产（地价 + 建筑）+ 近 7 日日均利润 × 20，随经营和资产变化。
+ * 经营权：任一玩家持股超过 60% 即接管经营。
+ * 风险：连续亏损 3 天或估值不到发行时一半挂「风险警示」；连续亏损 7 天或估值跌破 5 万强制退市，
+ *       经营者按每股资产价回购其余股份（钱不够记欠账）。经营者也可按报价私有化主动退市。
+ * 上市后资产仍可盖房、改造，也可把新地注入商号；不能单独出售、拆除。
+ */
 const DAY = 86400000;
 const HOUR = 3600000;
 const FISCAL = '@fiscal';
-const RULE = { minValue: 100000, listingFee: 500000, issues: [100, 500, 1000], shares: 100, fiscalShares: 20, fiscalDaily: 5000, reserve: 20000 };
+const NPC = '@npc';
+const RULE = {
+  minValue: 100000, listingFee: 500000, issue: 1000, issues: [1000], shares: 100, control: 60,
+  fiscalShares: 20, fiscalDaily: 5000, reserve: 20000,
+  npcShares: 25, npcHourly: 1,
+  earnDays: 7, earnMultiple: 20,
+  stLossDays: 3, delistLossDays: 7, stRatio: 0.5, delistValue: 50000
+};
+const MAX_PRICE = 999999;
 
 module.exports = function (D) {
   const db = D.getDb, W = D.world, G = D.G2, B = D.Biz;
   const user = (id) => db().users.find((u) => u.id === id);
-  const name = (id) => id === FISCAL ? '镇财政' : (user(id) || {}).name || '已注销';
+  const isPerson = (id) => id !== FISCAL && id !== NPC;
+  const name = (id) => id === FISCAL ? '镇财政' : id === NPC ? '镇外散户' : (user(id) || {}).name || '已注销';
   const title = (p) => p.title || (B().useOf(p) || {}).name || '商铺';
   const shares = (p, id) => p.stock.holders[id] || 0;
   const total = (p) => p.stock.total || RULE.shares;
@@ -23,10 +42,13 @@ module.exports = function (D) {
   const isUnusedListing = (p) => p.stock && !shared(p) && !p.stock.orders.length && !p.stock.trades.length;
   const markets = () => companies().concat(shops().filter((p) => p.stock && !isUnusedListing(p)));
   const find = (id) => markets().find((p) => p.stock.id === id);
+  const alive = (p) => !p.company || companies().includes(p);
   const assetsOf = (company) => W.plotsOf(db().world, company.owner).filter((p) => p.stockCompany === company.stock.id);
   const propertyValue = (p) => Math.max(0, W.parcelPrice(db().world, W.index(p.x, p.y)) + B().buildValue({ ...p, shelf: {} }));
   const assetValue = (p) => p.company ? assetsOf(p).reduce((n, asset) => n + propertyValue(asset), 0) : propertyValue(p);
   const plotPhase = (p, now) => p.sealedUntil > now ? '查封' : G().openTakeover(p) ? '收购公示' : '';
+  const fmt = (n) => Math.round(n).toLocaleString('en-US');
+  const clampPrice = (n) => Math.min(MAX_PRICE, Math.max(1, Math.ceil(n)));
   function phase(p, now) {
     if (!p.company) return plotPhase(p, now);
     const assets = assetsOf(p);
@@ -34,6 +56,50 @@ module.exports = function (D) {
     return assets.some((asset) => plotPhase(asset, now)) ? '资产受限' : '';
   }
   const minDate = (now, days) => D.dateKey(now - days * DAY);
+  // 发行股：上市时系统按发行价挂出的那一单，价格锁定，只能被买走或由原股东回购
+  const ipoOrder = (p) => p.stock.orders.find((o) => o.ipo);
+  const ipoLeft = (p, id) => p.stock.orders.reduce((n, o) => n + (o.ipo && o.by === id ? o.n : 0), 0);
+  // 兼容存量商号：补齐初始估值与发行价，用于风险警示判定与展示
+  function ensureCompany(p) {
+    if (!p || !p.company || !p.stock) return false;
+    let dirty = false;
+    if (!p.stock.issueValue) { p.stock.issueValue = Math.max(RULE.minValue, assetValue(p)); dirty = true; }
+    if (!p.stock.issuePrice) { p.stock.issuePrice = clampPrice(p.stock.issueValue / total(p)); dirty = true; }
+    return dirty;
+  }
+
+  /* ---------- 估值、盈亏、风险 ---------- */
+  function dayRow(p, now = Date.now()) {
+    const day = D.dateKey(now), history = p.stock.dividends;
+    if (!history[0] || history[0].day !== day) history.unshift({ day, amount: 0 });
+    history.length = Math.min(history.length, 14);
+    return history[0];
+  }
+  // 近 7 日日均利润：分出去的营业利润 − 经营者垫付的开支（没营业的日子按 0 算）
+  function earnings(p, now) {
+    const from = minDate(now, RULE.earnDays - 1);
+    return p.stock.dividends.filter((r) => r.day >= from).reduce((n, r) => n + (r.amount || 0) - (r.loss || 0), 0) / RULE.earnDays;
+  }
+  function valuation(p, now = Date.now()) {
+    return Math.max(0, Math.round(assetValue(p) + RULE.earnMultiple * earnings(p, now)));
+  }
+  const referencePrice = (p, now = Date.now()) => clampPrice(valuation(p, now) / total(p));
+  const issuePrice = (value) => clampPrice(value / RULE.issue);
+  function risk(p, now) {
+    if (!p.company) return '';
+    ensureCompany(p);
+    const s = p.stock;
+    if ((s.lossDays || 0) >= RULE.stLossDays) return '连续亏损 ' + s.lossDays + ' 天';
+    if (s.issueValue && valuation(p, now) < s.issueValue * RULE.stRatio) return '估值不足发行时一半';
+    return '';
+  }
+  // 经营者自掏腰包付的开支记成商号亏损（econ.js 结算开支时调用）
+  function expense(plot, amount) {
+    const market = marketFor(plot);
+    if (!market || !market.company || !(amount > 0)) return;
+    const row = dayRow(market);
+    row.loss = (row.loss || 0) + amount;
+  }
 
   function eligibleAssets(me, now) {
     const d = db();
@@ -54,11 +120,12 @@ module.exports = function (D) {
     const key = assets.map(({ plot }) => W.index(plot.x, plot.y)).sort((a, b) => a - b).join(',');
     return { assets, estimate, listed, key, qualified: !listed && estimate >= RULE.minValue };
   }
+  const assetRow = ({ plot, value }) => ({ title: plot.kind === 'shop' ? title(plot) : (plot.title || '土地'), x: plot.x, y: plot.y, value });
   function listingView(me, now) {
     const draft = listing(me, now);
     return {
       estimate: draft.estimate, listed: draft.listed, qualified: draft.qualified, draft: draft.key,
-      assets: draft.assets.map(({ plot, value }) => ({ title: plot.kind === 'shop' ? title(plot) : (plot.title || '土地'), x: plot.x, y: plot.y, value }))
+      price: issuePrice(draft.estimate), assets: draft.assets.map(assetRow)
     };
   }
   function settleMarket(p, note) {
@@ -67,29 +134,8 @@ module.exports = function (D) {
     for (const asset of assets) if (asset.kind === 'shop') B().collect(owner, asset, note);
   }
 
-  let scannedAt = 0;
-  function tick(now) {
-    if (scannedAt && now - scannedAt < 60000) return false;
-    scannedAt = now;
-    let changed = false;
-    for (const p of shops()) {
-      if (!isUnusedListing(p)) continue;
-      delete p.stock;
-      changed = true;
-    }
-    const day = D.dateKey(now);
-    for (const p of markets()) {
-      if (shared(p) && p.stock.paidDay !== day && !phase(p, now)) {
-        settleMarket(p, ' 上市资产结算');
-        p.stock.paidDay = day;
-        changed = true;
-      }
-    }
-    return changed;
-  }
-
   function credit(p, id, amount, why, dividend) {
-    if (amount <= 0) return;
+    if (amount <= 0 || id === NPC) return;   // 镇外散户的股款、分红流出镇外
     const note = title(p) + ' · ' + why;
     if (id === FISCAL) G().ledger('stock', amount, note);
     else {
@@ -127,11 +173,9 @@ module.exports = function (D) {
     return (cursor + rest) % units;
   }
 
+  // 每次收账按持股分营业利润；返回经营者自己那一份
   function dividends(p, amount) {
-    const day = D.dateKey(Date.now()), history = p.stock.dividends;
-    if (!history[0] || history[0].day !== day) history.unshift({ day, amount: 0 });
-    history[0].amount += amount;
-    history.length = Math.min(history.length, 14);
+    dayRow(p).amount += amount;
     let ownerNet = 0;
     p.stock.cursor = split(p, amount, p.stock.cursor || 0, (id, n) => {
       if (id === p.owner) ownerNet = n;
@@ -140,9 +184,10 @@ module.exports = function (D) {
     return ownerNet;
   }
 
-  function blockRestructure(p) {
-    if (p.stockCompany) return '这块资产已纳入上市商号，请在商号股页面处理';
-    return shared(p) ? '还有其他股东，持有全部 100 股后才能整铺出售、改造或拆除' : '';
+  // op = 'convert'：上市资产允许改造；出售、拆除、退地仍要先退市
+  function blockRestructure(p, op) {
+    if (p.stockCompany) return op === 'convert' ? '' : '这块资产属于上市商号，可以盖房、改造，不能单独出售或拆除';
+    return shared(p) ? '还有其他股东，持有全部股份后才能整铺出售、改造或拆除' : '';
   }
 
   // 整铺强制收购结清时使用公示期间的持股。买家已有的股份也照比例结清。
@@ -179,12 +224,69 @@ module.exports = function (D) {
       changeController(p, to);
     }
     company.owner = to;
-    D.townNote(name(to) + ' 接管了「' + title(company) + '」');
+    D.townNote(name(to) + ' 持股过 ' + RULE.control + '%，接管了「' + title(company) + '」');
+  }
+  // 任一玩家持股超过 60% 即接管经营
+  function checkControl(p) {
+    const line = total(p) * RULE.control / 100;
+    const top = Object.keys(p.stock.holders).find((id) => id !== p.owner && isPerson(id) && user(id) && shares(p, id) > line);
+    if (!top) return false;
+    if (p.company) changeCompanyController(p, top);
+    else changeController(p, top);
+    return true;
   }
 
-  function closeCompany(company) {
+  function closeCompany(company, why) {
     for (const p of assetsOf(company)) delete p.stockCompany;
-    db().stockCompanies = companies().filter((c) => c !== company);
+    const d = db();
+    d.stockCompanies = companies().filter((c) => c !== company);
+    (d.stockDelisted ||= []).unshift({ title: title(company), owner: name(company.owner), why, at: Date.now() });
+    d.stockDelisted.length = Math.min(d.stockDelisted.length, 12);
+  }
+  // 每股回购价：强制退市按资产价；主动退市取资产价与最近成交价中较高的
+  const assetPrice = (p) => Math.floor(assetValue(p) / total(p));
+  const buyoutPrice = (p) => Math.max(assetPrice(p), (p.stock.trades[0] || {}).price || 0, 1);
+  function buyoutDue(p, per) {
+    return Object.entries(p.stock.holders).reduce((n, [id, k]) => id === p.owner ? n : n + k * per, 0);
+  }
+  function payOut(p, per, why) {
+    for (const [id, n] of Object.entries(p.stock.holders)) if (id !== p.owner && n) credit(p, id, n * per, why + ' ' + n + ' 股');
+  }
+  // 强制退市：经营者按每股资产价回购，身上不够先扣钱庄，再不够记欠账（和拖欠开支一样）
+  function forceDelist(p, why, now) {
+    const owner = user(p.owner);
+    if (owner) settleMarket(p, ' 退市前结清');
+    const per = owner ? assetPrice(p) : 0, due = buyoutDue(p, per);
+    if (owner && due > 0) {
+      payOut(p, per, '退市清算');
+      const bank = Math.min(Math.max(0, due - Math.max(0, owner.gold || 0)), Math.max(0, owner.bank || 0));
+      owner.bank = (owner.bank || 0) - bank;
+      owner.gold = (owner.gold || 0) - (due - bank);
+      G().book(owner, 'out', 'stock', due, title(p) + ' · 退市清算回购');
+    }
+    closeCompany(p, why);
+    D.townNote('「' + title(p) + '」' + why + '，强制退市' + (due > 0 ? '，每股按 ' + fmt(per) + ' 金币清算' : ''));
+    return true;
+  }
+  // 每天一次：记昨日盈亏，判断风险警示和强制退市
+  function review(p, now) {
+    const s = p.stock, day = D.dateKey(now);
+    if (s.evalDay === day) return false;
+    const first = !s.evalDay;
+    s.evalDay = day;
+    if (!assetsOf(p).length) return forceDelist(p, '已无资产', now);
+    if (!first) {
+      const row = s.dividends.find((r) => r.day === D.dateKey(now - DAY));
+      const net = row ? (row.amount || 0) - (row.loss || 0) : 0;
+      const pendingSum = assetsOf(p).reduce((sum, a) => sum + (a.pending || 0), 0);
+      const effective = net < 0 && pendingSum > 0 ? net + Math.floor(pendingSum)
+        : net === 0 && pendingSum <= -1 ? Math.ceil(pendingSum) : net;
+      if (effective < 0) s.lossDays = (s.lossDays || 0) + 1;
+      else if (effective > 0) s.lossDays = 0;
+    }
+    if ((s.lossDays || 0) >= RULE.delistLossDays) return forceDelist(p, '连续亏损 ' + s.lossDays + ' 天', now);
+    if (valuation(p, now) < RULE.delistValue) return forceDelist(p, '估值跌破 ' + fmt(RULE.delistValue), now);
+    return true;
   }
 
   // 破产时按现有规则没收该人的股份。其他股东的股份和店铺保留。
@@ -196,10 +298,10 @@ module.exports = function (D) {
       const n = shares(p, u.id);
       delete p.stock.holders[u.id];
       p.stock.cursor = 0;
-      const next = Object.keys(p.stock.holders).filter((id) => id !== FISCAL && user(id))
+      const next = Object.keys(p.stock.holders).filter((id) => isPerson(id) && user(id))
         .sort((a, b) => shares(p, b) - shares(p, a) || a.localeCompare(b))[0];
       if (!next) {
-        if (p.company) closeCompany(p);
+        if (p.company) closeCompany(p, '股东全部离开');
         else delete p.stock;
         continue;
       }
@@ -216,17 +318,11 @@ module.exports = function (D) {
     return Math.max(0, Math.min(RULE.fiscalDaily - spent, (gov.treasury || 0) - RULE.reserve));
   }
 
-  function canTransfer(p, seller, n, buyer) {
-    if (seller !== p.owner || shares(p, seller) !== n) return true;
-    if (buyer === FISCAL) return false;
-    const after = shares(p, buyer) + n;
-    return p.company ? after === total(p) : after > total(p) / 2;
-  }
-
   function trade(p, o, n, buyer, now, manualFiscal = false) {
-    const s = p.stock, fiscal = buyer === FISCAL, me = fiscal ? null : user(buyer);
+    const s = p.stock, fiscal = buyer === FISCAL, npc = buyer === NPC, me = isPerson(buyer) ? user(buyer) : null;
     const after = shares(p, buyer) + n, cost = n * o.price;
     const cash = () => {
+      if (npc) return Infinity;
       if (!fiscal) return me.gold || 0;
       return manualFiscal ? db().gov.treasury || 0 : fiscalRoom(now);
     };
@@ -243,36 +339,87 @@ module.exports = function (D) {
         gov.stockDay.spent += cost;
       }
       G().ledger('stock', -cost, title(p) + ' · 财政买入 ' + n + ' 股');
-    } else {
+    } else if (me) {
       me.gold -= cost;
       G().book(me, 'out', o.by === FISCAL ? 'stockGov' : 'stock', cost, title(p) + ' · 买入 ' + n + ' 股');
     }
-    credit(p, o.by, cost, '卖出 ' + n + ' 股');
+    credit(p, o.by, cost, (o.ipo ? '发行 ' : '卖出 ') + n + ' 股');
     s.holders[buyer] = after;
     s.holders[o.by] -= n;
     if (!s.holders[o.by]) delete s.holders[o.by];
     o.n -= n;
     if (!o.n) s.orders = s.orders.filter((q) => q !== o);
-    s.trades.unshift({ at: now, price: o.price, n, fiscal: fiscal || o.by === FISCAL });
+    const row = { at: now, price: o.price, n };
+    if (fiscal || o.by === FISCAL) row.fiscal = true;
+    if (npc || o.by === NPC) row.npc = true;
+    if (o.ipo) row.ipo = true;
+    s.trades.unshift(row);
     if (s.trades.length > 40) s.trades.length = 40;
     s.cursor = 0;
-    if (buyer !== p.owner && !fiscal) {
-      if (p.company && after === total(p)) changeCompanyController(p, buyer);
-      else if (!p.company && after > total(p) / 2) changeController(p, buyer);
-    }
+    checkControl(p);
     D.save();
     return '';
   }
 
-  const referencePrice = (p) => Math.max(1, Math.ceil(assetValue(p) / total(p)));
+  /* ---------- 镇外散户（NPC）：每小时每家看一次 ---------- */
+  function npcReview(p, now) {
+    const s = p.stock, hour = Math.floor(now / HOUR);
+    if (!p.company || s.npcHour === hour) return false;
+    s.npcHour = hour;
+    if (phase(p, now)) return true;
+    const ref = referencePrice(p, now), warned = !!risk(p, now), units = total(p);
+    // 买：不高于每股估值的卖单，从便宜的买起；风险警示的不买
+    if (!warned) {
+      let budget = Math.min(Math.floor(units * RULE.npcShares / 100) - shares(p, NPC), Math.ceil(units * RULE.npcHourly / 100));
+      const asks = s.orders.filter((o) => o.by !== NPC && o.price <= ref && (o.by === FISCAL || user(o.by)))
+        .sort((a, b) => a.price - b.price || a.at - b.at);
+      for (const o of asks) {
+        if (budget <= 0) break;
+        const n = Math.min(budget, o.n, shares(p, o.by));
+        if (n <= 0 || trade(p, o, n, NPC, now)) continue;
+        budget -= n;
+        if (!alive(p)) return true;
+      }
+    }
+    // 卖：手里的股份挂在估值上方一成；风险警示时打九折抛
+    const held = shares(p, NPC), mine = s.orders.find((o) => o.by === NPC);
+    if (held) {
+      const price = clampPrice(ref * (warned ? 0.9 : 1.1));
+      if (mine) { mine.n = held; mine.price = price; }
+      else s.orders.push({ id: D.uid('so_'), by: NPC, n: held, price, at: now });
+    } else if (mine) s.orders = s.orders.filter((o) => o !== mine);
+    return true;
+  }
+
+  let scannedAt = 0;
+  function tick(now) {
+    if (scannedAt && now - scannedAt < 60000) return false;
+    scannedAt = now;
+    let changed = false;
+    for (const p of shops()) {
+      if (!isUnusedListing(p)) continue;
+      delete p.stock;
+      changed = true;
+    }
+    const day = D.dateKey(now);
+    for (const p of markets()) {
+      if (p.company && ensureCompany(p)) changed = true;
+      if (p.company && review(p, now)) changed = true;
+      if (!alive(p)) continue;
+      if ((p.company || shared(p)) && p.stock.paidDay !== day && !phase(p, now)) {
+        settleMarket(p, ' 上市资产结算');
+        p.stock.paidDay = day;
+        changed = true;
+      }
+      if (npcReview(p, now)) changed = true;
+    }
+    return changed;
+  }
 
   function fiscalQuantity(p, o, now, ref) {
     if (o.by === FISCAL || !user(o.by) || o.price < 1 || o.price > ref) return 0;
-    const held = shares(p, FISCAL), cap = Math.floor(total(p) * RULE.fiscalShares / RULE.shares);
-    const n = Math.min(o.n, shares(p, o.by), cap - held, Math.floor(fiscalRoom(now) / o.price));
-    if (n <= 0) return 0;
-    // 财政无法接管经营，不能买走掌柜必须随经营权一起转让的最后一股。
-    return canTransfer(p, o.by, n, FISCAL) ? n : n - 1;
+    const held = shares(p, FISCAL), cap = Math.floor(total(p) * RULE.fiscalShares / 100);
+    return Math.max(0, Math.min(o.n, shares(p, o.by), cap - held, Math.floor(fiscalRoom(now) / o.price)));
   }
 
   function fiscalReview(now = Date.now()) {
@@ -281,13 +428,13 @@ module.exports = function (D) {
     const buys = [], sells = [];
     for (const p of markets()) {
       if (phase(p, now) || p.stock.orders.some((o) => o.by === FISCAL)) continue;
-      const ref = referencePrice(p), held = shares(p, FISCAL);
+      const ref = referencePrice(p, now), held = shares(p, FISCAL), warned = !!risk(p, now);
       const info = { ref, held, last: p.stock.trades[0]?.price || 0, previous: p.stock.trades[1]?.price || 0,
         dividends: p.stock.dividends.filter((d) => d.day >= minDate(now, 6)).reduce((n, d) => n + d.amount, 0) / total(p) };
-      const best = p.stock.orders.filter((o) => fiscalQuantity(p, o, now, ref) > 0)
+      const best = warned ? null : p.stock.orders.filter((o) => fiscalQuantity(p, o, now, ref) > 0)
         .sort((a, b) => a.price - b.price || a.at - b.at)[0];
       if (best) buys.push({ id: p.stock.id, order: best.id, quote: { ...info, op: 'buy', price: best.price, n: fiscalQuantity(p, best, now, ref) } });
-      if (held) sells.push({ id: p.stock.id, quote: { ...info, op: 'sell', price: Math.min(999999, ref), n: held } });
+      if (held) sells.push({ id: p.stock.id, quote: { ...info, op: 'sell', price: ref, n: held } });
     }
     buys.sort((a, b) => a.quote.price / a.quote.ref - b.quote.price / b.quote.ref);
     sells.sort((a, b) => a.quote.dividends / a.quote.ref - b.quote.dividends / b.quote.ref);
@@ -303,13 +450,13 @@ module.exports = function (D) {
         used = true;
         const { id, order, quote } = options[pick], p = find(id);
         if (!p || phase(p, at) || p.stock.orders.some((o) => o.by === FISCAL)) return false;
-        const ref = referencePrice(p);
+        const ref = referencePrice(p, at);
         if (quote.op === 'buy') {
           const o = p.stock.orders.find((q) => q.id === order);
           if (!o || o.price !== quote.price || fiscalQuantity(p, o, at, ref) < quote.n) return false;
           return !trade(p, o, quote.n, FISCAL, at);
         }
-        if (shares(p, FISCAL) < quote.n || Math.min(999999, ref) !== quote.price) return false;
+        if (shares(p, FISCAL) < quote.n || ref !== quote.price) return false;
         p.stock.orders.push({ id: D.uid('so_'), by: FISCAL, price: quote.price, n: quote.n, at });
         D.save();
         return true;
@@ -318,27 +465,40 @@ module.exports = function (D) {
   }
 
   function summary(p, me, now) {
-    const s = p.stock, last = s.trades[0];
+    const s = p.stock, last = s.trades[0], value = valuation(p, now);
     return {
       id: s.id, x: p.x, y: p.y, title: title(p), use: p.shopType, owner: name(p.owner),
-      company: !!p.company, total: total(p),
-      phase: phase(p, now), held: shares(p, me.id), fiscal: shares(p, FISCAL), mine: p.owner === me.id,
+      company: !!p.company, total: total(p), value, per: clampPrice(value / total(p)),
+      issuePrice: s.issuePrice || 0, ipo: (ipoOrder(p) || {}).n || 0,
+      phase: phase(p, now), risk: risk(p, now), held: shares(p, me.id), fiscal: shares(p, FISCAL), npc: shares(p, NPC),
+      mine: p.owner === me.id,
       price: last ? last.price : 0, previous: s.trades[1] ? s.trades[1].price : 0,
       at: last ? last.at : 0, offers: s.orders.length,
       week: s.dividends.filter((row) => row.day >= minDate(now, 6)).reduce((n, row) => n + row.amount, 0)
     };
   }
   function detail(p, me, now) {
-    const s = p.stock;
-    return Object.assign(summary(p, me, now), {
-      estimate: assetValue(p),
+    const s = p.stock, out = summary(p, me, now);
+    const from = minDate(now, RULE.earnDays - 1);
+    Object.assign(out, {
+      estimate: assetValue(p), earnings: Math.round(earnings(p, now)), lossDays: s.lossDays || 0,
+      control: Math.floor(total(p) * RULE.control / 100) + 1,
+      days: s.dividends.filter((r) => r.day >= from).map((r) => ({ day: r.day, profit: r.amount || 0, loss: r.loss || 0 })),
       assets: p.company ? assetsOf(p).map((asset) => ({ x: asset.x, y: asset.y, title: asset.kind === 'shop' ? title(asset) : (asset.title || '土地') })) : undefined,
-      holders: Object.entries(s.holders).map(([id, n]) => ({ name: name(id), n, controls: id === p.owner })).sort((a, b) => b.n - a.n),
+      holders: Object.entries(s.holders).map(([id, n]) => ({ name: name(id), n, controls: id === p.owner, fiscal: id === FISCAL, npc: id === NPC, me: id === me.id }))
+        .sort((a, b) => b.n - a.n),
       orders: s.orders.slice().sort((a, b) => a.price - b.price || a.at - b.at)
-        .map((o) => ({ id: o.id, n: o.n, price: o.price, seller: name(o.by), mine: o.by === me.id, fiscal: o.by === FISCAL,
-          fiscalSeller: o.by === FISCAL && o.placedBy === me.id })),
-      trades: s.trades.slice(0, 20)
+        .map((o) => ({ id: o.id, n: o.n, price: o.price, seller: o.ipo ? '发行 · ' + name(o.by) : name(o.by), mine: o.by === me.id, ipo: !!o.ipo,
+          fiscal: o.by === FISCAL, npc: o.by === NPC })),
+      trades: s.trades.slice(0, 20),
+      free: shares(p, me.id) - ipoLeft(p, me.id)
     });
+    if (p.company && p.owner === me.id) {
+      const per = buyoutPrice(p);
+      out.buyout = { per, due: buyoutDue(p, per) };
+      out.injectable = listing(me, now).assets.map(assetRow);
+    }
+    return out;
   }
 
   function route(req, res, method, me) {
@@ -352,10 +512,10 @@ module.exports = function (D) {
       const id = new URL(req.url, 'http://x').searchParams.get('id');
       if (id) {
         const p = find(id);
-        return p ? json(200, Object.assign(purse(), { shop: detail(p, me, now) })) : json(404, { error: '这家铺子已下市' });
+        return p ? json(200, Object.assign(purse(), { shop: detail(p, me, now) })) : json(404, { error: '这家商号已退市' });
       }
       const list = markets().map((p) => summary(p, me, now));
-      return json(200, Object.assign(purse(), { list, listing: listingView(me, now) }));
+      return json(200, Object.assign(purse(), { list, listing: listingView(me, now), delisted: (db().stockDelisted || []).slice(0, 6) }));
     }
     if (method !== 'POST') return json(405, { error: '操作不支持' });
     return D.withBody(req, res, (b) => {
@@ -366,16 +526,17 @@ module.exports = function (D) {
         if (G().detained(me, now)) return bad('拘留期间不能上市');
         const draft = listing(me, now);
         if (draft.listed) return bad('你已经有一个上市商号');
-        if (!draft.qualified) return bad('可上市资产估值不足 ' + RULE.minValue.toLocaleString('en-US') + ' 金币');
+        if (!draft.qualified) return bad('可上市资产估值不足 ' + fmt(RULE.minValue) + ' 金币');
         if (b.draft !== draft.key) return bad('资产清单已变化，请重新查看');
-        if ((me.gold || 0) < RULE.listingFee) return bad('可用金币不足 500,000，无法缴纳上市费');
-        const units = Number(b.total), price = Number(b.price);
-        if (!RULE.issues.includes(units)) return bad('请选择发行股数');
-        if (!Number.isInteger(price) || price < 1 || price > 999999) return bad('单价须为 1 到 999999 的整数');
+        if ((me.gold || 0) < RULE.listingFee) return bad('可用金币不足 ' + fmt(RULE.listingFee) + '，无法缴纳上市费');
+        if (b.total != null && Number(b.total) !== RULE.issue) return bad('固定发行 ' + RULE.issue + ' 股');
+        const price = issuePrice(draft.estimate);
+        if (b.price != null && Number(b.price) !== price) return bad('发行价已按最新估值更新，请重新确认');
         const id = D.uid('co_'), company = {
           company: true, title: (me.name || '新镇民') + '商号', owner: me.id,
-          stock: { id, total: units, holders: { [me.id]: units }, trades: [], dividends: [],
-            orders: [{ id: D.uid('so_'), by: me.id, n: Math.floor(units * 0.6), price, at: now }] }
+          stock: { id, total: RULE.issue, holders: { [me.id]: RULE.issue }, trades: [], dividends: [],
+            issuePrice: price, issueValue: draft.estimate, listedAt: now, evalDay: D.dateKey(now),
+            orders: [{ id: D.uid('so_'), by: me.id, n: RULE.issue, price, at: now, ipo: true }] }
         };
         // 复核拟纳入的资产和费用以后，再一次性完成交割。
         for (const { plot } of draft.assets) {
@@ -394,23 +555,45 @@ module.exports = function (D) {
         me.gold -= RULE.listingFee;
         G().book(me, 'out', 'stockGov', RULE.listingFee, '商号上市费');
         G().ledger('stock', RULE.listingFee, company.title + ' · 上市费');
+        D.townNote(company.title + ' 上市，' + RULE.issue + ' 股按每股 ' + fmt(price) + ' 金币发行');
         D.save();
-        return json(200, Object.assign(purse(), { ok: true, msg: '商号已上市，首批卖单已挂出', shop: detail(company, me, now) }));
+        return json(200, Object.assign(purse(), { ok: true, msg: '已上市，' + RULE.issue + ' 股按发行价挂出', shop: detail(company, me, now) }));
       }
       const p = find(String(b.id || ''));
-      if (!p) return bad('这家铺子已下市');
+      if (!p) return bad('这家商号已退市');
       const id = fiscal ? FISCAL : me.id, s = p.stock;
       const ok = (msg) => { D.save(); json(200, Object.assign(purse(), { ok: true, msg, shop: detail(p, me, now) })); };
       if (op === 'withdraw') {
-        if (!p.company || p.owner !== me.id || shares(p, me.id) !== total(p)) return bad('收齐全部股份后才能退出上市');
-        settleMarket(p, ' 下市前结清');
-        closeCompany(p);
+        if (!p.company || p.owner !== me.id) return bad('只有经营者能申请退市');
+        const per = buyoutPrice(p), due = buyoutDue(p, per);
+        if (Number(b.due) !== due) return bad('回购报价已变化，请刷新后再确认');
+        if ((me.gold || 0) < due) return bad('私有化需要 ' + fmt(due) + ' 金币，金币不足');
+        settleMarket(p, ' 退市前结清');
+        if ((me.gold || 0) < due) { D.save(); return bad('结清经营账款后，金币不足'); }
+        payOut(p, per, '私有化回购');
+        if (due) {
+          me.gold -= due;
+          G().book(me, 'out', 'stock', due, title(p) + ' · 私有化回购');
+        }
+        closeCompany(p, '经营者私有化');
+        D.townNote('「' + title(p) + '」私有化退市' + (due ? '，每股回购价 ' + fmt(per) : ''));
         D.save();
-        return json(200, { ok: true, msg: '已下市，资产归还商号掌柜' });
+        return json(200, { ok: true, msg: '已退市，资产归你所有' });
+      }
+      if (op === 'inject') {
+        if (!p.company || p.owner !== me.id) return bad('只有经营者能注入资产');
+        const plot = listing(me, now).assets.map((row) => row.plot).find((q) => q.x === Number(b.x) && q.y === Number(b.y));
+        if (!plot) return bad('这块地不能注入');
+        if (plot.kind === 'shop') B().collect(me, plot, ' 注入前结清');
+        delete plot.stock;
+        delete plot.reclaimAt;
+        plot.stockCompany = s.id;
+        return ok('已注入商号，估值随之上调');
       }
       if (op === 'cancel') {
         const order = s.orders.find((o) => o.by === id && o.id === b.order);
         if (!order) return bad('挂单已经结束');
+        if (order.ipo) return bad('发行挂单价格锁定，可用「回购」收回');
         s.orders = s.orders.filter((o) => o !== order);
         return ok(fiscal ? '财政卖单已撤销' : '已撤单');
       }
@@ -420,10 +603,10 @@ module.exports = function (D) {
       const n = Number(b.n), units = total(p);
       if (!Number.isInteger(n) || n < 1 || n > units) return bad('股数须为 1 到 ' + units + ' 的整数');
       if (op === 'offer') {
-        if (n > shares(p, id)) return bad('持股不足');
+        if (n > shares(p, id) - ipoLeft(p, id)) return bad('持股不足（发行挂单里的股份需先回购）');
         const price = Number(b.price);
-        if (!Number.isInteger(price) || price < 1 || price > 999999) return bad('单价须为 1 到 999999 的整数');
-        s.orders = s.orders.filter((o) => o.by !== id);
+        if (!Number.isInteger(price) || price < 1 || price > MAX_PRICE) return bad('单价须为 1 到 ' + MAX_PRICE + ' 的整数');
+        s.orders = s.orders.filter((o) => o.by !== id || o.ipo);
         const order = { id: D.uid('so_'), by: id, n, price, at: now };
         if (fiscal) order.placedBy = me.id;
         s.orders.push(order);
@@ -432,17 +615,19 @@ module.exports = function (D) {
       if (op !== 'buy') return bad('操作不支持');
       const o = s.orders.find((q) => q.id === b.order);
       if (!o || o.n < n || o.price !== Number(b.price) || shares(p, o.by) < n) return bad('挂单已更新，请刷新后再买');
-      if (fiscal && (o.by === FISCAL || o.by === me.id)) return bad('财政不能买入自己的卖单或经办人的卖单');
-      if (id === o.by) return bad('不能买入自己挂出的股份');
-      if (o.by === FISCAL && o.placedBy === me.id) return bad('不能用个人账户买入自己挂出的财政卖单');
-      if (o.by !== FISCAL && !user(o.by)) return bad('卖家已注销');
-      if (!canTransfer(p, o.by, n, id)) {
-        if (fiscal) return bad('掌柜须保留至少一股经营股份');
-        return bad(p.company ? '掌柜最后一股须随整个商号一起转让' : '掌柜最后的股份须随控股权一起转让');
+      // 回购自己的发行股：不花钱，只是收回挂单
+      if (o.ipo && o.by === id) {
+        o.n -= n;
+        if (!o.n) s.orders = s.orders.filter((q) => q !== o);
+        return ok('已回购 ' + n + ' 股，可自定价挂牌');
       }
+      if (id === o.by) return bad('不能买入自己挂出的股份');
+      if (isPerson(o.by) && !user(o.by)) return bad('卖家已注销');
       const error = trade(p, o, n, id, now, fiscal);
-      return error ? bad(error) : json(200, Object.assign(purse(), { ok: true, msg: '已买入 ' + n + ' 股', shop: detail(p, me, now) }));
+      if (error) return bad(error);
+      const took = isPerson(id) && p.owner === id && alive(p);
+      return ok((fiscal ? '财政已买入 ' : '已买入 ') + n + ' 股' + (took && shares(p, id) > units * RULE.control / 100 ? '，你已接管经营' : ''));
     });
   }
-  return { tick, fiscalReview, route, dividends, marketFor, shared, blockRestructure, wholeSale, onReset, shares, total, assetValue, companies, assetsOf };
+  return { tick, fiscalReview, route, dividends, expense, marketFor, shared, blockRestructure, wholeSale, onReset, shares, total, assetValue, valuation, companies, assetsOf, RULE };
 };

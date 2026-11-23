@@ -800,7 +800,6 @@ module.exports = function (D) {
       if (s.kind === 'shop') return bad('这里已经有房子了');
       if (s.crop) return bad('先把地里的庄稼收了');
       if (G().openTakeover(s)) return bad('正被收购，公示期间不能盖房');
-      if (s.stockCompany) return bad('资产已纳入上市商号，退市后可盖房');
       const bk = String(b.bld || ''), uk = String(b.use || ''), B = BUILDINGS[bk], U = USES[uk];
       if (!B || !U || B.uses.indexOf(uk) < 0) return bad('这种房子不能这么用');
       const n = s.size || 1;
@@ -824,7 +823,7 @@ module.exports = function (D) {
       const s = mine(b);
       if (!s || s.kind !== 'shop') return bad('这里还没盖房');
       if (G().openTakeover(s)) return bad('正被收购，公示期间不能改造');
-      const stockBlock = D.Stock && D.Stock().blockRestructure(s);
+      const stockBlock = D.Stock && D.Stock().blockRestructure(s, 'convert');
       if (stockBlock) return bad(stockBlock);
       if ((s.work || []).length) return bad('作坊里还有活没干完');
       const bk = String(b.bld || s.bld), uk = String(b.use || ''), B = BUILDINGS[bk], U = USES[uk];

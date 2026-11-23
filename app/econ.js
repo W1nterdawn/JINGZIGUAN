@@ -434,9 +434,11 @@ module.exports = function (D) {
         // 先扣身上，不够扣钱庄存款（和罚款一样，存钱躲不了开支）；都没有就记在这座建筑的欠账上，不免掉
         const fromGold = Math.max(0, Math.min(due, o.gold || 0));
         const fromBank = Math.max(0, Math.min(due - fromGold, o.bank || 0));
+        const paid = fromGold + fromBank;
         o.gold = (o.gold || 0) - fromGold; o.bank = (o.bank || 0) - fromBank;
-        if (D.book && fromGold + fromBank > 0) D.book(o, 'out', 'upkeep', fromGold + fromBank);
-        p.pending += fromGold + fromBank;   // 没付上的留着，下次有营业收入或有钱了接着扣
+        if (D.book && paid > 0) D.book(o, 'out', 'upkeep', paid);
+        if (paid > 0 && D.Stock && D.Stock().expense) D.Stock().expense(p, paid);
+        p.pending += paid;   // 没付上的留着，下次有营业收入或有钱了接着扣
       } else p.pending += due;
     }
     p.lastSettle = t1;

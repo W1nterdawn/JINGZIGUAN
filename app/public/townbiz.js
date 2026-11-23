@@ -245,8 +245,8 @@
       + '<button data-a="convert">' + K.ic('build') + '<span>改造</span></button>'
       + '<button data-a="look">' + K.ic('view') + '<span>外观</span></button>'
       + (lead && (p.shop === 'yard' || p.bld === 'tower') ? '<button data-a="hall">' + K.ic('hall') + '<span>设为会馆</span></button>' : '')
-      + '<button data-a="estate">' + K.ic('buy') + '<span>' + (p.forSale ? '改价' : '挂牌') + '</span></button>'
-      + '<button data-a="demolish" class="danger">' + K.ic('demolish') + '<span>拆掉</span></button></div>'
+      + (p.stockCompany ? '' : '<button data-a="estate">' + K.ic('buy') + '<span>' + (p.forSale ? '改价' : '挂牌') + '</span></button><button data-a="demolish" class="danger">' + K.ic('demolish') + '<span>拆掉</span></button>')
+      + '</div>'
       + '<button class="ghost" data-close>关闭</button>';
     }
     UI.page(html, shopPage);
@@ -458,25 +458,24 @@
     var mine = C.filter(function (c) { return (c.mineBuyer || c.mineSeller) && c.state !== 'done'; });
     var done = C.filter(function (c) { return (c.mineBuyer || c.mineSeller) && c.state === 'done'; });
     function row(c) {
-      var st = c.state === 'open' ? '等人签' : c.state === 'active' ? '供货中 · 剩 ' + c.left + ' 期 · 已交 ' + c.delivered : '结束：' + esc(c.endWhy);
+      var st = c.state === 'open' ? '待签' : c.state === 'active' ? '供货中 · 剩 ' + c.left + ' 期' : esc(c.endWhy);
       var btn = c.state === 'open' && !c.mineBuyer ? '<button class="t2-btn" data-ks="' + c.id + '">签</button>'
         : c.state === 'open' && c.mineBuyer ? '<button class="t2-btn ghost" data-kc="' + c.id + '">撤</button>'
-          : c.state === 'active' && c.mineSeller ? '<button type="button" class="t2-btn pri" data-kd="' + c.id + '">供货</button><button class="t2-btn ghost" data-kq="' + c.id + '">不做了</button>' : '';
-      return '<div class="t2-row">' + K.ic(c.item) + '<span>' + esc(c.name) + ' 每天 ' + c.qty + ' ' + bu(c.item) + ' · ' + c.days + ' 天<em>' + esc(c.buyer) + (c.seller ? ' ← ' + esc(c.seller) : '') + ' · ' + st + '</em></span><b>' + c.price + '/' + bu(c.item) + '</b>' + btn + '</div>';
+          : c.state === 'active' && c.mineSeller ? '<button type="button" class="t2-btn pri" data-kd="' + c.id + '">供货</button><button class="t2-btn ghost" data-kq="' + c.id + '">退出</button>' : '';
+      return '<div class="t2-row tight">' + K.ic(c.item) + '<span>' + esc(c.name) + ' · 日供 ' + c.qty + ' ' + bu(c.item) + '<em>' + esc(c.buyer) + (c.seller ? ' ← ' + esc(c.seller) : '') + ' · ' + c.days + ' 天 · ' + st + '</em></span><b>' + c.price + '/' + bu(c.item) + '</b>' + btn + '</div>';
     }
-    var html = K.hero('scroll', '供货合同', '买家先押款，到期自动交货，也可提前交一期');
-    html += open.length ? K.fold('k-open', 'buy', '求购', open.length + ' 份', '<div class="t2-list">' + open.map(row).join('') + '</div>', true) : '';
-    html += mine.length ? K.fold('k-mine', 'transfer', '我的合同', mine.length + ' 份', '<div class="t2-list">' + mine.map(row).join('') + '</div>', true) : '';
-    if (!open.length && !mine.length) html += '<p class="t2-calm">现在没人求购，你也没有合同</p>';
-    if (done.length) html += K.fold('k-done', 'guide', '结束的', done.length + ' 份', '<div class="t2-list">' + done.slice(-10).reverse().map(row).join('') + '</div>', false);
+    var html = '<div class="mkt-bar"><b>供货合同</b><span>先押款 · 按期交货</span></div>';
+    html += K.fold('k-open', 'buy', '求购单', open.length ? open.length + ' 份' : '', open.length ? '<div class="t2-list">' + open.map(row).join('') + '</div>' : K.empty('暂无求购单'), true);
+    if (mine.length) html += K.fold('k-mine', 'transfer', '我的合同', mine.length + ' 份', '<div class="t2-list">' + mine.map(row).join('') + '</div>', true);
+    if (done.length) html += K.fold('k-done', 'guide', '已结束', done.length + ' 份', '<div class="t2-list">' + done.slice(-10).reverse().map(row).join('') + '</div>', false);
     // 发求购
     var items = Object.keys(cfg().crops || {}).filter(function (k) { return !cfg().crops[k].hidden; }).concat(Object.keys(cfg().goods || {}), ['fert']);
     var shops = (D().plots || []).filter(function (p) { return p.owner === me() && p.anchor !== false && p.kind === 'shop' && !p.residential && p.shop !== 'workshop'; });
-    var form = '<div class="t2-two"><select class="fi" id="kI">' + items.map(function (k) { return '<option value="' + k + '">' + esc(itemName(k)) + '（市价 ' + refPrice(k) + '）</option>'; }).join('') + '</select></div>'
-      + '<div class="t2-three bz-in"><label><em>每天几批</em><input class="fi" id="kQ" type="number" min="1" value="10" inputmode="numeric"></label><label><em>一批的价</em><input class="fi" id="kP" type="number" min="1" inputmode="numeric"></label><label><em>几天</em><input class="fi" id="kD" type="number" min="1" max="' + (R.maxDays || 14) + '" value="3" inputmode="numeric"></label></div>'
-      + (shops.length ? '<label class="fl">送到</label><select class="fi" id="kS"><option value="">我的仓库</option>' + shops.map(function (p) { return '<option value="' + p.x + ',' + p.y + '">' + esc(p.title || p.name) + '的货架</option>'; }).join('') + '</select>' : '')
-      + '<div class="kv"><span>要押</span><b id="kE">0</b></div><button class="pri" id="kGo">' + K.ic('scroll') + ' 挂出求购</button><p class="sub">连续 ' + (R.missLimit || 2) + ' 天交不上货，合同作废，押金退回</p>';
-    html += K.fold('k-new', 'rename', '我要求购', '', form, false);
+    var form = '<div class="t2-two"><select class="fi" id="kI">' + items.map(function (k) { return '<option value="' + k + '">' + esc(itemName(k)) + '（行情 ' + refPrice(k) + '）</option>'; }).join('') + '</select></div>'
+      + '<div class="t2-three bz-in"><label><em>日供</em><input class="fi" id="kQ" type="number" min="1" value="10" inputmode="numeric"></label><label><em>单价</em><input class="fi" id="kP" type="number" min="1" inputmode="numeric"></label><label><em>天数</em><input class="fi" id="kD" type="number" min="1" max="' + (R.maxDays || 14) + '" value="3" inputmode="numeric"></label></div>'
+      + (shops.length ? '<label class="fl">交货到</label><select class="fi" id="kS"><option value="">我的仓库</option>' + shops.map(function (p) { return '<option value="' + p.x + ',' + p.y + '">' + esc(p.title || p.name) + '货架</option>'; }).join('') + '</select>' : '')
+      + '<div class="kv"><span>押金</span><b id="kE">0</b></div><button class="pri" id="kGo">' + K.ic('scroll') + ' 发布求购</button><p class="sub">连续 ' + (R.missLimit || 2) + ' 天未交货自动解约并退回押金</p>';
+    html += K.fold('k-new', 'rename', '发布求购', '', form, !open.length && !mine.length);
     body.innerHTML = html;
     K.bindFolds(body);
     function upd() { var q = +($('kQ') || {}).value || 0, pr = +($('kP') || {}).value || 0, dd = +($('kD') || {}).value || 0; if ($('kE')) $('kE').textContent = gold(q * pr * dd); }

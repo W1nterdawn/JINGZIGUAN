@@ -428,7 +428,6 @@
   .go-list{position:absolute;right:56px;top:96px;z-index:6;background:rgba(255,252,246,.98);border:1px solid #e0d2b2;border-radius:16px;
     box-shadow:0 12px 28px rgba(80,60,25,.22);padding:6px;display:flex;flex-direction:column;min-width:132px;animation:goIn .16s ease}
   .go-list[hidden]{display:none}
-  .q-list button.on{color:#b8432e;font-weight:800}.q-list button.on::after{content:'✓';margin-left:auto;padding-left:8px;color:#b8432e}
   @keyframes goIn{from{opacity:0;transform:translateX(6px)}to{opacity:1;transform:none}}
   .go-list button{display:flex;align-items:center;gap:8px;border:none;background:transparent;padding:9px 10px;border-radius:11px;
     font-size:13.5px;font-weight:700;color:#3b3226;cursor:pointer;font-family:inherit;text-align:left}
@@ -564,11 +563,12 @@
   .sm-arr{flex:0 0 auto;width:8px;height:8px;border-right:2px solid #c2b392;border-bottom:2px solid #c2b392;transform:rotate(45deg);margin:0 2px 3px 4px;transition:transform .2s}
   .sm-item[open]>summary .sm-arr{transform:rotate(-135deg);margin-bottom:-3px}
   .sm-item[open]>summary{border-bottom:1px dashed #efe3cb}
-  .sm-shops{display:flex;flex-direction:column;padding:4px 8px 8px}
-  .sm-shop{display:flex;align-items:center;gap:6px;padding:7px 4px;border-bottom:1px dashed #f1e7d4}
+  .sm-shops{display:flex;flex-direction:column;padding:4px 10px 8px}
+  .sm-shop{display:flex;align-items:center;gap:8px;padding:8px 2px;border-bottom:1px dashed #f1e7d4}
   .sm-shop:last-child{border-bottom:0}
-  .sm-shop>span:first-child{flex:1;min-width:0}
-  .sm-u{flex:0 0 auto;text-align:right}.sm-u b{font-size:13px;color:#3a2a1c;font-variant-numeric:tabular-nums}
+  .sm-shop>.ti.sm{width:24px;height:24px;flex:0 0 auto}
+  .sm-shop>span:not(.ti):not(.sm-u){flex:1;min-width:0}
+  .sm-u{flex:0 0 auto;text-align:right;margin-right:2px}.sm-u b{font-size:13px;color:#3a2a1c;font-variant-numeric:tabular-nums}
   .sm-shop .t2-btn{width:auto;height:auto;margin:0;padding:6px 10px;font-size:12px;flex:0 0 auto}
   .plan-now{margin:8px 0 0}.plan-now .ghost{font-size:12.5px;padding:10px 6px;line-height:1.35}
   .plan-now .ghost .ti.sm{width:20px;height:20px;vertical-align:-5px}
@@ -577,7 +577,7 @@
   .gv-led{display:flex;flex-direction:column}.gv-li{display:flex;align-items:center;gap:10px;padding:8px 2px;border-bottom:1px solid #f1e7d6}.gv-li:last-child{border-bottom:0}.gv-li.more{display:none}
   .gv-li span{flex:1;min-width:0;display:flex;flex-direction:column}.gv-li b{font-size:13px;font-weight:500;color:#3a2a1c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.gv-li em{font-style:normal;font-size:11px;color:#9a8a72}
   .gv-li i{font-style:normal;font-weight:700;font-size:13.5px;white-space:nowrap}.gv-li i.in{color:#2e9a6a}.gv-li i.out{color:#b8432e}
-  .t2-row .es-acts{flex:0 0 100%;display:flex;gap:8px;justify-content:flex-end;margin-top:2px}.t2-row:has(.es-acts){flex-wrap:wrap}
+  .t2-row .es-acts{flex:0 0 auto;display:flex;gap:5px;justify-content:flex-end;align-items:center}
   .t2-sec{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:14px 2px 6px;min-height:28px}.t2-sec>b{font-size:12.5px;font-weight:600;color:#9a8a72}
   .t2-link{border:0;background:none;padding:4px 2px;font:inherit;font-size:13px;font-weight:600;color:#b8432e;cursor:pointer;min-height:28px}
   .bp-quick button{border:1.5px solid #ecdfc4;background:#fff;border-radius:99px;padding:5px 11px;font:inherit;font-size:12px;color:#5a4630;cursor:pointer}
@@ -754,40 +754,56 @@
   .bag-ops button:disabled{opacity:.4;cursor:default}
 
   /* ---------- 集市 ---------- */
-  .mkt-list{display:flex;flex-direction:column;gap:8px}
+  .mkt-entries{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:0 0 10px}
+  .mkt-ent{display:flex;align-items:center;gap:9px;padding:10px 11px;border-radius:14px;border:1px solid #ead7ae;
+    background:linear-gradient(135deg,#fff8eb,#f8ebd0);font:inherit;text-align:left;cursor:pointer;min-width:0;
+    box-shadow:0 1px 0 #fff inset,0 2px 0 #e7dcc6;transition:transform .08s,box-shadow .08s}
+  .mkt-ent:active{transform:translateY(1px);box-shadow:0 1px 0 #fff inset,0 1px 0 #e7dcc6}
+  .mkt-ent.fair{background:linear-gradient(135deg,#fdfaf3,#f4ead6)}
+  .mkt-ent.fair.on{background:linear-gradient(135deg,#fff1e6,#fbdcc8);border-color:#ebb896}
+  .mkt-ent .ti.sm{width:28px;height:28px;flex:0 0 auto}
+  .mkt-ent span{flex:1;min-width:0}
+  .mkt-ent b{display:block;font-size:13.5px;color:#3a2a1c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mkt-ent em{display:block;font-style:normal;font-size:11px;color:#8a6a35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+  .mkt-ent i{font-style:normal;color:#c2a46b;font-size:18px;flex:0 0 auto}
+  .mkt-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:2px 2px 10px;font-size:11.5px;color:#8b7b66}
+  .mkt-bar b{font-size:12.5px;color:#5a4630;font-weight:700}
+  .mkt-list{display:flex;flex-direction:column;gap:7px}
   .mkt-card{
-    display:flex;align-items:center;gap:10px;background:#fff;border:1px solid var(--line);
-    border-radius:15px;padding:10px 12px;
+    display:flex;align-items:center;gap:10px;background:#fffaf0;border:1px solid #efe3cb;
+    border-radius:14px;padding:9px 11px;
   }
+  .mkt-ico{width:36px;height:36px;flex:0 0 auto;border-radius:10px;background:#fbf2de;border:1px solid #ecd9b5;display:grid;place-items:center}
+  .mkt-ico .ti.sm{width:24px;height:24px}
   .mkt-card .mkt-main{flex:1;min-width:0}
-  .mkt-card .mkt-main b{display:block;font-size:12.5px;font-weight:600}
-  .mkt-card .mkt-main span{display:block;font-size:10.5px;color:var(--muted);margin-top:2px}
+  .mkt-card .mkt-main b{display:block;font-size:13px;font-weight:700;color:#3a2a1c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mkt-card .mkt-main span{display:flex;align-items:center;flex-wrap:wrap;gap:4px;font-size:11px;color:#8b7b66;margin-top:2px}
   .mkt-card .mkt-price{
     text-align:right;flex:0 0 auto;font-variant-numeric:tabular-nums;
   }
-  .mkt-card .mkt-price b{display:block;font-size:13px;color:#8a6a25;font-weight:650}
-  .mkt-card .mkt-price em{font-style:normal;font-size:9.5px;color:var(--faint)}
+  .mkt-card .mkt-price b{display:block;font-size:13.5px;color:#a1741c;font-weight:800}
+  .mkt-card .mkt-price em{font-style:normal;font-size:10px;color:#9a8a72}
   .mkt-card .mkt-act{flex:0 0 auto}
   .mkt-buy{
-    border:none;background:#2f9e78;color:#fff;font-size:11px;padding:7px 12px;border-radius:9px;
-    cursor:pointer;font-family:inherit;transition:.15s;
+    border:none;background:linear-gradient(180deg,#3bb08a,#2a9370);color:#fff;font-size:12px;font-weight:700;padding:7px 13px;border-radius:10px;
+    cursor:pointer;font-family:inherit;transition:.15s;box-shadow:0 2px 0 #1f7457;
   }
   .mkt-buy:hover{background:#2a8d6b}
-  .mkt-buy.ghost{background:#f4f1ea;color:#7a756c}
-  .mkt-buy.ghost:hover{background:#ece8dd}
-  .mkt-vs{display:inline-block;margin-top:4px;font-style:normal;font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:99px;background:#f1eee8;color:#8b7b66}
+  .mkt-buy.ghost{background:#f1e7d6;color:#6b5a3e;box-shadow:none;border:1px solid #e6dac3}
+  .mkt-buy.ghost:hover{background:#ece3d2}
+  .mkt-vs{display:inline-block;font-style:normal;font-size:10px;font-weight:700;padding:1px 6px;border-radius:99px;background:#f1eee8;color:#8b7b66}
   .mkt-vs.cheap{background:#e6f2ea;color:#2f7a55}.mkt-vs.dear{background:#fbe6df;color:#b8432e}
   .buy-vs{display:flex;flex-direction:column;gap:2px;padding:9px 12px;margin:0 0 10px;border-radius:13px;background:#f6f1e6;font-size:12px}
   .buy-vs b{font-size:13px;color:#5a4630}.buy-vs span{color:#8b7b66}
   .buy-vs.cheap{background:#eaf6ee}.buy-vs.cheap b{color:#2f7a55}
   .buy-vs.dear{background:#fbeee9}.buy-vs.dear b{color:#b8432e}
   .kv b.in{color:#3f8a68}.kv b.out{color:#b8432e}
-  .mkt-card.mine{background:#fffdf6;border-color:#f0e4c8}
-  .mkt-section{margin-top:14px}
+  .mkt-card.mine{background:#fff8ea;border-color:#e9d6ad}
+  .mkt-section{margin-top:12px}
   .mkt-section:first-child{margin-top:0}
   .mkt-section-title{
-    display:flex;align-items:center;gap:7px;font-size:10.5px;color:#a0917a;
-    margin:0 2px 8px;letter-spacing:.6px;
+    display:flex;align-items:center;gap:7px;font-size:11px;font-weight:700;color:#8b7b66;
+    margin:0 2px 7px;letter-spacing:.4px;
   }
   .mkt-section-title:after{content:'';flex:1;height:1px;background:linear-gradient(90deg,#ece5d5,transparent)}
 
@@ -1216,13 +1232,14 @@
   .pe-bio{min-height:84px;resize:vertical;line-height:1.6}
   .pe-cnt{text-align:right;font-size:11.5px;color:#a8977c;margin:-6px 2px 4px}
   /* 招工单 */
-  .jb-list{display:grid;gap:8px}
-  .jb-card{display:flex;align-items:center;gap:10px;padding:10px 10px 10px 12px;border-radius:16px;background:#fbf6ea;box-shadow:inset 0 0 0 1px #efe2c6}
-  .jb-ic{width:40px;height:40px;flex:0 0 auto;border-radius:12px;display:grid;place-items:center;color:#fff;font-weight:900;font-size:17px;background:linear-gradient(180deg,#7fae5a,#5b8c3e)}
-  .jb-ic.shop{background:linear-gradient(180deg,#d8a03a,#b9822a)}
-  .jb-m{flex:1;min-width:0}.jb-m b{display:block;font-size:14.5px;color:#3a2a1c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.jb-m em{display:block;font-style:normal;font-size:12px;color:#8b7b66;margin-top:2px}
-  .jb-pay{text-align:right;flex:0 0 auto}.jb-pay b{font-size:19px;font-weight:900;color:#1f7457}.jb-pay em{font-style:normal;font-size:11px;color:#8b7b66}
-  .jb-go{flex:0 0 auto;height:40px;padding:0 18px;border:0;border-radius:12px;background:linear-gradient(180deg,#ef8a5a,#d8623a);color:#fff;font:inherit;font-weight:900;font-size:16px;cursor:pointer;box-shadow:0 3px 0 rgba(150,60,30,.35)}
+  .jb-list{display:grid;gap:7px}
+  .jb-card{display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:14px;background:#fffaf0;border:1px solid #efe3cb}
+  .jb-ic{width:38px;height:38px;flex:0 0 auto;border-radius:11px;display:grid;place-items:center;background:#eef5e8;border:1px solid #d2e3c6}
+  .jb-ic.shop{background:#fbf2de;border-color:#ecd9b5}
+  .jb-ic .ti.sm{width:24px;height:24px}
+  .jb-m{flex:1;min-width:0}.jb-m b{display:block;font-size:13.5px;color:#3a2a1c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.jb-m em{display:block;font-style:normal;font-size:11px;color:#8b7b66;margin-top:2px}
+  .jb-pay{text-align:right;flex:0 0 auto}.jb-pay b{font-size:16px;font-weight:800;color:#2f8a57;font-variant-numeric:tabular-nums}.jb-pay em{font-style:normal;font-size:10.5px;color:#8b7b66}
+  .jb-go{flex:0 0 auto;height:34px;padding:0 14px;border:0;border-radius:10px;background:linear-gradient(180deg,#ef8a5a,#d8623a);color:#fff;font:inherit;font-weight:800;font-size:13px;cursor:pointer;box-shadow:0 2px 0 rgba(150,60,30,.35)}
   .jb-go:active{transform:translateY(2px);box-shadow:0 1px 0 rgba(150,60,30,.35)}.jb-go:disabled{opacity:.45}
   .jb-form{display:grid;gap:4px}
   .jb-seg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:6px}.jb-seg.days{grid-template-columns:repeat(3,1fr)}
@@ -2442,7 +2459,6 @@
           </div>
           <button class="hud-fair" id="hudFair" hidden><i class="hf-dot"></i><b id="hudFairT">集市</b><em id="hudFairS"></em></button>
           <div class="map-tools">
-            <button id="mtQ" aria-label="画质" title="画质"><span class="ti sm" data-icon="quality"></span></button>
             <button id="mtHome" aria-label="回到我的地"><span class="ti sm" data-icon="pin"></span></button>
             <button id="mtGo" aria-label="去哪儿"><span class="ti sm" data-icon="compass"></span></button>
             <button id="mtView" aria-label="换视角"><span class="ti sm" data-icon="view"></span></button>
@@ -2450,7 +2466,6 @@
             <button id="mtPay" aria-label="充值" title="充值" hidden><span class="ti sm" data-icon="pay"></span></button>
           </div>
           <div class="go-list" id="goList" hidden></div>
-          <div class="go-list q-list" id="qList" hidden></div>
           <div class="tile-card" id="tileCard" role="dialog" aria-live="polite"></div>
           <nav class="dock" id="townDock"><button data-pane="guide" aria-label="公告"><span class="ti" data-icon="scroll"></span><span>公告</span><em class="badge" id="badge-guide"></em></button><button data-pane="mine" aria-label="仓库"><span class="ti" data-icon="barn"></span><span>仓库</span><em class="badge" id="badge-mine"></em></button><button data-pane="market" aria-label="集市"><span class="ti" data-icon="market"></span><span>集市</span><em class="badge" id="badge-market"></em></button><button data-pane="gov" aria-label="镇务"><span class="ti" data-icon="hall"></span><span>镇务</span><em class="badge" id="badge-gov"></em></button><button data-pane="rank" aria-label="排行"><span class="ti" data-icon="trophy"></span><span>排行</span><em class="badge" id="badge-rank"></em></button><button data-pane="log" aria-label="动态"><span class="ti" data-icon="guide"></span><span>动态</span><em class="badge" id="badge-log"></em></button></nav>
           <div class="fx-layer" id="townFx"></div>
@@ -4103,12 +4118,11 @@
   }
 
   /* ---------------- 集市 ---------------- */
-  // 集市挂单和行情比：便宜多少、贵多少（行情就是公道的批发进价）
   function vsMarket(k, price) {
     var st = stationOf(k);
     if (!st || !st.P) return null;
     var d = Math.round((price / st.P - 1) * 100);
-    return { P: st.P, d: d, cls: d <= -3 ? 'cheap' : d >= 3 ? 'dear' : 'fair', text: d <= -3 ? '比行情便宜 ' + (-d) + '%' : d >= 3 ? '比行情贵 ' + d + '%' : '和行情差不多' };
+    return { P: st.P, d: d, cls: d <= -3 ? 'cheap' : d >= 3 ? 'dear' : 'fair', text: d <= -3 ? '便宜 ' + (-d) + '%' : d >= 3 ? '贵 ' + d + '%' : '平价' };
   }
   // 我的哪家铺子能卖这样东西、一批大约卖多少（按铺子定价、成品加价、扣营业税）
   // 自家能卖这样东西的铺子（没查封），按到手价从高到低，同价空位多的在前；room = 还能放多少（扣掉进口在路上的）
@@ -4135,11 +4149,10 @@
   function marketCardHTML(m) {
     var vs = !m.mine && vsMarket(m.crop, m.price);
     return '<div class="mkt-card' + (m.mine ? ' mine' : '') + '">'
-      + tagHTML(m.crop)
-      + '<div class="mkt-main"><b>' + esc(m.name) + ' ' + m.qty + ' ' + buOf(m.crop) + '</b>'
-      + '<span>' + esc(m.seller) + ' · ' + timeHM(m.at) + '</span>'
-      + (vs ? '<i class="mkt-vs ' + vs.cls + '">' + vs.text + '</i>' : '') + '</div>'
-      + '<div class="mkt-price"><b>' + m.price + '</b><em>' + (vs ? '行情 ' + vs.P : '一' + buOf(m.crop)) + '</em></div>'
+      + '<span class="mkt-ico">' + tagHTML(m.crop, 'sm') + '</span>'
+      + '<div class="mkt-main"><b>' + esc(m.name) + ' × ' + m.qty + ' ' + buOf(m.crop) + '</b>'
+      + '<span>' + esc(m.seller) + ' · ' + timeHM(m.at) + (vs ? ' · <i class="mkt-vs ' + vs.cls + '">' + vs.text + '</i>' : '') + '</span></div>'
+      + '<div class="mkt-price"><b>' + fmtGold(m.price) + '</b><em>' + (vs ? '行情 ' + vs.P : '每' + buOf(m.crop)) + '</em></div>'
       + '<div class="mkt-act">'
       + (m.mine
         ? '<button class="mkt-buy ghost" data-cancel="' + m.id + '">撤单</button>'
@@ -4154,18 +4167,17 @@
     var mine = all.filter(function (m) { return m.mine; });
     var other = all.filter(function (m) { return !m.mine; });
 
-    var html = '<div class="pane-head"><h3>集市</h3><span class="ph-hint">'
-      + all.length + ' 单 · 农产品交 3%、其他 5% · 绿标是比行情便宜</span></div>';
+    var html = '<div class="mkt-bar"><b>在售 ' + all.length + ' 单</b><span>税率：农产 3% · 其他 5%</span></div>';
 
     if (!all.length) {
-      html += '<div class="pane-empty"><b>还没人挂单</b>粮仓里的东西可以挂出来卖</div>';
+      html += '<div class="pane-empty"><b>暂无挂单</b>在仓库选货物即可挂出</div>';
     } else {
       if (mine.length) {
-        html += '<div class="mkt-section"><div class="mkt-section-title">我挂的 ' + mine.length + ' 单</div>'
+        html += '<div class="mkt-section"><div class="mkt-section-title">我的挂单 · ' + mine.length + '</div>'
           + '<div class="mkt-list">' + mine.map(marketCardHTML).join('') + '</div></div>';
       }
       if (other.length) {
-        html += '<div class="mkt-section"><div class="mkt-section-title">街坊在卖</div>'
+        html += '<div class="mkt-section"><div class="mkt-section-title">街坊挂单 · ' + other.length + '</div>'
           + '<div class="mkt-list">' + other.map(marketCardHTML).join('') + '</div></div>';
       }
     }
@@ -4579,12 +4591,7 @@
         document.addEventListener('pointerdown', function (e) {
           var gl = $('goList');
           if (gl && !gl.hidden && !gl.contains(e.target) && e.target.closest('#mtGo') == null) gl.hidden = true;
-          var qlx = $('qList');
-          if (qlx && !qlx.hidden && !qlx.contains(e.target) && e.target.closest('#mtQ') == null) qlx.hidden = true;
         });
-        // 画质：3D 才有；点开选 自动 / 流畅 / 标准 / 清晰 / 最高（2D 导览图没有，按钮藏起来）
-        var mq = $('mtQ');
-        if (mq) { mq.hidden = !(MapView.setQuality); mq.addEventListener('click', function (e) { e.stopPropagation(); toggleQList(); }); }
         $('mtHome').addEventListener('click', function () {
           // 两块地以上：打开「我的地」列表，按类型筛、点哪块飞到哪块；只有一块直接飞过去
           if (window.TownGames && townData && (townData.plots || []).filter(function (q) { return q && q.owner === townMe() && q.anchor !== false; }).length > 1) return TownGames.mine();
@@ -4618,30 +4625,9 @@
       return { id: r.id, name: r.name, icon: REGION_ICON[r.id] || 'compass', x: home[0], y: home[1], here: here, sub: here ? '在这儿' : (REGION_SUB[r.id] || '传送') };
     });
   }
-  // 画质档位列表
-  var Q_NAMES = [['流畅', '最省电，画面偏糊'], ['标准', '像素 1.5 倍'], ['清晰', '像素 2 倍'], ['最高', '和电脑一样，有阴影']];
-  function toggleQList() {
-    var ql = $('qList');
-    if (!ql || !MapView.quality) return;
-    var gl = $('goList'); if (gl) gl.hidden = true;
-    if (!ql.hidden) { ql.hidden = true; return; }
-    var q = MapView.quality(), auto = q.manual == null;
-    ql.innerHTML = '<button data-q="auto" class="' + (auto ? 'on' : '') + '">' + tagHTML('quality', 'sm') + '自动<em>' + (auto ? '现在：' + Q_NAMES[q.lv][0] : (q.mobile ? '按手机流畅度自动调' : '电脑一直最高')) + '</em></button>'
-      + Q_NAMES.map(function (n, i) { return '<button data-q="' + i + '" class="' + (!auto && q.manual === i ? 'on' : '') + '">' + n[0] + '<em>' + n[1] + '</em></button>'; }).join('');
-    ql.hidden = false;
-    ql.querySelectorAll('[data-q]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        var v = b.getAttribute('data-q');
-        MapView.setQuality(v === 'auto' ? 'auto' : +v);
-        ql.hidden = true;
-        toast('画质：' + (v === 'auto' ? '自动' : Q_NAMES[+v][0]));
-      });
-    });
-  }
   function toggleGoList() {
     var gl = $('goList');
     if (!gl) return;
-    var ql0 = $('qList'); if (ql0) ql0.hidden = true;
     if (!gl.hidden) { gl.hidden = true; return; }
     var list = goPlaces();
     gl.innerHTML = list.map(function (g, i) {
