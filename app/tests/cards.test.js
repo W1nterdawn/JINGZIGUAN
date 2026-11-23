@@ -285,7 +285,7 @@ test('NPC 输赢走金库：真人净赢多少筐，金库按行情付多少；�
     // 停在一局打完：之后不再开新局
     while (t.state !== 'done') { t.seats[0].auto = true; now += 2000; T.step(t, now); }
     f.C.npcFlush(now, true);
-    const won = me.bag.radish - r0;
+    const won = (me.bag.radish || 0) - r0;
     assert.equal(Math.round(me.cardDay.npcNet), won, game + ' 今天对 NPC 净赢记对了');
     assert.equal(t0 - f.db.gov.treasury + (g0 - me.gold), won * 12, game + ' 真人净赢 ' + won + ' 筐，金库应付 ' + won * 12);
   }
