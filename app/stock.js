@@ -402,46 +402,70 @@ module.exports = function (D) {
   }
   // 任一玩家持股超过 60% 即接管经营
   function checkControl(p) {
+    if (p.company) return false;
     const line = total(p) * RULE.control / 100;
     const top = Object.keys(p.stock.holders).find((id) => id !== p.owner && isPerson(id) && user(id) && shares(p, id) > line);
     if (!top) return false;
-    if (p.company) changeCompanyController(p, top);
-    else changeController(p, top);
+    changeController(p, top);
     return true;
+  }
+  // 持股过 60% 的人。没退市前资产仍归原掌柜；退市时资产交给这个人。
+  function majorityHolder(company) {
+    const line = total(company) * RULE.control / 100;
+    return Object.keys(company.stock.holders).find((id) => isPerson(id) && user(id) && shares(company, id) > line) || null;
   }
 
   function closeCompany(company, why) {
-    const home = companies().find((c) => c !== company && c.company && c.owner === company.owner);
+    const heir = majorityHolder(company);
+    const keeper = heir && heir !== company.owner ? heir : company.owner;
+    const home = companies().find((c) => c !== company && c.company && c.owner === keeper);
     const plots = assetsOf(company);
-    for (const p of plots) p.stockCompany = home ? home.stock.id : undefined;
-    for (const p of plots) if (!home) delete p.stockCompany;
+    for (const plot of plots) {
+      if (keeper !== plot.owner) {
+        G().returnWork(plot, user(plot.owner));
+        changeController(plot, keeper);
+      }
+      if (home) plot.stockCompany = home.stock.id;
+      else delete plot.stockCompany;
+    }
     const d = db();
     d.stockCompanies = companies().filter((c) => c !== company);
     const note = home ? why + '，并入「' + title(home) + '」' : why;
-    (d.stockDelisted ||= []).unshift({ title: title(company), owner: name(company.owner), why: note, at: Date.now() });
+    (d.stockDelisted ||= []).unshift({ title: title(company), owner: name(keeper), why: note, at: Date.now() });
     d.stockDelisted.length = Math.min(d.stockDelisted.length, 12);
     return home || null;
   }
   // 每股回购价：强制退市按资产价；主动退市取资产价与最近成交价中较高的
   const assetPrice = (p) => Math.floor(assetValue(p) / total(p));
   const buyoutPrice = (p) => Math.max(assetPrice(p), (p.stock.trades[0] || {}).price || 0, 1);
+  function keeperOf(p) {
+    const heir = majorityHolder(p);
+    return heir && heir !== p.owner ? heir : p.owner;
+  }
   function buyoutDue(p, per) {
-    return Object.entries(p.stock.holders).reduce((n, [id, k]) => id === p.owner ? n : n + k * per, 0);
+    const keeper = keeperOf(p);
+    return Object.entries(p.stock.holders).reduce((n, [id, k]) => id === keeper ? n : n + k * per, 0);
   }
   function payOut(p, per, why) {
-    for (const [id, n] of Object.entries(p.stock.holders)) if (id !== p.owner && n) credit(p, id, n * per, why + ' ' + n + ' 股');
+    const keeper = keeperOf(p);
+    for (const [id, n] of Object.entries(p.stock.holders)) if (id !== keeper && n) credit(p, id, n * per, why + ' ' + n + ' 股');
   }
-  // 强制退市：经营者按每股资产价回购，身上不够先扣钱庄，再不够记欠账（和拖欠开支一样）
+  function chargeKeeper(p, due, why) {
+    const payer = user(keeperOf(p));
+    if (!payer || !(due > 0)) return;
+    const bank = Math.min(Math.max(0, due - Math.max(0, payer.gold || 0)), Math.max(0, payer.bank || 0));
+    payer.bank = (payer.bank || 0) - bank;
+    payer.gold = (payer.gold || 0) - (due - bank);
+    G().book(payer, 'out', 'stock', due, title(p) + ' · ' + why);
+  }
+  // 强制退市：接手人按每股资产价回购其余股份，身上不够先扣钱庄，再不够记欠账
   function forceDelist(p, why, now) {
     const owner = user(p.owner);
     if (owner) settleMarket(p, ' 退市前结清');
-    const per = owner ? assetPrice(p) : 0, due = buyoutDue(p, per);
-    if (owner && due > 0) {
+    const per = assetPrice(p), due = buyoutDue(p, per);
+    if (due > 0) {
       payOut(p, per, '退市清算');
-      const bank = Math.min(Math.max(0, due - Math.max(0, owner.gold || 0)), Math.max(0, owner.bank || 0));
-      owner.bank = (owner.bank || 0) - bank;
-      owner.gold = (owner.gold || 0) - (due - bank);
-      G().book(owner, 'out', 'stock', due, title(p) + ' · 退市清算回购');
+      chargeKeeper(p, due, '退市清算回购');
     }
     const home = closeCompany(p, why);
     D.townNote('「' + title(p) + '」' + why + '，强制退市' + (due > 0 ? '，每股按 ' + fmt(per) + ' 金币清算' : '') + (home ? '，资产并入「' + title(home) + '」' : ''));
@@ -497,7 +521,7 @@ module.exports = function (D) {
     return Math.max(0, Math.min(RULE.fiscalDaily - spent, (gov.treasury || 0) - RULE.reserve));
   }
 
-  function trade(p, o, n, buyer, now, manualFiscal = false) {
+  function trade(p, o, n, buyer, now, manualFiscal = false, quiet = false) {
     const s = p.stock, fiscal = buyer === FISCAL, npc = isNpcId(buyer), me = isPerson(buyer) ? user(buyer) : null;
     const after = shares(p, buyer) + n, cost = n * o.price;
     const cash = () => {
@@ -540,7 +564,7 @@ module.exports = function (D) {
     delete p.stock.idleSince;
     adjustOrders(p, now);
     checkControl(p);
-    D.save();
+    if (!quiet) D.save();
     return '';
   }
 
@@ -559,7 +583,7 @@ module.exports = function (D) {
       for (const o of asks) {
         if (budget <= 0) break;
         const n = Math.min(budget, o.n, shares(p, o.by));
-        if (n <= 0 || trade(p, o, n, NPC, now)) continue;
+        if (n <= 0 || trade(p, o, n, NPC, now, false, true)) continue;
         budget -= n;
         if (!alive(p)) return true;
       }
@@ -615,7 +639,7 @@ module.exports = function (D) {
       for (const o of asks) {
         if (budget <= 0 || room <= 0) break;
         const n = Math.min(budget, room, o.n, shares(p, o.by));
-        if (n <= 0 || trade(p, o, n, row.id, now)) continue;
+        if (n <= 0 || trade(p, o, n, row.id, now, false, true)) continue;
         budget -= n;
         room -= n;
         if (!alive(p)) return true;
@@ -766,7 +790,8 @@ module.exports = function (D) {
     const purse = () => ({ cash: me.gold || 0, rule: RULE,
       ...(me.isAdmin ? { fiscalCash: Math.max(0, db().gov.treasury || 0) } : {}) });
     if (method === 'GET') {
-      if (tick(now)) D.save();
+      // 打开页面只校正报价。散户买卖、收账和退市检查放在后台定时里，避免每次点进股市都跑一轮。
+      if (prepare(now)) D.save();
       const id = new URL(req.url, 'http://x').searchParams.get('id');
       if (id) {
         const p = find(id);
@@ -826,16 +851,13 @@ module.exports = function (D) {
       const ok = (msg) => { D.save(); json(200, Object.assign(purse(), { ok: true, msg, shop: detail(p, me, now) })); };
       if (op === 'withdraw') {
         if (!p.company || p.owner !== me.id) return bad('只有经营者能申请退市');
-        const per = buyoutPrice(p), due = buyoutDue(p, per);
+        const per = buyoutPrice(p), due = buyoutDue(p, per), payer = user(keeperOf(p));
         if (Number(b.due) !== due) return bad('回购报价已变化，请刷新后再确认');
-        if ((me.gold || 0) < due) return bad('私有化需要 ' + fmt(due) + ' 金币，金币不足');
+        if ((payer && payer.gold || 0) < due) return bad('私有化需要 ' + fmt(due) + ' 金币，金币不足');
         settleMarket(p, ' 退市前结清');
-        if ((me.gold || 0) < due) { D.save(); return bad('结清经营账款后，金币不足'); }
+        if ((payer && payer.gold || 0) < due) { D.save(); return bad('结清经营账款后，金币不足'); }
         payOut(p, per, '私有化回购');
-        if (due) {
-          me.gold -= due;
-          G().book(me, 'out', 'stock', due, title(p) + ' · 私有化回购');
-        }
+        chargeKeeper(p, due, '私有化回购');
         const home = closeCompany(p, '经营者私有化');
         D.townNote('「' + title(p) + '」私有化退市' + (due ? '，每股回购价 ' + fmt(per) : '') + (home ? '，资产并入「' + title(home) + '」' : ''));
         D.save();

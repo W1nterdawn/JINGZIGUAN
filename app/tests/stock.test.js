@@ -141,16 +141,19 @@ test('发行股买回要付钱，价格带内改挂，收账分红，超过60%�
   assert.equal(f.founder.book.in.shop, 376);
   assert.equal(f.take(f.challenger, '', { x: 0, y: 0, offer: 20000 }).status, 400);
   assert.ok(f.S.blockRestructure(f.spot));
-  // 再买 1 股（共 601 股 > 60%）：经营者易主
+  // 再买 1 股（共 601 股 > 60%）：没退市前资产仍是原掌柜的
   assert.equal(f.call(f.founder, { id: shop.id, op: 'offer', n: 1, price: 120 }).status, 200);
   const last = co.stock.orders.find((o) => !o.ipo);
   const controlBuy = f.call(f.buyer, { id: shop.id, op: 'buy', order: last.id, n: 1, price: 120 });
   assert.equal(controlBuy.status, 200);
-  assert.equal(co.owner, 'b');
+  assert.equal(co.owner, 'a');
+  assert.equal(f.spot.owner, 'a');
+  assert.equal(farm.owner, 'a');
+  assert.equal(f.spot.shelf.radish, 4, '没退市前货架还在原掌柜手里');
+  const due = f.call(f.founder, null, 'GET', '/api/stock?id=' + shop.id).data.shop.buyout.due;
+  assert.equal(f.call(f.founder, { id: shop.id, op: 'withdraw', due }).status, 200);
   assert.equal(f.spot.owner, 'b');
   assert.equal(farm.owner, 'b');
-  assert.equal(f.founder.bag.radish, 4, '旧掌柜货架货品退回');
-  assert.equal(f.call(f.buyer, { id: shop.id, op: 'withdraw', due: controlBuy.data.shop.buyout.due }).status, 200);
   assert.equal(farm.stockCompany, undefined);
   assert.equal(f.spot.stockCompany, undefined);
   assert.equal(f.db.stockCompanies.length, 0);
@@ -381,15 +384,17 @@ test('易主后仍按股份分红，退市才并入新掌柜已有商号', () =>
   const ipo = taken.stock.orders[0];
   assert.equal(f.call(f.buyer, { id: taken.stock.id, op: 'buy', order: ipo.id, n: 601, price: ipo.price }).status, 200);
   assert.equal(f.db.stockCompanies.length, 2, '未退市前两家商号都还在');
-  assert.equal(taken.owner, 'b');
+  assert.equal(taken.owner, 'a');
+  assert.equal(f.spot.owner, 'a');
   assert.equal(f.spot.stockCompany, taken.stock.id);
   assert.equal(f.S.valuation(home), before, '未退市前不并入、不改另一家估值');
   f.spot.pending = 1000;
-  f.B.collect(f.buyer, f.spot);
-  assert.equal(f.founder.book.in.dividend, 375);
-  assert.equal(f.buyer.book.in.shop, 565);
-  const due = f.call(f.buyer, null, 'GET', '/api/stock?id=' + taken.stock.id).data.shop.buyout.due;
-  assert.equal(f.call(f.buyer, { id: taken.stock.id, op: 'withdraw', due }).status, 200);
+  f.B.collect(f.founder, f.spot);
+  assert.equal((f.founder.book.in.shop || 0) + (f.buyer.book.in.dividend || 0), 940);
+  assert.ok(f.buyer.book.in.dividend > f.founder.book.in.shop);
+  const due = f.call(f.founder, null, 'GET', '/api/stock?id=' + taken.stock.id).data.shop.buyout.due;
+  assert.equal(f.call(f.founder, { id: taken.stock.id, op: 'withdraw', due }).status, 200);
+  assert.equal(f.spot.owner, 'b');
   assert.equal(f.db.stockCompanies.length, 1);
   assert.equal(f.db.stockCompanies[0], home);
   assert.equal(f.spot.stockCompany, home.stock.id);

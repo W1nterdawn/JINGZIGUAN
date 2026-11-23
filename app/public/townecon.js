@@ -711,7 +711,7 @@
       var delisted = r.delisted || [];
       var html = '<div class="t2-tabs">' + tabs.map(function (t) {
         return '<button class="' + (tab === t[0] ? 'on' : '') + '" data-st-tab="' + t[0] + '"><span>' + t[1] + '</span></button>';
-      }).join('') + '</div><p class="t2-note">1,000 股按基准价挂出 · 挂单限基准 ±' + Math.round((rule.band || 0.2) * 100) + '% · 成交税 ' + Math.round((rule.tax || 0.05) * 100) + '% · 收账按股分红 · 持股超 ' + (rule.control || 60) + '% 易主</p>'
+      }).join('') + '</div><p class="t2-note">1,000 股按基准价挂出 · 挂单限基准 ±' + Math.round((rule.band || 0.2) * 100) + '% · 成交税 ' + Math.round((rule.tax || 0.05) * 100) + '% · 收账按股分红 · 持股超 ' + (rule.control || 60) + '% 的人在退市时接收资产</p>'
         + (r.crowd ? '<p class="t2-note">镇外散户' + (r.crowd.note ? '：' + esc(r.crowd.note) : (r.crowd.bias > 0 ? '偏买' : r.crowd.bias < 0 ? '偏卖' : '买卖都有')) + '</p>' : '')
         + (tab === 'fiscal' ? '<p class="t2-note">财政 AI 每日最多买 ' + gold(rule.fiscalDaily) + '，上限 ' + rule.fiscalShares + '%；管理员可用财政余额不限额购股或挂卖。</p>' : '')
         + (tab === 'all' && r.listing && !r.listing.listed ? '<div class="t2-rows">'
@@ -774,7 +774,7 @@
         + stat('近七日分红', gold(p.week), p.week > 0 ? 'in' : '') + '</div>'
         + (p.band ? '<p class="t2-note">价格基准 ' + gold(p.band.mid) + '（估值 ' + gold(p.band.value) + ' · 市值 ' + gold(p.band.market) + '）· 可挂 ' + gold(p.band.low) + '–' + gold(p.band.high) + ' · 成交税 ' + Math.round((rule.tax || 0.05) * 100) + '%</p>' : '')
         + '<p class="t2-note">最近成交 ' + (p.price ? gold(p.price) + '/股（' + time(p.at) + '）' : '尚无成交')
-        + (p.company ? ' · 收账自动按股分红 · 持股超 ' + (rule.control || 60) + '%（' + (p.control || 601) + ' 股）易主' : ' · 公示期间停牌，整铺收购款按股分配')
+        + (p.company ? ' · 收账仍由原掌柜操作，按股分红 · 持股超 ' + (rule.control || 60) + '%（' + (p.control || 601) + ' 股）的人在退市时接收资产' : ' · 公示期间停牌，整铺收购款按股分配')
         + (p.earnings ? ' · 7日日均利润 ' + (p.earnings >= 0 ? '+' : '') + gold(p.earnings) : '') + '</p>'
         + (history.length > 1 ? '<div class="pane-head"><h3>成交走势</h3>' + spark(history.map(function (t) { return t.price; }), 128, 30) + '</div>' : '')
         + (p.phase ? '<p class="t2-note">' + esc(p.phase) + ' · 暂停交易</p>' : '')
