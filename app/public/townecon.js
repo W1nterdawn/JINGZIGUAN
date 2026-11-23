@@ -801,7 +801,7 @@
           return line('lot', a.title, '(' + a.x + ', ' + a.y + ')', 'data-st-asset="' + i + '"');
         }).join('') + '</div>'
           + (p.mine && p.injectable && p.injectable.length ? '<button class="ghost bz-line" id="stInject">' + K.ic('buy') + ' 注入名下新地产（' + p.injectable.length + ' 处可选）</button>' : '')
-          + (p.mine && p.buyout ? '<button class="ghost bz-line" id="stWithdraw">' + (p.buyout.due ? '私有化退市（每股 ' + gold(p.buyout.per) + ' · 需 ' + gold(p.buyout.due) + '）' : '退出上市（资产归个人）') + '</button>' : '')
+          + (p.buyout ? '<button class="ghost bz-line" id="stWithdraw">' + (p.buyout.due ? '主动退市（当前价每股 ' + gold(p.buyout.per) + ' · 收回其余股份需 ' + gold(p.buyout.due) + '）' : '主动退市（股份已在你手里）') + '</button>' : '')
           : '<button class="ghost bz-line" id="stLocate">' + K.ic('pin') + ' 在地图上查看</button>');
       var box = mount(html, p.company ? '商号详情' : '商铺详情', back);
       if ($('stOffer')) $('stOffer').onclick = function () { form(r, null, free); };
@@ -825,8 +825,8 @@
       if ($('stInject')) $('stInject').onclick = function () { injectPage(r); };
       if ($('stWithdraw')) $('stWithdraw').onclick = function () {
         var bo = p.buyout || { per: 0, due: 0 };
-        var msg = bo.due ? '以每股 ' + gold(bo.per) + ' 金币私有化回购外部全部持股，共支付 ' + gold(bo.due) + ' 金币并退市？已缴上市费不退。'
-          : '退出上市并撤回挂单？已缴上市费不会退回。';
+        var msg = bo.due ? '按当前价每股 ' + gold(bo.per) + ' 收回其余全部股份，支付 ' + gold(bo.due) + ' 金币并退市？已缴上市费不退。'
+          : '退出上市？已缴上市费不会退回。';
         if (!confirm(msg)) return;
         var button = this;
         button.disabled = true;

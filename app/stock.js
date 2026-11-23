@@ -9,9 +9,10 @@
  * 交易：玩家、镇外散户（NPC）、镇财政都可以买。成交另交股份交易税。管理员可用个人或财政账户交易。
  * 分红：每次收账（手动、伙计、每日自动结算）按持股分营业利润。
  * 估值：资产（地价 + 建筑）+ 近 7 日日均利润 × 20，随经营和资产变化。
- * 经营权：任一玩家持股超过 60% 即接管经营。
- * 风险：连续亏损 3 天或估值不到发行时一半挂「风险警示」；连续亏损 7 天或估值跌破 5 万强制退市，
- *       经营者按每股资产价回购其余股份（钱不够记欠账）。经营者也可按报价私有化主动退市。
+ * 经营权：持股超过 60% 在退市前不改收账人。原掌柜继续收账，利润仍按股份分。
+ * 风险：连续亏损 3 天或估值不到发行时一半挂「风险警示」；连续亏损 7 天、估值跌破 5 万，或空盘把基准价打到退市线，强制退市。
+ *       强制退市按每股资产价回购其余股份（钱不够记欠账），资产交给持股超过 60% 的人。
+ * 主动退市：持股超过 60% 的人按当前基准价买回其余全部股份，钱付给那些股东，然后退市。
  * 上市后资产仍可盖房、改造，也可把新地注入商号；不能单独出售、拆除。
  */
 const DAY = 86400000;
@@ -435,9 +436,8 @@ module.exports = function (D) {
     d.stockDelisted.length = Math.min(d.stockDelisted.length, 12);
     return home || null;
   }
-  // 每股回购价：强制退市按资产价；主动退市取资产价与最近成交价中较高的
+  // 强制退市按每股资产价回购。主动退市另按当前基准价，不走这里。
   const assetPrice = (p) => Math.floor(assetValue(p) / total(p));
-  const buyoutPrice = (p) => Math.max(assetPrice(p), (p.stock.trades[0] || {}).price || 0, 1);
   function keeperOf(p) {
     const heir = majorityHolder(p);
     return heir && heir !== p.owner ? heir : p.owner;
@@ -775,10 +775,10 @@ module.exports = function (D) {
       trades: s.trades.slice(0, 20),
       free: shares(p, me.id) - ipoLeft(p, me.id)
     });
-    if (p.company && p.owner === me.id) {
-      const per = buyoutPrice(p);
-      out.buyout = { per, due: buyoutDue(p, per) };
-      out.injectable = listing(me, now).assets.map(assetRow);
+    if (p.company && p.owner === me.id) out.injectable = listing(me, now).assets.map(assetRow);
+    if (p.company && shares(p, me.id) > total(p) * RULE.control / 100) {
+      const per = bandOf(p, now).mid;
+      out.buyout = { per, due: (total(p) - shares(p, me.id)) * per };
     }
     return out;
   }
@@ -850,16 +850,20 @@ module.exports = function (D) {
       const id = fiscal ? FISCAL : me.id, s = p.stock;
       const ok = (msg) => { D.save(); json(200, Object.assign(purse(), { ok: true, msg, shop: detail(p, me, now) })); };
       if (op === 'withdraw') {
-        if (!p.company || p.owner !== me.id) return bad('只有经营者能申请退市');
-        const per = buyoutPrice(p), due = buyoutDue(p, per), payer = user(keeperOf(p));
+        if (!p.company) return bad('只有上市商号能主动退市');
+        if (!(shares(p, me.id) > total(p) * RULE.control / 100)) return bad('持股需超过 ' + RULE.control + '% 才能主动退市');
+        const per = bandOf(p, now).mid, due = (total(p) - shares(p, me.id)) * per;
         if (Number(b.due) !== due) return bad('回购报价已变化，请刷新后再确认');
-        if ((payer && payer.gold || 0) < due) return bad('私有化需要 ' + fmt(due) + ' 金币，金币不足');
+        if ((me.gold || 0) < due) return bad('按当前价收回其余股份需要 ' + fmt(due) + ' 金币，金币不足');
         settleMarket(p, ' 退市前结清');
-        if ((payer && payer.gold || 0) < due) { D.save(); return bad('结清经营账款后，金币不足'); }
-        payOut(p, per, '私有化回购');
-        chargeKeeper(p, due, '私有化回购');
-        const home = closeCompany(p, '经营者私有化');
-        D.townNote('「' + title(p) + '」私有化退市' + (due ? '，每股回购价 ' + fmt(per) : '') + (home ? '，资产并入「' + title(home) + '」' : ''));
+        if ((me.gold || 0) < due) { D.save(); return bad('结清经营账款后，金币不足'); }
+        for (const [hid, n] of Object.entries(s.holders)) if (hid !== me.id && n) credit(p, hid, n * per, '退市收回 ' + n + ' 股');
+        if (due) {
+          me.gold -= due;
+          G().book(me, 'out', 'stock', due, title(p) + ' · 按当前价收回股份');
+        }
+        const home = closeCompany(p, '主动退市');
+        D.townNote('「' + title(p) + '」主动退市，每股 ' + fmt(per) + ' 金币收回其余股份' + (home ? '，资产并入「' + title(home) + '」' : ''));
         D.save();
         return json(200, { ok: true, msg: home ? '已退市，资产并入你的上市商号' : '已退市，资产归你所有' });
       }
