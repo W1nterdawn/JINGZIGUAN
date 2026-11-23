@@ -859,7 +859,7 @@
       var accountOpts = [];
       if (order) {
         if (!mineOrder) accountOpts.push(['personal', '个人账户 · ' + gold(r.cash) + ' 金币']);
-        else if (buyback) accountOpts.push(['personal', '个人买回（按现价支付，钱进镇金库）']);
+        else if (buyback) accountOpts.push(['personal', '个人买回（钱付给卖家，扣成交税）']);
         if (canBuyFiscal) accountOpts.push(['fiscal', '镇财政 · ' + gold(r.fiscalCash) + ' 金币']);
       }
       var titleText = !order ? (sellFiscal ? '出售财政持股' : '挂牌出售')
@@ -870,7 +870,7 @@
         + (accountOpts.length > 1 ? '<label class="fl" for="stAccount">交易方式</label><select class="fi" id="stAccount">'
           + accountOpts.map(function (opt) { return '<option value="' + opt[0] + '">' + esc(opt[1]) + '</option>'; }).join('') + '</select>' : '')
         + '<label class="fl" for="stQty">股数（最多 ' + max + ' 股）</label><input class="fi" id="stQty" type="number" inputmode="numeric" min="1" max="' + max + '" step="1" value="1">'
-        + (order ? '<p class="t2-note">' + (buyback ? '发行价每股 ' : '每股 ') + gold(order.price) + ' 金币' + (!canBuyFiscal ? ' · 可用 ' + gold(r.cash) : '') + (buyback ? ' · 钱进镇金库' : ' · 成交扣 ' + taxPct + '% 税') + '</p>'
+        + (order ? '<p class="t2-note">' + (buyback ? '发行价每股 ' : '每股 ') + gold(order.price) + ' 金币' + (!canBuyFiscal ? ' · 可用 ' + gold(r.cash) : '') + ' · 成交扣 ' + taxPct + '% 税，钱付给卖家</p>'
           : '<label class="fl" for="stPrice">每股金币（' + gold(band.low) + '–' + gold(band.high) + '）</label><input class="fi" id="stPrice" type="number" inputmode="numeric" min="' + band.low + '" max="' + band.high + '" step="1" value="' + band.mid + '">'
             + '<p class="t2-note">基准 ' + gold(band.mid) + '，上下不超过 ' + Math.round(((r.rule || {}).band || 0.2) * 100) + '%。成交扣 ' + taxPct + '% 税。</p>')
         + '<p class="t2-note" id="stTotal"></p>'
@@ -893,7 +893,7 @@
         }
         var net = Math.max(0, qty * price - Math.floor(qty * price * (((r.rule || {}).tax) || 0.05)));
         $('stTotal').textContent = !valid ? '' : isBuybackNow()
-          ? ('支付 ' + gold(qty * price) + ' 买回 ' + qty + ' 股' + (insufficient ? ' · 金币不足' : ' · 钱进镇金库'))
+          ? ('付给卖家 ' + gold(qty * price) + '，扣税后回到账上 ' + gold(net) + (insufficient ? ' · 金币不足' : ''))
           : ('合计 ' + gold(qty * price) + ' 金币' + (order ? ' · 卖方约到手 ' + gold(net) : '') + (insufficient ? (fisc ? ' · 财政余额不足' : ' · 金币不足') : ''));
       }
       n.oninput = update;
@@ -903,7 +903,7 @@
       go.onclick = function () {
         var fiscal = !!sellFiscal || usesFiscal(), price = order ? order.price : +pr.value, qty = +n.value;
         if (sellFiscal && !confirm('以每股 ' + gold(price) + ' 金币挂牌出售 ' + qty + ' 股财政持股？')) return;
-        if (isBuybackNow() && !confirm('支付 ' + gold(qty * price) + ' 金币买回 ' + qty + ' 股？钱进镇金库，股份回到可挂牌。')) return;
+        if (isBuybackNow() && !confirm('以 ' + gold(qty * price) + ' 金币向卖家买回 ' + qty + ' 股？扣税后回到你的账上，股份可以改价再挂。')) return;
         if (usesFiscal() && !confirm('用镇财政支付 ' + gold(qty * price) + ' 金币，买入 ' + qty + ' 股？')) return;
         send(r, go, { op: order ? 'buy' : 'offer', order: order && order.id, price: price, n: qty, fiscal: fiscal }, update);
       };

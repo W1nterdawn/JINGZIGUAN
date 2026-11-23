@@ -117,11 +117,11 @@ test('发行股买回要付钱，价格带内改挂，收账分红，超过60%�
   assert.equal(ipo.price, 100);
   assert.equal(ipo.n, 1000);
   const listedGold = f.founder.gold, listedTreasury = f.db.gov.treasury;
-  // 买回发行股要按现价再付一次，钱进镇金库，之后才能改价
+  // 买回自己的发行股：钱付给卖家（自己），金库只收 5% 税
   const buyback = f.call(f.founder, { id: shop.id, op: 'buy', order: ipo.id, n: 40, price: ipo.price });
   assert.equal(buyback.status, 200);
-  assert.equal(f.founder.gold, listedGold - 4000);
-  assert.equal(f.db.gov.treasury, listedTreasury + 4000);
+  assert.equal(f.founder.gold, listedGold - 200);
+  assert.equal(f.db.gov.treasury, listedTreasury + 200);
   assert.equal(buyback.data.shop.free, 40);
   assert.equal(buyback.data.shop.held, 1000);
   assert.equal(f.call(f.founder, { id: shop.id, op: 'offer', n: 40, price: 121 }).status, 400);
@@ -132,8 +132,8 @@ test('发行股买回要付钱，价格带内改挂，收账分红，超过60%�
   assert.equal(co.owner, 'a');
   assert.equal(f.spot.owner, 'a');
   assert.equal(f.buyer.gold, 200000 - 600 * 100);
-  assert.equal(f.founder.gold, listedGold - 4000 + Math.round(600 * 100 * 0.95));
-  assert.equal(f.founder.book.in.stock, Math.round(600 * 100 * 0.95));
+  assert.equal(f.founder.gold, listedGold - 200 + Math.round(600 * 100 * 0.95));
+  assert.equal(f.founder.book.in.stock, Math.round(40 * 100 * 0.95) + Math.round(600 * 100 * 0.95));
   assert.equal(co.owner, 'a');
   f.spot.pending = 1000;
   f.B.collect(f.founder, f.spot);
@@ -295,7 +295,7 @@ test('成交把市值锚逐步推高，下一档挂单跟着放宽', () => {
   const ipo2 = again.orders.find((o) => o.ipo);
   const treasury = f.db.gov.treasury;
   assert.equal(f.call(f.founder, { id, op: 'buy', order: ipo2.id, n: 10, price: ipo2.price }).status, 200);
-  assert.equal(f.db.gov.treasury, treasury + 10 * ipo2.price);
+  assert.equal(f.db.gov.treasury, treasury + Math.round(10 * ipo2.price * 0.05));
   assert.equal(f.call(f.founder, { id, op: 'offer', n: 10, price: 145 }).status, 400);
   assert.equal(f.call(f.founder, { id, op: 'offer', n: 10, price: 144 }).status, 200);
 });

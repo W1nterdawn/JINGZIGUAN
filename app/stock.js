@@ -3,7 +3,7 @@
 /* 商号股（V2）
  * 上市：交上市费后，固定 1000 股按当时基准价（估值 ÷ 1000）整批挂出。
  *       没卖掉的显示为发行剩余；卖掉的钱归原持有人（另扣交易税）。
- *       原持有人要改售价，须先按现价买回发行股，再在价格带内重新挂单。
+ *       原持有人要改售价，须先按现价把发行股买回（钱付给卖家，成交扣税），再在价格带内重新挂单。
  * 价格带：基准由估值价和市值价合成。市值价随成交移动，每次最多 20%，所以基准只能逐步波动。
  *       挂单必须落在基准的正负 20% 里。市值价高过估值后，基准改跟市值，股价可以一步步抬高。
  * 交易：玩家、镇外散户（NPC）、镇财政都可以买。成交另交股份交易税。管理员可用个人或财政账户交易。
@@ -754,17 +754,22 @@ module.exports = function (D) {
       if (op !== 'buy') return bad('操作不支持');
       const o = s.orders.find((q) => q.id === b.order);
       if (!o || o.n < n || o.price !== Number(b.price) || shares(p, o.by) < n) return bad('挂单已更新，请刷新后再买');
-      // 买回自己的发行股：按现价再付一次，钱进镇金库，股份回到可自由挂牌
+      // 买回自己的发行股：按现价付给卖家（自己），成交扣税，股份回到可自由挂牌
       if (o.ipo && o.by === id) {
         if (!me) return bad('发行股要用个人账户买回');
         const cost = n * o.price;
         if ((me.gold || 0) < cost) return bad('买回发行股需要 ' + fmt(cost) + ' 金币');
         me.gold -= cost;
         G().book(me, 'out', 'stock', cost, title(p) + ' · 买回发行股 ' + n + ' 股');
-        G().ledger('stock', cost, title(p) + ' · 买回发行股');
+        const taxPaid = G().tax('stock', cost * taxRate(), title(p) + ' · 股份交易税', me);
+        const back = cost - taxPaid;
+        if (back > 0) {
+          me.gold += back;
+          G().book(me, 'in', 'stock', back, title(p) + ' · 卖出发行股 ' + n + ' 股');
+        }
         o.n -= n;
         if (!o.n) s.orders = s.orders.filter((q) => q !== o);
-        return ok('已支付 ' + fmt(cost) + ' 金币买回 ' + n + ' 股，可在价格范围内重新挂牌');
+        return ok('已买回 ' + n + ' 股，' + fmt(back) + ' 金币付给你（扣税 ' + fmt(taxPaid) + '）');
       }
       if (id === o.by) return bad('不能买入自己挂出的股份');
       if (isPerson(o.by) && !user(o.by)) return bad('卖家已注销');
