@@ -364,6 +364,37 @@ test('散户人群会互相买卖，把股价抬离发行价', () => {
   assert.ok(co.stock.marketPrice > co.stock.issuePrice, '追高的散户应当把市值锚抬上去');
 });
 
+test('盘口无卖单时每 6 小时基准价降一档，跌破退市线按资产价清算', () => {
+  const f = fixture();
+  f.founder.gold = 600000;
+  f.buyer.gold = 200000;
+  f.spot.testPrice = 100000 - f.B.buildValue({ ...f.spot, shelf: {} });
+  const d = f.call(f.founder, null, 'GET').data.listing;
+  const opened = f.call(f.founder, { op: 'list', draft: d.draft });
+  const co = f.db.stockCompanies[0];
+  const ipo = opened.data.shop.orders[0];
+  assert.equal(f.call(f.buyer, { id: co.stock.id, op: 'buy', order: ipo.id, n: 100, price: ipo.price }).status, 200);
+  co.stock.orders = [];
+  co.stock.idleSince = f.now;
+  co.stock.npcHour = Math.floor((f.now + 6 * 3600000) / 3600000);
+  co.stock.crowdHour = co.stock.npcHour;
+  f.S.tick(f.now + 6 * 3600000);
+  assert.equal(co.stock.marketPrice, 80);
+  assert.equal(f.db.stockCompanies.length, 1);
+  co.stock.orders = [{ id: 'so_keep', by: 'a', n: 1, price: 80, at: f.now }];
+  const kept = co.stock.marketPrice;
+  f.S.tick(f.now + 12 * 3600000);
+  assert.equal(co.stock.marketPrice, kept, '有卖单就停止下降');
+  co.stock.orders = [];
+  co.stock.idleSince = f.now + 12 * 3600000;
+  const buyerGold = f.buyer.gold;
+  f.S.tick(f.now + 36 * 3600000);
+  assert.equal(f.db.stockCompanies.length, 0);
+  assert.match(f.db.stockDelisted[0].why, /无人挂牌/);
+  assert.equal(f.buyer.gold - buyerGold, 100 * 100, '外部股东按资产价清算');
+  assert.equal(f.spot.stockCompany, undefined);
+});
+
 test('兼容旧版商铺股：公示阻止交易与掌柜重开按原股保留权益', () => {
   const f = fixture();
   f.legacy();

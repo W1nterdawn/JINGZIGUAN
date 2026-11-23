@@ -27,7 +27,7 @@ const CROWD = [
 const isNpcId = (id) => id === NPC || CROWD.some(([k]) => k === id);
 const RULE = {
   minValue: 100000, listingFee: 500000, issue: 1000, issues: [1000], shares: 100, control: 60,
-  band: 0.2, tax: 0.05,
+  band: 0.2, tax: 0.05, idleHours: 6,
   fiscalShares: 20, fiscalDaily: 5000, reserve: 20000,
   npcShares: 25, npcHourly: 1, crowdCap: 35, crowdLot: 4,
   earnDays: 7, earnMultiple: 20,
@@ -106,6 +106,7 @@ module.exports = function (D) {
     const next = price > market ? Math.min(price, market + step) : Math.max(price, market - step);
     p.stock.marketPrice = clampPrice(next);
     p.stock.marketSet = true;
+    if (p.stock.marketPrice >= value) delete p.stock.decayed;
   }
   // 估值跳得太远时，市值锚每小时最多向估值靠拢 20%，避免基准一步到位。
   function stepAnchor(p, now) {
@@ -113,6 +114,7 @@ module.exports = function (D) {
     const prev = p.stock.anchorHour;
     if (prev === hour) return false;
     p.stock.anchorHour = hour;
+    if (p.stock.decayed) return false;
     const steps = prev ? Math.min(48, Math.max(1, hour - prev)) : 0;
     if (!steps) return false;
     let changed = false;
@@ -135,7 +137,7 @@ module.exports = function (D) {
   function bandOf(p, now = Date.now()) {
     const value = referencePrice(p, now);
     const market = p.stock.marketPrice > 0 ? clampPrice(p.stock.marketPrice) : value;
-    const follow = !!(p.stock.marketSet && market > value);
+    const follow = !!(p.stock.marketSet && (market > value || p.stock.decayed));
     const mid = follow ? market : clampPrice((value + market) / 2);
     const low = clampPrice(mid * (1 - RULE.band));
     const high = Math.max(low, clampPrice(mid * (1 + RULE.band)));
@@ -213,6 +215,34 @@ module.exports = function (D) {
     d.gov.stockRelist1123 = now;
     return true;
   }
+  // 盘口没有卖单：每 6 小时基准价降一档。报价市值跌破退市线就退市，清算仍按资产价。
+  function bookIdle(p, now) {
+    if (!p.company || !p.stock) return false;
+    const s = p.stock;
+    if (s.orders.some((o) => o.n > 0)) {
+      if (!s.idleSince) return false;
+      delete s.idleSince;
+      return true;
+    }
+    if (!s.idleSince) { s.idleSince = now; return true; }
+    const gap = RULE.idleHours * HOUR;
+    let changed = false, steps = 0;
+    while (steps < 40 && s.idleSince + gap <= now) {
+      const band = bandOf(p, now);
+      const next = clampPrice(band.mid * (1 - RULE.band));
+      s.idleSince += gap;
+      steps++;
+      p.stock.marketPrice = Math.min(band.mid, next);
+      p.stock.marketSet = true;
+      p.stock.decayed = true;
+      changed = true;
+      if (next >= band.mid || next * total(p) < RULE.delistValue) {
+        forceDelist(p, '连续无人挂牌，基准价跌破 ' + fmt(RULE.delistValue), now);
+        return true;
+      }
+    }
+    return changed;
+  }
   function prepare(now) {
     let changed = relistOnce(now);
     for (const p of shops()) {
@@ -222,6 +252,8 @@ module.exports = function (D) {
     }
     for (const p of markets()) {
       if (p.company && ensureFullIssue(p, now)) changed = true;
+      if (p.company && bookIdle(p, now)) changed = true;
+      if (!alive(p)) continue;
       if (stepAnchor(p, now)) changed = true;
       if (adjustOrders(p, now)) changed = true;
     }
@@ -500,6 +532,7 @@ module.exports = function (D) {
     if (s.trades.length > 40) s.trades.length = 40;
     s.cursor = 0;
     nudgeMarket(p, o.price, now);
+    delete p.stock.idleSince;
     adjustOrders(p, now);
     checkControl(p);
     D.save();
@@ -701,6 +734,7 @@ module.exports = function (D) {
     Object.assign(out, {
       estimate: assetValue(p), earnings: Math.round(earnings(p, now)), lossDays: s.lossDays || 0,
       band: bandOf(p, now),
+      idle: p.company && !s.orders.some((o) => o.n > 0) && s.idleSince ? { next: s.idleSince + RULE.idleHours * HOUR } : undefined,
       control: Math.floor(total(p) * RULE.control / 100) + 1,
       days: s.dividends.filter((r) => r.day >= from).map((r) => ({ day: r.day, profit: r.amount || 0, loss: r.loss || 0 })),
       assets: p.company ? assetsOf(p).map((asset) => ({ x: asset.x, y: asset.y, title: asset.kind === 'shop' ? title(asset) : (asset.title || '土地') })) : undefined,

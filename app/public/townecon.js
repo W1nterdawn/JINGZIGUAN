@@ -766,6 +766,7 @@
       var html = '<div class="guide-hero">' + K.ic(icons[p.use] || 'grocery', 'xl') + '<div><b>' + esc(p.title) + '</b><span>'
         + esc(p.owner) + ' 掌柜 · ' + p.total + ' 股 · 我持有 ' + held + ' 股' + (p.ipo ? ' · 发行剩余 ' + p.ipo + ' 股' : '') + (p.issuePrice ? ' · 发行价 ' + gold(p.issuePrice) : '') + '</span></div></div>'
         + (p.risk ? '<div class="bk-warn">' + K.ic('lock') + '<span><b>风险警示：' + esc(p.risk) + '</b>连续亏损 ' + (rule.delistLossDays || 7) + ' 天或估值跌破 ' + gold(rule.delistValue || 50000) + ' 将强制退市</span></div>' : '')
+        + (p.idle ? '<div class="bk-warn">' + K.ic('lock') + '<span><b>盘口没有卖单</b>基准价每 ' + (rule.idleHours || 6) + ' 小时降一档，报价市值跌破 ' + gold(rule.delistValue || 50000) + ' 将退市。再上市需再交 ' + gold(rule.listingFee || 500000) + '。外部股东按资产价清算。</span></div>' : '')
         + '<div class="bz-stats four">'
         + stat(p.company ? '商号估值' : '整铺估值', gold(p.value != null ? p.value : p.estimate))
         + stat('每股估值', gold(p.per || Math.max(1, Math.ceil((p.estimate || 0) / p.total))))
