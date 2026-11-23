@@ -82,6 +82,17 @@ const Econ = require('./econ.js')({ CROPS: CROPS, RECIPES: () => (typeof G2 !== 
 // 2.0 商业（建筑、铺子经营、伙计、供货合同、合伙）见 biz.js
 // 非锚格不重复带的大字段（同一块地的锚格里都有）
 const HEAVY_CELL_KEYS = ['sales', 'salesAll', 'hist', 'buy', 'shelf', 'demand', 'imports', 'partners', 'bplan', 'wplan', 'open', 'today', 'work', 'takeover'];
+function payMarketSeller(seller, buyer, crop, qty, cost) {
+  const fee = G2.tax('market', cost * G2.tradeRate(crop), '集市成交税', seller);
+  const income = cost - fee;
+  seller.gold = (seller.gold || 0) + income;
+  G2.book(seller, 'in', 'market', income, buyer.name + ' 买' + G2.itemName(crop) + ' ' + qty + ' ' + G2.unitOf(crop));
+}
+const Wanted = require('./wanted.js')({
+  getDb: () => db, uid, tradable: (k) => G2.tradable(k), itemName: (k) => G2.itemName(k),
+  book: (...args) => G2.book(...args), paySeller: payMarketSeller
+});
+
 // 集市成交（玩家买、伙计按经营计划进货都走这里）：买家付钱、卖家收钱扣税、货进买家仓库、记账
 function marketTrade(me, order, qty) {
   const idx = db.market.indexOf(order), seller = db.users.find((u) => u.id === order.sellerId);
@@ -90,9 +101,7 @@ function marketTrade(me, order, qty) {
   const cost = qty * order.price;
   if ((me.gold || 0) < cost) return 0;
   me.gold -= cost; G2.book(me, 'out', 'market', cost, '集市买' + G2.itemName(order.crop) + ' ' + qty + ' ' + G2.unitOf(order.crop));
-  const fee = G2.tax('market', cost * G2.tradeRate(order.crop), '集市成交税', seller);
-  const income = cost - fee;
-  seller.gold = (seller.gold || 0) + income; G2.book(seller, 'in', 'market', income, me.name + ' 买' + G2.itemName(order.crop) + ' ' + qty + ' ' + G2.unitOf(order.crop));
+  payMarketSeller(seller, me, order.crop, qty, cost);
   me.bag = me.bag || {};
   me.bag[order.crop] = (me.bag[order.crop] || 0) + qty;
   order.qty -= qty;
@@ -419,6 +428,7 @@ function blankDb() {
     checkins: {},
     posts: [],
     market: [],
+    marketWanted: [],
     townLog: []
   };
 }
@@ -463,6 +473,7 @@ function migrate(d) {
       group: d.group || { name: '小马顶点发型理发店' },
       users,
       checkins: d.checkins || {},
+      marketWanted: [],
       posts
     };
     console.log('migrated to v2: ' + users.length + ' users, ' + posts.length + ' posts');
@@ -501,6 +512,7 @@ function migrate(d) {
     if (!Array.isArray(p.likePaid)) p.likePaid = [];
   });
   if (!Array.isArray(d.market)) d.market = [];
+  if (!Array.isArray(d.marketWanted)) d.marketWanted = [];
   if (!Array.isArray(d.townLog)) d.townLog = [];
   // 换地图之前留一份原样存档，万一搬家出问题还能回去
   if ((!d.world || (d.world.version || 1) !== world.MAP_VERSION) && fs.existsSync(DATA_FILE)) {
@@ -687,7 +699,7 @@ try {
   db = migrate(blankDb());
 }
 // Cloudflare 上导入数据后热加载（Node 上用不到）：重新读 data.json，返回人数
-// 后台时钟：没人上线也照常结算（伙计干活、合同交货、收购到期、拘留到期、铺子卖货）。
+// 后台时钟：没人上线也照常结算（伙计干活、收购到期、拘留到期、铺子卖货）。
 // Cloudflare 上由 Durable Object 的定时唤醒每 5 分钟调一次；本机用 setInterval。
 // 异常收入监测（防以后的新漏洞）：每次后台结算看一眼每个人的身家（金币 + 存款 + 仓库按行情折算），
 // 比当天零点涨了超过 ALERT_GAIN 就记一条给管理员看（每人每天一条）。不拦、不扣，只提醒
@@ -1325,7 +1337,7 @@ const hungerDeps = {
   note: (t) => townNote(t),
   // 饿死重开：开局资金和新人一样，从金库出
   restartGold: GOLD_START,
-  beforeReset: (u) => Stock.onReset(u),
+  beforeReset: (u) => { Stock.onReset(u); Wanted.remove(u.id); },
   restartPay: (u, n) => { try { G2.ledger('grant', -n, '饿死重开的开局资金'); } catch (e) {} },
   starter: (u) => {
     const p = world.grantStarterPlot(db.world, u.id, Date.now());
@@ -1361,7 +1373,7 @@ function settleMe(me, now) {
 
 // 资产估值：现金 + 库存 + 地的投入
 function townAsset(u) {
-  let v = (u.gold || 0) + (u.bank || 0);
+  let v = (u.gold || 0) + (u.bank || 0) + Wanted.locked(u.id);
   const bag = u.bag || {};
   Object.keys(bag).forEach(function (k) {
     if (Econ.ITEMS[k]) v += Econ.stationPrice(k) * Math.round(bag[k] || 0);
@@ -1571,6 +1583,7 @@ function worldPayload(me) {
       eatPerDay: world.HUNGER_NEED,
       starving: (me.hunger == null ? 100 : me.hunger) < 40
     },
+    wanted: Wanted.payload(me),
     market: db.market.map(function (m) {
       const c = CROPS[m.crop] || G2.GOODS[m.crop] || {};
       const seller = db.users.find(function (u) { return u.id === m.sellerId; });
@@ -2725,6 +2738,20 @@ function api(req, res, url) {
     });
   }
 
+  const wantedPath = p.match(/^\/api\/town\/wanted(?:\/([^/]+)(\/fill)?)?$/);
+  if (wantedPath) {
+    const respond = (result) => {
+      if (result.error) return json(res, result.status || 400, { error: result.error });
+      save();
+      return json(res, 200, { ok: true, msg: result.msg, town: worldPayload(me), state: statePayload(me) });
+    };
+    const [, id, fill] = wantedPath;
+    if (id && !fill && method === 'DELETE') return respond(Wanted.cancel(me, id));
+    if ((!id || fill) && method === 'POST') return withBody(req, res, (body) =>
+      respond(id ? Wanted.fill(me, id, body || {}) : Wanted.post(me, body || {})));
+    return json(res, 405, { error: '操作不支持' });
+  }
+
   /* 挂单到市场 */
   m = p.match(/^\/api\/town\/market$/);
   if (m && method === 'POST') {
@@ -3111,7 +3138,7 @@ function api(req, res, url) {
       if (u.isAdmin && db.users.filter((x) => x.isAdmin && x.claimed).length <= 1) {
         return json(res, 400, { error: '至少要保留一个管理员' });
       }
-      G2.onReset(u, true); Lm.onDelete(u.id); Cards.onDelete(u.id);
+      G2.onReset(u, true); Wanted.remove(u.id); Lm.onDelete(u.id); Cards.onDelete(u.id);
       dropAvatar(u.id);
       dropImage(COVER_DIR, u.id);
       db.users = db.users.filter((x) => x.id !== u.id);

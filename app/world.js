@@ -804,7 +804,6 @@ function initWorld(db, CROPS, deps) {
     (db.takeovers || []).forEach(function (t) { t.a = re(t.a); });
     (db.reports || []).forEach(function (r) { if (r.a !== undefined) r.a = re(r.a); });
     (db.chambers || []).forEach(function (c) { if (c.hall != null) c.hall = re(c.hall); });
-    (db.contracts || []).forEach(function (c) { if (c.shop != null) c.shop = re(c.shop); });
   }
   // 地图换版（尺寸或布局变了）：先把每个人手上的地连同庄稼、房子记下来，换完图再按原样安置
   let carry = [];

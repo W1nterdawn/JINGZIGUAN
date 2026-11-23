@@ -15,7 +15,6 @@
  * 化肥：系统进口，剩余生长时间减半，每茬一次。
  * 批量：仓库里一键全部收菜、收账、种同一种、施肥（自己干，不收钱）。
  * 雇工：系统托管——人不在也帮你熟了就收、收完按原样补种、铺子每天收一次账，按次收工钱；
- *       招街坊：老板贴招工单（日薪、天数），街坊抢单；接下就是自动干活的伙计，住自己家不占住处。
  * 商会：有 3 家铺子才能建，建会费进金库；会员铺子 +5%，公款可帮会员守地。
  * 铲除：没熟的庄稼可以铲掉改种，种子钱不退。
  */
@@ -33,7 +32,6 @@ const TAKEOVER = { mult: 1, notice: 6 * HOUR, fee: 0.05, feeToOwner: 0.03, ladde
 const BANK_RATE = 0.001;               // 日息 0.1%
 const CHAMBER = { minShops: 3, fee: 5000, boost: 0.05 };
 // 招街坊：日薪不低于系统伙计、最多 3 倍；每个老板同时贴 3 张单；每人同时给 2 家帮工
-const JOB = { maxMul: 3, maxOpen: 3, maxGigs: 2 };
 const REPORT_DEPOSIT = 50;
 // 私烟：烟叶在作坊里私自卷成私烟，在码头黑市卖，全天都收。白天每卖一次有 8% 撞上稽查，夜里（晚上 8 点到早上 5 点）4%（举报已取消）。
 // 查实：没收身上的私烟、罚 30%（至少 500）、拘留 10 分钟；不查封作坊。黑市每天最多收 30 包
@@ -104,8 +102,8 @@ module.exports = function (D) {
       d.gov.ledger.unshift({ at: Date.now(), kind: 'fund', amount: 1000000, text: '镇政府启动资金（改建住宅）' });
       d.gov.seedFund2 = true;
     }
-    ['notices', 'reports', 'estate', 'takeovers', 'jobs', 'chambers'].forEach((k) => { if (!Array.isArray(d[k])) d[k] = []; });
-    d.jobs = d.jobs.filter((j) => j.role && !j.kind);   // 旧版按次给钱的招工单作废
+    ['notices', 'reports', 'estate', 'takeovers', 'chambers'].forEach((k) => { if (!Array.isArray(d[k])) d[k] = []; });
+    delete d.jobs;
     // 一次性：举报取消，还在待核实的举报结束掉、押金原数退给举报人（只退一次）；已处理的记录不动
     if (!d.gov.closeReports1108) {
       let n = 0, sum = 0;
@@ -216,7 +214,7 @@ module.exports = function (D) {
     return f;
   }
   // 拘留时不能做的事：生产和买卖。守地、接受收购、撤自己的挂牌和收购、存取钱、吃饭这些保住家产的事照样能做
-  const PRODUCTION = /^\/api\/(world\/(buy|plant|harvest|build|collect|demolish)|town\/(bag\/sell|market|transfer)|g2\/(estate(\/[^/]+\/buy)?$|takeover$|fert|uproot|workshop|jobs$|jobs\/[^/]+\/take|work)|biz\/(build|convert|price|shelf|import|collect|fert|contract|partner|buy|order|ranch|shopsBatch))/;
+  const PRODUCTION = /^\/api\/(world\/(buy|plant|harvest|build|collect|demolish)|town\/(bag\/sell|market|wanted|transfer)|g2\/(estate(\/[^/]+\/buy)?$|takeover$|fert|uproot|workshop|work)|biz\/(build|convert|price|shelf|import|collect|fert|partner|buy|order|ranch|shopsBatch))/;
   function gate(me, p, method) {
     if (method === 'GET' || method === 'DELETE' || !detained(me)) return null;
     if (!PRODUCTION.test(p)) return null;
@@ -305,7 +303,6 @@ module.exports = function (D) {
     const protectedPlots = new Set();
     (d.estate || []).forEach((e) => protectedPlots.add(e.a));
     (d.takeovers || []).forEach((t) => { if (t.state === 'open') protectedPlots.add(t.a); });
-    (d.contracts || []).forEach((c) => { if (c.state !== 'done' && c.shop != null) protectedPlots.add(c.shop); });
     (d.chambers || []).forEach((c) => { if (c.hall != null) protectedPlots.add(c.hall); });
     const owners = new Map(d.users.map((u) => [u.id, u]));
     let changed = false, reclaimed = false;
@@ -507,7 +504,6 @@ module.exports = function (D) {
     if (D.Biz().runStaff(now, STAFF_EVERY)) changed = true;
     // 下江的船回来了
     users().forEach((u) => { if (u.trip && u.trip.back <= now) { finishTrip(u); changed = true; } });
-    if (D.Biz().tickContracts(now)) changed = true;
     // 只留最近 50 条结束了的收购记录
     const tk = db().takeovers;
     if (tk.length > 80) db().takeovers = tk.filter((t) => t.state === 'open').concat(tk.filter((t) => t.state !== 'open').slice(-50));
@@ -547,17 +543,11 @@ module.exports = function (D) {
       if (t.owner === u.id) voidTk(t);
       else if (t.by === u.id) { unfreeze(t); ledger('fee', t.offer, u.name + ' 的收购押金充公'); t.state = 'void'; }
     });
-    d.jobs = d.jobs.filter((j) => j.employer !== u.id);
     users().forEach((x) => { if (x.staff) x.staff = x.staff.filter((s) => s.who !== u.id); });   // 他在别人家帮的工也散了
     leaveChamber(u, true);
     u.bank = 0;
     u.staff = [];
     delete u.pigFeed;
-    (d.contracts || []).forEach((c) => {
-      if (c.state === 'done') return;
-      if (c.buyer === u.id) { c.escrow = 0; c.state = 'done'; c.endWhy = '买家破产'; }
-      else if (c.seller === u.id) { const b = userOf(c.buyer); if (b) b.gold = (b.gold || 0) + c.escrow; c.escrow = 0; c.state = 'done'; c.endWhy = '卖家破产'; }
-    });
     if (deleted) {
       d.market = (d.market || []).filter((m) => m.sellerId !== u.id);
       (d.world.plots || []).forEach((p) => { if (p && p.owner === u.id) W.clearPlot(p); });
@@ -624,7 +614,7 @@ module.exports = function (D) {
     if (u.bookLog.length > 80) u.bookLog.splice(0, u.bookLog.length - 80);
     // 两条线：玩家之间的钱只在支出那边算一次（内循环）；花到镇外的算外循环流出
     const E = D.Econ && D.Econ();
-    if (E && E.flowAdd && dir === 'out') E.flowAdd(INNER_CATS[cat] ? 'inner' : SINK_CATS[cat] ? 'sink' : 'other', n);
+    if (E && E.flowAdd && dir === 'out' && cat !== 'freeze') E.flowAdd(INNER_CATS[cat] ? 'inner' : SINK_CATS[cat] ? 'sink' : 'other', n);
   }
   // 一批的量词：一车西瓜、一筐萝卜、一桶西瓜汁
   function unitOf(k) { const it = D.Econ && D.Econ().ITEMS[k]; return (it && it.bu) || '份'; }
@@ -657,9 +647,6 @@ module.exports = function (D) {
         defended: !!t.defend, defendBy: t.defend ? (t.defend.cid ? '商会' : '地主') : '', freeze: Math.round(t.offer * (t.rate || TAKEOVER.defend)),
         mineBy: !!(me && t.by === me.id), mineOwner: !!(me && t.owner === me.id), bids: t.bids || 1
       })),
-      // 招工单只给登录的人看（游客看不到名字）
-      jobs: me ? d.jobs.map((j) => ({ id: j.id, role: j.role, wage: j.wage, days: j.days, at: j.at, employer: nameOf(j.employer), mine: j.employer === me.id })) : [],
-      jobRule: { farm: D.Biz().wageOf('farm'), shop: D.Biz().wageOf('shop'), maxMul: JOB.maxMul, maxOpen: JOB.maxOpen, maxGigs: JOB.maxGigs },
       chambers: d.chambers.map((c) => {
         const mine = !!(me && me.chamber === c.id), lead = !!(me && c.leader === me.id);
         const o = { id: c.id, name: c.name, leader: nameOf(c.leader), members: c.members.map(nameOf), size: c.members.length,
@@ -690,8 +677,6 @@ module.exports = function (D) {
         shops: shopsOf(me).length
       };
       // 我在哪几家帮工
-      out.me.gigs = [];
-      users().forEach((u) => (u.staff || []).forEach((s) => { if (s.who === me.id) out.me.gigs.push({ id: s.id, boss: u.name, role: s.role, wage: s.wage, left: s.left || 0, got: s.got || 0 }); }));
     }
     if (admin) {
       out.admin = {
@@ -1222,49 +1207,6 @@ module.exports = function (D) {
       D.save(); ok('开工了：' + made + ' 批' + itemName(key) + '，分到 ' + used + ' 个位子，出 ' + made * (r.out || 1) + ' ' + unitOf(key) + tail);
     });
 
-    /* ---- 招街坊：老板贴招工单，街坊抢单；接下就是自动干活的伙计，住自己家、不占老板的住处 ---- */
-    if (p === '/api/g2/jobs' && method === 'POST') return body((b) => {
-      const B = D.Biz(), role = b.role === 'shop' ? 'shop' : 'farm', base = B.wageOf(role);
-      const wage = Math.floor(Number(b.wage) || 0), days = [1, 3, 7].indexOf(Number(b.days)) > -1 ? Number(b.days) : 3;
-      if (wage < base || wage > base * JOB.maxMul) return bad('日薪 ' + base + ' 到 ' + base * JOB.maxMul);
-      if (db().jobs.filter((j) => j.employer === me.id).length >= JOB.maxOpen) return bad('最多同时贴 ' + JOB.maxOpen + ' 张招工单');
-      if ((me.gold || 0) < wage) return bad('接单当天就要付 ' + wage + '，金币不够');
-      db().jobs.push({ id: D.uid('j_'), employer: me.id, role: role, wage: wage, days: days, at: now });
-      D.townNote(me.name + ' 招街坊' + B.STAFF[role].name + '：日薪 ' + wage + '，干 ' + days + ' 天，先到先得');
-      D.save(); ok('招工单贴出去了，有人接了就开工');
-    });
-    if ((m = p.match(/^\/api\/g2\/jobs\/([^/]+)\/take$/)) && method === 'POST') {
-      const j = db().jobs.find((x) => x.id === m[1]);
-      if (!j) return bad('慢了一步，这单被人接走了', 404);
-      if (j.employer === me.id) return bad('不能接自己的单');
-      const B = D.Biz(), boss = userOf(j.employer);
-      const mine = users().reduce((n, u) => n + (u.staff || []).filter((s) => s.who === me.id).length, 0);
-      if (mine >= JOB.maxGigs) return bad('最多同时给 ' + JOB.maxGigs + ' 家帮工');
-      if ((boss.staff || []).some((s) => s.who === me.id)) return bad('你已经在他家帮工了');
-      if ((boss.gold || 0) < j.wage) { db().jobs = db().jobs.filter((x) => x !== j); D.save(); return bad('老板钱不够付工钱，这单作废了'); }
-      db().jobs = db().jobs.filter((x) => x !== j);
-      const dk = D.dateKey(now);
-      boss.staff = boss.staff || [];
-      boss.staff.push({ id: D.uid('s_'), role: j.role, since: now, who: me.id, wage: j.wage, left: j.days - 1, paidDay: dk, got: j.wage });
-      boss.gold -= j.wage; book(boss, 'out', 'wage', j.wage, '街坊' + B.STAFF[j.role].name + '工钱');
-      me.gold = (me.gold || 0) + j.wage; book(me, 'in', 'wage', j.wage, '帮 ' + boss.name + ' 干活');
-      D.townNote(me.name + ' 接了 ' + boss.name + ' 的招工');
-      D.save(); return ok('接下了，今天的工钱 ' + j.wage + ' 已到手。活自动干，每天上线一次就有工钱');
-    }
-    if ((m = p.match(/^\/api\/g2\/jobs\/([^/]+)$/)) && method === 'DELETE') {
-      const j = db().jobs.find((x) => x.id === m[1]);
-      if (!j || j.employer !== me.id) return bad('不是你的单', 403);
-      db().jobs = db().jobs.filter((x) => x !== j);
-      D.save(); return ok('撤了');
-    }
-    if (p === '/api/g2/jobs/quit' && method === 'POST') return body((b) => {
-      const boss = users().find((u) => (u.staff || []).some((s) => s.id === b.id && s.who === me.id));
-      if (!boss) return bad('你没在这家帮工');
-      boss.staff = boss.staff.filter((s) => !(s.id === b.id && s.who === me.id));
-      D.townNote(me.name + ' 不给 ' + boss.name + ' 帮工了');
-      D.save(); ok('不干了');
-    });
-
     /* ---- 商会 ---- */
     if (p === '/api/g2/chamber' && method === 'POST') return body((b) => {
       const op = String(b.op || '');
@@ -1342,7 +1284,7 @@ module.exports = function (D) {
         D.townNote('商会「' + c.name + '」冻结公款帮 ' + owner.name + ' 守地');
         D.save(); return ok('公款冻结了 ' + cost + '，到期退回');
       }
-      // 会馆：会长把自己的四合院或商楼设成会馆。会员铺子客流 +10%（没有会馆 +5%），会员之间的供货合同免税
+      // 会馆：会长把自己的四合院或商楼设成会馆。会员铺子客流 +10%（没有会馆 +5%）
       if (op === 'hall') {
         if (b.clear) { delete c.hall; D.save(); return ok('不设会馆了'); }
         const sp = anchorOf(b.x, b.y);

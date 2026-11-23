@@ -366,17 +366,16 @@
 
   .hud-top{position:absolute;left:10px;right:10px;top:10px;z-index:4;display:flex;align-items:flex-start;gap:8px;pointer-events:none}
   .hud-top > *{pointer-events:auto}
-  /* 集市事件横幅：在左上角名字下面，开市时红点闪 */
-  .hud-fair{position:absolute;z-index:4;left:calc(10px + env(safe-area-inset-left,0px));top:calc(96px + env(safe-area-inset-top,0px));display:flex;align-items:center;gap:7px;
-    padding:7px 12px 7px 10px;border:0;border-radius:999px;font:inherit;cursor:pointer;background:#fffaf0;color:#3a2a1c;box-shadow:0 4px 12px rgba(60,40,20,.18),inset 0 0 0 1.5px #e9c98a}
+  .hud-fair{position:absolute;z-index:4;left:calc(10px + env(safe-area-inset-left,0px));top:calc(96px + env(safe-area-inset-top,0px));
+    display:flex;align-items:center;gap:8px;max-width:calc(100vw - 90px);padding:5px 10px 5px 5px;
+    border:1px solid #e3d3b4;border-radius:10px;background:#fcf5e5;color:#413327;font:inherit;cursor:pointer;text-align:left}
   .hud-fair[hidden]{display:none}
+  .hud-fair img{width:29px;height:29px;border-radius:6px;flex:none}
+  .hud-fair b,.hud-fair small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .hud-fair b{font-size:13px;font-weight:800}.hud-fair small{font-size:10px;color:#6e5f4b}
+  .hud-fair.on{border-color:#bc7845}.hud-fair.on small{color:#8a3e2e}
   .hud-wx{margin-left:2px;padding:3px 9px;border:0;border-radius:999px;font:inherit;font-size:12.5px;font-weight:800;color:#5a4630;background:rgba(255,250,240,.85);box-shadow:inset 0 0 0 1px #e6d6b4;cursor:pointer;white-space:nowrap}
   .hud-wx[data-k=rain]{color:#3f5a70;background:#e6eef3}.hud-wx[data-k=snow]{color:#4f6478;background:#f1f5f9}
-  .hud-fair b{font-size:13.5px;font-weight:900;color:#b8432e}.hud-fair em{font-style:normal;font-size:12px;color:#8b7b66}
-  .hf-dot{width:8px;height:8px;border-radius:50%;background:#c9b998}
-  .hud-fair.off{box-shadow:0 3px 10px rgba(60,40,20,.12),inset 0 0 0 1px #e6d6b4;opacity:.92}.hud-fair.off b{color:#6b5a46;font-size:12.5px}
-  .hud-fair.on .hf-dot{background:#d8452a;box-shadow:0 0 0 0 rgba(216,69,42,.5);animation:hfPing 1.8s ease-out infinite}
-  @keyframes hfPing{0%{box-shadow:0 0 0 0 rgba(216,69,42,.5)}70%{box-shadow:0 0 0 8px rgba(216,69,42,0)}100%{box-shadow:0 0 0 0 rgba(216,69,42,0)}}
   .hud-brand{display:flex;align-items:center;gap:7px;background:rgba(255,251,242,.94);border:1px solid rgba(205,186,146,.8);
     border-radius:14px;padding:4px 11px 4px 4px;box-shadow:0 4px 12px rgba(90,70,30,.14)}
   .hud-brand img{width:30px;height:30px;border-radius:9px;display:block}
@@ -760,33 +759,76 @@
   .mkt-heading h3{margin:0}
   #pane-more .t2-line{position:relative}
   #pane-more .t2-line .badge{top:7px;right:24px}
-  #stockPage .stock-overview{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;margin-bottom:12px;
-    background:#f2eee2;border:1px solid #e6dcc8;border-radius:14px}
-  #stockPage .stock-overview span{font-size:12px;color:#6b5a3e}
-  #stockPage .stock-overview b{display:block;margin-top:3px;font-variant-numeric:tabular-nums}
-  #stockPage .stock-overview button{padding:8px 12px;white-space:nowrap}
-  #stockPage .stock-list{display:grid;gap:4px}
-  #stockPage .stock-list .t2-line{border:1px solid #ebe2d1;border-radius:12px;background:#fffdf8}
-  #stockPage .stock-price{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-  #stockPage .stock-price small{display:block;font-size:10px;font-weight:500;color:#6b5a3e}
-  #stockPage .stock-fold{border-top:1px solid #e8ddc8;margin-top:10px;padding:8px 0}
-  #stockPage .stock-fold summary{font-weight:700;cursor:pointer;padding:5px 0}
-  #stockPage .stock-fold[open] summary{margin-bottom:8px}
-  #stockPage .stock-actions{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin:10px 0}
-  #stockPage .stock-actions button{margin:0;width:auto;min-height:40px}
+  .stock-ledger{--ledger-ink:#4a3628;--ledger-rule:#e3d4b6;--ledger-paper:#fff9e9;color:var(--ledger-ink)}
+  .stock-mast{display:flex;align-items:center;gap:10px;padding:13px;border:1px solid #b6c2aa;border-radius:12px;
+    background:#ebefdf;margin:0 0 12px}
+  .stock-mast>.ti{flex:none;width:33px;height:33px}
+  .stock-mast div{min-width:0;flex:1}
+  .stock-mast h3{margin:0 0 3px;font-size:19px;overflow-wrap:anywhere}
+  .stock-mast span,.stock-caption{font-size:12px;color:#625240}
+  .stock-mast button{flex:none}
+  .stock-nav{display:flex;gap:5px;padding:3px;border-bottom:1px solid var(--ledger-rule);margin-bottom:10px}
+  .stock-nav button{min-height:39px;flex:1;border:0;border-bottom:2px solid transparent;background:transparent;color:#63513c;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+  .stock-nav button.on{border-bottom-color:#59745b;color:#395542;background:#eef0e2}
+  .stock-book{border:1px solid var(--ledger-rule);border-radius:9px;overflow:hidden;background:var(--ledger-paper)}
+  .stock-book:empty{display:none}
+  .stock-entry{width:100%;display:flex;align-items:center;gap:9px;min-height:49px;text-align:left;padding:8px 10px;
+    border:0;border-bottom:1px solid var(--ledger-rule);background:transparent;color:inherit;font:inherit;font-size:13px}
+  button.stock-entry{cursor:pointer}
+  button.stock-entry:hover{background:#f0e9d7}
+  .stock-entry:last-child{border-bottom:0}
+  .stock-entry .ti{width:24px;height:24px;flex:none}
+  .stock-entry>span:not(.ti):not(.stock-price){flex:1;min-width:0;overflow-wrap:anywhere}
+  .stock-entry small{display:block;color:#725f47;font-size:11px}
+  .stock-price{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .stock-figures{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:0 0 9px}
+  .stock-figures div{padding:7px;border:1px solid var(--ledger-rule);border-radius:7px;background:var(--ledger-paper);overflow-wrap:anywhere}
+  .stock-figures em{display:block;font-style:normal;font-size:10px;color:#715f48}
+  .stock-figures b{display:block;margin-top:3px;font-size:14px;font-variant-numeric:tabular-nums}
+  .stock-warning{font-size:12px;line-height:1.5;color:#823b25;background:#faecd7;padding:7px 9px;border-radius:6px;margin:0 0 8px}
+  .stock-fold{border-bottom:1px solid var(--ledger-rule);padding:7px 0}
+  .stock-fold summary{font-weight:700;cursor:pointer;padding:5px 0}
+  .stock-fold[open] summary{margin-bottom:5px}
+  .stock-asset-list{max-height:280px;overflow:auto}
+  .stock-actions{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+  .stock-caption{line-height:1.55;margin:9px 0}
+  .jzg-panel-head,.jzg-section-head{display:flex;align-items:center;gap:9px;min-width:0}
+  .jzg-panel-head{padding:4px 0 11px;border-bottom:1px solid #e9dcc2;margin-bottom:10px}
+  .jzg-head-action{margin-left:auto}
+  .jzg-panel-close{margin-left:auto;flex:none;min-width:32px;min-height:32px;display:grid;place-items:center;border:1px solid #e2d5be;
+    background:#faf3e4;border-radius:8px;font:inherit;color:#59452f;cursor:pointer}
+  .jzg-head-action + .jzg-panel-close,.jzg-event-link + .jzg-panel-close{margin-left:0}
+  .jzg-panel-head h3{margin:0;font-size:19px;color:#463525}
+  .jzg-panel-head>.ti{width:26px;height:26px;flex:none}
+  .jzg-section-head{justify-content:space-between;margin:10px 0 8px}
+  .jzg-section-head b{font-size:14px}
+  .jzg-event-link{margin-left:auto;border:0;background:#f3ead6;color:#65462c;border-radius:7px;display:flex;align-items:center;gap:5px;padding:5px 7px;max-width:63%;font:inherit;cursor:pointer}
+  .jzg-event-link .ti{width:17px;height:17px;flex:none}
+  .jzg-event-link span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+  .jzg-event-link small{white-space:nowrap;color:#746049;font-size:10px}
+  .jzg-pick-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(78px,1fr));gap:7px}
+  .jzg-pick-grid button{min-width:0;min-height:54px;background:#fff9ea;border:1px solid #e3d3b4;border-radius:9px;color:#4a3927;
+    font:inherit;font-weight:700;display:grid;place-items:center;padding:5px;cursor:pointer}
+  .jzg-pick-grid button:hover,.jzg-pick-grid button:focus-visible{background:#efe6d3;border-color:#9d7e54}
+  .jzg-pick-grid .ti{width:26px;height:26px}
+  .jzg-pick-grid span{font-size:12px}
+  .sheet select.fi{font:inherit;color:#493721;border:1px solid #cbbb99;border-radius:8px;min-height:43px;background-color:#fff9ed;box-shadow:0 1px 2px #51371612}
+  .sheet select.fi:focus-visible,.sheet .fx-pills button:focus-visible{outline:2px solid #4b6959;outline-offset:2px}
+  .sheet .fx-pills{gap:5px}
+  .sheet .fx-pills button{border-radius:8px;border:1px solid #e2d4b9;background:#fff9ec;color:#5c472e;min-height:40px}
+  .sheet .fx-pills button.on{background:#e5ede1;border-color:#839a88;color:#365644}
+  .jzg-notices{margin:8px 0;display:grid;gap:0}
+  .jzg-notice{padding:10px 0;border-bottom:1px solid #ebdfcc;overflow-wrap:anywhere}
+  .jzg-notice summary{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;cursor:pointer;font-weight:700}
+  .jzg-notice summary small{margin-left:auto;color:#715e4b;font-weight:400}
+  .jzg-notice p{white-space:pre-wrap;margin:7px 0;color:#5a4836;line-height:1.6}
+  .jzg-notice i{font-style:normal;font-size:11px;color:#8e4a34}
+  .jzg-notice-actions{display:flex;gap:5px}
+  .jzg-money-totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:9px 0}
+  .jzg-money-totals div{min-width:0;padding:8px;background:#f8f1e2;border:1px solid #e8dcc4;border-radius:8px;overflow-wrap:anywhere}
+  .jzg-money-totals span{display:block;font-size:11px;color:#6c5844}
+  .jzg-money-totals b{display:block;margin-top:4px;font-variant-numeric:tabular-nums}
   /* ---------- 集市 ---------- */
-  .mkt-entries{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:0 0 10px}
-  .mkt-ent{display:flex;align-items:center;gap:9px;padding:10px 11px;border-radius:14px;border:1px solid #ead7ae;
-    background:linear-gradient(135deg,#fff8eb,#f8ebd0);font:inherit;text-align:left;cursor:pointer;min-width:0;
-    box-shadow:0 1px 0 #fff inset,0 2px 0 #e7dcc6;transition:transform .08s,box-shadow .08s}
-  .mkt-ent:active{transform:translateY(1px);box-shadow:0 1px 0 #fff inset,0 1px 0 #e7dcc6}
-  .mkt-ent.fair{background:linear-gradient(135deg,#fdfaf3,#f4ead6)}
-  .mkt-ent.fair.on{background:linear-gradient(135deg,#fff1e6,#fbdcc8);border-color:#ebb896}
-  .mkt-ent .ti.sm{width:28px;height:28px;flex:0 0 auto}
-  .mkt-ent span{flex:1;min-width:0}
-  .mkt-ent b{display:block;font-size:13.5px;color:#3a2a1c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .mkt-ent em{display:block;font-style:normal;font-size:11px;color:#8a6a35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
-  .mkt-ent i{font-style:normal;color:#c2a46b;font-size:18px;flex:0 0 auto}
   .mkt-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:2px 2px 10px;font-size:11.5px;color:#8b7b66}
   .mkt-bar b{font-size:12.5px;color:#5a4630;font-weight:700}
   .mkt-list{display:flex;flex-direction:column;gap:7px}
@@ -1252,21 +1294,6 @@
   .pe-aops{flex-wrap:nowrap}
   .pe-bio{min-height:84px;resize:vertical;line-height:1.6}
   .pe-cnt{text-align:right;font-size:11.5px;color:#a8977c;margin:-6px 2px 4px}
-  /* 招工单 */
-  .jb-list{display:grid;gap:7px}
-  .jb-card{display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:14px;background:#fffaf0;border:1px solid #efe3cb}
-  .jb-ic{width:38px;height:38px;flex:0 0 auto;border-radius:11px;display:grid;place-items:center;background:#eef5e8;border:1px solid #d2e3c6}
-  .jb-ic.shop{background:#fbf2de;border-color:#ecd9b5}
-  .jb-ic .ti.sm{width:24px;height:24px}
-  .jb-m{flex:1;min-width:0}.jb-m b{display:block;font-size:13.5px;color:#3a2a1c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.jb-m em{display:block;font-style:normal;font-size:11px;color:#8b7b66;margin-top:2px}
-  .jb-pay{text-align:right;flex:0 0 auto}.jb-pay b{font-size:16px;font-weight:800;color:#2f8a57;font-variant-numeric:tabular-nums}.jb-pay em{font-style:normal;font-size:10.5px;color:#8b7b66}
-  .jb-go{flex:0 0 auto;height:34px;padding:0 14px;border:0;border-radius:10px;background:linear-gradient(180deg,#ef8a5a,#d8623a);color:#fff;font:inherit;font-weight:800;font-size:13px;cursor:pointer;box-shadow:0 2px 0 rgba(150,60,30,.35)}
-  .jb-go:active{transform:translateY(2px);box-shadow:0 1px 0 rgba(150,60,30,.35)}.jb-go:disabled{opacity:.45}
-  .jb-form{display:grid;gap:4px}
-  .jb-seg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:6px}.jb-seg.days{grid-template-columns:repeat(3,1fr)}
-  .jb-seg button{padding:10px 8px;border:0;border-radius:14px;background:#f6eedf;font:inherit;cursor:pointer;text-align:center}
-  .jb-seg button b{display:block;font-size:14.5px;color:#4a3a28}.jb-seg button em{display:block;font-style:normal;font-size:11.5px;color:#8b7b66;margin-top:2px}
-  .jb-seg button.on{background:#fff3d6;box-shadow:inset 0 0 0 2px #e9b33c}
   /* 茶馆大厅 */
   .tl-top{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:12px;border-radius:16px;background:linear-gradient(180deg,#fff8e6,#f6ead0);box-shadow:inset 0 0 0 1px #ecdfc4;color:#3a2a1c;margin:2px 0 6px}
   .tl-top div{text-align:center}.tl-top em{display:block;font-style:normal;font-size:11.5px;opacity:.8}.tl-top b{display:block;font-size:17px;font-weight:900;margin-top:2px;white-space:nowrap}
@@ -2477,7 +2504,7 @@
               <div class="chip food" id="hudFood" title="饱食度"><span class="ti sm" data-icon="bowl"></span><i class="fbar"><i id="hudFoodBar"></i></i><b id="hudFoodNum">100</b></div>
             </div>
           </div>
-          <button class="hud-fair" id="hudFair" hidden><i class="hf-dot"></i><b id="hudFairT">集市</b><em id="hudFairS"></em></button>
+          <button type="button" class="hud-fair" id="hudFair" hidden><img src="/assets/jzg-mark.png" alt="" width="29" height="29"><span><b id="hudFairT">集市节日</b><small id="hudFairS"></small></span></button>
           <div class="map-tools">
             <button id="mtHome" aria-label="回到我的地"><span class="ti sm" data-icon="pin"></span></button>
             <button id="mtGo" aria-label="去哪儿"><span class="ti sm" data-icon="compass"></span></button>
@@ -3949,8 +3976,7 @@
       hf.hidden = !showF;
       if (showF) {
         hf.classList.toggle('on', !!fi.on);
-        hf.classList.toggle('off', !(fi.on || fi.soon));
-        $('hudFairT').textContent = fi.on || fi.soon ? fi.name : '下一场 ' + nx.name;
+        $('hudFairT').textContent = fi.on || fi.soon ? fi.name : nx.name;
         $('hudFairS').textContent = fi.on ? '还剩 ' + Math.max(1, Math.ceil((fi.end - Date.now()) / 3600000)) + ' 小时 · ' + fi.stalls + ' 个摊'
           : fi.soon ? '今天 ' + new Date(fi.start + 8 * 3600000).getUTCHours() + ' 点开市'
           : (nx.days === 1 ? '明天 ' : nx.days + ' 天后 ') + new Date(nx.start + 8 * 3600000).getUTCHours() + ' 点';
@@ -4196,7 +4222,7 @@
     var html = '<div class="mkt-bar"><b>在售 ' + all.length + ' 单</b><span>税率：农产 3% · 其他 5%</span></div>';
 
     if (!all.length) {
-      html += '<div class="pane-empty"><b>暂无挂单</b>在仓库选货物即可挂出</div>';
+      html += '<div class="pane-empty"><b>暂无挂单</b>从仓库选货后即可发布出售</div>';
     } else {
       if (mine.length) {
         html += '<div class="mkt-section"><div class="mkt-section-title">我的挂单 · ' + mine.length + '</div>'
@@ -4513,7 +4539,7 @@
     },
     // 按个人出口记录预估首批税前单价。
     expPrice: function (k) { return expShow(k); },
-    eat: function (k) { return townAct('/api/food/eat', { crop: k }); }, sellForm: function (k) { openSellForm(k); }, listForm: function (k) { openMarketForm(k); }, buyOrder: function (id) { openBuyOrder(id); },
+    eat: function (k) { return townAct('/api/food/eat', { crop: k }); }, sellForm: function (k) { openSellForm(k); }, listForm: function (k, back) { openMarketForm(k, back); }, buyOrder: function (id) { openBuyOrder(id); },
     fx: function (t, x, y, k, dl) { townFx(t, x, y, k, dl); }, rename: function (p) { openRename(p); }
   };
   var townScriptsFailed = false, mapInitFailed = false, loadTownPanels = null;
@@ -5128,7 +5154,7 @@
     if (tl) tl.addEventListener('click', function () { openMarketForm(k); });
   }
 
-  function openMarketForm(k) {
+  function openMarketForm(k, back) {
     var c = itemOf(k);
     var have = (townData.bag || {})[k] || 0;
     var suggest = Math.max(1, Math.round(k === 'fert' ? ((townData.g2 || {}).fertPrice || 15) : (livePrice(k) || 10)));
@@ -5139,12 +5165,20 @@
       + '<label class="fl">一' + buOf(k) + '的价（' + (stationOf(k) ? '出口 ' + expShow(k) + '，行情 ' : '建议 ') + suggest + '）</label>'
       + '<input class="fi" id="mp" type="number" min="1" max="99999" value="' + suggest + '">'
       + '<button class="pri" id="doList">挂上去</button><button class="ghost" data-close>取消</button>';
-    openModal(html);
+    if (back) openPage(html, { title: '发布出售', back: back, backTo: null });
+    else openModal(html);
     $('doList').addEventListener('click', function () {
       var qty = Math.floor(Number($('mq').value) || 1);
       var price = Math.floor(Number($('mp').value) || 0);
-      closeModal();
-      townAct('/api/town/market', { crop: k, qty: qty, price: price });
+      var data = { crop: k, qty: qty, price: price };
+      if (!back) { closeModal(); townAct('/api/town/market', data); return; }
+      var button = this;
+      button.disabled = true;
+      api('/api/town/market', data, 'POST').then(function (out) {
+        if (out.town) renderTown(out.town);
+        toast(out.msg);
+        if (button.isConnected) back();
+      }).catch(function (e) { toast(e.message); button.disabled = false; });
     });
   }
 
@@ -5631,7 +5665,7 @@
     root.querySelectorAll('input.fi[type=number]:not([data-fx])').forEach(function (inp) {
       inp.setAttribute('data-fx', '1');
       var iw = inp.offsetWidth;
-      if (iw && iw < 150) return;
+      if (inp.readOnly || inp.disabled || (iw && iw < 150)) return;
       var w = document.createElement('div'); w.className = 'fx-num' + (iw && iw < 240 ? ' tight' : '');
       var minus = document.createElement('button'), plus = document.createElement('button');
       minus.type = plus.type = 'button'; minus.textContent = '−'; plus.textContent = '＋';
@@ -5660,7 +5694,7 @@
       sel.setAttribute('data-fx', '1');
       var opts = Array.prototype.slice.call(sel.options);
       var short = opts.every(function (o) { return (o.textContent || '').length <= 12; });
-      if (opts.length < 2 || opts.length > 6 || !short) return;   // 多了还用下拉（已换成好看的箭头）
+      if (sel.disabled || sel.multiple || sel.required || Array.from(sel.children).some(function (n) { return n.tagName === 'OPTGROUP'; }) || opts.length < 2 || opts.length > 6 || !short) return;   // 多了还用下拉（已换成好看的箭头）
       var box = document.createElement('div'); box.className = 'fx-pills'; box.setAttribute('role', 'radiogroup');
       opts.forEach(function (o, i) {
         var b = document.createElement('button'); b.type = 'button'; b.textContent = o.textContent; b.setAttribute('role', 'radio');
@@ -5668,7 +5702,18 @@
         b.addEventListener('click', function () { sel.selectedIndex = i; mark(); fire(sel); });
         box.appendChild(b);
       });
-      var mark = function () { Array.prototype.forEach.call(box.children, function (b, i) { var on = i === sel.selectedIndex; b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); }); };
+      var mark = function () { Array.prototype.forEach.call(box.children, function (b, i) { var on = i === sel.selectedIndex; b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); b.tabIndex = on ? 0 : -1; }); };
+      var label = sel.labels && sel.labels[0];
+      if (label) box.setAttribute('aria-label', label.textContent.trim());
+      box.addEventListener('keydown', function (event) {
+        if (['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].indexOf(event.key) < 0) return;
+        var buttons = Array.from(box.querySelectorAll('button:not([disabled])')), from = buttons.indexOf(event.target);
+        if (from < 0 || !buttons.length) return;
+        event.preventDefault();
+        var direction = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1;
+        var next = buttons[(from + direction + buttons.length) % buttons.length];
+        next.click(); next.focus();
+      });
       sel.style.display = 'none'; sel.parentNode.insertBefore(box, sel.nextSibling);
       sel.addEventListener('change', mark); mark();
     });

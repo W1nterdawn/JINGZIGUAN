@@ -679,10 +679,10 @@
   function stockMarket(start, returnTo) {
     var stockApi = '/api/stock?ui=4';
     var entryBack = returnTo || null;
-    var tab = 'all', request = 0;
+    var tab = 'all', section = 'orders', request = 0;
     var icons = { grocery: 'grocery', diner: 'eat', flower: 'flower', cafe: 'coffee', depot: 'depot', inn: 'home', farmshop: 'fert' };
     function mount(html, title, back) {
-      UI.page('<div id="stockPage">' + html + '</div>', { title: title, back: back, backTo: null });
+      UI.page('<div id="stockPage" class="stock-ledger">' + html + '</div>', { title: title, back: back, backTo: null });
       return $('stockPage');
     }
     function load(id, render, back) {
@@ -704,28 +704,31 @@
       return (d.getUTCMonth() + 1) + '/' + d.getUTCDate() + ' ' + String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0');
     }
     function home() { load('', board, entryBack); }
-    function shop(id) { load(id, info, start && returnTo ? entryBack : home); }
+    function shop(id) { section = 'orders'; load(id, info, start && returnTo ? entryBack : home); }
+    function stockTabs(key, current, items) {
+      return '<div class="stock-nav">' + items.map(function (item) {
+        return '<button type="button" class="' + (current === item[0] ? 'on' : '') + '" aria-pressed="' + (current === item[0])
+          + '" ' + key + '="' + item[0] + '">' + item[1] + '</button>';
+      }).join('') + '</div>';
+    }
     function board(r) {
       var rows = r.list.filter(function (p) { return tab === 'all' || (tab === 'mine' ? p.held : p.fiscal); });
-      var tabs = [['all', '全镇'], ['mine', '我的持股'], ['fiscal', '财政持股']];
-      var delisted = r.delisted || [];
-      var html = '<div class="stock-overview"><div><span>个人可用金币</span><b>' + gold(r.cash) + '</b></div>'
-        + (r.listing && !r.listing.listed ? '<button type="button" class="pri" id="stListing">筹备上市</button>' : '') + '</div>'
-        + '<div class="t2-tabs">' + tabs.map(function (t) {
-          return '<button class="' + (tab === t[0] ? 'on' : '') + '" aria-pressed="' + (tab === t[0]) + '" data-st-tab="' + t[0] + '"><span>' + t[1] + '</span></button>';
-        }).join('') + '</div><div class="stock-list">' + (rows.length ? rows.map(function (p) {
-          var tags = [];
-          if (p.phase) tags.push(p.phase);
-          if (p.risk) tags.push('风险警示');
-          tags.push(tab === 'fiscal' ? '财政 ' + p.fiscal + ' 股' : p.held ? '持有 ' + p.held + ' 股' : p.owner + ' 掌柜');
-          tags.push(p.ipo ? '发行余 ' + p.ipo + ' 股' : (p.offers ? p.offers + ' 单出售' : '暂无卖单'));
-          var up = p.previous && p.price !== p.previous ? (p.price > p.previous ? '↑ ' : '↓ ') : '';
-          var right = '<b class="stock-price">' + (p.price ? up + gold(p.price) : gold(p.per)) + '<small>' + (p.price ? '最近成交 / 股' : '估值 / 股') + '</small></b>';
-          return line(icons[p.use] || 'grocery', p.title, tags.join(' · '), 'data-st-shop="' + esc(p.id) + '"', right);
-        }).join('') : K.empty(tab === 'all' ? '暂无上市商号' : '暂无持股', tab === 'all' ? '新商号挂牌后会显示在这里' : '前往全镇选股')) + '</div>'
-        + (tab === 'all' && delisted.length ? '<details class="stock-fold"><summary>近期退市 · ' + delisted.length + '</summary><div class="t2-list">' + delisted.map(function (d) {
-          return '<div class="t2-row">' + K.ic('scroll') + '<span>' + esc(d.title) + '<em>' + esc(d.owner) + ' · ' + esc(d.why) + '</em></span><b>' + time(d.at) + '</b></div>';
-        }).join('') + '</div></details>' : '');
+      var archived = r.delisted || [];
+      var html = '<header class="stock-mast">' + K.ic('chart', 'xl') + '<div><h3>商号股市</h3><span>可用金币 <b>' + gold(r.cash) + '</b></span></div>'
+        + (r.listing && !r.listing.listed ? '<button type="button" class="t2-btn" id="stListing">申请上市</button>' : '') + '</header>'
+        + stockTabs('data-st-tab', tab, [['all', '商号'], ['mine', '我的'], ['fiscal', '财政'], ['archive', '退市']]);
+      if (tab === 'archive') {
+        html += archived.length ? '<div class="stock-book">' + archived.map(function (d) {
+          return '<div class="stock-entry"><span><b>' + esc(d.title) + '</b><small>' + esc(d.why) + '</small></span><small>' + time(d.at) + '</small></div>';
+        }).join('') + '</div>' : K.empty('暂无退市记录');
+      } else {
+        html += rows.length ? '<div class="stock-book">' + rows.map(function (p) {
+          var tag = p.phase || (p.risk ? '有风险提示' : tab === 'mine' ? '持有 ' + p.held + ' 股' : tab === 'fiscal' ? '财政持有 ' + p.fiscal + ' 股' : p.owner + ' 掌柜');
+          return '<button class="stock-entry" type="button" data-st-shop="' + esc(p.id) + '">'
+            + K.ic(icons[p.use] || 'grocery') + '<span><b>' + esc(p.title) + '</b><small>' + esc(tag) + '</small></span>'
+            + '<span class="stock-price"><b>' + gold(p.per) + '</b><small>估值 / 股</small></span><i class="t2-chev-r"></i></button>';
+        }).join('') + '</div>' : K.empty(tab === 'all' ? '暂无上市商号' : '暂无持股');
+      }
       var box = mount(html, '股市', entryBack);
       box.querySelectorAll('[data-st-tab]').forEach(function (b) { b.onclick = function () { tab = b.dataset.stTab; board(r); }; });
       box.querySelectorAll('[data-st-shop]').forEach(function (b) { b.onclick = function () { shop(b.dataset.stShop); }; });
@@ -758,42 +761,47 @@
       var canManageFiscal = Number.isFinite(r.fiscalCash);
       var fiscalOrder = canManageFiscal && p.orders.find(function (o) { return o.fiscal; });
       var back = start && returnTo ? entryBack : home;
-      var html = '<div class="guide-hero">' + K.ic(icons[p.use] || 'grocery', 'xl') + '<div><b>' + esc(p.title) + '</b><span>'
-        + esc(p.owner) + ' 掌柜 · ' + p.total + ' 股 · 我持有 ' + held + ' 股' + (p.ipo ? ' · 发行剩余 ' + p.ipo + ' 股' : '') + (p.issuePrice ? ' · 发行价 ' + gold(p.issuePrice) : '') + '</span></div></div>'
-        + (p.risk ? '<div class="bk-warn">' + K.ic('lock') + '<span><b>' + esc(p.risk) + '</b>连续 ' + rule.delistDays + ' 天估值低于 ' + gold(rule.delistValue) + ' 将退市。</span></div>' : '')
-        + '<div class="bz-stats four">'
-        + stat('商号估值', gold(p.value))
-        + stat('每股估值', gold(p.per))
-        + stat('最近成交', p.price ? gold(p.price) + '/股' : '—')
-        + stat('近七日分红', gold(p.week), p.week > 0 ? 'in' : '') + '</div>'
-        + (p.band ? '<p class="t2-note">新单 ' + gold(p.band.low) + '–' + gold(p.band.high) + ' / 股 · 成交税 ' + Math.round(rule.tax * 100) + '%</p>' : '')
-        + (p.phase ? '<p class="t2-note">' + esc(p.phase) + ' · 暂停交易</p>' : '')
-        + '<div class="stock-actions">' + (free > 0 && !p.phase ? '<button class="pri pg-cta" id="stOffer">' + K.ic('sell') + ' 卖出 · ' + free + ' 股可用</button>' : '')
-        + (canManageFiscal && p.fiscal && !p.phase ? '<button class="ghost bz-line" id="stOfferFiscal">' + K.ic('hall') + (fiscalOrder ? '重挂财政卖单' : '出售财政持股') + ' · ' + p.fiscal + ' 股</button>' : '')
-        + (fiscalOrder ? '<button class="ghost bz-line" id="stCancelFiscal">撤销财政卖单 · 剩 ' + fiscalOrder.n + ' 股</button>' : '')
-        + '</div><div class="pane-head"><h3>卖单</h3></div><div class="t2-rows">' + (p.orders.length ? p.orders.map(function (o, i) {
-          var ico = o.fiscal ? 'hall' : o.npc ? 'people' : 'coin';
-          if (p.phase) return '<div class="t2-row">' + K.ic(ico) + '<span>' + esc(o.seller) + '<em>剩 ' + o.n + ' 股</em></span><b>' + gold(o.price) + ' / 股</b></div>';
-          var act = o.mine ? (o.ipo ? (canManageFiscal ? '买回 / 财政买' : '买回') : (canManageFiscal ? '财政买 / 撤单' : '撤单')) : '买入';
-          return line(ico, o.seller, '剩 ' + o.n + ' 股 · ' + act, 'data-st-order="' + i + '"', '<b>' + gold(o.price) + ' / 股</b>');
-        }).join('') : K.empty('暂无卖单')) + '</div>'
-        + '<details class="stock-fold"><summary>股东 · ' + p.holders.length + '</summary><div class="t2-list">' + p.holders.map(function (h) {
-          var hIco = h.controls ? 'flag' : h.fiscal ? 'hall' : h.npc ? 'people' : 'user';
-          var pct = Math.round(h.n / p.total * 1000) / 10;
-          return '<div class="t2-row">' + K.ic(hIco) + '<span>' + esc(h.name) + (h.controls ? ' <em>经营者</em>' : '') + '</span><b>' + h.n + ' 股 (' + pct + '%)</b></div>';
-        }).join('') + '</div>'
-        + '</details><details class="stock-fold"><summary>成交记录</summary><div class="t2-list">' + (p.trades.length ? p.trades.slice(0, 8).map(function (t) {
-          var tag = t.ipo ? ' · 发行' : t.fiscal ? ' · 财政' : t.npc ? ' · 散户' : '';
-          return '<div class="t2-row">' + K.ic(t.fiscal ? 'hall' : t.npc ? 'people' : 'coin') + '<span>' + time(t.at) + '<em>' + t.n + ' 股' + tag + '</em></span><b>' + gold(t.price) + ' / 股</b></div>';
-        }).join('') : K.empty('暂无成交')) + '</div>'
-        + '</details>' + (p.company ? '<details class="stock-fold"><summary>商号资产 · ' + p.assets.length + ' 处 · ' + gold(p.estimate) + ' 金币</summary><div class="t2-rows">' + p.assets.map(function (a, i) {
-          return line('lot', a.title, '(' + a.x + ', ' + a.y + ')', 'data-st-asset="' + i + '"');
-        }).join('') + '</div></details><details class="stock-fold"><summary>商号管理与退市规则</summary>'
-          + '<p class="t2-note">个人持 ' + p.control + ' 股可接管及申请退市。连续 ' + rule.delistDays + ' 天估值低于 ' + gold(rule.delistValue) + ' 将强退。个人未能买断时，财政按当前资产估值 ' + Math.round(rule.fiscalRecovery * 100) + '% 回收，股东按比例分款。</p>'
-          + (p.mine && p.injectable && p.injectable.length ? '<button class="ghost bz-line" id="stInject">' + K.ic('buy') + ' 注入名下新地产（' + p.injectable.length + ' 处可选）</button>' : '')
-          + (p.buyout ? '<button class="ghost bz-line" id="stWithdraw">' + (p.buyout.due ? '主动退市 · 回购 ' + p.buyout.n + ' 股需 ' + gold(p.buyout.due) + ' 金币' : '主动退市（股份已在你手里）') + '</button>' : '')
-          + '</details>' : '<button class="ghost bz-line" id="stLocate">' + K.ic('pin') + ' 在地图上查看</button>');
+      var html = '<header class="stock-mast">' + K.ic(icons[p.use] || 'grocery', 'xl') + '<div><h3>' + esc(p.title)
+        + '</h3><span>' + esc(p.owner) + ' 掌柜 · 我持有 ' + held + ' / ' + p.total + ' 股</span></div></header>'
+        + '<div class="stock-figures">' + stat('商号估值', gold(p.value)) + stat('估值 / 股', gold(p.per)) + stat('最近成交 / 股', p.price ? gold(p.price) : '—') + '</div>'
+        + (p.risk || p.phase ? '<p class="stock-warning">' + esc([p.phase, p.risk].filter(Boolean).join(' · ')) + '</p>' : '')
+        + stockTabs('data-st-section', section, [['orders', '交易'], ['profile', '商号'], ['manage', '管理']]);
+      if (section === 'orders') {
+        html += '<div class="jzg-section-head"><b>卖单</b>' + (free > 0 && !p.phase ? '<button type="button" class="t2-btn" id="stOffer">挂牌出售</button>' : '') + '</div>'
+          + (p.orders.length ? '<div class="stock-book">' + p.orders.map(function (o, i) {
+            var who = esc(o.seller), label = o.mine ? (o.ipo ? '回购' : '撤单') : '买入';
+            if (o.mine && canManageFiscal) label = o.ipo ? '回购 / 财政买' : '撤单 / 财政买';
+            var start = p.phase ? '<div class="stock-entry">' : '<button type="button" class="stock-entry" data-st-order="' + i + '">';
+            return start + K.ic(o.fiscal ? 'hall' : o.npc ? 'people' : 'coin')
+              + '<span><b>' + who + '</b><small>余 ' + o.n + ' 股' + (p.phase ? '' : ' · ' + label) + '</small></span>'
+              + '<span class="stock-price"><b>' + gold(o.price) + '</b><small>金币 / 股</small></span>' + (p.phase ? '</div>' : '</button>');
+          }).join('') + '</div>' : K.empty('暂无卖单'))
+          + (p.band ? '<p class="stock-caption">新单 ' + gold(p.band.low) + '–' + gold(p.band.high) + ' 金币 / 股 · 成交税 ' + Math.round(rule.tax * 100) + '%</p>' : '')
+          + (canManageFiscal && p.fiscal ? '<div class="stock-actions">'
+            + (!p.phase ? '<button type="button" class="t2-btn ghost" id="stOfferFiscal">' + (fiscalOrder ? '重挂财政卖单' : '出售财政持股') + '</button>' : '')
+            + (fiscalOrder ? '<button type="button" class="t2-btn ghost" id="stCancelFiscal">撤销财政卖单</button>' : '') + '</div>' : '');
+      } else if (section === 'profile') {
+        html += '<div class="stock-figures">' + stat('资产净值', gold(p.estimate)) + stat('发行价 / 股', p.issuePrice ? gold(p.issuePrice) : '—')
+          + stat('近七日分红', gold(p.week)) + '</div>'
+          + '<details class="stock-fold" open><summary>股东 · ' + p.holders.length + '</summary><div class="stock-book">' + p.holders.map(function (h) {
+            return '<div class="stock-entry">' + K.ic(h.controls ? 'flag' : h.fiscal ? 'hall' : h.npc ? 'people' : 'user')
+              + '<span><b>' + esc(h.name) + '</b>' + (h.controls ? '<small>掌柜</small>' : '') + '</span><b>' + h.n + ' 股</b></div>';
+          }).join('') + '</div></details>'
+          + '<details class="stock-fold"><summary>成交记录</summary>' + (p.trades.length ? '<div class="stock-book">' + p.trades.slice(0, 12).map(function (t) {
+            return '<div class="stock-entry"><span>' + time(t.at) + '<small>' + t.n + ' 股</small></span><b>' + gold(t.price) + ' / 股</b></div>';
+          }).join('') + '</div>' : K.empty('暂无成交')) + '</details>'
+          + (p.company ? '<details class="stock-fold"><summary>商号资产 · ' + p.assets.length + ' 处</summary><div class="stock-asset-list t2-rows">' + p.assets.map(function (a, i) {
+            return line('lot', a.title, '(' + a.x + ', ' + a.y + ')', 'data-st-asset="' + i + '"');
+          }).join('') + '</div></details>' : '<button class="ghost bz-line" id="stLocate">在地图上查看</button>');
+      } else if (p.company) {
+        html += '<div class="jzg-section-head"><b>资产与退市</b></div><div class="stock-book">'
+          + (p.mine && p.injectable && p.injectable.length ? line('lot', '注入地产', p.injectable.length + ' 处可用', 'id="stInject"') : '')
+          + (p.buyout ? line('scroll', '主动退市', p.buyout.n ? '买回 ' + p.buyout.n + ' 股 · ' + gold(p.buyout.due) + ' 金币' : '已持有全部股份', 'id="stWithdraw"') : '')
+          + '</div><p class="stock-caption">持 ' + p.control + ' 股可接管、申请退市。估值连续 ' + rule.delistDays + ' 天低于 '
+          + gold(rule.delistValue) + ' 金币将强退。无人足额买断时，财政按当前资产估值的 ' + Math.round(rule.fiscalRecovery * 100) + '% 回收。</p>';
+      } else html += K.empty('暂无商号管理操作');
       var box = mount(html, p.company ? '商号详情' : '商铺详情', back);
+      box.querySelectorAll('[data-st-section]').forEach(function (b) { b.onclick = function () { section = b.dataset.stSection; info(r); }; });
       if ($('stOffer')) $('stOffer').onclick = function () { form(r, null, free); };
       if ($('stOfferFiscal')) $('stOfferFiscal').onclick = function () { form(r, null, p.fiscal, true); };
       if ($('stCancelFiscal')) $('stCancelFiscal').onclick = function () {
