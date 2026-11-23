@@ -229,25 +229,26 @@ module.exports = function (D) {
     if (!p.stockCompany) D.townNote(name(to) + ' 接管了「' + title(p) + '」');
   }
 
-  function changeCompanyController(company, to) {
+  function transferCompanyAssets(company, to) {
     for (const p of assetsOf(company)) {
       G().returnWork(p, user(p.owner));
       changeController(p, to);
     }
     company.owner = to;
-    D.townNote(name(to) + ' 持股过 ' + RULE.control + '%，接管了「' + title(company) + '」');
   }
   function majorityHolder(p) {
     return Object.keys(p.stock.holders).find((id) => isPerson(id) && user(id) && shares(p, id) >= controlShares(p));
   }
 
-  function checkControl(p, now) {
+  function checkLegacyControl(p, now) {
+    if (p.company) return false;
     const next = majorityHolder(p);
     if (!next || next === p.owner || phase(p, now)) return false;
-    if (p.company) changeCompanyController(p, next);
-    else changeController(p, next);
+    changeController(p, next);
     return true;
   }
+
+  const delistingBuyer = (p) => majorityHolder(p) || p.owner;
 
   function recordDelisting(p, why, now) {
     const d = db();
@@ -262,20 +263,48 @@ module.exports = function (D) {
     const value = forced ? assets : Math.max(assets, valuation(p, now));
     const per = Math.ceil(value / total(p));
     const n = total(p) - shares(p, id);
-    return { per, n, due: n * per };
+    const due = n * per;
+    const cash = Math.min(due, Math.max(0, Math.floor(user(id).gold || 0)));
+    const plots = [];
+    let land = 0;
+    if (cash < due) {
+      const candidates = assetsOf(p).map((plot) => ({ plot, value: propertyValue(plot) }))
+        .filter(({ value }) => value > 0).sort((a, b) => a.value - b.value);
+      while (land < due - cash && candidates.length) {
+        // 优先选足以覆盖差额的最便宜地块，一块不够时先抵扣估值最高的一块。
+        const covering = candidates.findIndex(({ value }) => value >= due - cash - land);
+        const [asset] = candidates.splice(covering >= 0 ? covering : candidates.length - 1, 1);
+        land += asset.value;
+        plots.push(assetRow(asset));
+      }
+    }
+    const short = Math.max(0, due - cash - land);
+    const change = Math.max(0, cash + land - due);
+    const settlement = JSON.stringify([cash, plots.map(({ x, y, value }) => [x, y, value])]);
+    return { per, n, due, cash, plots, land, short, change, settlement };
   }
 
   function playerBuyout(p, buyer, quote, why, now) {
     if (quote.due) {
-      buyer.gold -= quote.due;
-      G().book(buyer, 'out', 'stock', quote.due, title(p) + ' · 退市回购');
+      const owner = user(p.owner);
+      buyer.gold = (buyer.gold || 0) - quote.cash;
+      G().book(buyer, 'out', 'stock', quote.cash, title(p) + ' · 退市回购');
+      for (const plot of quote.plots) {
+        G().reclaimStockPlot(W.anchorAt(db().world, plot.x, plot.y), owner);
+      }
+      if (quote.land) {
+        G().ledger('stock', -quote.land, title(p) + ' · 退市按估值回收地产');
+        if (quote.change) credit(p, buyer.id, quote.change, '地块抵扣找零');
+        B().invalidate();
+      }
       for (const [id, n] of Object.entries(p.stock.holders)) {
         if (id !== buyer.id) credit(p, id, n * quote.per, '退市回购 ' + n + ' 股');
       }
     }
-    if (p.owner !== buyer.id) changeCompanyController(p, buyer.id);
+    if (p.owner !== buyer.id) transferCompanyAssets(p, buyer.id);
     for (const plot of assetsOf(p)) delete plot.stockCompany;
-    recordDelisting(p, why + ' · 每股 ' + fmt(quote.per) + ' 金币', now);
+    recordDelisting(p, why + ' · 每股 ' + fmt(quote.per) + ' 金币'
+      + (quote.land ? ' · 抵扣 ' + quote.plots.length + ' 块地' : ''), now);
   }
 
   function fiscalBuyout(p, now) {
@@ -304,9 +333,9 @@ module.exports = function (D) {
     s.lossDays = net < 0 ? (previous === yesterday ? (s.lossDays || 0) : 0) + 1 : 0;
     s.lowDays = valuation(p, now) < RULE.delistValue ? (previous === yesterday ? (s.lowDays || 0) : 0) + 1 : 0;
     if (s.lowDays >= RULE.delistDays) {
-      const buyer = user(majorityHolder(p) || p.owner);
+      const buyer = user(delistingBuyer(p));
       const quote = buyer && buyoutQuote(p, buyer.id, now, true);
-      if (buyer && (buyer.gold || 0) >= quote.due) playerBuyout(p, buyer, quote, '强制退市 · 个人回购', now);
+      if (quote && !quote.short) playerBuyout(p, buyer, quote, '强制退市 · 回购', now);
       else fiscalBuyout(p, now);
     }
     return true;
@@ -322,13 +351,17 @@ module.exports = function (D) {
       if (n) p.stock.holders[FISCAL] = shares(p, FISCAL) + n;
       p.stock.cursor = 0;
       if (p.owner !== u.id) continue;
+      if (p.company) {
+        const now = Date.now(), buyer = user(majorityHolder(p));
+        const quote = buyer && buyoutQuote(p, buyer.id, now, true);
+        if (quote && !quote.short && !phase(p, now)) playerBuyout(p, buyer, quote, '掌柜重开 · 退市', now);
+        else fiscalBuyout(p, now);
+        continue;
+      }
       const next = Object.keys(p.stock.holders).filter((id) => isPerson(id) && user(id))
         .sort((a, b) => shares(p, b) - shares(p, a) || a.localeCompare(b))[0];
-      if (!next) {
-        if (p.company) fiscalBuyout(p, Date.now());
-        else delete p.stock;
-      } else if (p.company) changeCompanyController(p, next);
-      else changeController(p, next);
+      if (next) changeController(p, next);
+      else delete p.stock;
     }
   }
 
@@ -376,7 +409,7 @@ module.exports = function (D) {
     s.trades.unshift(row);
     if (s.trades.length > 40) s.trades.length = 40;
     s.cursor = 0;
-    checkControl(p, now);
+    checkLegacyControl(p, now);
     if (!quiet) D.save();
     return '';
   }
@@ -427,7 +460,7 @@ module.exports = function (D) {
       if (p.company && ensureCompany(p)) changed = true;
       if (p.company && review(p, now)) changed = true;
       if (!alive(p)) continue;
-      if (checkControl(p, now)) changed = true;
+      if (checkLegacyControl(p, now)) changed = true;
       if (!p.company && shared(p) && p.stock.paidDay !== day && !phase(p, now)) {
         settleMarket(p, ' 上市资产结算');
         p.stock.paidDay = day;
@@ -503,13 +536,14 @@ module.exports = function (D) {
   function detail(p, me, now) {
     const s = p.stock, out = summary(p, me, now);
     const from = minDate(now, RULE.earnDays - 1);
+    const majority = p.company ? majorityHolder(p) : null;
     Object.assign(out, {
       estimate: assetValue(p), earnings: Math.round(earnings(p, now)), lossDays: s.lossDays || 0,
       band: bandOf(p, now),
       control: controlShares(p),
       days: s.dividends.filter((r) => r.day >= from).map((r) => ({ day: r.day, profit: r.amount || 0, loss: r.loss || 0 })),
       assets: p.company ? assetsOf(p).map((asset) => ({ x: asset.x, y: asset.y, title: asset.kind === 'shop' ? title(asset) : (asset.title || '土地') })) : undefined,
-      holders: Object.entries(s.holders).map(([id, n]) => ({ name: name(id), n, controls: id === p.owner, fiscal: id === FISCAL, npc: isNpcId(id), me: id === me.id }))
+      holders: Object.entries(s.holders).map(([id, n]) => ({ name: name(id), n, controls: id === p.owner, majority: id === majority, fiscal: id === FISCAL, npc: isNpcId(id), me: id === me.id }))
         .sort((a, b) => b.n - a.n),
       orders: s.orders.slice().sort((a, b) => a.price - b.price || a.at - b.at)
         .map((o) => ({ id: o.id, n: o.n, price: o.price, seller: o.ipo ? '发行 · ' + name(o.by) : name(o.by), mine: o.by === me.id, ipo: !!o.ipo,
@@ -518,7 +552,7 @@ module.exports = function (D) {
       free: shares(p, me.id) - ipoLeft(p, me.id)
     });
     if (p.company && p.owner === me.id) out.injectable = listing(me, now).assets.map(assetRow);
-    if (p.company && shares(p, me.id) >= controlShares(p) && !out.phase) out.buyout = buyoutQuote(p, me.id, now);
+    if (p.company && delistingBuyer(p) === me.id && !out.phase) out.buyout = buyoutQuote(p, me.id, now);
     return out;
   }
 
@@ -585,19 +619,19 @@ module.exports = function (D) {
       const ok = (msg) => { D.save(); json(200, Object.assign(purse(), { ok: true, msg, shop: detail(p, me, now) })); };
       if (op === 'withdraw') {
         if (!p.company) return bad('只有上市商号能主动退市');
-        if (shares(p, me.id) < controlShares(p)) return bad('持股至少 ' + controlShares(p) + ' 股才能主动退市');
+        if (delistingBuyer(p) !== me.id) return bad('由控股股东申请退市，无人控股时由原掌柜申请');
         if (phase(p, now)) return bad('资产受限，暂时不能退市');
         const quote = buyoutQuote(p, me.id, now);
-        if (Number(b.due) !== quote.due || Number(b.per) !== quote.per) return bad('回购报价已变化，请刷新后再确认');
-        if ((me.gold || 0) < quote.due) return bad('回购其余股份需要 ' + fmt(quote.due) + ' 金币，金币不足');
+        if (Number(b.due) !== quote.due || Number(b.per) !== quote.per || (quote.land && b.settlement !== quote.settlement)) return bad('回购报价或抵扣地块已变化，请刷新后再确认');
+        if (quote.short) return bad('金币与可抵扣地块的估值还差 ' + fmt(quote.short) + ' 金币');
         settleMarket(p, ' 退市前结清');
         const latest = buyoutQuote(p, me.id, now);
-        if (latest.per !== quote.per || (me.gold || 0) < quote.due) {
-          D.save(); return bad('结清营业款后报价或余额变化，请刷新后再确认');
+        if (latest.per !== quote.per || latest.settlement !== quote.settlement) {
+          D.save(); return bad('结清营业款后回购报价或抵扣地块已变化，请刷新后再确认');
         }
-        playerBuyout(p, me, quote, '主动退市', now);
+        playerBuyout(p, me, latest, '主动退市', now);
         D.save();
-        return json(200, { ok: true, msg: '已退市，资产归你所有' });
+        return json(200, { ok: true, msg: latest.land ? '已退市，已按估值抵扣 ' + latest.plots.length + ' 块地，其余资产归你' : '已退市，资产归你所有' });
       }
       if (op === 'inject') {
         if (!p.company || p.owner !== me.id) return bad('只有经营者能注入资产');

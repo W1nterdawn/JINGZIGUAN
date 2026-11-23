@@ -677,7 +677,7 @@
 
   /* 商号股：市场 → 商号 → 买入 / 回购 / 挂牌 / 注入 / 退市。 */
   function stockMarket(start, returnTo) {
-    var stockApi = '/api/stock?ui=4';
+    var stockApi = '/api/stock?ui=5';
     var entryBack = returnTo || null;
     var tab = 'all', section = 'orders', request = 0;
     var icons = { grocery: 'grocery', diner: 'eat', flower: 'flower', cafe: 'coffee', depot: 'depot', inn: 'home', farmshop: 'fert' };
@@ -785,7 +785,7 @@
           + stat('近七日分红', gold(p.week)) + '</div>'
           + '<details class="stock-fold" open><summary>股东 · ' + p.holders.length + '</summary><div class="stock-book">' + p.holders.map(function (h) {
             return '<div class="stock-entry">' + K.ic(h.controls ? 'flag' : h.fiscal ? 'hall' : h.npc ? 'people' : 'user')
-              + '<span><b>' + esc(h.name) + '</b>' + (h.controls ? '<small>掌柜</small>' : '') + '</span><b>' + h.n + ' 股</b></div>';
+              + '<span><b>' + esc(h.name) + '</b>' + (h.controls || h.majority ? '<small>' + (h.controls ? '掌柜' : '') + (h.controls && h.majority ? ' · ' : '') + (h.majority ? '控股股东' : '') + '</small>' : '') + '</span><b>' + h.n + ' 股</b></div>';
           }).join('') + '</div></details>'
           + '<details class="stock-fold"><summary>成交记录</summary>' + (p.trades.length ? '<div class="stock-book">' + p.trades.slice(0, 12).map(function (t) {
             return '<div class="stock-entry"><span>' + time(t.at) + '<small>' + t.n + ' 股</small></span><b>' + gold(t.price) + ' / 股</b></div>';
@@ -797,8 +797,8 @@
         html += '<div class="jzg-section-head"><b>资产与退市</b></div><div class="stock-book">'
           + (p.mine && p.injectable && p.injectable.length ? line('lot', '注入地产', p.injectable.length + ' 处可用', 'id="stInject"') : '')
           + (p.buyout ? line('scroll', '主动退市', p.buyout.n ? '买回 ' + p.buyout.n + ' 股 · ' + gold(p.buyout.due) + ' 金币' : '已持有全部股份', 'id="stWithdraw"') : '')
-          + '</div><p class="stock-caption">持 ' + p.control + ' 股可接管、申请退市。估值连续 ' + rule.delistDays + ' 天低于 '
-          + gold(rule.delistValue) + ' 金币将强退。无人足额买断时，财政按当前资产估值的 ' + Math.round(rule.fiscalRecovery * 100) + '% 回收。</p>';
+          + '</div><p class="stock-caption">上市期间由原掌柜经营。持 ' + p.control + ' 股的控股股东可申请退市，完成回购后接收资产。无人控股时，由原掌柜回购。金币不足时，商号地块可按估值抵扣。估值连续 ' + rule.delistDays + ' 天低于 '
+          + gold(rule.delistValue) + ' 金币将强退。</p>';
       } else html += K.empty('暂无商号管理操作');
       var box = mount(html, p.company ? '商号详情' : '商铺详情', back);
       box.querySelectorAll('[data-st-section]').forEach(function (b) { b.onclick = function () { section = b.dataset.stSection; info(r); }; });
@@ -822,16 +822,22 @@
       box.querySelectorAll('[data-st-asset]').forEach(function (b) { b.onclick = function () { locate(p.assets[Number(b.dataset.stAsset)]); }; });
       if ($('stInject')) $('stInject').onclick = function () { injectPage(r); };
       if ($('stWithdraw')) $('stWithdraw').onclick = function () {
-        var bo = p.buyout || { per: 0, due: 0 };
-        var msg = bo.due ? '按每股 ' + gold(bo.per) + ' 收回其余全部股份，支付 ' + gold(bo.due) + ' 金币并退市？已缴上市费不退。'
-          : '退出上市？已缴上市费不会退回。';
-        if (!confirm(msg)) return;
+        var bo = p.buyout;
+        if (bo.short) { UI.toast('金币和地块估值还差 ' + gold(bo.short) + ' 金币'); return; }
+        var msg = bo.due ? '按每股 ' + gold(bo.per) + ' 回购 ' + bo.n + ' 股，应付 ' + gold(bo.due) + ' 金币。' : '';
+        if (bo.land) {
+          msg += '\n支付 ' + gold(bo.cash) + ' 金币，财政将按估值回收以下地块：\n' + bo.plots.map(function (a) {
+            return a.title + ' (' + a.x + ', ' + a.y + ') · ' + gold(a.value);
+          }).join('\n');
+          if (bo.change) msg += '\n退还地块估值差额 ' + gold(bo.change) + ' 金币。';
+        }
+        if (!confirm(msg + '\n确认退市？已缴上市费不退。')) return;
         var button = this;
         button.disabled = true;
-        UI.api(stockApi, { op: 'withdraw', id: p.id, due: bo.due, per: bo.per }, 'POST').then(function (out) {
+        UI.api(stockApi, { op: 'withdraw', id: p.id, due: bo.due, per: bo.per, settlement: bo.settlement }, 'POST').then(function (out) {
           UI.toast(out.msg);
           if (box === $('stockPage') && box.closest('.modal.open')) home();
-        }).catch(function (e) { UI.toast(e.message); button.disabled = false; });
+        }).catch(function (e) { UI.toast(e.message); if (box === $('stockPage') && box.closest('.modal.open')) shop(p.id); });
       };
     }
     function injectPage(r) {
