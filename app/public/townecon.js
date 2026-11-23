@@ -331,7 +331,7 @@
   function openAutoDefend() {
     var A = (G().me || {}).autoDefend || {}, R = G().takeoverRule || {};
     var html = '<h3>' + K.ic('lock') + ' 自动守地</h3><p class="sub">被收购时自动冻结资金守地，到期原数退回，另得出价 ' + Math.round((R.feeToOwner || 0.03) * 100) + '% 的补偿</p>'
-      + '<label class="t2-sw"><span><b>开启</b><em>冻结比例按 7 天内被收的次数：' + (R.ladder || [0.2, 0.35, 0.5]).map(function (x) { return Math.round(x * 100) + '%'; }).join(' → ') + '</em></span><input type="checkbox" id="adOn"' + (A.on ? ' checked' : '') + '><i></i></label>'
+      + '<label class="t2-sw"><span><b>开启</b><em>守地冻结出价的 ' + Math.round((R.defend || 0.5) * 100) + '%</em></span><input type="checkbox" id="adOn"' + (A.on ? ' checked' : '') + '><i></i></label>'
       + '<label class="fl">一次最多冻结</label><input class="fi" id="adMax" type="number" min="0" value="' + (A.max || 5000) + '" inputmode="numeric">'
       + '<label class="t2-sw"><span><b>身上不够动用存款</b><em>钱庄的钱也拿来冻结</em></span><input type="checkbox" id="adBank"' + (A.bank ? ' checked' : '') + '><i></i></label>'
       + '<button class="pri" id="adGo">保存</button><button class="ghost" data-close>取消</button>';

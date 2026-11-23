@@ -364,6 +364,30 @@ test('散户人群会互相买卖，把股价抬离发行价', () => {
   assert.ok(co.stock.marketPrice > co.stock.issuePrice, '追高的散户应当把市值锚抬上去');
 });
 
+test('易主并入新掌柜已有商号，原股东按资产价拿钱', () => {
+  const f = fixture();
+  f.founder.gold = 1600000;
+  f.buyer.gold = 1600000;
+  f.spot.testPrice = 100000 - f.B.buildValue({ ...f.spot, shelf: {} });
+  const buyerShop = { x: 1, y: 0, kind: 'shop', shopType: 'grocery', bld: 'store', owner: 'b', size: 1, shelf: {}, pending: 0, testPrice: 100000 };
+  f.db.world.plots.push(buyerShop);
+  const bList = f.call(f.buyer, null, 'GET').data.listing;
+  assert.equal(f.call(f.buyer, { op: 'list', draft: bList.draft, price: bList.price }).status, 200);
+  const home = f.db.stockCompanies.find((c) => c.owner === 'b');
+  const before = f.S.valuation(home);
+  const aList = f.call(f.founder, null, 'GET').data.listing;
+  assert.equal(f.call(f.founder, { op: 'list', draft: aList.draft, price: aList.price }).status, 200);
+  const taken = f.db.stockCompanies.find((c) => c.owner === 'a');
+  const ipo = taken.stock.orders[0];
+  assert.equal(f.call(f.buyer, { id: taken.stock.id, op: 'buy', order: ipo.id, n: 601, price: ipo.price }).status, 200);
+  assert.equal(f.db.stockCompanies.length, 1);
+  assert.equal(f.db.stockCompanies[0], home);
+  assert.equal(f.spot.owner, 'b');
+  assert.equal(f.spot.stockCompany, home.stock.id);
+  assert.ok(f.S.valuation(home) > before);
+  assert.ok(f.founder.book.in.stock >= 399 * 100);
+});
+
 test('盘口无卖单时每 6 小时基准价降一档，跌破退市线按资产价清算', () => {
   const f = fixture();
   f.founder.gold = 600000;

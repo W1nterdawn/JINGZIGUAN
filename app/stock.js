@@ -393,12 +393,43 @@ module.exports = function (D) {
   }
 
   function changeCompanyController(company, to) {
+    const home = companies().find((c) => c !== company && c.company && c.owner === to);
+    if (home) return absorbCompany(company, home, to);
     for (const p of assetsOf(company)) {
       G().returnWork(p, user(p.owner));
       changeController(p, to);
     }
     company.owner = to;
     D.townNote(name(to) + ' 持股过 ' + RULE.control + '%，接管了「' + title(company) + '」');
+  }
+  // 新掌柜已有上市商号：资产并进去，估值随资产重算；被并入的商号清掉，其余股东按资产价拿钱
+  function absorbCompany(company, home, to) {
+    const plots = assetsOf(company);
+    const per = assetPrice(company), owner = user(to);
+    let due = 0;
+    for (const [id, n] of Object.entries(company.stock.holders)) {
+      if (!n || id === to) continue;
+      if (!isNpcId(id) && id !== FISCAL && !user(id)) continue;
+      const pay = n * Math.max(0, per);
+      if (pay > 0) credit(company, id, pay, '并入清算 ' + n + ' 股');
+      due += pay;
+    }
+    if (owner && due > 0) {
+      const bank = Math.min(Math.max(0, due - Math.max(0, owner.gold || 0)), Math.max(0, owner.bank || 0));
+      owner.bank = (owner.bank || 0) - bank;
+      owner.gold = (owner.gold || 0) - (due - bank);
+      G().book(owner, 'out', 'stock', due, title(company) + ' · 并入清算');
+    }
+    for (const p of plots) {
+      G().returnWork(p, user(p.owner));
+      changeController(p, to);
+      p.stockCompany = home.stock.id;
+    }
+    const d = db();
+    d.stockCompanies = companies().filter((c) => c !== company);
+    (d.stockDelisted ||= []).unshift({ title: title(company), owner: name(to), why: '并入「' + title(home) + '」', at: Date.now() });
+    d.stockDelisted.length = Math.min(d.stockDelisted.length, 12);
+    D.townNote(name(to) + ' 持股过 ' + RULE.control + '%，把「' + title(company) + '」并入「' + title(home) + '」');
   }
   // 任一玩家持股超过 60% 即接管经营
   function checkControl(p) {

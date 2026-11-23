@@ -282,7 +282,7 @@
   }
   function openTakeover(p) {
     var x = p.ax != null ? p.ax : p.x, y = p.ay != null ? p.ay : p.y, R = g2().takeoverRule || {};
-    var min = Math.ceil((p.value || 0) * (R.mult || 1.5)), fr = R.fee || 0.05, df = p.tkRate || R.defend || 0.2, hrs = Math.round((R.notice || 21600000) / 3600000);
+    var min = Math.ceil((p.value || 0) * (R.mult || 1)), fr = R.fee || 0.05, df = p.tkRate || R.defend || 0.5, hrs = Math.round((R.notice || 21600000) / 3600000);
     var tk = p.takeover;
     if (tk) {
       // 竞价：至少比现价高 10%
@@ -293,7 +293,7 @@
         + '<label class="fl">出价（至少 ' + gold(min) + '）</label><input class="fi" id="tkO" type="number" min="' + min + '" value="' + min + '" inputmode="numeric">'
         + '<div class="kv"><span>冻结</span><b id="tkF"></b></div><div class="kv"><span>服务费</span><b id="tkS"></b></div><div class="kv"><span>合计要有</span><b id="tkT"></b></div>'
         + '<button class="pri" id="tkGo">' + ic('flag') + ' 加价</button><button class="ghost" data-close>取消</button>');
-    } else UI.open('<h3>' + ic('flag') + ' 强制收购</h3><p class="sub">出价至少估值的 ' + (R.mult || 1.5) + ' 倍，全额冻结 ' + hrs + ' 小时；另交 ' + pct(fr) + ' 服务费（不退）。地主冻结出价的 ' + pct(df) + ' 就能守住' + (df > (R.defend || 0.2) ? '（这块地 7 天内被收过，守地要冻结更多）' : '') + '：守住了你的出价原数退回，服务费里 ' + pct(R.feeToOwner || 0.03) + ' 补给地主。没守住，到期过户。</p>'
+    } else UI.open('<h3>' + ic('flag') + ' 强制收购</h3><p class="sub">出价至少' + ((R.mult || 1) > 1 ? '估值的 ' + R.mult + ' 倍' : '等于估值') + '，全额冻结 ' + hrs + ' 小时；另交 ' + pct(fr) + ' 服务费（不退）。地主冻结出价的 ' + pct(df) + ' 就能守住：守住了你的出价原数退回，服务费里 ' + pct(R.feeToOwner || 0.03) + ' 补给地主。没守住，到期过户。</p>'
       + '<div class="kv"><span>' + esc(p.ownerName) + ' 的' + esc(p.title || p.name || '地') + '</span><b>估值 ' + gold(p.value || 0) + '</b></div>'
       + '<label class="fl">出价（至少 ' + gold(min) + '）</label><input class="fi" id="tkO" type="number" min="' + min + '" value="' + min + '" inputmode="numeric">'
       + '<div class="kv"><span>冻结</span><b id="tkF"></b></div><div class="kv"><span>服务费（不退）</span><b id="tkS"></b></div><div class="kv"><span>合计要有</span><b id="tkT"></b></div>'
@@ -596,7 +596,7 @@
       ['coin', '税', '农产品 3%，铺子收账 6%，集市、合同、卖地 5%；自己吃不收。'],
       ['user', '伙计', '按天付工钱，要有住宅住。农工照种植计划种收，店伙计照经营计划补货、开工。'],
       ['workshop', '加工养殖', '作坊榨汁、做酱、腌腊；鸡舍、猪圈、鱼塘喂饲料出蛋肉鱼。'],
-      ['flag', '地产', '可挂牌卖地。出估值 1.5 倍可强制收购（住宅除外），可竞价；地主冻结一部分出价就能守住。'],
+      ['flag', '地产', '可挂牌卖地。出估值可强制收购（住宅除外），可竞价；地主冻结出价的 50% 就能守住。'],
       ['hall', '商会钱庄', '3 家铺子能建商会，会员客流加成、合同免税。钱庄存款有日息。'],
       ['hall', '地标', '城隍庙祈福、卫生院看诊、小学捐资、车站打零工、会馆留言、界碑打卡，点地标进去。'],
       ['steal', '其他', '熟透一小时没收的菜会被摘走一成，立稻草人可防。码头白天打鱼、晚上有夜市。']

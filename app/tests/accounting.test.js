@@ -94,12 +94,12 @@ test('收购撤回：本金退回一次，手续费不退，账本完整', () =>
 });
 
 test('守地现金加存款冻结与解冻总额一致', () => {
-  const f = fixture(); f.owner.gold = 100; f.owner.bank = 1000;
+  const f = fixture(); f.owner.gold = 100; f.owner.bank = 2000;
   f.call(f.G, '/api/g2/takeover', f.buyer, { offer: 3000 }); const t = f.db.takeovers[0];
   assert.equal(f.call(f.G, '/api/g2/takeover/' + t.id + '/defend', f.owner, { bank: true }).status, 200);
-  assert.equal(f.owner.gold + f.owner.bank, 500); assert.equal(f.owner.book.out.freeze, 600);
+  assert.equal(f.owner.gold + f.owner.bank, 600); assert.equal(f.owner.book.out.freeze, 1500);
   f.call(f.G, '/api/g2/takeover/' + t.id + '/cancel', f.buyer);
-  assert.equal(f.owner.gold + f.owner.bank, 1100); assert.equal(f.owner.book.in.unfreeze, 600);
+  assert.equal(f.owner.gold + f.owner.bank, 2100); assert.equal(f.owner.book.in.unfreeze, 1500);
 });
 
 test('追加同一合伙人的股份，回购返还累计入伙价', () => {
@@ -854,13 +854,13 @@ test('批量喂猪白萝卜不够时改用玉米，只扣喂成的饲料', () =>
 });
 
 function chamberDefense(f, leader = f.owner) {
-  const c = { id: 'guild', name: '商会', leader: leader.id, members: [...new Set([leader.id, f.owner.id])], fund: 1000 };
+  const c = { id: 'guild', name: '商会', leader: leader.id, members: [...new Set([leader.id, f.owner.id])], fund: 2000 };
   f.db.chambers.push(c);
   leader.chamber = f.owner.chamber = c.id;
   assert.equal(f.call(f.G, '/api/g2/takeover', f.buyer, { offer: 3000 }).status, 200);
   const t = f.db.takeovers[0];
   assert.equal(f.call(f.G, '/api/g2/chamber', leader, { op: 'defend', tid: t.id }).status, 200);
-  assert.equal(c.fund, 400);
+  assert.equal(c.fund, 500);
   return { c, t };
 }
 
@@ -873,12 +873,12 @@ test('商会冻结期间不能解散或由最后一人退出，解冻只记一�
   const cancel = '/api/g2/takeover/' + t.id + '/cancel';
   assert.equal(f.call(f.G, cancel, f.buyer).status, 200);
   assert.equal(f.call(f.G, cancel, f.buyer).status, 404);
-  assert.equal(c.fund, 1000);
-  assert.deepEqual(c.log.map(l => l.amount), [600, -600]);
+  assert.equal(c.fund, 2000);
+  assert.deepEqual(c.log.map(l => l.amount), [1500, -1500]);
   assert.match(c.log[0].text, /守地解冻/);
   assert.equal(f.call(f.G, '/api/g2/chamber', f.owner, { op: 'disband' }).status, 200);
-  assert.equal(f.owner.gold, 11000);
-  assert.equal(f.owner.book.in.chamber, 1000);
+  assert.equal(f.owner.gold, 12000);
+  assert.equal(f.owner.book.in.chamber, 2000);
 });
 
 test('最后一名商会会员被清档，未结算守地款到期归公且继续守地', () => {
@@ -888,12 +888,12 @@ test('最后一名商会会员被清档，未结算守地款到期归公且继�
   assert.equal(f.call(f.G, '/api/g2/chamber', f.owner, { op: 'leave' }).status, 200);
   f.G.onReset(leader);
   assert.equal(f.db.chambers.length, 0);
-  assert.equal(t.defend.amount, 600);
+  assert.equal(t.defend.amount, 1500);
   const before = f.db.gov.treasury;
   f.G.tick(t.endsAt); f.G.tick(t.endsAt + 1);
   assert.equal(t.state, 'defended');
   assert.equal(f.plot.owner, f.owner.id);
-  assert.equal(f.db.gov.treasury, before + 600 - 90);
+  assert.equal(f.db.gov.treasury, before + 1500 - 90);
   assert.equal(f.db.gov.ledger.filter(l => l.text.includes('守地冻结款归公')).length, 1);
 });
 
@@ -911,8 +911,8 @@ test('地图迁移用待加载存档退款并记账，重复迁移不会再退',
     G.remap(f.db, {}, 1); G.remap(f.db, {}, 1);
     assert.equal(t.state, 'void'); assert.equal(t.defend, null);
     assert.equal(f.buyer.gold, 9850); assert.equal(f.buyer.book.in.unfreeze, 3000);
-    if (guild) { assert.equal(c.fund, 1000); assert.deepEqual(c.log.map(l => l.amount), [600, -600]); }
-    else { assert.equal(f.owner.gold, 10000); assert.equal(f.owner.book.in.unfreeze, 600); }
+    if (guild) { assert.equal(c.fund, 2000); assert.deepEqual(c.log.map(l => l.amount), [1500, -1500]); }
+    else { assert.equal(f.owner.gold, 10000); assert.equal(f.owner.book.in.unfreeze, 1500); }
   }
 });
 
@@ -924,10 +924,10 @@ test('守地跨北京时间零点，冻结与退款分日，昨天不展示更�
     const t = f.db.takeovers[0], url = '/api/g2/takeover/' + t.id;
     assert.equal(f.call(f.G, url + '/defend', f.owner).status, 200);
     now += 120000;
-    assert.equal(f.G.payload(f.owner).me.bookPrev.out.freeze, 600);
+    assert.equal(f.G.payload(f.owner).me.bookPrev.out.freeze, 1500);
     assert.equal(f.call(f.G, url + '/cancel', f.buyer).status, 200);
     let me = f.G.payload(f.owner).me;
-    assert.equal(me.book.in.unfreeze, 600); assert.equal(me.bookPrev.out.freeze, 600);
+    assert.equal(me.book.in.unfreeze, 1500); assert.equal(me.bookPrev.out.freeze, 1500);
     now += 2 * 86400000;
     me = f.G.payload(f.owner).me;
     assert.equal(me.book, null); assert.equal(me.bookPrev, null);
