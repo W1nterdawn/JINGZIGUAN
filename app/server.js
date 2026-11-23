@@ -561,14 +561,14 @@ function restoreStockOperators1124(d) {
     const to = founders.get(company.title);
     const original = to && d.users.find((u) => u.id === to);
     if (!original || !company.stock?.id || company.owner === to || restored.some((row) => row.id === company.stock.id)) continue;
-    // 线上已确认需要补回的商号。发行单售完后，旧版不再保留发行人字段。
+    // 生产日志确认：冬黎商号仍由 m2 经营，旧版已无剩余发行单。
     const dongli = company.stock.id === 'co_mwt085785c8645' && to === 'm3';
     if (restored.length && !dongli) continue;
     const issuedBy = company.stock.orders?.find((order) => order.ipo)?.by;
     const issueEntry = (original.bookLog || []).some((entry) => entry.dir === 'in' && entry.cat === 'stock'
       && entry.at >= company.stock.listedAt && entry.note?.startsWith(company.title + ' · 发行 '));
-    const confirmedPair = dongli && company.owner === 'm5' && !issuedBy;
-    if (issuedBy ? issuedBy !== to : !issueEntry && !confirmedPair) {
+    const confirmedRecovery = dongli && company.owner === 'm2' && !issuedBy;
+    if (issuedBy ? issuedBy !== to : !issueEntry && !confirmedRecovery) {
       console.log('[stock-operators-1124] founder not confirmed:', company.stock.id, to, 'owner:', company.owner, 'issuer:', issuedBy || 'none');
       continue;
     }
