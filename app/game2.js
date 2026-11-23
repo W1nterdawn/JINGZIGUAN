@@ -21,8 +21,8 @@
  */
 
 const DAY = 86400000, HOUR = 3600000;
-// 税：铺子营业税 6%（零售薄利多销）；农产品卖出去 3%（自己吃、自己用不收）；其他成交 5%
-const TAX = { shop: 0.06, market: 0.05, estate: 0.05, goods: 0.06, farm: 0.03 };
+// 税：铺子营业税 6%（零售薄利多销）；农产品卖出去 3%（自己吃、自己用不收）；其他成交 5%；股份成交 5%
+const TAX = { shop: 0.06, market: 0.05, estate: 0.05, goods: 0.06, farm: 0.03, stock: 0.05 };
 const FARM_ITEMS = { radish: 1, tomato: 1, corn: 1, chrys: 1, berry: 1, melon: 1, tobacco: 1, egg: 1, pork: 1, fish: 1 };
 // 一笔成交该按哪个税率：农产品 3%，别的 5%
 function tradeRate(k) { return FARM_ITEMS[k] ? TAX.farm : TAX.market; }
