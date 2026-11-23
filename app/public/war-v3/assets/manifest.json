@@ -1,0 +1,173 @@
+[
+  {
+    "id": "unit_spear",
+    "name": "枪兵方阵",
+    "category": "作战兵种",
+    "file": "assets/unit_spear.glb",
+    "bytes": 108596,
+    "vertices": 2988,
+    "triangles": 996
+  },
+  {
+    "id": "unit_cavalry",
+    "name": "骑兵突击队",
+    "category": "作战兵种",
+    "file": "assets/unit_cavalry.glb",
+    "bytes": 54172,
+    "vertices": 1476,
+    "triangles": 492
+  },
+  {
+    "id": "unit_archer",
+    "name": "弓兵射阵",
+    "category": "作战兵种",
+    "file": "assets/unit_archer.glb",
+    "bytes": 82676,
+    "vertices": 2268,
+    "triangles": 756
+  },
+  {
+    "id": "unit_siege",
+    "name": "攻城冲车",
+    "category": "作战兵种",
+    "file": "assets/unit_siege.glb",
+    "bytes": 48552,
+    "vertices": 1320,
+    "triangles": 440
+  },
+  {
+    "id": "unit_banner",
+    "name": "行军军旗",
+    "category": "作战兵种",
+    "file": "assets/unit_banner.glb",
+    "bytes": 26516,
+    "vertices": 708,
+    "triangles": 236
+  },
+  {
+    "id": "pass",
+    "name": "桥头关隘",
+    "category": "战场建筑",
+    "file": "assets/pass.glb",
+    "bytes": 132328,
+    "vertices": 3648,
+    "triangles": 1216
+  },
+  {
+    "id": "waterfort",
+    "name": "水寨",
+    "category": "战场建筑",
+    "file": "assets/waterfort.glb",
+    "bytes": 106884,
+    "vertices": 2940,
+    "triangles": 980
+  },
+  {
+    "id": "village",
+    "name": "屯粮庄",
+    "category": "战场建筑",
+    "file": "assets/village.glb",
+    "bytes": 131936,
+    "vertices": 3636,
+    "triangles": 1212
+  },
+  {
+    "id": "town",
+    "name": "驿站",
+    "category": "战场建筑",
+    "file": "assets/town.glb",
+    "bytes": 274472,
+    "vertices": 7596,
+    "triangles": 2532
+  },
+  {
+    "id": "house_cluster",
+    "name": "村落",
+    "category": "战场建筑",
+    "file": "assets/house_cluster.glb",
+    "bytes": 165632,
+    "vertices": 4572,
+    "triangles": 1524
+  },
+  {
+    "id": "mine",
+    "name": "兵甲铁坊",
+    "category": "战场建筑",
+    "file": "assets/mine.glb",
+    "bytes": 67988,
+    "vertices": 1860,
+    "triangles": 620
+  },
+  {
+    "id": "camp",
+    "name": "行军大营",
+    "category": "战场建筑",
+    "file": "assets/camp.glb",
+    "bytes": 229516,
+    "vertices": 6348,
+    "triangles": 2116
+  },
+  {
+    "id": "capital",
+    "name": "帅府城池",
+    "category": "战场建筑",
+    "file": "assets/capital.glb",
+    "bytes": 389844,
+    "vertices": 10800,
+    "triangles": 3600
+  },
+  {
+    "id": "outpost",
+    "name": "山寨烽燧",
+    "category": "战场建筑",
+    "file": "assets/outpost.glb",
+    "bytes": 90028,
+    "vertices": 2472,
+    "triangles": 824
+  },
+  {
+    "id": "bastion",
+    "name": "双楼戍寨",
+    "category": "战场建筑",
+    "file": "assets/bastion.glb",
+    "bytes": 125888,
+    "vertices": 3468,
+    "triangles": 1156
+  },
+  {
+    "id": "muster",
+    "name": "集结校场",
+    "category": "战场建筑",
+    "file": "assets/muster.glb",
+    "bytes": 77868,
+    "vertices": 2136,
+    "triangles": 712
+  },
+  {
+    "id": "streetfront",
+    "name": "沿街铺面",
+    "category": "战场建筑",
+    "file": "assets/streetfront.glb",
+    "bytes": 89608,
+    "vertices": 2460,
+    "triangles": 820
+  },
+  {
+    "id": "homestead",
+    "name": "村居合院",
+    "category": "战场建筑",
+    "file": "assets/homestead.glb",
+    "bytes": 101692,
+    "vertices": 2796,
+    "triangles": 932
+  },
+  {
+    "id": "farmstead",
+    "name": "田边农舍",
+    "category": "战场建筑",
+    "file": "assets/farmstead.glb",
+    "bytes": 56712,
+    "vertices": 1548,
+    "triangles": 516
+  }
+]

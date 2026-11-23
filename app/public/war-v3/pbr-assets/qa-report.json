@@ -1,0 +1,274 @@
+{
+  "generatedAt": "2026-11-23T07:50:42.106Z",
+  "pbrTextures": [
+    {
+      "name": "bluestone",
+      "size": "256x256",
+      "albedoLum": 125.1,
+      "roughMean": 0.777,
+      "roughStd": 0.064,
+      "normalBlue": 232.3,
+      "pass": true,
+      "issues": []
+    },
+    {
+      "name": "greybrick",
+      "size": "256x256",
+      "albedoLum": 118.7,
+      "roughMean": 0.819,
+      "roughStd": 0.049,
+      "normalBlue": 222.3,
+      "pass": true,
+      "issues": []
+    },
+    {
+      "name": "claytile",
+      "size": "256x256",
+      "albedoLum": 84.9,
+      "roughMean": 0.69,
+      "roughStd": 0.068,
+      "normalBlue": 198.7,
+      "pass": true,
+      "issues": []
+    },
+    {
+      "name": "plaster",
+      "size": "256x256",
+      "albedoLum": 205.7,
+      "roughMean": 0.818,
+      "roughStd": 0.044,
+      "normalBlue": 255,
+      "pass": true,
+      "issues": []
+    },
+    {
+      "name": "timber",
+      "size": "256x256",
+      "albedoLum": 78.2,
+      "roughMean": 0.814,
+      "roughStd": 0.049,
+      "normalBlue": 221.9,
+      "pass": true,
+      "issues": []
+    },
+    {
+      "name": "redlacquer",
+      "size": "256x256",
+      "albedoLum": 69.2,
+      "roughMean": 0.579,
+      "roughStd": 0.053,
+      "normalBlue": 222,
+      "pass": true,
+      "issues": []
+    },
+    {
+      "name": "forged_metal",
+      "size": "128x128",
+      "albedoLum": 181.9,
+      "roughMean": 0.353,
+      "roughStd": 0.061,
+      "normalBlue": 250.8,
+      "pass": true,
+      "issues": []
+    },
+    {
+      "name": "raw_rock",
+      "size": "256x256",
+      "albedoLum": 119.6,
+      "roughMean": 0.788,
+      "roughStd": 0.031,
+      "normalBlue": 236.7,
+      "pass": true,
+      "issues": []
+    },
+    {
+      "name": "pine_foliage",
+      "size": "256x256",
+      "albedoLum": 92.6,
+      "roughMean": 0.759,
+      "roughStd": 0.031,
+      "normalBlue": 229.9,
+      "pass": true,
+      "issues": []
+    },
+    {
+      "name": "banner_cloth",
+      "size": "128x128",
+      "albedoLum": 94.6,
+      "roughMean": 0.783,
+      "roughStd": 0.077,
+      "normalBlue": 241.2,
+      "pass": true,
+      "issues": []
+    },
+    {
+      "name": "qinling_terrain",
+      "size": "512x512",
+      "albedoLum": 119,
+      "roughMean": 0.776,
+      "roughStd": 0.135,
+      "normalBlue": 245.6,
+      "pass": true,
+      "issues": []
+    }
+  ],
+  "assets": [
+    {
+      "name": "SM_JZG_CityGate_01_LOD0",
+      "file": "SM_JZG_CityGate_01_LOD0.glb",
+      "bytes": 2397184,
+      "kb": 2341,
+      "vertices": 13440,
+      "triangles": 4480,
+      "materials": 8,
+      "dimsM": [
+        14.1,
+        14.01,
+        7.78
+      ],
+      "minY": -0.35,
+      "pass": true,
+      "issues": []
+    },
+    {
+      "name": "SM_JZG_CityGate_01_LOD1",
+      "file": "SM_JZG_CityGate_01_LOD1.glb",
+      "bytes": 1973316,
+      "kb": 1927.1,
+      "vertices": 5388,
+      "triangles": 1796,
+      "materials": 7,
+      "dimsM": [
+        14.1,
+        14.01,
+        7.7
+      ],
+      "minY": -0.35,
+      "pass": true,
+      "issues": []
+    },
+    {
+      "name": "SM_JZG_CourtyardHouse_01_LOD0",
+      "file": "SM_JZG_CourtyardHouse_01_LOD0.glb",
+      "bytes": 2019748,
+      "kb": 1972.4,
+      "vertices": 8040,
+      "triangles": 2680,
+      "materials": 6,
+      "dimsM": [
+        8.69,
+        8.03,
+        8.35
+      ],
+      "minY": -0.35,
+      "pass": true,
+      "issues": []
+    },
+    {
+      "name": "SM_JZG_CourtyardHouse_01_LOD1",
+      "file": "SM_JZG_CourtyardHouse_01_LOD1.glb",
+      "bytes": 1892488,
+      "kb": 1848.1,
+      "vertices": 5148,
+      "triangles": 1716,
+      "materials": 6,
+      "dimsM": [
+        8.69,
+        8.03,
+        8.35
+      ],
+      "minY": -0.35,
+      "pass": true,
+      "issues": []
+    },
+    {
+      "name": "SM_JZG_CityWall_8m_LOD0",
+      "file": "SM_JZG_CityWall_8m_LOD0.glb",
+      "bytes": 614904,
+      "kb": 600.5,
+      "vertices": 1128,
+      "triangles": 376,
+      "materials": 2,
+      "dimsM": [
+        8,
+        6.17,
+        4.75
+      ],
+      "minY": -0.35,
+      "pass": true,
+      "issues": []
+    },
+    {
+      "name": "SM_JZG_CityWall_8m_LOD1",
+      "file": "SM_JZG_CityWall_8m_LOD1.glb",
+      "bytes": 589560,
+      "kb": 575.7,
+      "vertices": 552,
+      "triangles": 184,
+      "materials": 2,
+      "dimsM": [
+        8,
+        6.17,
+        4.6
+      ],
+      "minY": -0.35,
+      "pass": true,
+      "issues": []
+    },
+    {
+      "name": "SM_JZG_QinlingTerrain_64m",
+      "file": "SM_JZG_QinlingTerrain_64m_LOD0.glb",
+      "bytes": 2351776,
+      "kb": 2296.7,
+      "vertices": 16641,
+      "triangles": 32768,
+      "materials": 1,
+      "dimsM": [
+        64,
+        23,
+        64
+      ],
+      "minY": -2.1,
+      "pass": true,
+      "issues": []
+    },
+    {
+      "name": "SM_JZG_QinlingPine",
+      "file": "SM_JZG_QinlingPine.glb",
+      "bytes": 756520,
+      "kb": 738.8,
+      "vertices": 996,
+      "triangles": 332,
+      "materials": 2,
+      "dimsM": [
+        4.32,
+        5.65,
+        4.3
+      ],
+      "minY": -0.25,
+      "pass": true,
+      "issues": []
+    },
+    {
+      "name": "SM_JZG_LimestoneRock",
+      "file": "SM_JZG_LimestoneRock.glb",
+      "bytes": 354560,
+      "kb": 346.3,
+      "vertices": 288,
+      "triangles": 96,
+      "materials": 1,
+      "dimsM": [
+        3.22,
+        1.33,
+        3.22
+      ],
+      "minY": -0.2,
+      "pass": true,
+      "issues": []
+    }
+  ],
+  "scatter": {
+    "trees": 73,
+    "rocks": 138
+  }
+}
