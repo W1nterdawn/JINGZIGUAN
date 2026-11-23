@@ -3464,10 +3464,14 @@
     if (err) console.error('[3D 小镇]', err);
     if (S.opts.onError) S.opts.onError(S.loadPhase || '渲染', err ? (err.message || String(err)) : 'WebGL 上下文丢失');
   }
-  /* 画质固定默认最高（QMAX = 3）：像素比最高 2、开阴影、树木满密度 */
+  /* 画质：默认往最高走。帧间隔超过 40ms 就降一档（像素比、阴影、树），稳住后再试着升回去。没有手动档位按钮。 */
   var QMAX = 3, QK = 'jzg-q3d';
   function qLoad() {
-    return { lv: QMAX };
+    var o = null;
+    try { o = JSON.parse(localStorage.getItem(QK) || 'null'); } catch (e) {}
+    o = o && typeof o.lv === 'number' ? o : { lv: 0 };
+    if (o.tr != null) { o.lv = Math.max(0, o.tr - 1); o.cap = o.tr - 1; delete o.tr; qSave(o); }
+    return o;
   }
   function qSave(o) { try { localStorage.setItem(QK, JSON.stringify(o)); } catch (e) {} }
   function qPR(lv) { var dpr = window.devicePixelRatio || 1; return Math.min(dpr, [1, 1.5, 2, 2][lv]); }
@@ -3486,7 +3490,25 @@
     S.dirty = true;
   }
   var QM = { t0: 0, n: 0, sum: 0, last: 0, trying: 0 };
-  function qTick() { return; }
+  function qTick(ts) {
+    if (!S.built || S.failed || S.fillingPlots || document.hidden) { QM.last = 0; return; }
+    if (!QM.t0) { QM.t0 = ts + 5000; QM.last = 0; return; }
+    if (ts < QM.t0) { QM.last = ts; return; }
+    if (QM.last) { var dt = ts - QM.last; if (dt < 250) { QM.n++; QM.sum += dt; } }
+    QM.last = ts;
+    if (QM.n < 90) return;
+    var avg = QM.sum / QM.n, st = S.qs;
+    QM.avg = Math.round(avg * 10) / 10;
+    QM.n = 0; QM.sum = 0;
+    if (avg > 40 && S.q > 0) {
+      st.lv = S.q - 1; st.cap = S.q - 1; delete st.tr; qSave(st); qApply(st.lv); QM.trying = 0; QM.t0 = ts + 3000; return;
+    }
+    if (QM.trying && ts - QM.trying > 8000) { st.lv = S.q; delete st.tr; qSave(st); QM.trying = 0; }
+    var cap = st.cap != null ? st.cap : QMAX;
+    if (!QM.trying && avg < 20 && S.q < Math.min(QMAX, cap)) {
+      st.tr = S.q + 1; qSave(st); qApply(S.q + 1); QM.trying = ts; QM.t0 = ts + 2000;
+    }
+  }
   // 镜头飞到（区内坐标的）格子。town3d 里面自己用这个：Town3D.focus 被外面包了一层按整张图坐标算（见 index.html RegionView），
   // 里面再走 Town3D.focus 会把区内坐标当成整张图坐标，在不从 0,0 开始的区里落到区外、被当成「去别的区」又传送走
   function flyTo(x, y, dist) {
@@ -3501,8 +3523,9 @@
     quality: function () { return { mobile: !!S.mobile, lv: S.q, manual: S.qs && typeof S.qs.manual === 'number' ? S.qs.manual : null, avg: QM.avg || 0, pr: S.renderer ? S.renderer.getPixelRatio() : 0, shadow: !!(S.renderer && S.renderer.shadowMap.enabled) }; },
     // 手动选档：'auto' 回到自动（手机按帧率、电脑最高），0~3 固定在那一档（记在本机）
     setQuality: function () {
-      S.qs = { lv: QMAX };
-      qApply(QMAX);
+      S.qs = { lv: S.mobile ? 0 : QMAX };
+      delete S.qs.cap; delete S.qs.tr;
+      qApply(S.qs.lv);
       kick();
       return Town3D.quality();
     },
@@ -3524,8 +3547,9 @@
         // 不在每次编译着色器后同步查错：查错会逼浏览器当场等编译完，首次画雪、窗灯这类新材质时卡一两秒
         if (S.renderer.debug && !/[?&]glcheck=1/.test(location.search)) S.renderer.debug.checkShaderErrors = false;
       } catch (e) { if (!reuse) cv.remove(); S.labelBox.remove(); mapError(e); return false; }
-      // 固定使用最高画质（QMAX = 3）：像素比最高 2、开阴影
+      // 电脑从最高档开，手机从上次稳住的档开（没有记录就从最低档往上试）。帧率不够会自动降。
       S.qs = qLoad();
+      if (!S.mobile) S.qs.lv = S.qs.cap != null ? Math.min(QMAX, S.qs.cap) : QMAX;
       S.q = S.qs.lv;
       S.renderer.setPixelRatio(qPR(S.q));
       S.renderer.shadowMap.enabled = S.q >= 3;

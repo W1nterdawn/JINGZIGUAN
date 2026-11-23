@@ -1,8 +1,9 @@
 'use strict';
 
 /* 商号股（V2）
- * 上市：固定 1000 股，发行价 = 上市估值 ÷ 1000。发行人原始 100 股按发行价自动挂出；
- *       买回这 100 股要按现价再付一次钱（进镇金库），其余股份在发行人名下，可再挂牌。
+ * 上市：交上市费后，固定 1000 股按当时基准价（估值 ÷ 1000）整批挂出。
+ *       没卖掉的显示为发行剩余；卖掉的钱归原持有人（另扣交易税）。
+ *       原持有人要改售价，须先按现价买回发行股，再在价格带内重新挂单。
  * 价格带：基准由估值价和市值价合成。市值价随成交移动，每次最多 20%，所以基准只能逐步波动。
  *       挂单必须落在基准的正负 20% 里。市值价高过估值后，基准改跟市值，股价可以一步步抬高。
  * 交易：玩家、镇外散户（NPC）、镇财政都可以买。成交另交股份交易税。管理员可用个人或财政账户交易。
@@ -18,7 +19,7 @@ const HOUR = 3600000;
 const FISCAL = '@fiscal';
 const NPC = '@npc';
 const RULE = {
-  minValue: 100000, listingFee: 500000, issue: 1000, issues: [1000], shares: 100, floatShares: 100, control: 60,
+  minValue: 100000, listingFee: 500000, issue: 1000, issues: [1000], shares: 100, control: 60,
   band: 0.2, tax: 0.05,
   fiscalShares: 20, fiscalDaily: 5000, reserve: 20000,
   npcShares: 25, npcHourly: 1,
@@ -139,12 +140,12 @@ module.exports = function (D) {
     const band = bandOf(p, now);
     let changed = false;
     for (const o of p.stock.orders) {
-      const target = o.ipo ? clampToBand(band.value, band) : clampToBand(o.price, band);
+      const target = clampToBand(o.price, band);
       if (o.price !== target) { o.price = target; changed = true; }
     }
     return changed;
   }
-  // 已上市的商号：按当前估值把外部股份退回，再把发行人原始 100 股按发行价挂上。不另收上市费。
+  // 已上市的商号：按当前估值把外部股份退回，再把全部股份按基准价挂上。不另收上市费。
   function settleBack(p, now) {
     const units = total(p), per = Math.floor(valuation(p, now) / units);
     const owner = user(p.owner);
@@ -164,16 +165,35 @@ module.exports = function (D) {
       G().book(owner, 'out', 'stock', due, title(p) + ' · 按估值退回股份');
     }
     const price = clampPrice(valuation(p, now) / units);
-    const floatN = Math.min(RULE.floatShares, units);
+    const floatN = units;
     p.stock.holders = { [p.owner]: units };
     p.stock.cursor = 0;
     p.stock.issuePrice = price;
     p.stock.issueValue = valuation(p, now);
     p.stock.marketPrice = price;
     delete p.stock.marketSet;
-    p.stock.rules = 2;
+    p.stock.rules = 3;
     p.stock.orders = [{ id: D.uid('so_'), by: p.owner, n: floatN, price, at: now, ipo: true }];
-    D.townNote('「' + title(p) + '」按估值退回股份后重新上市，原始 ' + floatN + ' 股以每股 ' + fmt(price) + ' 金币挂出');
+    D.townNote('「' + title(p) + '」按估值退回股份后重新上市，' + floatN + ' 股以每股 ' + fmt(price) + ' 金币挂出');
+  }
+  // 上次只挂了 100 股的商号：把原持有人还没挂出的股份补回发行单，按基准价卖。不另收上市费。
+  function ensureFullIssue(p, now) {
+    if (!p.company || !p.stock || p.stock.rules === 3) return false;
+    const owner = p.owner;
+    const price = bandOf(p, now).mid;
+    let ipo = p.stock.orders.find((o) => o.ipo && o.by === owner);
+    const parked = p.stock.orders.reduce((n, o) => n + (!o.ipo && o.by === owner ? o.n : 0), 0);
+    const loose = Math.max(0, shares(p, owner) - parked - (ipo ? ipo.n : 0));
+    if (loose > 0) {
+      if (ipo) ipo.n += loose;
+      else {
+        ipo = { id: D.uid('so_'), by: owner, n: loose, price, at: now, ipo: true };
+        p.stock.orders.push(ipo);
+      }
+    }
+    if (ipo) ipo.price = price;
+    p.stock.rules = 3;
+    return true;
   }
   function relistOnce(now) {
     const d = db();
@@ -194,6 +214,7 @@ module.exports = function (D) {
       changed = true;
     }
     for (const p of markets()) {
+      if (p.company && ensureFullIssue(p, now)) changed = true;
       if (stepAnchor(p, now)) changed = true;
       if (adjustOrders(p, now)) changed = true;
     }
@@ -649,11 +670,11 @@ module.exports = function (D) {
         if (b.total != null && Number(b.total) !== RULE.issue) return bad('固定发行 ' + RULE.issue + ' 股');
         const price = issuePrice(draft.estimate);
         if (b.price != null && Number(b.price) !== price) return bad('发行价已按最新估值更新，请重新确认');
-        const id = D.uid('co_'), floatN = Math.min(RULE.floatShares, RULE.issue), company = {
+        const id = D.uid('co_'), company = {
           company: true, title: (me.name || '新镇民') + '商号', owner: me.id,
           stock: { id, total: RULE.issue, holders: { [me.id]: RULE.issue }, trades: [], dividends: [],
-            issuePrice: price, issueValue: draft.estimate, marketPrice: price, listedAt: now, evalDay: D.dateKey(now), rules: 2,
-            orders: [{ id: D.uid('so_'), by: me.id, n: floatN, price, at: now, ipo: true }] }
+            issuePrice: price, issueValue: draft.estimate, marketPrice: price, listedAt: now, evalDay: D.dateKey(now), rules: 3,
+            orders: [{ id: D.uid('so_'), by: me.id, n: RULE.issue, price, at: now, ipo: true }] }
         };
         // 复核拟纳入的资产和费用以后，再一次性完成交割。
         for (const { plot } of draft.assets) {
@@ -672,9 +693,9 @@ module.exports = function (D) {
         me.gold -= RULE.listingFee;
         G().book(me, 'out', 'stockGov', RULE.listingFee, '商号上市费');
         G().ledger('stock', RULE.listingFee, company.title + ' · 上市费');
-        D.townNote(company.title + ' 上市，原始 ' + floatN + ' 股按每股 ' + fmt(price) + ' 金币挂出');
+        D.townNote(company.title + ' 上市，' + RULE.issue + ' 股按每股 ' + fmt(price) + ' 金币挂出');
         D.save();
-        return json(200, Object.assign(purse(), { ok: true, msg: '已上市，原始 ' + floatN + ' 股按发行价挂出', shop: detail(company, me, now) }));
+        return json(200, Object.assign(purse(), { ok: true, msg: '已上市，' + RULE.issue + ' 股按基准价挂出', shop: detail(company, me, now) }));
       }
       const p = find(String(b.id || ''));
       if (!p) return bad('这家商号已退市');

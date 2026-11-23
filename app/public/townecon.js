@@ -711,7 +711,7 @@
       var delisted = r.delisted || [];
       var html = '<div class="t2-tabs">' + tabs.map(function (t) {
         return '<button class="' + (tab === t[0] ? 'on' : '') + '" data-st-tab="' + t[0] + '"><span>' + t[1] + '</span></button>';
-      }).join('') + '</div><p class="t2-note">固定 1,000 股 · 原始 ' + (rule.floatShares || 100) + ' 股按发行价挂出 · 挂单限基准 ±' + Math.round((rule.band || 0.2) * 100) + '% · 成交税 ' + Math.round((rule.tax || 0.05) * 100) + '% · 持股超 ' + (rule.control || 60) + '% 易主</p>'
+      }).join('') + '</div><p class="t2-note">1,000 股按基准价挂出 · 挂单限基准 ±' + Math.round((rule.band || 0.2) * 100) + '% · 成交税 ' + Math.round((rule.tax || 0.05) * 100) + '% · 收账按股分红 · 持股超 ' + (rule.control || 60) + '% 易主</p>'
         + (tab === 'fiscal' ? '<p class="t2-note">财政 AI 每日最多买 ' + gold(rule.fiscalDaily) + '，上限 ' + rule.fiscalShares + '%；管理员可用财政余额不限额购股或挂卖。</p>' : '')
         + (tab === 'all' && r.listing && !r.listing.listed ? '<div class="t2-rows">'
           + line('chart', r.listing.qualified ? '筹备上市' : '上市资格', '可上市资产 ' + gold(r.listing.estimate) + ' / ' + gold(rule.minValue) + ' 金币', 'id="stListing"')
@@ -736,9 +736,8 @@
     }
     function listingPage(r) {
       var d = r.listing, rule = r.rule, issue = rule.issue || 1000;
-      var floatN = rule.floatShares || 100;
-      var html = '<div class="bz-stats four">' + stat('可上市估值', gold(d.estimate)) + stat('固定发行', issue + ' 股') + stat('发行价', gold(d.price) + '/股') + stat('上市费', gold(rule.listingFee)) + '</div>'
-        + '<p class="t2-note">土地与营业建筑合并上市。系统把发行人原始的 ' + floatN + ' 股按估值发行价挂出。买回要按现价再付钱，钱进镇金库；之后可在基准价 ±' + Math.round((rule.band || 0.2) * 100) + '% 内改挂，股价随成交逐步移动。其余股份留在你名下。成交另交 ' + Math.round((rule.tax || 0.05) * 100) + '% 税。</p>'
+      var html = '<div class="bz-stats four">' + stat('可上市估值', gold(d.estimate)) + stat('固定发行', issue + ' 股') + stat('基准发行价', gold(d.price) + '/股') + stat('上市费', gold(rule.listingFee)) + '</div>'
+        + '<p class="t2-note">交上市费后，全部 ' + issue + ' 股按基准价挂出。玩家、镇外散户和镇财政都能买。卖掉的钱归你，成交扣 ' + Math.round((rule.tax || 0.05) * 100) + '% 税。没卖掉的显示为发行剩余。要改售价，先按现价买回再挂。收账按持股记进流水。</p>'
         + '<div class="pane-head"><h3>拟上市资产 · ' + d.assets.length + ' 处</h3></div>'
         + '<div class="t2-list">' + (d.assets.length ? d.assets.map(function (p) {
           return '<div class="t2-row">' + K.ic('lot') + '<span>' + esc(p.title) + '<em>(' + p.x + ', ' + p.y + ')</em></span><b>' + gold(p.value) + '</b></div>';
@@ -749,7 +748,7 @@
       var box = mount(html, '筹备上市', home), submit = $('stPublish');
       if (!submit) return;
       submit.onclick = function () {
-        if (!confirm('支付 ' + gold(rule.listingFee) + ' 金币上市？原始 ' + floatN + ' 股按每股 ' + gold(d.price) + ' 挂出。')) return;
+        if (!confirm('支付 ' + gold(rule.listingFee) + ' 金币上市？全部 ' + issue + ' 股按每股 ' + gold(d.price) + ' 挂出。')) return;
         submit.disabled = true;
         UI.api(stockApi, { op: 'list', total: issue, price: d.price, draft: d.draft }, 'POST').then(function (out) {
           UI.toast(out.msg);
@@ -764,7 +763,7 @@
       var history = p.trades.slice().reverse();
       var back = start && returnTo ? entryBack : home;
       var html = '<div class="guide-hero">' + K.ic(icons[p.use] || 'grocery', 'xl') + '<div><b>' + esc(p.title) + '</b><span>'
-        + esc(p.owner) + ' 掌柜 · ' + p.total + ' 股 · 我持有 ' + held + ' 股' + (p.issuePrice ? ' · 发行价 ' + gold(p.issuePrice) : '') + '</span></div></div>'
+        + esc(p.owner) + ' 掌柜 · ' + p.total + ' 股 · 我持有 ' + held + ' 股' + (p.ipo ? ' · 发行剩余 ' + p.ipo + ' 股' : '') + (p.issuePrice ? ' · 发行价 ' + gold(p.issuePrice) : '') + '</span></div></div>'
         + (p.risk ? '<div class="bk-warn">' + K.ic('lock') + '<span><b>风险警示：' + esc(p.risk) + '</b>连续亏损 ' + (rule.delistLossDays || 7) + ' 天或估值跌破 ' + gold(rule.delistValue || 50000) + ' 将强制退市</span></div>' : '')
         + '<div class="bz-stats four">'
         + stat(p.company ? '商号估值' : '整铺估值', gold(p.value != null ? p.value : p.estimate))
@@ -778,7 +777,7 @@
         + (history.length > 1 ? '<div class="pane-head"><h3>成交走势</h3>' + spark(history.map(function (t) { return t.price; }), 128, 30) + '</div>' : '')
         + (p.phase ? '<p class="t2-note">' + esc(p.phase) + ' · 暂停交易</p>' : '')
         + (free > 0 && !p.phase ? '<button class="pri pg-cta" id="stOffer">' + K.ic('sell') + ' 挂牌出售自由股（可售 ' + free + ' 股）</button>' : '')
-        + (p.ipo && p.mine && !p.phase ? '<p class="t2-note">发行中的 ' + p.ipo + ' 股按估值价挂着。买回要按现价再付钱，钱进镇金库，然后才能在价格范围内改挂。</p>' : '')
+        + (p.ipo && p.mine && !p.phase ? '<p class="t2-note">发行剩余 ' + p.ipo + ' 股，按基准价挂着。别人买走，钱进你的账（扣税）。要改价，先按现价买回，再在价格带里挂。</p>' : '')
         + (canManageFiscal && p.fiscal && !p.phase ? '<button class="ghost bz-line" id="stOfferFiscal">' + K.ic('hall') + (fiscalOrder ? '重挂财政卖单' : '出售财政持股') + ' · ' + p.fiscal + ' 股</button>' : '')
         + (fiscalOrder ? '<button class="ghost bz-line" id="stCancelFiscal">撤销财政卖单 · 剩 ' + fiscalOrder.n + ' 股</button>' : '')
         + '<div class="pane-head"><h3>卖单</h3></div><div class="t2-rows">' + (p.orders.length ? p.orders.map(function (o, i) {
