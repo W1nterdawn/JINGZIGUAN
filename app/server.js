@@ -547,7 +547,47 @@ function migrate(d) {
   musicScene1114(d);
   adj1115(d);
   warOff1116(d);
+  restoreStockOperators1124(d);
   return d;
+}
+
+// V2 上市时按创办人命名，商号名称没有改名入口。旧版过户后，商号 ID 仍留在原资产上。
+function restoreStockOperators1124(d) {
+  if (d.gov.stockOperators1124 || !Array.isArray(d.stockCompanies)) return;
+  const founders = new Map([['冬黎商号', 'm3'], ['马浩商号', 'm5']]);
+  const fixes = [];
+  for (const company of d.stockCompanies) {
+    const to = founders.get(company.title);
+    const original = to && d.users.find((u) => u.id === to);
+    if (!original || !company.stock?.id || company.owner === to) continue;
+    const issuedBy = company.stock.orders?.find((order) => order.ipo)?.by;
+    const issueEntry = (original.bookLog || []).some((entry) => entry.dir === 'in' && entry.cat === 'stock'
+      && entry.at >= company.stock.listedAt && entry.note?.startsWith(company.title + ' · 发行 '));
+    if (issuedBy ? issuedBy !== to : !issueEntry) {
+      console.log('[stock-operators-1124] founder not confirmed:', company.stock.id, to);
+      continue;
+    }
+    const assets = d.world.plots.filter((p) => p?.stockCompany === company.stock.id);
+    if (!assets.length || assets.some((p) => p.owner !== company.owner)) continue;
+    fixes.push({ company, assets, from: company.owner, to });
+  }
+  if (!fixes.length) return;
+  if (!process.argv.includes('--dry-run')) {
+    const backup = path.join(BACKUP_DIR, 'data-before-stock-operators-1124.json');
+    try {
+      fs.mkdirSync(BACKUP_DIR, { recursive: true });
+      if (!fs.existsSync(backup)) fs.copyFileSync(DATA_FILE, backup);
+    } catch (e) {
+      console.error('[stock-operators-1124] backup failed:', e.message);
+      return;
+    }
+  }
+  for (const { company, assets, to } of fixes) {
+    for (const plot of assets) world.setParcelOwner(d.world, world.index(plot.x, plot.y), to);
+    company.owner = to;
+  }
+  d.gov.stockOperators1124 = fixes.map(({ company, assets, from, to }) => ({ id: company.stock.id, from, to, plots: assets.length }));
+  console.log('[stock-operators-1124]', JSON.stringify(d.gov.stockOperators1124));
 }
 
 // 一次性：发一条置顶的新人欢迎公告（和管理员在「公告 → 发公告」发的一样，发布人记管理员）。只发一次（gov.welcome1113）
