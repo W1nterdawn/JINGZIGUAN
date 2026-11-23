@@ -130,6 +130,16 @@ globalThis.__salonStockReview = async (choose) => {
   review.apply(await choose(review.choices));
   flush();
 };
+globalThis.__salonCrowd = async (ask) => {
+  const review = Stock.crowdReview();
+  if (!review) return;
+  flush();
+  try {
+    const out = await ask(review.brief) || {};
+    review.apply(out.bias, out.note);
+  } catch (e) { console.error('[crowd]', e); }
+  flush();
+};
 
 // 一人付：支付宝买积分、游戏里换金币（没配 opcpay_api_key 就整个关掉）。见 pay.js
 const Pay = require('./pay.js')({

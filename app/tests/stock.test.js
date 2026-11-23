@@ -311,6 +311,7 @@ test('估值冲出价格带后，市值锚每小时最多靠拢两成', () => {
   co.stock.marketSet = true;
   co.stock.anchorHour = Math.floor(f.now / 3600000);
   co.stock.npcHour = Math.floor((f.now + 3600000) / 3600000);
+  co.stock.crowdHour = co.stock.npcHour;
   f.spot.testPrice += 200000;
   f.S.tick(f.now + 3600000);
   assert.equal(Math.ceil(f.S.valuation(co) / 1000), 300);
@@ -347,6 +348,20 @@ test('已上市商号按估值退回股份后自动重挂，不再收上市费',
   f.S.tick(f.now + 120000);
   assert.equal(f.buyer.gold, buyerGold);
   assert.equal(f.db.stockCompanies.length, 1);
+});
+
+test('散户人群会互相买卖，把股价抬离发行价', () => {
+  const f = fixture();
+  f.founder.gold = 600000;
+  f.spot.testPrice = 100000 - f.B.buildValue({ ...f.spot, shelf: {} });
+  const d = f.call(f.founder, null, 'GET').data.listing;
+  assert.equal(f.call(f.founder, { op: 'list', draft: d.draft }).status, 200);
+  const co = f.db.stockCompanies[0];
+  const hour = Math.floor((f.now + 3600000) / 3600000);
+  f.db.gov.stockMood = { hour, bias: 2, note: '散户在追高' };
+  f.S.tick(f.now + 3600000);
+  assert.ok(Object.keys(co.stock.holders).some((id) => id.startsWith('@n')), '应当有多名镇外散户买到股份');
+  assert.ok(co.stock.marketPrice > co.stock.issuePrice, '追高的散户应当把市值锚抬上去');
 });
 
 test('兼容旧版商铺股：公示阻止交易与掌柜重开按原股保留权益', () => {

@@ -59,12 +59,28 @@ export class Town extends DurableObject {
   // 定时唤醒：没人上线也结算（伙计、合同、收购、铺子），然后约好下一次
   async alarm() {
     await this.ready;
+    try { await this.crowdStock(); } catch (e) { console.log('[crowd] ' + e.message); }
     try { if (globalThis.__salonTick) globalThis.__salonTick(); } catch (e) { console.log('[tick] ' + e.message); }
     try { await this.marketEvent(); } catch (e) { console.log('[event] ' + e.message); }
     // 一人付：还没确认的积分兑换，后台补查
     try { if (globalThis.__salonPayRecover) await globalThis.__salonPayRecover(); } catch (e) { console.log('[pay] ' + e.message); }
     await this.ctx.storage.setAlarm(Date.now() + 5 * 60000);
     try { await this.fiscalStock(); } catch (e) { console.log('[stock] ' + e.message); }
+  }
+
+  async crowdStock() {
+    if (!this.env.AI || !globalThis.__salonCrowd) return;
+    await globalThis.__salonCrowd(async (brief) => {
+      const r = await this.env.AI.run('@cf/mistralai/mistral-small-3.1-24b-instruct', {
+        messages: [
+          { role: 'system', content: '你观察荆紫关股市的镇外散户。bias 为 -2 到 2 的整数：-2 急着卖，2 抢着买，0 买卖都有。note 用不超过 12 个字说这阵子散户在干什么。只回 JSON，如 {"bias":1,"note":"散户在追高"}。' },
+          { role: 'user', content: JSON.stringify(brief) }
+        ], max_tokens: 60, temperature: 0.9
+      });
+      const answer = String(r?.response || '').match(/\{[^{}]*\}/);
+      const out = answer ? JSON.parse(answer[0]) : {};
+      return { bias: out.bias, note: out.note };
+    });
   }
 
   async fiscalStock() {

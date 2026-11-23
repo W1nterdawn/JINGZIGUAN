@@ -18,11 +18,18 @@ const DAY = 86400000;
 const HOUR = 3600000;
 const FISCAL = '@fiscal';
 const NPC = '@npc';
+// 镇外散户不是一个人。每人自带偏向，再叠加当小时的全镇情绪，互相吃单。
+const CROWD = [
+  ['@n0', '周婶', -2], ['@n1', '老槐', -1], ['@n2', '河西客', 0], ['@n3', '码头张', 1],
+  ['@n4', '花店刘', 2], ['@n5', '渡口陈', -2], ['@n6', '南街吴', -1], ['@n7', '北坡孙', 0],
+  ['@n8', '茶馆赵', 1], ['@n9', '粮行钱', 2], ['@n10', '木匠周', -1], ['@n11', '船户李', 1]
+];
+const isNpcId = (id) => id === NPC || CROWD.some(([k]) => k === id);
 const RULE = {
   minValue: 100000, listingFee: 500000, issue: 1000, issues: [1000], shares: 100, control: 60,
   band: 0.2, tax: 0.05,
   fiscalShares: 20, fiscalDaily: 5000, reserve: 20000,
-  npcShares: 25, npcHourly: 1,
+  npcShares: 25, npcHourly: 1, crowdCap: 35, crowdLot: 4,
   earnDays: 7, earnMultiple: 20,
   stLossDays: 3, delistLossDays: 7, stRatio: 0.5, delistValue: 50000
 };
@@ -31,8 +38,8 @@ const MAX_PRICE = 999999;
 module.exports = function (D) {
   const db = D.getDb, W = D.world, G = D.G2, B = D.Biz;
   const user = (id) => db().users.find((u) => u.id === id);
-  const isPerson = (id) => id !== FISCAL && id !== NPC;
-  const name = (id) => id === FISCAL ? '镇财政' : id === NPC ? '镇外散户' : (user(id) || {}).name || '已注销';
+  const isPerson = (id) => id !== FISCAL && !isNpcId(id);
+  const name = (id) => id === FISCAL ? '镇财政' : isNpcId(id) ? ((CROWD.find(([k]) => k === id) || [])[1] || '镇外散户') : (user(id) || {}).name || '已注销';
   const title = (p) => p.title || (B().useOf(p) || {}).name || '商铺';
   const shares = (p, id) => p.stock.holders[id] || 0;
   const total = (p) => p.stock.total || RULE.shares;
@@ -153,7 +160,7 @@ module.exports = function (D) {
     let due = 0;
     for (const [id, n] of Object.entries(p.stock.holders)) {
       if (!n || id === p.owner) continue;
-      if (id !== NPC && id !== FISCAL && !user(id)) continue;
+      if (!isNpcId(id) && id !== FISCAL && !user(id)) continue;
       const pay = n * Math.max(0, per);
       if (pay > 0) credit(p, id, pay, '按估值退回 ' + n + ' 股');
       due += pay;
@@ -270,7 +277,7 @@ module.exports = function (D) {
   }
 
   function credit(p, id, amount, why, dividend) {
-    if (amount <= 0 || id === NPC) return;   // 镇外散户的股款、分红流出镇外
+    if (amount <= 0 || isNpcId(id)) return;   // 镇外散户的股款、分红流出镇外
     const note = title(p) + ' · ' + why;
     if (id === FISCAL) G().ledger('stock', amount, note);
     else {
@@ -454,7 +461,7 @@ module.exports = function (D) {
   }
 
   function trade(p, o, n, buyer, now, manualFiscal = false) {
-    const s = p.stock, fiscal = buyer === FISCAL, npc = buyer === NPC, me = isPerson(buyer) ? user(buyer) : null;
+    const s = p.stock, fiscal = buyer === FISCAL, npc = isNpcId(buyer), me = isPerson(buyer) ? user(buyer) : null;
     const after = shares(p, buyer) + n, cost = n * o.price;
     const cash = () => {
       if (npc) return Infinity;
@@ -487,7 +494,7 @@ module.exports = function (D) {
     if (!o.n) s.orders = s.orders.filter((q) => q !== o);
     const row = { at: now, price: o.price, n };
     if (fiscal || o.by === FISCAL) row.fiscal = true;
-    if (npc || o.by === NPC) row.npc = true;
+    if (npc || isNpcId(o.by)) row.npc = true;
     if (o.ipo) row.ipo = true;
     s.trades.unshift(row);
     if (s.trades.length > 40) s.trades.length = 40;
@@ -509,7 +516,7 @@ module.exports = function (D) {
     // 买：不高于每股估值的卖单，从便宜的买起；风险警示的不买
     if (!warned) {
       let budget = Math.min(Math.floor(units * RULE.npcShares / 100) - shares(p, NPC), Math.ceil(units * RULE.npcHourly / 100));
-      const asks = s.orders.filter((o) => o.by !== NPC && o.price <= ref && (o.by === FISCAL || user(o.by)))
+      const asks = s.orders.filter((o) => o.by !== NPC && o.price <= ref && (o.by === FISCAL || isNpcId(o.by) || user(o.by)))
         .sort((a, b) => a.price - b.price || a.at - b.at);
       for (const o of asks) {
         if (budget <= 0) break;
@@ -529,6 +536,80 @@ module.exports = function (D) {
     return true;
   }
 
+  // 这一小时的散户情绪。AI 写入 gov.stockMood；没有就按小时轮换，买卖不会停。
+  function moodOf(now) {
+    const hour = Math.floor(now / HOUR), mood = (db().gov || {}).stockMood;
+    if (mood && mood.hour === hour && Number.isInteger(mood.bias)) return Math.max(-2, Math.min(2, mood.bias));
+    return (hour % 5) - 2;
+  }
+  function crowdAct(p, now) {
+    const s = p.stock, hour = Math.floor(now / HOUR);
+    if (!p.company || s.crowdHour === hour) return false;
+    s.crowdHour = hour;
+    if (phase(p, now)) return true;
+    const band = bandOf(p, now), warned = !!risk(p, now), units = total(p), mood = moodOf(now);
+    const capEach = Math.max(1, Math.floor(units * 0.04));
+    let room = Math.max(0, Math.floor(units * RULE.crowdCap / 100) - CROWD.reduce((n, [id]) => n + shares(p, id), 0));
+    const rows = CROWD.map(([id, , lean], i) => ({ id, i, lean, tilt: Math.max(-2, Math.min(2, mood + lean)) }));
+    for (const row of rows) {
+      if (row.tilt > 0) continue;
+      const held = shares(p, row.id);
+      if (!held) continue;
+      const price = clampToBand(clampPrice(band.mid * (1 + 0.08 * row.tilt)), band);
+      const mine = s.orders.find((o) => o.by === row.id);
+      if (mine) { mine.n = held; mine.price = price; }
+      else s.orders.push({ id: D.uid('so_'), by: row.id, n: held, price, at: now });
+    }
+    if (warned) return true;
+    // 捡便宜的先买，追高的后买，这一小时的最后一笔才能把价格带往情绪的方向
+    const buyers = rows.filter((row) => row.tilt >= 0).sort((a, b) => (b.i % 2) - (a.i % 2) || a.tilt - b.tilt);
+    for (const row of buyers) {
+      if (room <= 0) continue;
+      const limit = clampToBand(clampPrice(band.mid * (1 + 0.1 * row.tilt)), band);
+      let budget = Math.min(capEach - shares(p, row.id), RULE.crowdLot, room);
+      if (budget <= 0) continue;
+      let asks = s.orders.filter((o) => o.by !== row.id && o.price <= limit && o.price >= band.low && (o.by === FISCAL || isNpcId(o.by) || user(o.by)));
+      if (row.i % 2 === 0) {
+        const floor = p.stock.marketPrice > 0 ? p.stock.marketPrice : band.market;
+        asks = asks.filter((o) => o.price >= floor);
+      }
+      asks.sort((a, b) => row.i % 2 === 0 ? b.price - a.price || a.at - b.at : a.price - b.price || a.at - b.at);
+      for (const o of asks) {
+        if (budget <= 0 || room <= 0) break;
+        const n = Math.min(budget, room, o.n, shares(p, o.by));
+        if (n <= 0 || trade(p, o, n, row.id, now)) continue;
+        budget -= n;
+        room -= n;
+        if (!alive(p)) return true;
+      }
+    }
+    return true;
+  }
+  function crowdReview(now = Date.now()) {
+    const hour = Math.floor(now / HOUR), gov = db().gov;
+    if (!gov || gov.stockMoodHour === hour) return null;
+    const brief = markets().filter((p) => p.company && alive(p)).slice(0, 8).map((p) => {
+      const band = bandOf(p, now);
+      return { title: title(p), value: band.value, market: band.market, last: p.stock.trades[0]?.price || 0, risk: risk(p, now) ? 1 : 0 };
+    });
+    if (!brief.length) return null;
+    gov.stockMoodHour = hour;
+    D.save();
+    let used = false;
+    return {
+      brief,
+      apply(bias, note) {
+        if (used || gov.stockMoodHour !== hour) return false;
+        const b = Math.round(Number(bias));
+        if (!Number.isInteger(b)) return false;
+        used = true;
+        gov.stockMood = { hour, bias: Math.max(-2, Math.min(2, b)), note: String(note || '').slice(0, 16) };
+        D.save();
+        return true;
+      }
+    };
+  }
+
   let scannedAt = 0;
   function tick(now) {
     const ready = prepare(now);
@@ -546,6 +627,7 @@ module.exports = function (D) {
         changed = true;
       }
       if (npcReview(p, now)) changed = true;
+      if (crowdAct(p, now)) changed = true;
     }
     return changed;
   }
@@ -622,11 +704,11 @@ module.exports = function (D) {
       control: Math.floor(total(p) * RULE.control / 100) + 1,
       days: s.dividends.filter((r) => r.day >= from).map((r) => ({ day: r.day, profit: r.amount || 0, loss: r.loss || 0 })),
       assets: p.company ? assetsOf(p).map((asset) => ({ x: asset.x, y: asset.y, title: asset.kind === 'shop' ? title(asset) : (asset.title || '土地') })) : undefined,
-      holders: Object.entries(s.holders).map(([id, n]) => ({ name: name(id), n, controls: id === p.owner, fiscal: id === FISCAL, npc: id === NPC, me: id === me.id }))
+      holders: Object.entries(s.holders).map(([id, n]) => ({ name: name(id), n, controls: id === p.owner, fiscal: id === FISCAL, npc: isNpcId(id), me: id === me.id }))
         .sort((a, b) => b.n - a.n),
       orders: s.orders.slice().sort((a, b) => a.price - b.price || a.at - b.at)
         .map((o) => ({ id: o.id, n: o.n, price: o.price, seller: o.ipo ? '发行 · ' + name(o.by) : name(o.by), mine: o.by === me.id, ipo: !!o.ipo,
-          fiscal: o.by === FISCAL, npc: o.by === NPC })),
+          fiscal: o.by === FISCAL, npc: isNpcId(o.by) })),
       trades: s.trades.slice(0, 20),
       free: shares(p, me.id) - ipoLeft(p, me.id)
     });
@@ -652,7 +734,9 @@ module.exports = function (D) {
         return p ? json(200, Object.assign(purse(), { shop: detail(p, me, now) })) : json(404, { error: '这家商号已退市' });
       }
       const list = markets().map((p) => summary(p, me, now));
-      return json(200, Object.assign(purse(), { list, listing: listingView(me, now), delisted: (db().stockDelisted || []).slice(0, 6) }));
+      const hour = Math.floor(now / HOUR), mood = (db().gov || {}).stockMood;
+      const crowd = mood && mood.hour === hour ? { bias: mood.bias, note: mood.note || '' } : { bias: (hour % 5) - 2, note: '' };
+      return json(200, Object.assign(purse(), { list, listing: listingView(me, now), delisted: (db().stockDelisted || []).slice(0, 6), crowd }));
     }
     if (method !== 'POST') return json(405, { error: '操作不支持' });
     if (prepare(now)) D.save();
@@ -779,5 +863,5 @@ module.exports = function (D) {
       return ok((fiscal ? '财政已买入 ' : '已买入 ') + n + ' 股' + (took && shares(p, id) > units * RULE.control / 100 ? '，你已接管经营' : ''));
     });
   }
-  return { tick, fiscalReview, route, dividends, expense, marketFor, shared, blockRestructure, wholeSale, onReset, shares, total, assetValue, valuation, companies, assetsOf, RULE };
+  return { tick, fiscalReview, crowdReview, route, dividends, expense, marketFor, shared, blockRestructure, wholeSale, onReset, shares, total, assetValue, valuation, companies, assetsOf, RULE };
 };
