@@ -248,8 +248,8 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const p = url.pathname;
-    // 旧页面已经载入的商铺股脚本读不懂商号接口。HTML 503 会走旧客户端已有的跳过重试、整页刷新流程。
-    if (p === '/api/stock' && url.searchParams.get('ui') !== '4') {
+    // 让缓存了旧上市规则的页面走既有的整页刷新流程。
+    if (p === '/api/stock' && url.searchParams.get('ui') !== '6') {
       return stampVer(new Response('<p>商号股已更新，请刷新页面。</p>', {
         status: 503,
         headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }
@@ -268,6 +268,11 @@ export default {
     if (!DYNAMIC.test(p) && (request.method === 'GET' || request.method === 'HEAD')) {
       const r = await env.ASSETS.fetch(request);
       if (r.status !== 404) {
+        if ((p.startsWith('/war-v3/') && /\.(?:html|js|css)$/.test(p)) || p === '/war-v3/') {
+          const out = new Response(r.body, r);
+          out.headers.set('Cache-Control', 'no-cache');
+          return stampVer(out, env);
+        }
         // 脚本带的是当前版本号：内容和这个版本号一一对应，浏览器缓存一年不用再问；
         // 版本号不对（开着的旧页面在新部署后来要）的照常每次确认，免得新内容被当成旧版本缓存一年
         const v = appVer(env);

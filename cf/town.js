@@ -17,6 +17,13 @@ export class Town extends DurableObject {
       process.env.AUTOSYNC = '0';           // 不往 GitHub 推源码
       process.env.NO_VIDEO = '1';           // 没有 ffmpeg，视频上传先关掉
       process.env.CF_DEPLOY = '1';
+      if (String(env.WAR_V3_BETA) === '1') {
+        process.env.WAR_V3_BETA = '1';
+        if (env.WAR_V3_BETA_ACCOUNTS) process.env.WAR_V3_BETA_ACCOUNTS = env.WAR_V3_BETA_ACCOUNTS;
+        const map = await env.ASSETS.fetch(new Request('https://assets.local/war-v3/war-base-map.js'));
+        if (!map.ok) throw new Error('V3 地图资源不可用');
+        fs.__putMemory('/app/public/war-v3/war-base-map.js', new Uint8Array(await map.arrayBuffer()));
+      }
       // 一人付 API Key：Worker 机密 opcpay_api_key，只在服务端用
       if (env.opcpay_api_key) process.env.opcpay_api_key = env.opcpay_api_key;
       // Resend 发信：Worker 机密 RESEND_API_KEY + 变量 EMAIL_FROM（发件人），两个都有才开邮箱验证

@@ -12,6 +12,8 @@ const WAR_V3_DEMO = !process.env.CF_DEPLOY && process.argv.includes('--war-v3-de
 const WAR_V3_PLAYTEST = !process.env.CF_DEPLOY && process.argv.includes('--war-v3-playtest');
 const WAR_V3_TEST_USER = WAR_V3_PLAYTEST ? 'u-v3-player' : WAR_V3_DEMO ? 'u-v3-demo-1' : null;
 const WAR_V3_LOCAL = WAR_V3_DEMO || WAR_V3_PLAYTEST || (!process.env.CF_DEPLOY && process.argv.includes('--war-v3'));
+const WAR_V3_BETA = process.env.CF_DEPLOY === '1' && process.env.WAR_V3_BETA === '1';
+const WAR_V3_ENABLED = WAR_V3_LOCAL || WAR_V3_BETA;
 // 局域网仅用于带账号登录的本地 V3。试玩角色模式始终只监听回环地址。
 const WAR_V3_LAN_IP = WAR_V3_LOCAL && !WAR_V3_TEST_USER ? process.env.WAR_V3_LAN_IP || '' : '';
 let warLanMask = 0, warLanNetwork = 0;
@@ -157,7 +159,7 @@ const G2 = require('./game2.js')({
   BIG_FIELD: BIG_FIELD, Biz: () => Biz, Econ: () => Econ, Stock: () => Stock, dayRoll: (u) => dayRoll(u), dateKey: (t) => dateKey(t)
 });
 
-const WarV3 = WAR_V3_LOCAL ? require('./war-v3')({
+const WarV3 = WAR_V3_ENABLED ? require('./war-v3')({
   getDb: () => db, save: () => {
     save();
     if (!flush()) throw new Error('V3 战争存档写入失败');
@@ -466,7 +468,27 @@ function blankDb() {
     marketWanted: [],
     townLog: []
   };
-  if (WAR_V3_PLAYTEST) {
+  if (WAR_V3_BETA) {
+    const accounts = JSON.parse(process.env.WAR_V3_BETA_ACCOUNTS || 'null');
+    const validAccount = (a) => /^[a-z0-9_]{3,24}$/.test(a?.username || '') &&
+      typeof a.name === 'string' && a.name.length > 0 && a.name.length <= 16 &&
+      /^[a-f0-9]{32}$/.test(a.salt || '') && /^[a-f0-9]{128}$/.test(a.passHash || '');
+    if (!Array.isArray(accounts) || accounts.length !== 4 || !accounts.every(validAccount) ||
+      accounts[0].username !== 'dongli' || new Set(accounts.map((a) => a.username)).size !== accounts.length) {
+      throw new Error('V3 内测账号配置缺失或无效');
+    }
+    d.chambers = [];
+    accounts.forEach((a, i) => {
+      const id = uid('u'), chamber = 'v3-beta-' + (i + 1);
+      d.users.push({
+        id, username: a.username, name: a.name, ...pickColor(i), salt: a.salt, passHash: a.passHash,
+        isAdmin: i === 0, claimed: true, createdAt: Date.now(), chamber,
+        gold: crypto.randomInt(i === 0 ? 180000 : 95000, i === 0 ? 260001 : 165001),
+        bag: { radish: crypto.randomInt(220, 421), melon: crypto.randomInt(80, 161), corn: crypto.randomInt(180, 361) }
+      });
+      d.chambers.push({ id: chamber, name: a.name + '商会', leader: id, members: [id], fund: 0, at: Date.now() });
+    });
+  } else if (WAR_V3_PLAYTEST) {
     d.users.push({ id: 'u-v3-player', username: 'v3_tester', name: '商会指挥官',
       claimed: true, gold: 15000, bag: { radish: 100, melon: 20, corn: 40 }, chamber: 'v3-playtest' });
     d.chambers = [{ id: 'v3-playtest', name: '荆关商会', leader: 'u-v3-player', members: ['u-v3-player'], fund: 0, at: Date.now() }];
@@ -597,7 +619,58 @@ function migrate(d) {
   musicScene1114(d);
   adj1115(d);
   warOff1116(d);
+  restoreStockOperators1124(d);
   return d;
+}
+
+// V2 上市时按创办人命名，商号名称没有改名入口。旧版过户后，商号 ID 仍留在原资产上。
+function restoreStockOperators1124(d) {
+  if (!Array.isArray(d.stockCompanies)) return;
+  const restored = d.gov.stockOperators1124 || [];
+  const founders = new Map([['冬黎商号', 'm3'], ['马浩商号', 'm5']]);
+  const fixes = [];
+  for (const company of d.stockCompanies) {
+    const to = founders.get(company.title);
+    const original = to && d.users.find((u) => u.id === to);
+    if (!original || !company.stock?.id || company.owner === to || restored.some((row) => row.id === company.stock.id)) continue;
+    // 生产日志确认：冬黎商号仍由 m2 经营，旧版已无剩余发行单。
+    const dongli = company.stock.id === 'co_mwt085785c8645' && to === 'm3';
+    if (restored.length && !dongli) continue;
+    const issuedBy = company.stock.orders?.find((order) => order.ipo)?.by;
+    const issueEntry = (original.bookLog || []).some((entry) => entry.dir === 'in' && entry.cat === 'stock'
+      && entry.at >= company.stock.listedAt && entry.note?.startsWith(company.title + ' · 发行 '));
+    const confirmedRecovery = dongli && company.owner === 'm2' && !issuedBy;
+    if (issuedBy ? issuedBy !== to : !issueEntry && !confirmedRecovery) {
+      console.log('[stock-operators-1124] founder not confirmed:', company.stock.id, to, 'owner:', company.owner, 'issuer:', issuedBy || 'none');
+      continue;
+    }
+    const assets = d.world.plots.filter((p) => p?.stockCompany === company.stock.id);
+    if (!assets.length || assets.some((p) => world.parcelCells(d.world, world.index(p.x, p.y))
+      .some((i) => d.world.plots[i]?.owner !== company.owner))) {
+      console.log('[stock-operators-1124] parcels not confirmed:', company.stock.id, assets.length);
+      continue;
+    }
+    fixes.push({ company, assets, from: company.owner, to });
+  }
+  if (!fixes.length) return;
+  if (!process.argv.includes('--dry-run')) {
+    const backup = path.join(BACKUP_DIR, restored.length
+      ? 'data-before-stock-operators-1124-dongli.json' : 'data-before-stock-operators-1124.json');
+    try {
+      fs.mkdirSync(BACKUP_DIR, { recursive: true });
+      if (!fs.existsSync(backup)) fs.copyFileSync(DATA_FILE, backup);
+    } catch (e) {
+      console.error('[stock-operators-1124] backup failed:', e.message);
+      return;
+    }
+  }
+  for (const { company, assets, to } of fixes) {
+    for (const plot of assets) world.setParcelOwner(d.world, world.index(plot.x, plot.y), to);
+    company.owner = to;
+  }
+  const applied = fixes.map(({ company, assets, from, to }) => ({ id: company.stock.id, from, to, plots: assets.length }));
+  d.gov.stockOperators1124 = restored.concat(applied);
+  console.log('[stock-operators-1124]', JSON.stringify(applied));
 }
 
 // 一次性：发一条置顶的新人欢迎公告（和管理员在「公告 → 发公告」发的一样，发布人记管理员）。只发一次（gov.welcome1113）
@@ -741,13 +814,14 @@ function refundUpkeep1107(d) {
   if (total) d.townLog.unshift({ at: now, text: '铺子开支多扣的问题修好了，镇上 ' + Object.keys(per).length + ' 户共退还 ' + total + ' 金币（明细见各自账本「退还多扣开支」）' });
 }
 
-let db;
+let db, newBetaDb = false;
 try {
   db = migrate(JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')));
 } catch (e) {
-  if (WAR_V3_LOCAL && e.code !== 'ENOENT') throw e;
+  if (WAR_V3_ENABLED && e.code !== 'ENOENT') throw e;
   // 全新的库也走一遍初始化（生成地图、金库等），否则空库下地图接口会报错
   db = migrate(blankDb());
+  newBetaDb = WAR_V3_BETA;
 }
 // Cloudflare 上导入数据后热加载（Node 上用不到）：重新读 data.json，返回人数
 // 后台时钟：没人上线也照常结算（伙计干活、收购到期、拘留到期、铺子卖货）。
@@ -1125,6 +1199,7 @@ function setCookie(res, value, maxAge, req) {
 }
 
 function clientIp(req) {
+  if (process.env.CF_DEPLOY && req.headers['cf-connecting-ip']) return req.headers['cf-connecting-ip'];
   const f = req.headers['x-forwarded-for'];
   if (typeof f === 'string' && f) return f.split(',')[0].trim();
   return req.socket.remoteAddress || 'unknown';
@@ -1869,7 +1944,7 @@ function api(req, res, url) {
 
   /* --- 公开 --- */
   if (method === 'GET' && p === '/api/health') {
-    return json(res, 200, { ok: true, users: db.users.length, posts: db.posts.length });
+    return json(res, 200, { ok: true, users: db.users.length, posts: db.posts.length, ...(WAR_V3_BETA && { version: 'V3' }) });
   }
   if (WarV3 && p === '/api/war-v3') {
     if (method === 'GET') return json(res, 200, WarV3.state(me));
@@ -1880,9 +1955,12 @@ function api(req, res, url) {
       return json(res, out.status || 200, out);
     });
   }
-  if (WAR_V3_LOCAL && (p.startsWith('/api/pay/') || p === '/api/auth/email-code' || p === '/api/me/email-code' ||
+  if (WAR_V3_ENABLED && (p.startsWith('/api/pay/') || p === '/api/auth/email-code' || p === '/api/me/email-code' ||
     p.startsWith('/api/admin/backup'))) {
-    return json(res, 404, { error: 'V3 本地环境未连接此服务' });
+    return json(res, 404, { error: '此服务暂未开放' });
+  }
+  if (WAR_V3_BETA && method === 'POST' && p === '/api/auth/register') {
+    return json(res, 403, { error: '内测期间使用已分配的账号登录' });
   }
   // 背景音乐：管理员传上来的曲子（带场景标签），谁都能拿到列表；文件在 /music/ 下
   if (method === 'GET' && p === '/api/music') {
@@ -3549,7 +3627,8 @@ function escHTML(s) {
 // 把入口信息写进页面：走自定义域名时不再下发 sharecode（域名本身就是入口）
 function withShareCode(req, html) {
   if (Buffer.isBuffer(html)) html = html.toString('utf8');
-  if (WAR_V3_LOCAL) {
+  if (WAR_V3_BETA) html = html.replace('<button data-auth="register">注册</button>', '');
+  if (WAR_V3_ENABLED) {
     html = html.replace('class="dock" id="townDock"', 'class="dock local-war" id="townDock"')
       .replace('<!-- v3-side-entry -->',
         '<button type="button" data-pane="log" aria-label="动态" title="动态"><span class="ti sm" data-icon="flag"></span></button>' +
@@ -3870,8 +3949,10 @@ server.listen(PORT, LISTEN_HOST, () => {
   const claimed = db.users.filter((u) => u.claimed).length;
   console.log('salon app listening on ' + PORT);
   console.log('users: ' + db.users.length + ' (claimed ' + claimed + '), posts: ' + db.posts.length);
-  // 迁移补出来的字段（金币、地块等）马上落盘，免得备份里没有
-  save();
+  // 首次生成账号的 ID 和会话密钥在 Worker 接收请求前持久化。
+  if (newBetaDb) {
+    if (!persist()) throw new Error('V3 内测库初始化失败');
+  } else save();
   if (WAR_V3_LOCAL) {
     console.log('V3 商会战争 http://' + LISTEN_HOST + ':' + PORT + '/war-v3/');
     return;

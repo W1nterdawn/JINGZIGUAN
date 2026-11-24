@@ -1,6 +1,6 @@
 # Cloudflare 运维小工具：在 Actions 里用仓库机密 CLOUDFLARE_API_TOKEN 查线上状态。
 # 只读：不改线上代码、不动数据。Actions → 选「Cloudflare 运维」→ Run workflow → 选要看什么。
-# 正式站在 Cloudflare 账户 7b853e673b94568d60a20ae3c2b6e771 的 Worker `jingziguan`。
+# 正式站在 Cloudflare 账户 7b853e673b94568d60a20ae3c2b6e771 的 Worker `jingziguan-v3`。
 name: Cloudflare 运维
 on:
   workflow_dispatch:
@@ -44,22 +44,22 @@ jobs:
           case "$TASK" in
             info)
               $W whoami
-              $W deployments list --name jingziguan
+              $W deployments list --name jingziguan-v3
               ;;
             deployments)
-              $W deployments list --name jingziguan
+              $W deployments list --name jingziguan-v3
               ;;
             versions)
-              $W versions list --name jingziguan
+              $W versions list --name jingziguan-v3
               ;;
             secrets)
-              $W secret list --name jingziguan
+              $W secret list --name jingziguan-v3
               ;;
             r2)
               $W r2 bucket list
               ;;
             tail)
-              timeout 30 $W tail jingziguan --format pretty || true
+              timeout 30 $W tail jingziguan-v3 --format pretty || true
               ;;
             *)
               echo "不认识的 task：$TASK"

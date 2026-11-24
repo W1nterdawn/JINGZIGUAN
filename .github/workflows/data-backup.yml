@@ -30,6 +30,7 @@ jobs:
 
       - name: 从线上取数据
         run: |
+          curl -fsS https://jingziguan.vip/api/health | jq -e '.ok and .version == "V3"' >/dev/null
           if [ -z "$ACTIONS_ID_TOKEN_REQUEST_URL" ]; then echo "拿不到身份令牌：工作流缺 id-token: write 权限"; exit 1; fi
           TOKEN=$(curl -s -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=jingziguan-export" | jq -r .value)
           echo "::add-mask::$TOKEN"

@@ -1,6 +1,8 @@
 # Cloudflare 部署配置（GitHub 连 Cloudflare Workers 时自动读取这个文件）
 # 本地调试：npx wrangler dev    手动部署：npx wrangler deploy
-name = "jingziguan"
+name = "jingziguan-v3"
+workers_dev = true
+preview_urls = false
 main = "cf/worker.js"
 compatibility_date = "2025-09-01"
 compatibility_flags = ["nodejs_compat"]
@@ -34,18 +36,19 @@ crons = ["17 20 * * *"]
 
 [[r2_buckets]]
 binding = "BACKUP"
-bucket_name = "jingziguan-backup"
+bucket_name = "jingziguan-v3-backup"
 
 # 头像、封面、帖子图片、视频：Worker 直接从这里发，不经过 Town
 [[r2_buckets]]
 binding = "MEDIA"
-bucket_name = "jingziguan-media"
+bucket_name = "jingziguan-v3-media"
 
 # 市场随机事件：每天最多问一次，让 AI 从规则给的候选里挑一个、写一句话（见 cf/town.js marketEvent）
 [ai]
 binding = "AI"
 
 [vars]
+WAR_V3_BETA = "1"
 SITE_ORIGIN = "https://jingziguan.vip"
 # 邮箱验证码的发件人（域名要先在 Resend 验证）；API Key 是机密 RESEND_API_KEY，在 Cloudflare 后台加，不写在这里
 EMAIL_FROM = "古镇 <noreply@jingziguan.vip>"
