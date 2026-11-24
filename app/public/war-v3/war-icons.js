@@ -19,6 +19,7 @@
     barn: 'barn',
     view: 'barn',
     gold: 'coin',
+    pay: 'pay',
     grain: 'bowl',
     repair: 'build',
     transfer: 'transfer',

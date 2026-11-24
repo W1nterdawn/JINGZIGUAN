@@ -935,13 +935,40 @@
       }
       return out;
     }
+    // 将最终路面多边形按原始地图格裁切，路宽和拐角都不能侵占水格。
+    function roadSurface(B, points, lift, color) {
+      var xs = points.map(function (p) { return p[0]; });
+      var ys = points.map(function (p) { return p[1]; });
+      function clip(poly, axis, bound, direction) {
+        var result = [];
+        for (var i = 0; i < poly.length; i++) {
+          var a = poly[i], b = poly[(i + 1) % poly.length];
+          var ai = (a[axis] - bound) * direction >= 0, bi = (b[axis] - bound) * direction >= 0;
+          if (ai) result.push(a);
+          if (ai !== bi) {
+            var t = (bound - a[axis]) / (b[axis] - a[axis]);
+            result.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+          }
+        }
+        return result;
+      }
+      for (var y = Math.max(0, Math.floor(Math.min.apply(null, ys))); y < Math.min(H, Math.ceil(Math.max.apply(null, ys))); y++)
+        for (var x = Math.max(0, Math.floor(Math.min.apply(null, xs))); x < Math.min(W, Math.ceil(Math.max.apply(null, xs))); x++) {
+          if (terr(x, y) === 'water') continue;
+          var poly = clip(clip(clip(clip(points, 0, x, 1), 0, x + 1, -1), 1, y, 1), 1, y + 1, -1);
+          for (var i = 1; i < poly.length - 1; i++) {
+            quad(B, rv(poly[0][0], poly[0][1], lift), rv(poly[i][0], poly[i][1], lift),
+              rv(poly[i + 1][0], poly[i + 1][1], lift), rv(poly[0][0], poly[0][1], lift), color);
+          }
+        }
+    }
     function strip(B, P2, w, lift, colorAt, off) {
       off = off || 0;
       var L1 = offsetLine(P2, off - w / 2), L2 = offsetLine(P2, off + w / 2);
       for (var i = 0; i < P2.length - 1; i++) {
         var a = P2[i], b = P2[i + 1], c = colorAt(i, a, b);
         if (c == null) continue;
-        quad(B, rv(L1[i][0], L1[i][1], lift), rv(L2[i][0], L2[i][1], lift), rv(L2[i + 1][0], L2[i + 1][1], lift), rv(L1[i + 1][0], L1[i + 1][1], lift), c);
+        roadSurface(B, [L1[i], L2[i], L2[i + 1], L1[i + 1]], lift, c);
       }
     }
     function skirt(B, P2, w, lift, color, skip) {
@@ -951,7 +978,7 @@
           var a = P2[i], b = P2[i + 1];
           if (a.wet || b.wet || (skip && skip(i, o))) continue;
           var ax = OL[i][0], ay = OL[i][1], bx = OL[i + 1][0], by = OL[i + 1][1];
-          if (ax === bx && ay === by) continue;
+          if ((ax === bx && ay === by) || !dryRoadJoin([ax, ay], [bx, by])) continue;
           var at = roadH(ax, ay) + lift, bt = roadH(bx, by) + lift, ab = baseH(ax, ay) - 0.05, bb = baseH(bx, by) - 0.05;
           if (at - ab < 0.1 && bt - bb < 0.1) continue;
           var A = [wx(ax), at, wz(ay)], Bt = [wx(bx), bt, wz(by)], Bb = [wx(bx), bb, wz(by)], Ab = [wx(ax), ab, wz(ay)];
@@ -968,7 +995,7 @@
       var n = 14;
       for (var i = 0; i < n; i++) {
         var a1 = i / n * Math.PI * 2, a2 = (i + 1) / n * Math.PI * 2;
-        quad(B, rv(cx, cy, lift), rv(cx + Math.cos(a1) * r, cy + Math.sin(a1) * r, lift), rv(cx + Math.cos(a2) * r, cy + Math.sin(a2) * r, lift), rv(cx, cy, lift), color);
+        roadSurface(B, [[cx, cy], [cx + Math.cos(a1) * r, cy + Math.sin(a1) * r], [cx + Math.cos(a2) * r, cy + Math.sin(a2) * r]], lift, color);
       }
     }
     function buildRoads(B) {
@@ -1050,7 +1077,7 @@
         }
         for (var k = 0; k < P2.length; k++) {
           var q = P2[k];
-          if (!q.wet) continue;
+          if (terr(Math.floor(q.x), Math.floor(q.y)) !== 'bridge') continue;
           for (var sd = -1; sd <= 1; sd += 2) {
             var px = wx(q.x + q.nx * sd * (w / 2 - 0.02)), pz = wz(q.y + q.ny * sd * (w / 2 - 0.02));
             box(B, null, px, q.h + 0.03, pz, 0.05, k % 2 ? 0.1 : 0.16, 0.05, P.stoneDark);
@@ -2400,6 +2427,14 @@
         var x2 = c - pad0, y2 = r - pad0;
         if (!backdrop && isMapCell(x2, y2) && terr(x2, y2) !== 'mountain') continue;
         var bottom = Math.min(r + step, toRow), right = Math.min(c + step, toCol);
+        if (backdrop) {
+          var waterPatch = false;
+          for (var yy = r; yy < bottom; yy++) for (var xx = c; xx < right; xx++) {
+            var type = terr(xx - pad0, yy - pad0);
+            if (type === 'water' || type === 'bridge') waterPatch = true;
+          }
+          if (waterPatch) continue;
+        }
         if ((c + r) % 2) { tri(c, r, c, bottom, right, r); tri(right, r, c, bottom, right, bottom); }
         else { tri(c, r, c, bottom, right, bottom); tri(c, r, right, bottom, right, r); }
       }

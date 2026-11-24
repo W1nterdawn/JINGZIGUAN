@@ -1,0 +1,61 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const T = require('../public/vendor/three.min.js');
+const source = fs.readFileSync(path.join(__dirname, '../public/war-v3/war-scene.js'), 'utf8');
+const between = (start, end) => source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)));
+
+test('最终路面及转角圆盘按水格裁切，路宽不能伸入河道', () => {
+  const triangles = [];
+  const context = {
+    W: 8, H: 8,
+    terr: (x) => x === 3 ? 'water' : 'field',
+    rv: (x, y, height) => [x, height, y]
+  };
+  vm.createContext(context);
+  vm.runInContext(between('    function quad(', '    function prism(') +
+    between('    function roadSurface(', '    function strip(') +
+    between('    function pad(', '    function buildRoads('), context);
+  const batch = { tri(a, b, c) { triangles.push([a, b, c]); } };
+  context.roadSurface(batch, [[2.5, 1], [4.5, 1], [4.5, 5], [2.5, 5]], 0, 0);
+  context.pad(batch, 2.9, 2, 0.6, 0, 0);
+  assert.ok(triangles.length);
+  for (const triangle of triangles) {
+    const min = Math.min(...triangle.map((p) => p[0]));
+    const max = Math.max(...triangle.map((p) => p[0]));
+    assert.ok(max <= 3 || min >= 4, 'road surface overlaps the water cell');
+    const [a, b, c] = triangle;
+    const normal = (c[2] - b[2]) * (a[0] - b[0]) - (c[0] - b[0]) * (a[2] - b[2]);
+    assert.ok(normal >= 0, 'road surface must face upward');
+  }
+});
+
+test('远景底座跨越两格采样时，也不能覆盖较窄的河道', () => {
+  const terrain = { cols: 12, rows: 12, pad: 2, cellM: 1, base: 0, data: new Float32Array(169).fill(2) };
+  const context = {
+    T, W: 8, H: 8, VZ: 1, activeRegion: 'guzhen',
+    terrainWin: () => terrain,
+    terr: (x, y) => x >= 0 && y >= 0 && x < 8 && y < 8 && x === 3 ? 'water' : 'field',
+    groundY: () => 2, hash: () => 0.5,
+    P: new Proxy({}, { get: () => 0x888888 }),
+    _c1: new T.Color(), _c2: new T.Color(),
+    S: { mat: new T.MeshLambertMaterial() }
+  };
+  vm.createContext(context);
+  vm.runInContext(between('    function buildTerrain(', '    function riverside('), context);
+  const mesh = context.buildTerrain({ minX: 0, maxX: 8, minY: 0, maxY: 8 }, true);
+  const positions = mesh.geometry.attributes.position;
+  assert.ok(positions.count);
+  for (let i = 0; i < positions.count; i += 3) {
+    const xs = [0, 1, 2].map((offset) => positions.getX(i + offset) + 4);
+    const ys = [0, 1, 2].map((offset) => positions.getZ(i + offset) + 4);
+    if (Math.max(...ys) <= 0 || Math.min(...ys) >= 8) continue;
+    assert.ok(Math.max(...xs) <= 3 || Math.min(...xs) >= 4, 'backdrop covers the river');
+  }
+  mesh.geometry.dispose();
+  context.S.mat.dispose();
+});

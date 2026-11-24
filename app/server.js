@@ -155,6 +155,7 @@ const G2 = require('./game2.js')({
   getDb: () => db, save: () => save(), townNote: (t) => townNote(t), addGold: (u, n, t) => addGold(u, n, t),
   uid: (x) => uid(x), clean: (a, b) => clean(a, b), json: (a, b, c) => json(a, b, c), withBody: (a, b, c) => withBody(a, b, c),
   worldPayload: (me) => worldPayload(me), statePayload: (me) => statePayload(me),
+  payEnabled: () => Pay.enabled(),
   CROPS: CROPS, SHOPS: SHOPS, world: world, settleShop: (p, n) => settleShop(p, n),
   BIG_FIELD: BIG_FIELD, Biz: () => Biz, Econ: () => Econ, Stock: () => Stock, dayRoll: (u) => dayRoll(u), dateKey: (t) => dateKey(t)
 });

@@ -1040,3 +1040,5 @@ button.w-row:hover { border-color: #cbbfa3; background: var(--surface-warm); }
   .wf-wall-hp { display: none; }
   .w-bf-side-top { font-size: 11px; }
 }
+
+.map-tools a.tool-btn { text-decoration: none; color: inherit; }
