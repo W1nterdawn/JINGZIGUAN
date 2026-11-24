@@ -13,7 +13,7 @@ const CROWD = [
 ];
 const isNpcId = (id) => id === NPC || CROWD.some(([k]) => k === id);
 const RULE = {
-  minValue: 100000, listingFee: 500000, issue: 1000, issues: [1000], shares: 100, control: 50,
+  minValue: 100000, listingFee: 500000, issue: 1000, issues: [1000], ipoShares: 499, shares: 100, control: 50,
   band: 0.2, tax: 0.05,
   fiscalShares: 20, fiscalDaily: 5000, reserve: 20000,
   npcShares: 25, npcHourly: 1,
@@ -583,14 +583,14 @@ module.exports = function (D) {
         if (!draft.qualified) return bad('可上市资产估值不足 ' + fmt(RULE.minValue) + ' 金币');
         if (b.draft !== draft.key) return bad('资产清单已变化，请重新查看');
         if ((me.gold || 0) < RULE.listingFee) return bad('可用金币不足 ' + fmt(RULE.listingFee) + '，无法缴纳上市费');
-        if (b.total != null && Number(b.total) !== RULE.issue) return bad('固定发行 ' + RULE.issue + ' 股');
+        if (b.total != null && Number(b.total) !== RULE.issue) return bad('总股本固定为 ' + RULE.issue + ' 股');
         const price = issuePrice(draft.estimate);
         if (b.price != null && Number(b.price) !== price) return bad('发行价已按最新估值更新，请重新确认');
         const id = D.uid('co_'), company = {
           company: true, title: (me.name || '新镇民') + '商号', owner: me.id,
           stock: { id, total: RULE.issue, holders: { [me.id]: RULE.issue }, trades: [], dividends: [],
             issuePrice: price, issueValue: draft.estimate, listedAt: now,
-            orders: [{ id: D.uid('so_'), by: me.id, n: RULE.issue, price, at: now, ipo: true }] }
+            orders: [{ id: D.uid('so_'), by: me.id, n: RULE.ipoShares, price, at: now, ipo: true }] }
         };
         // 复核拟纳入的资产和费用以后，再一次性完成交割。
         for (const { plot } of draft.assets) {
@@ -609,9 +609,9 @@ module.exports = function (D) {
         me.gold -= RULE.listingFee;
         G().book(me, 'out', 'stockGov', RULE.listingFee, '商号上市费');
         G().ledger('stock', RULE.listingFee, company.title + ' · 上市费');
-        D.townNote(company.title + ' 上市，' + RULE.issue + ' 股按每股 ' + fmt(price) + ' 金币挂出');
+        D.townNote(company.title + ' 上市，' + RULE.ipoShares + ' 股按每股 ' + fmt(price) + ' 金币挂出');
         D.save();
-        return json(200, Object.assign(purse(), { ok: true, msg: '已上市，' + RULE.issue + ' 股按发行价挂出', shop: detail(company, me, now) }));
+        return json(200, Object.assign(purse(), { ok: true, msg: '已上市，' + RULE.ipoShares + ' 股按发行价挂出', shop: detail(company, me, now) }));
       }
       const p = find(String(b.id || ''));
       if (!p) return bad('这家商号已退市');

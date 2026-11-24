@@ -677,7 +677,7 @@
 
   /* 商号股：市场 → 商号 → 买入 / 回购 / 挂牌 / 注入 / 退市。 */
   function stockMarket(start, returnTo) {
-    var stockApi = '/api/stock?ui=5';
+    var stockApi = '/api/stock?ui=6';
     var entryBack = returnTo || null;
     var tab = 'all', section = 'orders', request = 0;
     var icons = { grocery: 'grocery', diner: 'eat', flower: 'flower', cafe: 'coffee', depot: 'depot', inn: 'home', farmshop: 'fert' };
@@ -735,9 +735,9 @@
       if ($('stListing')) $('stListing').onclick = function () { listingPage(r); };
     }
     function listingPage(r) {
-      var d = r.listing, rule = r.rule, issue = rule.issue || 1000;
-      var html = '<div class="bz-stats four">' + stat('可上市估值', gold(d.estimate)) + stat('固定发行', issue + ' 股') + stat('发行价', gold(d.price) + '/股') + stat('上市费', gold(rule.listingFee)) + '</div>'
-        + '<p class="t2-note">交上市费后，全部 ' + issue + ' 股按发行价挂出，发行价锁定。成交扣 ' + Math.round((rule.tax || 0.05) * 100) + '% 税。未售股份仍归你，收账按股分红。</p>'
+      var d = r.listing, rule = r.rule, total = rule.issue, ipo = rule.ipoShares;
+      var html = '<div class="bz-stats four">' + stat('可上市估值', gold(d.estimate)) + stat('总股本', total + ' 股') + stat('发行价', gold(d.price) + '/股') + stat('上市费', gold(rule.listingFee)) + '</div>'
+        + '<p class="t2-note">上市时按固定发行价挂牌 ' + ipo + ' 股，你保留 ' + (total - ipo) + ' 股，可自行挂牌出售。成交扣 ' + Math.round((rule.tax || 0.05) * 100) + '% 税，未售股份仍归你，收账按股分红。</p>'
         + '<div class="pane-head"><h3>拟上市资产 · ' + d.assets.length + ' 处</h3></div>'
         + '<div class="t2-list">' + (d.assets.length ? d.assets.map(function (p) {
           return '<div class="t2-row">' + K.ic('lot') + '<span>' + esc(p.title) + '<em>(' + p.x + ', ' + p.y + ')</em></span><b>' + gold(p.value) + '</b></div>';
@@ -748,9 +748,9 @@
       var box = mount(html, '筹备上市', home), submit = $('stPublish');
       if (!submit) return;
       submit.onclick = function () {
-        if (!confirm('支付 ' + gold(rule.listingFee) + ' 金币上市？全部 ' + issue + ' 股按每股 ' + gold(d.price) + ' 挂出。')) return;
+        if (!confirm('支付 ' + gold(rule.listingFee) + ' 金币上市？首批 ' + ipo + ' 股按每股 ' + gold(d.price) + ' 挂出。')) return;
         submit.disabled = true;
-        UI.api(stockApi, { op: 'list', total: issue, price: d.price, draft: d.draft }, 'POST').then(function (out) {
+        UI.api(stockApi, { op: 'list', total: total, price: d.price, draft: d.draft }, 'POST').then(function (out) {
           UI.toast(out.msg);
           if (box === $('stockPage') && box.closest('.modal.open')) info(out);
         }).catch(function (e) { UI.toast(e.message); submit.disabled = false; });

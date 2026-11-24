@@ -17,7 +17,7 @@ test('商号股接口引导旧标签页刷新，新页面继续读写', async ()
   } };
   const env = { TOWN: { idFromName: () => 'town', get: () => town }, VERSION: { id: 'version-two' } };
   const old = ['https://town.example/api/stock?id=example', 'https://town.example/api/stock?ui=3&id=example',
-    'https://town.example/api/stock?ui=4&id=example'];
+    'https://town.example/api/stock?ui=4&id=example', 'https://town.example/api/stock?ui=5&id=example'];
   const current = 'https://town.example' + client.match(/var stockApi = '([^']+)';/)[1];
 
   for (const path of old) for (const method of ['GET', 'POST']) {
