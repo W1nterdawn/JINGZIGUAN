@@ -8,16 +8,23 @@ const zlib = require('zlib');
 const { execFile } = require('child_process');
 const world = require('./world');
 
-const PORT = process.env.PORT || 3000;
+const WAR_V3_DEMO = !process.env.CF_DEPLOY && process.argv.includes('--war-v3-demo');
+const WAR_V3_PLAYTEST = !process.env.CF_DEPLOY && process.argv.includes('--war-v3-playtest');
+const WAR_V3_TEST_USER = WAR_V3_PLAYTEST ? 'u-v3-player' : WAR_V3_DEMO ? 'u-v3-demo-1' : null;
+const WAR_V3_LOCAL = WAR_V3_DEMO || WAR_V3_PLAYTEST || (!process.env.CF_DEPLOY && process.argv.includes('--war-v3'));
+const PORT = process.env.PORT || (WAR_V3_PLAYTEST ? 3083 : WAR_V3_LOCAL ? 3081 : 3000);
 const ROOT = __dirname;
-const DATA_FILE = path.join(ROOT, 'data.json');
+const DATA_ROOT = WAR_V3_LOCAL
+  ? path.join(ROOT, '.local', WAR_V3_PLAYTEST ? 'war-v3-playtest' : WAR_V3_DEMO ? 'war-v3-demo' : 'war-v3')
+  : ROOT;
+const DATA_FILE = path.join(DATA_ROOT, 'data.json');
 const PUBLIC_DIR = path.join(ROOT, 'public');
-const AVATAR_DIR = path.join(ROOT, 'avatars');
-const UPLOAD_DIR = path.join(ROOT, 'uploads');
-const COVER_DIR = path.join(ROOT, 'covers');
-const VIDEO_DIR = path.join(ROOT, 'videos');
+const AVATAR_DIR = path.join(DATA_ROOT, 'avatars');
+const UPLOAD_DIR = path.join(DATA_ROOT, 'uploads');
+const COVER_DIR = path.join(DATA_ROOT, 'covers');
+const VIDEO_DIR = path.join(DATA_ROOT, 'videos');
 const VIDEO_TMP = path.join(VIDEO_DIR, '.tmp');
-const BACKUP_DIR = path.join(ROOT, 'backups');
+const BACKUP_DIR = path.join(DATA_ROOT, 'backups');
 const BACKUP_KEEP = 28;          // 每 6 小时一份，保留 7 天
 const MAX_BODY = 4 * 1024 * 1024;
 const MAX_VIDEO = 60 * 1024 * 1024;   // 60MB，再大手机端上传就不稳了
@@ -82,6 +89,17 @@ const Econ = require('./econ.js')({ CROPS: CROPS, RECIPES: () => (typeof G2 !== 
 // 2.0 商业（建筑、铺子经营、伙计、供货合同、合伙）见 biz.js
 // 非锚格不重复带的大字段（同一块地的锚格里都有）
 const HEAVY_CELL_KEYS = ['sales', 'salesAll', 'hist', 'buy', 'shelf', 'demand', 'imports', 'partners', 'bplan', 'wplan', 'open', 'today', 'work', 'takeover'];
+function payMarketSeller(seller, buyer, crop, qty, cost) {
+  const fee = G2.tax('market', cost * G2.tradeRate(crop), '集市成交税', seller);
+  const income = cost - fee;
+  seller.gold = (seller.gold || 0) + income;
+  G2.book(seller, 'in', 'market', income, buyer.name + ' 买' + G2.itemName(crop) + ' ' + qty + ' ' + G2.unitOf(crop));
+}
+const Wanted = require('./wanted.js')({
+  getDb: () => db, uid, tradable: (k) => G2.tradable(k), itemName: (k) => G2.itemName(k),
+  book: (...args) => G2.book(...args), paySeller: payMarketSeller
+});
+
 // 集市成交（玩家买、伙计按经营计划进货都走这里）：买家付钱、卖家收钱扣税、货进买家仓库、记账
 function marketTrade(me, order, qty) {
   const idx = db.market.indexOf(order), seller = db.users.find((u) => u.id === order.sellerId);
@@ -90,9 +108,7 @@ function marketTrade(me, order, qty) {
   const cost = qty * order.price;
   if ((me.gold || 0) < cost) return 0;
   me.gold -= cost; G2.book(me, 'out', 'market', cost, '集市买' + G2.itemName(order.crop) + ' ' + qty + ' ' + G2.unitOf(order.crop));
-  const fee = G2.tax('market', cost * G2.tradeRate(order.crop), '集市成交税', seller);
-  const income = cost - fee;
-  seller.gold = (seller.gold || 0) + income; G2.book(seller, 'in', 'market', income, me.name + ' 买' + G2.itemName(order.crop) + ' ' + qty + ' ' + G2.unitOf(order.crop));
+  payMarketSeller(seller, me, order.crop, qty, cost);
   me.bag = me.bag || {};
   me.bag[order.crop] = (me.bag[order.crop] || 0) + qty;
   order.qty -= qty;
@@ -119,6 +135,13 @@ const G2 = require('./game2.js')({
   CROPS: CROPS, SHOPS: SHOPS, world: world, settleShop: (p, n) => settleShop(p, n),
   BIG_FIELD: BIG_FIELD, Biz: () => Biz, Econ: () => Econ, Stock: () => Stock, dayRoll: (u) => dayRoll(u), dateKey: (t) => dateKey(t)
 });
+
+const WarV3 = WAR_V3_LOCAL ? require('./war-v3')({
+  getDb: () => db, save: () => {
+    save();
+    if (!flush()) throw new Error('V3 战争存档写入失败');
+  }, book: G2.book, crops: CROPS, demo: !!WAR_V3_TEST_USER, testUserId: WAR_V3_TEST_USER
+}) : null;
 
 const Stock = require('./stock.js')({
   getDb: () => db, world, Biz: () => Biz, G2: () => G2, uid, townNote, dateKey, save, json, withBody
@@ -189,7 +212,7 @@ const Email = require('./email.js')({ getDb: () => db, save: () => save(), dateK
 let SITE_ORIGIN = '';
 let SITE_MODE = 'auto';   // auto | origin（强制按域名入口处理）| share（强制沙箱分享码）
 try {
-  const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'site-config.json'), 'utf8'));
+  const cfg = JSON.parse(fs.readFileSync(path.join(DATA_ROOT, 'site-config.json'), 'utf8'));
   SITE_ORIGIN = String(cfg.origin || '').replace(/\/$/, '');
   if (cfg.mode === 'origin' || cfg.mode === 'share') SITE_MODE = cfg.mode;
 } catch (e) {}
@@ -411,7 +434,7 @@ function checkPass(pw, u) {
 
 /* ---------------- 数据 ---------------- */
 function blankDb() {
-  return {
+  const d = {
     version: 2,
     secret: crypto.randomBytes(32).toString('hex'),
     group: { name: '小马顶点发型理发店' },
@@ -419,8 +442,24 @@ function blankDb() {
     checkins: {},
     posts: [],
     market: [],
+    marketWanted: [],
     townLog: []
   };
+  if (WAR_V3_PLAYTEST) {
+    d.users.push({ id: 'u-v3-player', username: 'v3_tester', name: '试玩掌柜',
+      claimed: true, gold: 15000, bag: { radish: 100, melon: 20, corn: 40 }, chamber: 'v3-playtest' });
+    d.chambers = [{ id: 'v3-playtest', name: '荆关商会', leader: 'u-v3-player', members: ['u-v3-player'], fund: 0, at: Date.now() }];
+  } else if (WAR_V3_DEMO) {
+    d.chambers = ['丹江商会', '白浪商会'].map((name, i) => {
+      const id = 'v3-demo-' + (i + 1);
+      const username = i === 0 ? 'demo_danjiang' : 'demo_bailang';
+      const member = 'u-' + id;
+      d.users.push({ id: member, username, name: i === 0 ? '丹江掌柜' : '白浪掌柜',
+        claimed: true, gold: 12000, bag: { radish: 100, melon: 20 }, chamber: id });
+      return { id, name, leader: member, members: [member], fund: 0, at: Date.now() };
+    });
+  }
+  return d;
 }
 
 function G2_migrate(d) { G2.migrate(d); }
@@ -463,6 +502,7 @@ function migrate(d) {
       group: d.group || { name: '小马顶点发型理发店' },
       users,
       checkins: d.checkins || {},
+      marketWanted: [],
       posts
     };
     console.log('migrated to v2: ' + users.length + ' users, ' + posts.length + ' posts');
@@ -501,6 +541,7 @@ function migrate(d) {
     if (!Array.isArray(p.likePaid)) p.likePaid = [];
   });
   if (!Array.isArray(d.market)) d.market = [];
+  if (!Array.isArray(d.marketWanted)) d.marketWanted = [];
   if (!Array.isArray(d.townLog)) d.townLog = [];
   // 换地图之前留一份原样存档，万一搬家出问题还能回去
   if ((!d.world || (d.world.version || 1) !== world.MAP_VERSION) && fs.existsSync(DATA_FILE)) {
@@ -683,11 +724,12 @@ let db;
 try {
   db = migrate(JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')));
 } catch (e) {
+  if (WAR_V3_LOCAL && e.code !== 'ENOENT') throw e;
   // 全新的库也走一遍初始化（生成地图、金库等），否则空库下地图接口会报错
   db = migrate(blankDb());
 }
 // Cloudflare 上导入数据后热加载（Node 上用不到）：重新读 data.json，返回人数
-// 后台时钟：没人上线也照常结算（伙计干活、合同交货、收购到期、拘留到期、铺子卖货）。
+// 后台时钟：没人上线也照常结算（伙计干活、收购到期、拘留到期、铺子卖货）。
 // Cloudflare 上由 Durable Object 的定时唤醒每 5 分钟调一次；本机用 setInterval。
 // 异常收入监测（防以后的新漏洞）：每次后台结算看一眼每个人的身家（金币 + 存款 + 仓库按行情折算），
 // 比当天零点涨了超过 ALERT_GAIN 就记一条给管理员看（每人每天一条）。不拦、不扣，只提醒
@@ -720,6 +762,7 @@ globalThis.__salonTick = function () {
   const now = Date.now();
   const before = econSig();
   let changed = G2.tick(now);
+  if (WarV3?.tick(now)) changed = true;
   if (Econ.run(now, true)) changed = true;
   if (Lm.tick(now)) changed = true;
   if (Cards.tick(now)) changed = true;
@@ -777,15 +820,16 @@ function persist() {
     fs.renameSync(tmp, DATA_FILE);
   } catch (e) {
     console.error('save failed', e.message);
-    return;
+    return false;
   }
   maybeSnapshot();
+  return true;
 }
 function flush() {
   if (!saveTimer) return;
   clearTimeout(saveTimer);
   saveTimer = null;
-  persist();
+  return persist();
 }
 
 /* ---------------- HTTP 工具 ---------------- */
@@ -1325,7 +1369,7 @@ const hungerDeps = {
   note: (t) => townNote(t),
   // 饿死重开：开局资金和新人一样，从金库出
   restartGold: GOLD_START,
-  beforeReset: (u) => Stock.onReset(u),
+  beforeReset: (u) => { Stock.onReset(u); Wanted.remove(u.id); },
   restartPay: (u, n) => { try { G2.ledger('grant', -n, '饿死重开的开局资金'); } catch (e) {} },
   starter: (u) => {
     const p = world.grantStarterPlot(db.world, u.id, Date.now());
@@ -1361,7 +1405,7 @@ function settleMe(me, now) {
 
 // 资产估值：现金 + 库存 + 地的投入
 function townAsset(u) {
-  let v = (u.gold || 0) + (u.bank || 0);
+  let v = (u.gold || 0) + (u.bank || 0) + Wanted.locked(u.id);
   const bag = u.bag || {};
   Object.keys(bag).forEach(function (k) {
     if (Econ.ITEMS[k]) v += Econ.stationPrice(k) * Math.round(bag[k] || 0);
@@ -1571,6 +1615,7 @@ function worldPayload(me) {
       eatPerDay: world.HUNGER_NEED,
       starving: (me.hunger == null ? 100 : me.hunger) < 40
     },
+    wanted: Wanted.payload(me),
     market: db.market.map(function (m) {
       const c = CROPS[m.crop] || G2.GOODS[m.crop] || {};
       const seller = db.users.find(function (u) { return u.id === m.sellerId; });
@@ -1779,7 +1824,15 @@ function guestPayloadCached() {
 function api(req, res, url) {
   const p = url.pathname;
   const method = req.method;
-  const me = currentUser(req);
+  const localTestWar = p === '/api/war-v3' && WAR_V3_TEST_USER;
+  if (localTestWar) {
+    const host = req.headers.host || '';
+    if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/i.test(host) ||
+      (req.headers.origin && req.headers.origin !== 'http://' + host) || req.headers['sec-fetch-site'] === 'cross-site') {
+      return json(res, 403, { error: '试玩操作需要从本机战争页面发起' });
+    }
+  }
+  const me = localTestWar ? db.users.find((user) => user.id === WAR_V3_TEST_USER) : currentUser(req);
   res._tdPack = req.headers['x-town-pack'] === '1';
   if (me) { res._tdUid = me.id; res._tdBase = String(req.headers['x-town-base'] || '').slice(0, 40); }
   else {
@@ -1796,6 +1849,19 @@ function api(req, res, url) {
   /* --- 公开 --- */
   if (method === 'GET' && p === '/api/health') {
     return json(res, 200, { ok: true, users: db.users.length, posts: db.posts.length });
+  }
+  if (WarV3 && p === '/api/war-v3') {
+    if (method === 'GET') return json(res, 200, WarV3.state(me));
+    if (method !== 'POST') return json(res, 405, { error: '不支持的战争请求' });
+    if (!me) return json(res, 401, { error: '请先在经济地图进入居民身份' });
+    return withBody(req, res, (body) => {
+      const out = WarV3.command(me, { ...body, requestId: req.headers['x-req-id'] });
+      return json(res, out.status || 200, out);
+    });
+  }
+  if (WAR_V3_LOCAL && (p.startsWith('/api/pay/') || p === '/api/auth/email-code' || p === '/api/me/email-code' ||
+    p.startsWith('/api/admin/backup'))) {
+    return json(res, 404, { error: 'V3 本地环境未连接此服务' });
   }
   // 背景音乐：管理员传上来的曲子（带场景标签），谁都能拿到列表；文件在 /music/ 下
   if (method === 'GET' && p === '/api/music') {
@@ -2725,6 +2791,20 @@ function api(req, res, url) {
     });
   }
 
+  const wantedPath = p.match(/^\/api\/town\/wanted(?:\/([^/]+)(\/fill)?)?$/);
+  if (wantedPath) {
+    const respond = (result) => {
+      if (result.error) return json(res, result.status || 400, { error: result.error });
+      save();
+      return json(res, 200, { ok: true, msg: result.msg, town: worldPayload(me), state: statePayload(me) });
+    };
+    const [, id, fill] = wantedPath;
+    if (id && !fill && method === 'DELETE') return respond(Wanted.cancel(me, id));
+    if ((!id || fill) && method === 'POST') return withBody(req, res, (body) =>
+      respond(id ? Wanted.fill(me, id, body || {}) : Wanted.post(me, body || {})));
+    return json(res, 405, { error: '操作不支持' });
+  }
+
   /* 挂单到市场 */
   m = p.match(/^\/api\/town\/market$/);
   if (m && method === 'POST') {
@@ -3111,7 +3191,7 @@ function api(req, res, url) {
       if (u.isAdmin && db.users.filter((x) => x.isAdmin && x.claimed).length <= 1) {
         return json(res, 400, { error: '至少要保留一个管理员' });
       }
-      G2.onReset(u, true); Lm.onDelete(u.id); Cards.onDelete(u.id);
+      G2.onReset(u, true); Wanted.remove(u.id); Lm.onDelete(u.id); Cards.onDelete(u.id);
       dropAvatar(u.id);
       dropImage(COVER_DIR, u.id);
       db.users = db.users.filter((x) => x.id !== u.id);
@@ -3134,6 +3214,7 @@ const MIME = {
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.glb': 'model/gltf-binary',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
@@ -3170,6 +3251,11 @@ function serveStatic(req, res, url) {
   if (share) return serveSharePage(req, res, url, share[1], share[2]);
 
   let p = decodeURIComponent(url.pathname);
+  if (WAR_V3_LOCAL && p === '/war-v3') {
+    res.writeHead(302, { Location: '/war-v3/' + (url.search || '') });
+    return res.end();
+  }
+  if (WAR_V3_LOCAL && p === '/war-v3/') p = '/war-v3/index.html';
   if (p === '/' || p === '') p = '/index.html';
   const filePath = path.join(PUBLIC_DIR, path.normalize(p).replace(/^(\.\.[/\\])+/, ''));
   if (!filePath.startsWith(PUBLIC_DIR)) {
@@ -3204,10 +3290,12 @@ function serveStatic(req, res, url) {
       return res.end('not found');
     }
     const ext = path.extname(filePath).toLowerCase();
+    if (WAR_V3_LOCAL && ext === '.glb') res._ae = false;
     const body = ext === '.html' ? Buffer.from(withShareCode(req, buf.toString('utf8'))) : buf;
+    const localWarCode = WAR_V3_LOCAL && p.startsWith('/war-v3/') && ['.js', '.css'].includes(ext);
     send(res, 200, body, {
       'Content-Type': MIME[ext] || 'application/octet-stream',
-      'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=600'
+      'Cache-Control': ext === '.html' || localWarCode ? 'no-cache' : 'public, max-age=600'
     });
   });
 }
@@ -3440,6 +3528,8 @@ function escHTML(s) {
 // 把入口信息写进页面：走自定义域名时不再下发 sharecode（域名本身就是入口）
 function withShareCode(req, html) {
   if (Buffer.isBuffer(html)) html = html.toString('utf8');
+  if (WAR_V3_LOCAL) html = html.replace('<!-- v3-war-entry -->',
+    '<button type="button" aria-label="商会战争" title="商会战争" onclick="location.assign(\'/war-v3/\')">战</button>');
   const site = isSiteHost(req);
   let tags = '';
   // 对外分享用的站点根地址：无论用户从哪个地址进来，分享出去的都是正式域名
@@ -3522,7 +3612,7 @@ function serveSharePage(req, res, url, kind, id) {
  * 业主自己可以带通行码进：/?peek=<key>（会写一个 cookie，之后直接进）。
  * 本机（127.0.0.1）和 /api/health 不受影响，方便巡检。
  */
-const MAINT_FILE = path.join(__dirname, 'maintenance.json');
+const MAINT_FILE = path.join(DATA_ROOT, 'maintenance.json');
 let maintCache = { at: 0, conf: null };
 
 function maintConf() {
@@ -3742,12 +3832,16 @@ if (process.argv.includes('--dry-run')) {
   process.exit(0);
 }
 
-server.listen(PORT, '0.0.0.0', () => {
+server.listen(PORT, WAR_V3_LOCAL ? '127.0.0.1' : '0.0.0.0', () => {
   const claimed = db.users.filter((u) => u.claimed).length;
   console.log('salon app listening on ' + PORT);
   console.log('users: ' + db.users.length + ' (claimed ' + claimed + '), posts: ' + db.posts.length);
   // 迁移补出来的字段（金币、地块等）马上落盘，免得备份里没有
   save();
+  if (WAR_V3_LOCAL) {
+    console.log('V3 商会战争 http://127.0.0.1:' + PORT + '/war-v3/');
+    return;
+  }
   // 源码自动同步到 GitHub（AUTOSYNC=0 可关）
   try { require('./scripts/autosync').start(); } catch (e) { console.log('[autosync] 启动失败：' + e.message); }
 });
@@ -3760,6 +3854,7 @@ let ghBusy = false;
 let ghLast = null;
 
 function githubBackup(force) {
+  if (WAR_V3_LOCAL) return Promise.resolve({ ok: true, skipped: true });
   if (ghBusy) return Promise.resolve({ ok: false, busy: true });
   ghBusy = true;
   let p;
@@ -3793,6 +3888,7 @@ setInterval(() => githubBackup(), 3600 * 1000).unref();
 /* ---------------- 巡检：15 分钟一次，每小时顺带查一次公网 ---------------- */
 let wdTick = 0;
 function wdRun() {
+  if (WAR_V3_LOCAL) return;
   wdTick++;
   try {
     require('./scripts/watchdog').run({ public: wdTick % 4 === 1 }).catch(() => {});
@@ -3822,6 +3918,7 @@ function wdDailyRun(tag) {
 
 // 每 10 分钟看一眼：过了当天 04:00 且今天还没出过日报，就补一份
 function wdDailyCheck() {
+  if (WAR_V3_LOCAL) return;
   try {
     const key = dateKey();
     let last = '';

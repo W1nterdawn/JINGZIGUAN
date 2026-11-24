@@ -3,210 +3,111 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <link rel="icon" href="data:,">
-  <title>荆紫关 V3 · 局域网预览</title>
-  <style>
-    :root {
-      --panel: rgba(18, 25, 35, 0.86);
-      --panel-strong: rgba(15, 22, 32, 0.94);
-      --border: rgba(255, 255, 255, 0.18);
-      --text: #f8fafc;
-      --muted: #cbd5e1;
-      --accent: #38bdf8;
-      --radius: 12px;
-    }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body {
-      width: 100%; height: 100%; overflow: hidden;
-      background: linear-gradient(180deg, #dfe8e4 0%, #e9e2cc 100%);
-      color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-    }
-
-    #stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
-    #stage:active { cursor: grabbing; }
-
-    /* V2 同款清晰地图文字叠层 */
-    .t3-labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 4; }
-    .t3-label {
-      position: absolute; left: 0; top: 0; white-space: nowrap; font-weight: 700; line-height: 1; will-change: transform;
-      font-size: 12px; letter-spacing: 1px; color: #5e5240;
-      text-shadow: 0 0 3px #f6f1e4, 0 0 3px #f6f1e4, 0 0 6px #f6f1e4;
-    }
-    .t3-label.road { font-size: 11px; color: #7a6b52; }
-    .t3-label.road.main { font-size: 13px; color: #5a4628; }
-    .t3-label.place { font-size: 12px; color: #3f4a3c; }
-    .t3-label.lm {
-      font-size: 12px; color: #fbf3df; background: rgba(45, 42, 38, 0.90);
-      padding: 4px 8px; border-radius: 6px; text-shadow: none;
-      box-shadow: 0 2px 6px rgba(40, 30, 10, 0.28);
-    }
-    .t3-label.lm.capital { font-size: 13px; padding: 5px 10px; font-weight: 700; }
-    .t3-label.lm.hot { background: #b5432c; }
-    .t3-label.home {
-      font-size: 11px; color: #fff; padding: 3px 8px; border-radius: 10px; text-shadow: none;
-      border: 1.5px solid rgba(255, 255, 255, 0.85); box-shadow: 0 2px 6px rgba(40, 30, 10, 0.25); letter-spacing: 0.5px;
-    }
-    .t3-label.river {
-      font-size: 20px; color: #3f7d7a; letter-spacing: 6px;
-      font-family: "Songti SC", "STSong", "Noto Serif SC", serif;
-      text-shadow: 0 0 6px rgba(220, 240, 236, 0.9); writing-mode: vertical-rl;
-    }
-
-    .topbar {
-      position: fixed; top: 12px; left: 12px; right: 12px; z-index: 20;
-      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
-      pointer-events: none;
-    }
-    .bar-group {
-      pointer-events: auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
-      background: var(--panel); border: 1px solid var(--border);
-      padding: 5px 8px; border-radius: var(--radius);
-      backdrop-filter: blur(10px); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
-    }
-    .brand { padding: 0 8px 0 4px; border-right: 1px solid var(--border); font-size: 13px; font-weight: 700; }
-    .weather { font-size: 12px; color: var(--muted); padding: 0 5px; white-space: nowrap; }
-    .topbar [hidden] { display: none; }
-
-    .btn {
-      appearance: none; border: 1px solid rgba(255, 255, 255, 0.2);
-      background: rgba(30, 41, 59, 0.68); color: #f1f5f9;
-      padding: 5px 10px; border-radius: 8px; font-size: 12px; cursor: pointer; white-space: nowrap;
-    }
-    .btn:hover { background: rgba(51, 65, 85, 0.92); }
-    .btn.active { background: #2563eb; border-color: #60a5fa; color: #fff; font-weight: 600; }
-    .btn.danger { background: rgba(185, 28, 28, 0.55); border-color: rgba(248, 113, 113, 0.5); }
-
-    /* 地块与地标交互面板（仅点击地图地块/主城时浮现） */
-    .plot-card {
-      position: fixed; right: 14px; bottom: 14px; z-index: 25;
-      width: 356px; max-width: calc(100vw - 28px);
-      background: var(--panel-strong); border: 1px solid rgba(255, 255, 255, 0.22);
-      border-radius: 14px; padding: 14px 16px; backdrop-filter: blur(14px);
-      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.36); display: none;
-    }
-    .plot-card.open { display: block; }
-    .plot-card { max-height: calc(100dvh - 116px); overflow-y: auto; }
-    .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
-    .card-title { font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
-    .card-pill { font-size: 11px; padding: 2px 7px; border-radius: 999px; color: #fff; font-weight: 600; }
-    .card-close { background: none; border: none; color: var(--muted); font-size: 18px; cursor: pointer; line-height: 1; }
-    .card-meta { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
-    .card-desc { font-size: 12px; color: #e2e8f0; margin-bottom: 10px; line-height: 1.45; }
-
-    .faction-bar { display: flex; gap: 6px; margin-bottom: 10px; }
-    .f-chip {
-      flex: 1; border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 7px;
-      padding: 4px 6px; font-size: 11px; font-weight: 600; color: #fff; cursor: pointer; text-align: center; opacity: 0.72;
-    }
-    .f-chip.active { opacity: 1; outline: 2px solid #facc15; outline-offset: 1px; }
-
-    .build-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
-    .build-btn {
-      text-align: left; background: rgba(30, 41, 59, 0.72); border: 1px solid var(--border);
-      border-radius: 9px; padding: 7px 9px; color: var(--text); cursor: pointer;
-    }
-    .build-btn:hover { background: rgba(51, 65, 85, 0.9); border-color: var(--accent); }
-    .build-btn.current { border-color: #facc15; background: rgba(202, 138, 4, 0.22); }
-    .build-btn .bt { font-size: 12px; font-weight: 700; display: flex; justify-content: space-between; align-items: center; }
-    .build-btn .bc { font-size: 10px; color: #facc15; font-weight: 600; }
-    .build-btn .bd { font-size: 10px; color: var(--muted); margin-top: 2px; line-height: 1.25; }
-
-    .viewer-sidebar {
-      position: fixed; top: 60px; left: 12px; bottom: 12px; z-index: 22;
-      width: 286px; max-width: calc(100vw - 24px);
-      background: var(--panel-strong); border: 1px solid var(--border);
-      border-radius: var(--radius); padding: 12px; backdrop-filter: blur(12px);
-      display: none; flex-direction: column; gap: 10px; overflow: hidden;
-    }
-    .viewer-sidebar.open { display: flex; }
-    .asset-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 2px; }
-    .asset-item {
-      text-align: left; background: rgba(30, 41, 59, 0.62); border: 1px solid var(--border);
-      border-radius: 9px; padding: 8px 10px; cursor: pointer; color: var(--text);
-    }
-    .asset-item.active { border-color: var(--accent); background: rgba(37, 99, 235, 0.28); }
-    .asset-item .an { font-size: 13px; font-weight: 600; display: flex; justify-content: space-between; }
-    .asset-item .ac { font-size: 10px; color: var(--accent); font-weight: 600; }
-    .asset-item .ad { font-size: 11px; color: var(--muted); margin-top: 3px; line-height: 1.35; }
-
-    .viewer-info {
-      position: fixed; right: 14px; bottom: 14px; z-index: 22;
-      width: 316px; background: var(--panel-strong); border: 1px solid var(--border);
-      border-radius: var(--radius); padding: 12px 14px; display: none; font-size: 12px; line-height: 1.5;
-    }
-    .viewer-info.open { display: block; }
-    .faction-swatches { display: flex; gap: 6px; margin: 8px 0; }
-    .swatch-btn { flex: 1; border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 6px; padding: 5px 4px; color: #fff; font-size: 11px; font-weight: 600; cursor: pointer; }
-    .swatch-btn.active { outline: 2px solid #facc15; outline-offset: 1px; }
-    .glb-link { display: inline-block; margin-top: 6px; color: #38bdf8; text-decoration: none; font-weight: 600; }
-    .glb-link[hidden] { display: none; }
-
-    @media (max-width: 720px) {
-      body[data-mode="viewer"] .topbar { gap: 6px; }
-      .viewer-sidebar { top: auto; bottom: 12px; width: auto; right: 12px; height: 140px; }
-      .viewer-info { bottom: 158px; left: 12px; right: 12px; width: auto; }
-      .asset-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    }
-
-    .loading-mask {
-      position: fixed; inset: 0; z-index: 50; background: rgba(15, 23, 42, 0.72);
-      display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 600;
-      backdrop-filter: blur(8px);
-    }
-    .toast {
-      position: fixed; top: 60px; left: 50%; transform: translateX(-50%); z-index: 40;
-      background: rgba(15, 23, 42, 0.94); border: 1px solid #38bdf8; color: #f8fafc;
-      padding: 8px 14px; border-radius: 999px; font-size: 12px; opacity: 0; pointer-events: none; transition: opacity .2s;
-    }
-    .toast.show { opacity: 1; }
-    body.capture-mode .topbar { display: none !important; }
-  </style>
+  <link rel="icon" href="../assets/jzg-mark.png">
+  <title>荆紫关 V3 · 商会战争</title>
+  <link rel="stylesheet" href="./war-play.css">
 </head>
-<body>
+<body data-mode="map">
   <canvas id="stage"></canvas>
   <div id="labels" class="t3-labels"></div>
   <div class="loading-mask" id="loadingMask" role="status">正在加载地图…</div>
 
-  <div class="topbar">
-    <div class="bar-group">
-      <div class="brand">V3 局域网</div>
-      <button class="btn active" id="btnModeMap">战场</button>
-      <button class="btn" id="btnModeViewer">资产</button>
+  <header class="topbar">
+    <div class="brand">
+      <a href="/" id="warBack" class="brand-back" aria-label="返回经济地图" title="经济地图" hidden>‹</a>
+      <img src="../assets/jzg-mark.png" width="34" height="34" alt="">
+      <div><h1>商会战争</h1><span id="warSeason" class="weather"></span><span class="weather" id="weather"></span></div>
     </div>
-    <div class="bar-group" id="mapControls" aria-label="战区">
-      <button class="btn" data-view="all">全图</button>
-      <button class="btn active" data-view="guzhen">古镇</button>
-      <button class="btn" data-view="hexi">河西</button>
-      <button class="btn" data-view="hedong">河东</button>
-      <button class="btn" id="btnBuildPlots" aria-pressed="false" title="蓝色可建，金色可筑城">地块</button>
-      <span class="weather" id="weather"></span>
+    <div id="mapControls">
+      <nav class="district-tabs" aria-label="战区">
+        <button class="btn" data-view="all" aria-pressed="false">全图</button>
+        <button class="btn" data-view="hexi" aria-pressed="false">河西区</button>
+        <button class="btn active" data-view="guzhen" aria-pressed="true">古镇区</button>
+        <button class="btn" data-view="hedong" aria-pressed="false">河东区</button>
+      </nav>
+      <div class="map-tools" aria-label="地图工具">
+        <button class="btn tool-btn" id="btnBuildPlots" aria-pressed="false" title="显示或隐藏可建空地"><span data-icon="pin"></span><small>空地</small></button>
+        <button class="btn tool-btn" id="btnSandDrill" title="进入沙盘演练战场"><span data-icon="drill"></span><small>演练</small></button>
+        <button class="btn tool-btn" id="btnModeViewer" title="打开3D建筑资产库预览"><span data-icon="barn"></span><small>资产库</small></button>
+      </div>
     </div>
-
     <div class="bar-group" id="viewerControls" style="display:none">
-      <button class="btn active" data-vcam="hero45">45° 主视</button>
-      <button class="btn" data-vcam="front">正面</button>
-      <button class="btn" data-vcam="side">侧面</button>
+      <button class="btn active" id="btnModeMap">返回战图</button>
+      <button class="btn active" data-vcam="hero45">45°</button>
+      <button class="btn" data-vcam="front">正视</button>
+      <button class="btn" data-vcam="side">侧视</button>
       <button class="btn" data-vcam="top">俯视</button>
-      <button class="btn" id="btnVLod">LOD0 精模</button>
+      <button class="btn" id="btnVLod">LOD0</button>
       <button class="btn" id="btnVWire">线框</button>
     </div>
+  </header>
+
+  <div id="warPlay" hidden>
+    <div id="warBalance" class="war-ledger" aria-label="商会战资"></div>
+    <div id="warReadyBanner" class="war-ready-banner" hidden></div>
+    <nav class="war-hud" aria-label="商会战争">
+      <button data-war-action="office" data-id="fund"><span data-icon="hall"></span><span>商会</span></button>
+      <button data-war-action="office" data-id="territory"><span data-icon="compass"></span><span>据点</span></button>
+      <button data-war-action="office" data-id="orders"><span data-icon="flag"></span><span>军令</span><b class="war-badge" id="warArmyCount"></b></button>
+      <button data-war-action="office" data-id="reports"><span data-icon="scroll"></span><span>战报</span></button>
+      <button data-war-action="office" data-id="ranking"><span data-icon="trophy"></span><span>赛季</span></button>
+    </nav>
+    <p id="warNotice" class="war-alert" role="status"></p>
+    <dialog id="warOffice" class="war-office">
+      <header class="war-dialog-head">
+        <div class="w-dialog-title">
+          <span class="w-dialog-mark" id="warOfficeIcon"></span>
+          <div><h2 id="warOfficeTitle">商会军务</h2><p id="warOfficeSubtitle"></p></div>
+        </div>
+        <form method="dialog"><button class="btn w-close-btn" aria-label="关闭">×</button></form>
+      </header>
+      <nav id="warOfficeTabs" aria-label="军务">
+        <button class="btn" data-war-action="office" data-id="fund"><span data-icon="gold"></span><span>战资</span></button>
+        <button class="btn" data-war-action="office" data-id="territory"><span data-icon="compass"></span><span>据点</span></button>
+        <button class="btn" data-war-action="office" data-id="orders"><span data-icon="flag"></span><span>军令</span></button>
+        <button class="btn" data-war-action="office" data-id="reports"><span data-icon="scroll"></span><span>战报</span></button>
+        <button class="btn" data-war-action="office" data-id="ranking"><span data-icon="trophy"></span><span>赛季</span></button>
+      </nav>
+      <p id="warOfficeNotice" class="war-alert" role="status"></p>
+      <div id="warOfficeBody"></div>
+    </dialog>
+    <dialog id="warBattle" class="war-battle">
+      <header id="warFieldTop" class="w-bf-top">
+        <div id="warFieldStats" class="w-bf-stats"></div>
+        <div class="w-bf-top-right">
+          <span id="warFieldEnv" class="w-env-pill" hidden></span>
+          <form method="dialog"><button class="w-btn w-bf-exit" aria-label="撤出战场"><span data-icon="back"></span><span class="w-btn-t"><strong>撤出</strong></span></button></form>
+        </div>
+      </header>
+      <div class="war-field-stage">
+        <div id="warFieldViewport"></div>
+        <div id="warFieldHint" class="w-bf-hint" hidden></div>
+        <div id="warFieldPopups" class="war-field-popups" aria-hidden="true"></div>
+        <div id="warFieldResult" class="w-bf-result" hidden></div>
+      </div>
+      <footer class="war-field-actions">
+        <div id="warFieldNotice" class="war-alert" role="status" hidden></div>
+        <div id="warFieldControls"></div>
+      </footer>
+    </dialog>
   </div>
 
   <!-- 点击地块 / 地标弹出面板（支持查看地块信息与即时建造营寨等建筑） -->
   <div class="plot-card" id="plotCard">
     <div class="card-head">
+      <span class="card-icon" id="pIcon" aria-hidden="true"></span>
       <div>
         <div class="card-title"><span id="pTitle">-</span><span class="card-pill" id="pPill">-</span></div>
         <div class="card-meta" id="pMeta"></div>
       </div>
-      <button class="card-close" id="pClose">×</button>
+      <button class="card-close" id="pClose" aria-label="关闭据点信息">×</button>
     </div>
     <div class="card-desc" id="pDesc"></div>
+    <div id="warPlot" hidden></div>
     <div id="pBuildArea" style="display:none">
-      <div style="font-size:11px;color:#cbd5e1;margin-bottom:4px">阵营</div>
+      <div class="war-muted">阵营</div>
       <div class="faction-bar" id="pFactions"></div>
-      <div style="font-size:11px;color:#cbd5e1;margin-bottom:6px">建筑</div>
+      <div class="war-muted">建筑</div>
       <div class="build-grid" id="pBuildGrid"></div>
       <div style="margin-top:8px;display:flex;justify-content:flex-end" id="pClearWrap">
         <button class="btn danger" id="btnClearPlot">拆除</button>
@@ -222,31 +123,51 @@
 
   <div class="viewer-info" id="viewerInfo">
     <div style="font-size:15px;font-weight:700" id="vTitle">-</div>
-    <div style="color:#cbd5e1;margin-top:2px" id="vDesc"></div>
+    <div class="war-muted" id="vDesc"></div>
     <div id="vFactionWrap" style="margin-top:8px;display:none">
       <div class="faction-swatches" id="vSwatches"></div>
     </div>
-    <div style="color:#94a3b8;font-size:11px;margin-top:6px" id="vStats"></div>
+    <div class="war-muted" id="vStats"></div>
+    <button class="btn" id="vRetry" type="button" hidden>重新加载模型</button>
     <a class="glb-link" id="vDownload" href="#" download>下载 GLB</a>
   </div>
 
   <div class="toast" id="toast"></div>
 
+  <script src="../townicons.js"></script>
+  <script src="./war-icons.js"></script>
+  <script src="./war-ui.js"></script>
+  <script src="./war-battle.js"></script>
   <script src="../vendor/three.min.js"></script>
   <script src="./town-terrain.js"></script>
   <script src="./glb-loader.js"></script>
   <script src="./war-base-map.js"></script>
+  <script src="./asset-pack/settlement-props.js"></script>
+  <script src="./asset-pack/building-assets.js"></script>
   <script src="./war-data.js"></script>
   <script src="./war-models.js"></script>
   <script src="./war-scene.js"></script>
+  <script src="./war-field.js"></script>
+  <script src="./war-play.js"></script>
   <script>
     (async function () {
+      var qs = new URLSearchParams(location.search);
+      var initialViewer = qs.get('mode') === 'viewer';
+      if (initialViewer) {
+        document.body.dataset.mode = 'viewer';
+        document.getElementById('mapControls').hidden = true;
+        document.getElementById('viewerControls').style.display = 'flex';
+        document.getElementById('viewerSidebar').classList.add('open');
+        document.getElementById('viewerInfo').classList.add('open');
+        document.getElementById('loadingMask').textContent = '正在打开 3D 资产展台…';
+      }
+      var playable = await window.WarPlay.ready;
       var D = window.WAR_DATA;
       document.getElementById('assetCountTitle').textContent = '资产（' + D.ASSET_CATALOG.length + '）';
       var source = window.WAR_BASE_MAP.source;
       var weather = document.getElementById('weather');
       var capturedAt = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(source.reportedAt));
-      weather.textContent = source.weather.name + ' · 快照';
+      weather.textContent = source.weather.name;
       weather.title = '北京时间 ' + capturedAt + ' · ' + source.origin + ' · 地图 ' + source.mapVersion;
 
       var toastEl = document.getElementById('toast'), toastTimer = null;
@@ -263,7 +184,7 @@
       var pClearWrap = document.getElementById('pClearWrap');
 
       function terrainLabel(t) {
-        return t === 'lot' ? '临街建设地块' : (t === 'field' ? '平川良田地块' : '山麓坡地地块');
+        return t === 'lot' ? '临街地块' : (t === 'field' ? '平川空地' : '山麓坡地');
       }
 
       function renderFactionChips() {
@@ -284,25 +205,28 @@
       }
 
       function renderParcelCard(c) {
+        if (playable && window.WarPlay.onParcel(c)) return;
         curCell = c;
         if (!c) { plotCard.classList.remove('open'); return; }
+        document.getElementById('pIcon').innerHTML = window.WAR_ICONS ? window.WAR_ICONS.get(c.shop || (c.owner ? 'hall' : 'plot')) : window.TownIcon(c.owner ? 'hall' : 'pin');
         var curShop = c.kind === 'farm' ? 'farm' : (c.shop || null);
         var bInfo = curShop ? D.BUILD_BY_ID[curShop] : null;
         var fac = c.owner ? (D.FACTIONS[c.faction] || D.FACTIONS.neutral) : null;
 
         document.getElementById('pTitle').textContent = c.title || (bInfo ? bInfo.name : '空地');
         var pill = document.getElementById('pPill');
-        pill.textContent = c.npc ? 'NPC' : (fac ? fac.short : (c.citySite ? '可筑城' : '可营建'));
+        pill.textContent = fac ? fac.short : (c.citySite ? '大型城地' : '可建空地');
         pill.style.background = fac ? fac.css : '#475569';
 
-        var areaInfo = (c.pw || 1) + '×' + (c.ph || 1) + ' 格（' + c.n + ' 格）· ' + terrainLabel(c.terrain);
-        var frontInfo = c.front ? (' · 临' + c.front) : '';
-        document.getElementById('pMeta').textContent = '坐标 (' + c.ax + ',' + c.ay + ') · ' + areaInfo + frontInfo;
-        document.getElementById('pDesc').textContent = [c.npc && fac ? fac.name : '', bInfo ? bInfo.desc : ''].filter(Boolean).join(' · ');
+        var areaInfo = (c.pw || 1) + '×' + (c.ph || 1) + ' · ' + terrainLabel(c.terrain);
+        var frontInfo = c.front ? (' · ' + c.front) : '';
+        document.getElementById('pMeta').textContent = '(' + c.ax + ',' + c.ay + ') · ' + areaInfo + frontInfo;
+        document.getElementById('pDesc').textContent = [c.npc && fac ? fac.short : '', bInfo ? bInfo.name : ''].filter(Boolean).join(' · ');
 
-        pBuildArea.style.display = c.buildable && !c.npc ? 'block' : 'none';
+        document.getElementById('warPlot').innerHTML = '';
+        pBuildArea.style.display = !playable && c.buildable && !c.npc ? 'block' : 'none';
         plotCard.classList.add('open');
-        if (!c.buildable || c.npc) return;
+        if (playable || !c.buildable || c.npc) return;
 
         if (c.faction && D.FACTIONS[c.faction] && c.owner) buildFaction = c.faction;
         renderFactionChips();
@@ -326,16 +250,20 @@
       }
 
       function renderLandmarkCard(lm) {
+        if (playable && window.WarPlay.onLandmark(lm)) return;
+        if (playable) window.WarPlay.closePlot();
         curCell = null;
         if (!lm) { plotCard.classList.remove('open'); return; }
+        document.getElementById('pIcon').innerHTML = window.WAR_ICONS ? window.WAR_ICONS.get(lm.kind === 'capital' ? 'city' : lm.kind === 'pass' ? 'pass' : 'hall') : window.TownIcon('hall');
         var fac = lm.faction ? D.FACTIONS[lm.faction] : null;
         document.getElementById('pTitle').textContent = lm.name;
         var pill = document.getElementById('pPill');
-        pill.textContent = lm.kind === 'capital' ? '战区主城' : (lm.kind === 'pass' ? '雄关要塞' : '历史古建');
+        pill.textContent = lm.kind === 'capital' ? '主城' : (lm.kind === 'pass' ? '雄关' : '古建');
         pill.style.background = fac ? fac.css : '#7c5c3e';
-        document.getElementById('pMeta').textContent = '占用 ' + lm.w + '×' + lm.h + ' 格 · 位置 (' + lm.x + ',' + lm.y + ')';
+        document.getElementById('pMeta').textContent = lm.w + '×' + lm.h + ' · (' + lm.x + ',' + lm.y + ')';
         document.getElementById('pDesc').textContent = lm.desc || '';
         pBuildArea.style.display = 'none';
+        document.getElementById('warPlot').innerHTML = '';
         plotCard.classList.add('open');
       }
 
@@ -346,6 +274,10 @@
         onSelectLandmark: renderLandmarkCard
       });
       document.getElementById('loadingMask').style.display = 'none';
+      if (playable) {
+        try { window.WarPlay.attach(app); }
+        catch (attachErr) { console.error(attachErr); }
+      }
 
       document.getElementById('pClose').addEventListener('click', function () {
         app.selectCell(-1, -1);
@@ -353,12 +285,19 @@
       document.getElementById('btnClearPlot').addEventListener('click', function () {
         if (curCell && app.setPlotBuild(curCell.ax, curCell.ay, 'clear')) showToast('已拆除');
       });
-      document.getElementById('btnBuildPlots').addEventListener('click', function () {
-        var visible = this.getAttribute('aria-pressed') !== 'true';
-        this.setAttribute('aria-pressed', String(visible));
-        this.classList.toggle('active', visible);
+      var btnBuildPlots = document.getElementById('btnBuildPlots');
+      function setBuildPlots(visible) {
+        var label = visible ? '隐藏建设空地' : '显示建设空地';
+        btnBuildPlots.setAttribute('aria-pressed', String(visible));
+        btnBuildPlots.setAttribute('aria-label', label);
+        btnBuildPlots.title = label;
+        btnBuildPlots.classList.toggle('active', visible);
         app.showBuildPlots(visible);
-        if (visible) showToast('蓝色可建 · 金色可筑城');
+      }
+      btnBuildPlots.addEventListener('click', function () {
+        var visible = this.getAttribute('aria-pressed') !== 'true';
+        setBuildPlots(visible);
+        if (visible) showToast('描边地块可建造战争建筑');
       });
 
       var btnModeMap = document.getElementById('btnModeMap');
@@ -370,7 +309,9 @@
       function focusView(view, instant) {
         mapControls.querySelectorAll('[data-view]').forEach(function (button) {
           button.classList.toggle('active', button.dataset.view === view);
+          button.setAttribute('aria-pressed', String(button.dataset.view === view));
         });
+        if (playable) window.WarPlay.setDistrict(view);
         app.selectCell(-1, -1);
         app.focusView(view, instant);
       }
@@ -378,7 +319,7 @@
         button.addEventListener('click', function () { focusView(button.dataset.view); });
       });
 
-      async function switchMode(mode) {
+      async function switchMode(mode, syncUrl) {
         btnModeMap.classList.toggle('active', mode === 'map');
         btnModeViewer.classList.toggle('active', mode === 'viewer');
         document.body.dataset.mode = mode;
@@ -387,8 +328,24 @@
         viewerSidebar.classList.toggle('open', mode === 'viewer');
         viewerInfo.classList.toggle('open', mode === 'viewer');
         if (mode === 'viewer') plotCard.classList.remove('open');
-        var stats = await app.setMode(mode);
-        if (stats) updateViewerStats(stats);
+        if (syncUrl !== false && window.history && window.history.replaceState) {
+          var nextUrl = new URL(location.href);
+          if (mode === 'viewer') nextUrl.searchParams.set('mode', 'viewer');
+          else nextUrl.searchParams.delete('mode');
+          history.replaceState(null, '', nextUrl.pathname + nextUrl.search);
+        }
+        try {
+          if (mode === 'viewer') {
+            document.getElementById('vTitle').textContent = curAsset.name;
+            document.getElementById('vDesc').textContent = curAsset.desc || '';
+            document.getElementById('vStats').textContent = '正在载入模型…';
+          }
+          var stats = await app.setMode(mode);
+          if (stats) updateViewerStats(stats);
+        } catch (error) {
+          updateViewerStats({ error: true });
+          console.error(error);
+        }
       }
       btnModeMap.addEventListener('click', function () { switchMode('map'); });
       btnModeViewer.addEventListener('click', function () { switchMode('viewer'); });
@@ -399,8 +356,9 @@
         if (!stats) return;
         document.getElementById('vTitle').textContent = curAsset.name;
         document.getElementById('vDesc').textContent = curAsset.desc;
-        document.getElementById('vFactionWrap').style.display = curAsset.kind === 'proc' ? 'block' : 'none';
-        document.getElementById('vStats').textContent = stats.error ? '模型加载失败' : stats.triangles.toLocaleString() + ' 三角面';
+        document.getElementById('vFactionWrap').style.display = (curAsset.kind === 'proc' || curAsset.kind === 'scene_build' || (curAsset.kind === 'landmark' && curAsset.landmark && curAsset.landmark.faction)) ? 'block' : 'none';
+        document.getElementById('vStats').textContent = stats.error ? '模型暂未载入，可以重试或选择其他资产。' : Number(stats.triangles || 0).toLocaleString() + ' 三角面';
+        document.getElementById('vRetry').hidden = !stats.error;
         var dl = document.getElementById('vDownload');
         var file = curLod && curAsset.fileLod1 || curAsset.file || curAsset.glb;
         dl.hidden = !file;
@@ -408,6 +366,14 @@
         document.getElementById('btnVLod').disabled = !curAsset.fileLod1;
       }
       var filterEl = document.getElementById('assetFilter');
+      async function loadViewerAsset() {
+        document.getElementById('vTitle').textContent = curAsset.name;
+        document.getElementById('vStats').textContent = '正在载入模型…';
+        document.getElementById('vRetry').hidden = true;
+        try { updateViewerStats(await app.setViewerAsset(curAsset.id, curFaction)); }
+        catch (error) { updateViewerStats({ error: true }); console.error(error); }
+      }
+      document.getElementById('vRetry').addEventListener('click', loadViewerAsset);
       new Set(D.ASSET_CATALOG.map(function (item) { return item.category; })).forEach(function (category) {
         filterEl.add(new Option(category, category));
       });
@@ -424,7 +390,7 @@
         btn.addEventListener('click', async function () {
           assetListEl.querySelectorAll('.asset-item').forEach(function (x) { x.classList.remove('active'); });
           btn.classList.add('active'); curAsset = item;
-          updateViewerStats(await app.setViewerAsset(curAsset.id, curFaction));
+          await loadViewerAsset();
         });
         assetListEl.appendChild(btn);
       });
@@ -436,7 +402,7 @@
         sb.addEventListener('click', async function () {
           swatchesEl.querySelectorAll('.swatch-btn').forEach(function (x) { x.classList.remove('active'); });
           sb.classList.add('active'); curFaction = fid;
-          updateViewerStats(await app.setViewerAsset(curAsset.id, curFaction));
+          await loadViewerAsset();
         });
         swatchesEl.appendChild(sb);
       });
@@ -449,7 +415,7 @@
       });
       document.getElementById('btnVLod').addEventListener('click', async function () {
         curLod = curLod === 0 ? 1 : 0;
-        this.textContent = curLod === 0 ? 'LOD0 精模' : 'LOD1 简模';
+        this.textContent = curLod === 0 ? 'LOD0' : 'LOD1';
         updateViewerStats(await app.setViewerOptions({ lod: curLod }));
       });
       document.getElementById('btnVWire').addEventListener('click', async function () {
@@ -457,8 +423,17 @@
         await app.setViewerOptions({ wire: curWire });
       });
 
-      var qs = new URLSearchParams(location.search);
       if (qs.get('capture') === '1') document.body.classList.add('capture-mode');
+      else if (!initialViewer && playable && window.WarPlay.isPlaytest()) setBuildPlots(true);
+      if (qs.get('asset')) {
+        var foundAsset = D.ASSET_CATALOG.find(function (a) { return a.id === qs.get('asset'); });
+        if (foundAsset) {
+          curAsset = foundAsset;
+          assetListEl.querySelectorAll('.asset-item').forEach(function (x, i) {
+            x.classList.toggle('active', D.ASSET_CATALOG[i] === foundAsset);
+          });
+        }
+      }
       if (qs.get('view')) focusView(qs.get('view'), true);
       if (qs.get('cam')) {
         var parts = qs.get('cam').split(',').map(Number);
@@ -468,13 +443,22 @@
         var sp = qs.get('select').split(',').map(Number);
         if (sp.length === 2) app.selectCell(sp[0], sp[1]);
       }
-      if (qs.get('demoBuild')) {
+      if (!playable && qs.get('demoBuild')) {
         var dbp = qs.get('demoBuild').split(',');
         app.setPlotBuild(Number(dbp[0]), Number(dbp[1]), dbp[2], dbp[3] || 'chushui');
       }
-      if (qs.get('mode') === 'viewer') switchMode('viewer');
+      if (initialViewer) {
+        await switchMode('viewer', false);
+        if (curAsset.id !== 'pbr_gate') await loadViewerAsset();
+      }
     })().catch(function (error) {
-      document.getElementById('loadingMask').textContent = '地图加载失败';
+      var loading = document.getElementById('loadingMask');
+      if (!document.getElementById('warPlay').hidden) {
+        loading.style.display = 'none';
+        document.getElementById('warNotice').textContent = '3D 地图不可用。可从「据点」继续操作。';
+      } else {
+        loading.textContent = '地图加载失败';
+      }
       console.error(error);
     });
   </script>

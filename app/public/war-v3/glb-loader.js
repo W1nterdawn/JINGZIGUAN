@@ -67,7 +67,13 @@
       return tex;
     }
 
-    var mats = (json.materials || []).map(function (mDef) {
+    var prims = (json.meshes && json.meshes[0] && json.meshes[0].primitives) || [];
+    var matHasColor = new Map();
+    prims.forEach(function (p) {
+      if (p.material != null && p.attributes.COLOR_0 != null) matHasColor.set(p.material, true);
+    });
+
+    var mats = (json.materials || []).map(function (mDef, idx) {
       var pbr = mDef.pbrMetallicRoughness || {};
       var bcTex = pbr.baseColorTexture ? makeTexture(pbr.baseColorTexture.index, true) : null;
       var ormTex = pbr.metallicRoughnessTexture ? makeTexture(pbr.metallicRoughnessTexture.index, false) : null;
@@ -83,7 +89,7 @@
         aoMapIntensity: mDef.occlusionTexture ? (mDef.occlusionTexture.strength || 0.75) : 0.75,
         roughness: pbr.roughnessFactor != null ? pbr.roughnessFactor : 1.0,
         metalness: pbr.metallicFactor != null ? pbr.metallicFactor : 1.0,
-        vertexColors: true
+        vertexColors: !!matHasColor.get(idx)
       });
     });
 
@@ -97,7 +103,7 @@
 
     var group = new THREE.Group();
     group.name = (json.meshes && json.meshes[0] && json.meshes[0].name) || 'GLB';
-    var prims = (json.meshes && json.meshes[0] && json.meshes[0].primitives) || [];
+    var bounds = new THREE.Box3();
     prims.forEach(function (p) {
       var geo = new THREE.BufferGeometry();
       if (p.attributes.POSITION != null) {
@@ -123,12 +129,15 @@
       }
       geo.computeBoundingBox();
       geo.computeBoundingSphere();
+      if (geo.boundingBox) bounds.union(geo.boundingBox);
       var mesh = new THREE.Mesh(geo, mats[p.material] || new THREE.MeshStandardMaterial());
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       group.add(mesh);
     });
-    return { group: group, materials: mats };
+    var size = new THREE.Vector3(), center = new THREE.Vector3();
+    if (!bounds.isEmpty()) { bounds.getSize(size); bounds.getCenter(center); }
+    return { group: group, materials: mats, bounds: bounds, size: size, center: center };
   }
 
   root.JZG_GLB = { loadGLB: loadGLB };

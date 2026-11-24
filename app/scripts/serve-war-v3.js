@@ -11,6 +11,7 @@ const os = require('os');
 const PORT = Number(process.argv[2] || process.env.WAR_PORT || 3080);
 const ROOT = path.resolve(__dirname, '..', 'public');
 const PREVIEW_ROOT = path.join(ROOT, 'war-v3');
+const SHARED_ASSETS = new Set(['vendor/three.min.js', 'townicons.js', 'assets/jzg-mark.png'].map((name) => path.join(ROOT, name)));
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -42,7 +43,7 @@ const server = http.createServer((req, res) => {
   catch { res.writeHead(400).end(); return; }
   if (rel.endsWith('/')) rel += 'index.html';
   const filePath = path.resolve(ROOT, '.' + rel);
-  if (!filePath.startsWith(PREVIEW_ROOT + path.sep) && filePath !== path.join(ROOT, 'vendor', 'three.min.js')) {
+  if (!filePath.startsWith(PREVIEW_ROOT + path.sep) && !SHARED_ASSETS.has(filePath)) {
     res.writeHead(404).end();
     return;
   }

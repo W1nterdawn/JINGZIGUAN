@@ -8,6 +8,7 @@ const { createHash } = require('node:crypto');
 
 const preview = path.join(__dirname, '../public/war-v3');
 const source = require('../public/war-v3/town-map.snapshot.json');
+const amapData = require('./amap-data.json');
 const { w: W, h: H, roads, regions, places, landmarks, map } = source;
 const originalRoads = require('../world.js').ROADS;
 const terrainWindow = {};
@@ -123,16 +124,16 @@ CLEAN_ROADS.forEach(rd => {
   }
 });
 
-// 战场核心主城 & 关隘地标（全部选在平整且紧邻干道的干地格子，贴合街道与地块系统）
+// 战场核心主城 & 关隘地标（全部选在平整且紧邻干道的干地格子，严格归属河西秦川/古镇楚水/河东商洛三大阵营）
 const WAR_LANDMARKS = [
   // 三大战区主城（3×3 临街帅府城池，按街道边线自动对齐朝向）
-  { ch: '1', id: 'bailang_city', name: '白浪主城', kind: 'capital', sector: 'hexi', faction: 'qinchuan', x: 33, y: 16, w: 3, h: 3, desc: '秦川商会河西主城，正对白寺路，三进帅府与青砖城垣周全' },
-  { ch: '2', id: 'jzg_city', name: '荆紫关主城', kind: 'capital', sector: 'guzhen', faction: 'chushui', x: 64, y: 28, w: 3, h: 3, desc: '楚水商会核心重镇，面西临 330 省道、古街与丹江，气势恢宏' },
-  { ch: '3', id: 'danyang_city', name: '吴村丹阳主城', kind: 'capital', sector: 'hedong', faction: 'shangluo', x: 124, y: 123, w: 3, h: 3, desc: '商洛盟河东主城，扼守 001 乡道东南平川，营垒森严' },
-  // 三大跨江/出秦桥头关隘（2×2 雄关要塞，紧贴桥头干道）
-  { ch: '4', id: 'sansheng_pass', name: '三省雄关', kind: 'pass', sector: 'hexi', faction: 'qinchuan', x: 15, y: 8, w: 2, h: 2, desc: '白浪桥畔三省交界雄关，扼守白寺路西北咽喉' },
-  { ch: '5', id: 'hexi_pass', name: '丹江大桥西关', kind: 'pass', sector: 'hexi', faction: 'neutral', x: 46, y: 46, w: 2, h: 2, desc: '卡住丹江大桥西端桥头的石砌雄关，跨江必争之地' },
-  { ch: '6', id: 'qiaotou_fort', name: '荆关桥头关', kind: 'pass', sector: 'hedong', faction: 'neutral', x: 76, y: 85, w: 2, h: 2, desc: '扼守荆关大桥北端官道的雄关要塞，连通三区咽喉' }
+  { ch: '1', id: 'bailang_city', name: '白浪城', kind: 'capital', sector: 'hexi', faction: 'qinchuan', x: 33, y: 16, w: 3, h: 3, desc: '秦川商会河西主城，正对白寺路，三进帅府与青砖城垣周全' },
+  { ch: '2', id: 'jzg_city', name: '荆紫关城', kind: 'capital', sector: 'guzhen', faction: 'chushui', x: 64, y: 28, w: 3, h: 3, desc: '楚水商会古镇重城，面西临 330 省道与丹江，气势恢宏' },
+  { ch: '3', id: 'danyang_city', name: '丹阳城', kind: 'capital', sector: 'hedong', faction: 'shangluo', x: 124, y: 123, w: 3, h: 3, desc: '商洛盟河东主城，扼守 001 乡道东南平川，营垒森严' },
+  // 三大跨江/出秦桥头关隘（2×2 雄关要塞，按所属战区归属对应阵营）
+  { ch: '4', id: 'sansheng_pass', name: '三省关', kind: 'pass', sector: 'hexi', faction: 'qinchuan', x: 15, y: 8, w: 2, h: 2, desc: '白浪桥畔三省交界雄关，秦川商会扼守西北咽喉' },
+  { ch: '5', id: 'hexi_pass', name: '丹江西关', kind: 'pass', sector: 'hexi', faction: 'qinchuan', x: 46, y: 46, w: 2, h: 2, desc: '卡住丹江大桥西端桥头的石砌雄关，秦川河西东出重地' },
+  { ch: '6', id: 'qiaotou_fort', name: '荆关桥头关', kind: 'pass', sector: 'hedong', faction: 'shangluo', x: 76, y: 85, w: 2, h: 2, desc: '扼守荆关大桥东岸官道的雄关要塞，商洛盟连通三区咽喉' }
 ];
 
 WAR_LANDMARKS.forEach(lm => {
@@ -175,6 +176,103 @@ LANDMARKS.forEach(lm => {
   }
 });
 WAR_LANDMARKS.forEach(lm => { LM_CHAR_MAP[lm.ch] = lm; });
+
+/* 基于公开高德坐标与地形安全最短路，在三大战区内补充连村乡道/土路（不跨水域、不穿山峰、不占主城地标） */
+function findDryPath(sx, sy, tx, ty) {
+  const dist = new Float64Array(W * H).fill(1e9);
+  const prev = new Int32Array(W * H).fill(-1);
+  const vis = new Uint8Array(W * H);
+  dist[sy * W + sx] = 0;
+  const q = [[0, sx, sy]];
+  while (q.length) {
+    q.sort((a, b) => a[0] - b[0]);
+    const [, x, y] = q.shift();
+    const i = y * W + x;
+    if (vis[i]) continue;
+    vis[i] = 1;
+    if (x === tx && y === ty) break;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const nx = x + dx, ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= W || ny >= H || !opened(nx, ny)) continue;
+      const c = grid[ny][nx];
+      if ('~MDHSe123456SYWPNCJBG'.includes(c)) continue;
+      if (dx && dy) {
+        const c1 = grid[y][nx], c2 = grid[ny][x];
+        if ('~M'.includes(c1) || '~M'.includes(c2)) continue;
+      }
+      const step = (dx && dy ? 1.414 : 1) * (c === '.' ? 1 : (c === '^' ? 2.1 : ('=#+-'.includes(c) ? 1.35 : 3)));
+      const ni = ny * W + nx;
+      if (dist[i] + step < dist[ni]) {
+        dist[ni] = dist[i] + step;
+        prev[ni] = i;
+        q.push([dist[ni], nx, ny]);
+      }
+    }
+  }
+  if (prev[ty * W + tx] < 0) return null;
+  const out = [];
+  let cur = ty * W + tx;
+  while (cur >= 0) {
+    out.push([cur % W + 0.5, Math.floor(cur / W) + 0.5]);
+    cur = prev[cur];
+  }
+  return out.reverse();
+}
+
+function simplifyPolyline(pts, tol) {
+  if (pts.length <= 2) return pts;
+  let maxD = 0, idx = 0;
+  const a = pts[0], b = pts[pts.length - 1];
+  for (let i = 1; i < pts.length - 1; i++) {
+    const d = segDist(pts[i][0], pts[i][1], a, b);
+    if (d > maxD) { maxD = d; idx = i; }
+  }
+  if (maxD > tol) {
+    const left = simplifyPolyline(pts.slice(0, idx + 1), tol);
+    const right = simplifyPolyline(pts.slice(idx), tol);
+    return left.slice(0, -1).concat(right);
+  }
+  return [a, b];
+}
+
+// 依据村庄与高德聚落分布补充河西/古镇/河东安全连村道
+const ruralConnectors = [
+  { name: '西岭山道', kind: 'track', wps: [[20, 13], [18, 32], [21, 52]] },
+  { name: '南坡村道', kind: 'track', wps: [[29, 54], [36, 63], [41, 72]] },
+  { name: '东山乡道', kind: 'track', wps: [[81, 50], [96, 65]] },
+  { name: '麻坎北环道', kind: 'track', wps: [[93, 104], [116, 104], [136, 115]] },
+  { name: '寺沟村道', kind: 'track', wps: [[92, 125], [80, 136]] }
+];
+if (Array.isArray(amapData.villages)) {
+  const GEO = { lon0: 110.984, lat0: 33.259, dlon: 0.00054, dlat: 0.00045 };
+  ruralConnectors.forEach(rc => {
+    let raw = [];
+    for (let i = 0; i < rc.wps.length - 1; i++) {
+      const seg = findDryPath(rc.wps[i][0], rc.wps[i][1], rc.wps[i + 1][0], rc.wps[i + 1][1]);
+      if (!seg) { raw = []; break; }
+      raw = raw.concat(i ? seg.slice(1) : seg);
+    }
+    if (raw.length < 2) return;
+    const pts = clonePts(simplifyPolyline(raw, 0.72));
+    CLEAN_ROADS.push({ kind: rc.kind, name: rc.name, pts });
+    // 将新乡道沿线空地 '.' 轻度标记为 '-'，使两侧形成临路地块，同时避开水体与山地
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1];
+      const x0 = Math.max(0, Math.floor(Math.min(a[0], b[0]) - 1));
+      const x1 = Math.min(W - 1, Math.ceil(Math.max(a[0], b[0]) + 1));
+      const y0 = Math.max(0, Math.floor(Math.min(a[1], b[1]) - 1));
+      const y1 = Math.min(H - 1, Math.ceil(Math.max(a[1], b[1]) + 1));
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          if (grid[y][x] === '.' && segDist(x + 0.5, y + 0.5, a, b) < 0.44) {
+            grid[y][x] = '-';
+          }
+        }
+      }
+    }
+  });
+}
+
 
 /* ================================================================
  * 3. 基于修复后的 MAP 计算全图地块划分（与 V2 world.js 完全同构）
@@ -237,12 +335,11 @@ for (let y = 0; y < H; y++) {
     const r = cellHash(x, y);
     let shapes;
     if (cls === 'lot') {
-      shapes = r < 0.24 ? [[2, 2], [2, 1], [1, 2]] : (r < 0.62 ? (r < 0.42 ? [[2, 1], [1, 2]] : [[1, 2], [2, 1]]) : []);
+      shapes = r < 0.38 ? [[2, 2], [2, 1], [1, 2]] : (r < 0.85 ? (r < 0.60 ? [[2, 1], [1, 2]] : [[1, 2], [2, 1]]) : []);
     } else {
-      shapes = r < 0.14 ? [[3, 3], [3, 2], [2, 3], [2, 2]]
-        : r < 0.34 ? [[3, 2], [2, 3], [2, 2]]
-          : r < 0.58 ? [[2, 2], [1, 2], [2, 1]]
-            : r < 0.80 ? [[2, 1], [1, 2]] : [];
+      shapes = r < 0.25 ? [[4, 3], [3, 4], [3, 3], [3, 2], [2, 3], [2, 2]]
+        : r < 0.62 ? [[3, 3], [3, 2], [2, 3], [2, 2], [2, 1], [1, 2]]
+          : [[2, 2], [2, 1], [1, 2]];
     }
     let pick = [1, 1];
     for (const sh of shapes) {
@@ -286,37 +383,37 @@ Object.values(parcelMeta).forEach(pm => {
  * 4. 在三大战区挑选关键战略地块预置初始军事建筑（营寨/哨塔/粮仓/铁坊/水寨）
  * ================================================================ */
 const PRESET_SPECS = [
-  // 河西（秦川）
-  { name: '穆营屯粮庄', shop: 'village', faction: 'qinchuan', tx: 33, ty: 6, minW: 2, minH: 2 },
-  { name: '西岭冶铁坊', shop: 'workshop', faction: 'qinchuan', tx: 22, ty: 49, minW: 2, minH: 1 },
-  { name: '白浪前哨塔', shop: 'watchtower', faction: 'qinchuan', tx: 42, ty: 17, minW: 1, minH: 1 },
-  { name: '白浪驿站', shop: 'relay', faction: 'qinchuan', tx: 35, ty: 25, minW: 2, minH: 1 },
-  { name: '白寺村落', shop: 'hamlet', faction: 'qinchuan', tx: 28, ty: 14, minW: 2, minH: 1 },
-  { name: '白浪巡防营', shop: 'camp', faction: 'qinchuan', tx: 30, ty: 20, minW: 2, minH: 2 },
+  // 河西战区（秦川商会）
+  { name: '穆营常平仓', shop: 'village', faction: 'qinchuan', tx: 33, ty: 6, minW: 2, minH: 2 },
+  { name: '西岭铁冶坊', shop: 'workshop', faction: 'qinchuan', tx: 22, ty: 49, minW: 2, minH: 1 },
+  { name: '白浪望楼', shop: 'watchtower', faction: 'qinchuan', tx: 42, ty: 17, minW: 1, minH: 1 },
+  { name: '白浪转运栈', shop: 'relay', faction: 'qinchuan', tx: 35, ty: 25, minW: 2, minH: 1 },
+  { name: '白寺村坞', shop: 'hamlet', faction: 'qinchuan', tx: 28, ty: 14, minW: 2, minH: 1 },
+  { name: '白浪虎贲营', shop: 'camp', faction: 'qinchuan', tx: 30, ty: 20, minW: 2, minH: 2 },
   { name: '魏村烽燧', shop: 'outpost', faction: 'qinchuan', tx: 37, ty: 32, minW: 1, minH: 1 },
-  { name: '丹江西渡军寨', shop: 'bastion', faction: 'qinchuan', tx: 44, ty: 48, minW: 2, minH: 1 },
-  // 古镇（楚水）
-  { name: '东山演武大营', shop: 'camp', faction: 'chushui', tx: 81, ty: 50, minW: 2, minH: 2 },
-  { name: '丹江码头水寨', shop: 'waterfort', faction: 'chushui', tx: 55, ty: 51, minW: 2, minH: 2 },
+  { name: '西渡戍寨', shop: 'bastion', faction: 'qinchuan', tx: 44, ty: 48, minW: 2, minH: 1 },
+  // 古镇战区（楚水商会）
+  { name: '东山骠骑营', shop: 'camp', faction: 'chushui', tx: 81, ty: 50, minW: 2, minH: 2 },
+  { name: '丹江水师坞', shop: 'waterfort', faction: 'chushui', tx: 55, ty: 51, minW: 2, minH: 2 },
   { name: '古街行栈', shop: 'relay', faction: 'chushui', tx: 60, ty: 22, minW: 1, minH: 1 },
-  { name: '泰安商埠客栈', shop: 'courtyard', faction: 'chushui', tx: 65, ty: 33, minW: 1, minH: 1 },
-  { name: '北桥烽火台', shop: 'watchtower', faction: 'chushui', tx: 56, ty: 12, minW: 1, minH: 1 },
-  { name: '张村军粮堡', shop: 'granary', faction: 'neutral', tx: 93, ty: 63, minW: 2, minH: 2 },
-  { name: '古镇集结场', shop: 'muster', faction: 'chushui', tx: 65, ty: 34, minW: 2, minH: 2 },
-  { name: '南街戍楼', shop: 'bastion', faction: 'chushui', tx: 64, ty: 40, minW: 2, minH: 1 },
-  { name: '史村守备营', shop: 'camp', faction: 'chushui', tx: 83, ty: 76, minW: 2, minH: 2 },
-  // 河东（商洛）
-  { name: '北川中军大营', shop: 'camp', faction: 'shangluo', tx: 125, ty: 77, minW: 2, minH: 2 },
+  { name: '泰安商栈', shop: 'courtyard', faction: 'chushui', tx: 65, ty: 33, minW: 1, minH: 1 },
+  { name: '北桥望台', shop: 'watchtower', faction: 'chushui', tx: 56, ty: 12, minW: 1, minH: 1 },
+  { name: '张村军仓', shop: 'granary', faction: 'chushui', tx: 93, ty: 63, minW: 2, minH: 2 },
+  { name: '古镇校军场', shop: 'muster', faction: 'chushui', tx: 65, ty: 34, minW: 2, minH: 2 },
+  { name: '南街戍堡', shop: 'bastion', faction: 'chushui', tx: 64, ty: 40, minW: 2, minH: 1 },
+  { name: '史村屯营', shop: 'camp', faction: 'chushui', tx: 83, ty: 76, minW: 2, minH: 2 },
+  // 河东战区（商洛盟）
+  { name: '北川中军营', shop: 'camp', faction: 'shangluo', tx: 125, ty: 77, minW: 2, minH: 2 },
   { name: '河湾水师寨', shop: 'waterfort', faction: 'shangluo', tx: 103, ty: 94, minW: 2, minH: 2 },
-  { name: '全庄兵站商坊', shop: 'shop', faction: 'shangluo', tx: 103, ty: 112, minW: 2, minH: 1 },
-  { name: '会沟冶铁坊', shop: 'workshop', faction: 'neutral', tx: 93, ty: 128, minW: 2, minH: 1 },
-  { name: '麻坎大粮仓', shop: 'village', faction: 'shangluo', tx: 136, ty: 116, minW: 2, minH: 2 },
-  { name: '吴村屯田', shop: 'farm', faction: 'shangluo', tx: 128, ty: 122, minW: 2, minH: 2 },
+  { name: '全庄商肆', shop: 'shop', faction: 'shangluo', tx: 103, ty: 112, minW: 2, minH: 1 },
+  { name: '会沟冶坊', shop: 'workshop', faction: 'shangluo', tx: 93, ty: 128, minW: 2, minH: 1 },
+  { name: '麻坎大仓', shop: 'granary', faction: 'shangluo', tx: 136, ty: 116, minW: 2, minH: 2 },
+  { name: '吴村太仓', shop: 'granary', faction: 'shangluo', tx: 128, ty: 122, minW: 2, minH: 2 },
   { name: '丹阳外堡', shop: 'fort', faction: 'shangluo', tx: 120, ty: 124, minW: 2, minH: 2 },
-  { name: '吴村戍边哨塔', shop: 'watchtower', faction: 'shangluo', tx: 132, ty: 129, minW: 1, minH: 1 },
-  { name: '吴村校场', shop: 'muster', faction: 'shangluo', tx: 123, ty: 128, minW: 2, minH: 2 },
-  { name: '全庄巡防寨', shop: 'bastion', faction: 'shangluo', tx: 106, ty: 115, minW: 2, minH: 1 },
-  { name: '山根烽燧', shop: 'outpost', faction: 'shangluo', tx: 140, ty: 136, minW: 1, minH: 1 }
+  { name: '吴村东望台', shop: 'watchtower', faction: 'shangluo', tx: 132, ty: 129, minW: 1, minH: 1 },
+  { name: '吴村演武场', shop: 'muster', faction: 'shangluo', tx: 123, ty: 128, minW: 2, minH: 2 },
+  { name: '全庄巡防堡', shop: 'bastion', faction: 'shangluo', tx: 106, ty: 115, minW: 2, minH: 1 },
+  { name: '山根烽火台', shop: 'outpost', faction: 'shangluo', tx: 140, ty: 136, minW: 1, minH: 1 }
 ];
 
 const usedPids = new Set();
@@ -342,7 +439,7 @@ PRESET_SPECS.forEach(spec => {
     const d = Math.hypot(x - spec.tx, y - spec.ty);
     if (d > (spec.shop === 'waterfort' ? 18 : 12)) continue;
     const street = ['shop', 'relay', 'courtyard', 'hamlet'].includes(spec.shop);
-    const supply = ['granary', 'village', 'farm'].includes(spec.shop);
+    const supply = ['granary', 'village'].includes(spec.shop);
     if ((street && pm.cls !== 'lot') || (supply && pm.cls !== 'field')) continue;
     const relief = demRelief(pm);
     if (relief > (spec.shop === 'watchtower' ? 140 : 65)) continue;
@@ -366,22 +463,40 @@ PRESET_SPECS.forEach(spec => {
       ph: best.ph,
       name: spec.name,
       shop: spec.shop,
-      faction: spec.faction
+      faction: spec.faction,
+      district: spec.faction === 'qinchuan' ? 'hexi' : spec.faction === 'shangluo' || spec.name === '会沟冶铁坊' ? 'hedong' : 'guzhen'
     });
   } else console.warn('No suitable parcel:', spec.name);
 });
 
 // Named towns and bridge approaches define settlement clusters. Reserve player lots before filling them in.
-const sectors = [
-  { faction: 'qinchuan', points: [[32, 19, 11], [46, 47, 7], [22, 53, 8], [18, 31, 7], [12, 9, 7], [22, 69, 7]] },
-  { faction: 'chushui', points: [[59, 13, 8], [61, 25, 10], [63, 36, 10], [59, 49, 9], [81, 50, 8], [80, 78, 7], [96, 65, 8]] },
-  { faction: 'shangluo', points: [[123, 78, 8], [103, 84, 8], [106, 112, 10], [125, 125, 11], [136, 117, 8], [139, 137, 8], [93, 126, 8], [81, 137, 7]] }
+const districts = [
+  { id: 'hexi', name: '河西区', faction: 'qinchuan', x: 32, y: 21, points: [
+    [32, 19, 12, '白浪老街', 'street', true], [46, 47, 8, '西渡', 'ferry'], [22, 53, 9, '西岭', 'mine', true],
+    [18, 31, 8, '白寺', 'village'], [12, 9, 8, '三省桥', 'ferry'], [22, 69, 8, '南坡', 'village']] },
+  { id: 'guzhen', name: '古镇区', faction: 'chushui', x: 60, y: 28, points: [
+    [59, 13, 9, '北街', 'street'], [61, 25, 10, '中街', 'street'], [63, 36, 11, '南街', 'street', true],
+    [59, 49, 9, '古码头', 'ferry'], [81, 50, 9, '东山', 'village', true], [80, 78, 8, '史村', 'village'],
+    [96, 65, 9, '张村', 'village']] },
+  { id: 'hedong', name: '河东区', faction: 'shangluo', x: 123, y: 122, points: [
+    [123, 78, 9, '北川', 'village'], [103, 84, 9, '河东渡', 'ferry'], [106, 112, 11, '全庄', 'street', true],
+    [125, 125, 12, '吴村', 'street', true], [136, 117, 9, '麻坎', 'village'], [139, 137, 8, '山根', 'village'],
+    [93, 126, 9, '会沟', 'mine'], [80, 136, 9, '寺沟', 'village', true]] }
 ];
-const areas = sectors.flatMap(({ faction, points }) => points.map(([x, y, radius]) => ({ x, y, radius, faction, sites: [] })));
+// 建筑风格按区域集中：三大区主城区统一用 P3 贴图砖木建筑，其余村落、渡口、工矿统一用 P4 低多边形建筑。
+const MAIN_CITY_QUARTERS = new Set([
+  '白浪老街',            // 河西 · 白浪城
+  '北街', '中街', '南街', // 古镇 · 荆紫关城
+  '吴村'                 // 河东 · 丹阳城
+]);
+const archOf = (name) => MAIN_CITY_QUARTERS.has(name) ? 'pbr' : 'proc';
+
+const neighborhoods = districts.flatMap(({ id, faction, points }) => points.map(([x, y, radius, name, role, develop]) =>
+  ({ x, y, radius, district: id, name, role, develop, faction, architecture: archOf(name), sites: [] })));
 for (const pm of Object.values(parcelMeta)) {
   if (usedPids.has(pm.pid)) continue;
   const x = pm.ax + pm.pw / 2, y = pm.ay + pm.ph / 2;
-  const area = areas.reduce((best, next) => {
+  const area = neighborhoods.reduce((best, next) => {
     const distance = Math.hypot(next.x - x, next.y - y) / next.radius;
     return distance < best.distance ? { zone: next, distance } : best;
   }, { zone: null, distance: 1 });
@@ -393,30 +508,152 @@ for (const pm of Object.values(parcelMeta)) {
     if (distance < road) { road = distance; kind = type; }
   }
   if (road > 4.2) continue;
-  area.zone.sites.push({ ...pm, road, kind, rank: area.distance + road * 0.11 + cellHash(pm.ax, pm.ay) * 0.28 });
+  area.zone.sites.push({ ...pm, x, y, distance: area.distance, road, kind,
+    rank: area.distance + road * 0.14 + cellHash(pm.ax, pm.ay) * 0.16 });
 }
 
 const playerPlots = [];
 const npcPlots = [];
-const cropland = [];
-for (const area of areas) {
+const assignedPids = new Set(PRESET_PLOTS.map(p => p.pid));
+const clusterBuildings = {
+  street: [['商栈', 'relay'], ['望楼', 'watchtower'], ['常平仓', 'granary'], ['巡防营', 'camp']],
+  ferry: [['渡口哨楼', 'watchtower'], ['水防寨', 'bastion'], ['转运粮仓', 'granary']],
+  mine: [['冶铁坊', 'workshop'], ['护矿营', 'camp'], ['山驿', 'relay']],
+  village: [['村口望楼', 'watchtower'], ['社仓', 'granary'], ['田庄', 'village']]
+};
+for (const area of neighborhoods) {
   const available = area.sites.sort((a, b) => a.rank - b.rank);
-  const city = available.find(pm => pm.cls !== 'hill' && pm.pw >= 2 && pm.ph >= 2 && demRelief(pm) <= 55);
-  const reserved = available.filter(pm => pm !== city && pm.cls !== 'hill').slice(0, 4);
-  if (city) reserved.unshift(city);
-  const reservedIds = new Set(reserved.map(pm => pm.pid));
-  playerPlots.push(...reserved.map(pm => ({ pid: pm.pid, city: pm === city })));
-  const frontage = available.filter(pm => !reservedIds.has(pm.pid) && pm.cls === 'lot' && pm.road < 2.1);
-  const outskirts = available.filter(pm => !reservedIds.has(pm.pid) && pm.cls === 'field' && pm.road < 3.2);
-  const lots = frontage.slice(0, Math.round(area.radius * 1.45)).concat(outskirts.slice(0, 4));
-  const occupied = new Set(lots.map(pm => pm.pid));
-  for (const pm of lots) {
-    const variety = cellHash(pm.ax + 17, pm.ay - 31);
-    const shop = pm.kind === 'old' || (pm.cls === 'lot' && variety > 0.57)
-      ? 'streetfront' : (variety > 0.38 ? 'homestead' : 'farmstead');
-    npcPlots.push({ pid: pm.pid, shop, faction: area.faction });
+  let expansionAnchor;
+  const reserve = (pm) => {
+    assignedPids.add(pm.pid);
+    playerPlots.push({
+      pid: pm.pid,
+      ax: pm.ax,
+      ay: pm.ay,
+      pw: pm.pw,
+      ph: pm.ph,
+      area: pm.n,
+      city: pm.n >= 6,
+      district: area.district,
+      neighborhood: area.name,
+      architecture: area.architecture
+    });
+  };
+  if (area.develop) {
+    const outer = available.filter(pm => !assignedPids.has(pm.pid) && pm.distance > 0.35 && pm.cls !== 'hill' && pm.road <= 4.8 && demRelief(pm) < 62);
+    const anchor = outer.find(pm => pm.n >= 6) || outer.find(pm => pm.n >= 4) || outer.find(pm => pm.cls === 'field') || outer[0];
+    if (anchor) {
+      expansionAnchor = anchor;
+      const grouped = [...outer].sort((a, b) => (b.n >= 4 ? 0 : 1) - (a.n >= 4 ? 0 : 1) ||
+        Math.hypot(a.x - anchor.x, a.y - anchor.y) - Math.hypot(b.x - anchor.x, b.y - anchor.y))
+        .filter(pm => Math.hypot(pm.x - anchor.x, pm.y - anchor.y) < 6.4);
+      for (const pm of grouped.slice(0, 10)) reserve(pm);
+    }
   }
-  cropland.push(...outskirts.filter(pm => !occupied.has(pm.pid)).slice(0, 14).map(pm => pm.pid));
+  for (const [suffix, shop] of clusterBuildings[area.role]) {
+    const spacious = ['camp', 'granary', 'village', 'workshop', 'bastion'].includes(shop);
+    const suitable = available.filter(pm => !assignedPids.has(pm.pid) && pm.cls !== 'hill' &&
+      pm.road < (spacious ? 3.8 : 2.6) && demRelief(pm) < 65);
+    const chosen = spacious ? (suitable.find(pm => pm.n >= 2 && pm.pw <= 3 && pm.ph <= 3) || suitable[0]) : suitable[0];
+    if (!chosen) continue;
+    assignedPids.add(chosen.pid);
+    PRESET_PLOTS.push({ pid: chosen.pid, ax: chosen.ax, ay: chosen.ay, pw: chosen.pw, ph: chosen.ph,
+      name: area.name + suffix, neighborhood: area.name, district: area.district, shop, faction: area.faction });
+  }
+  const expansion = available.filter(pm => !assignedPids.has(pm.pid) && pm.distance >= 0.22 && pm.cls !== 'hill' &&
+    pm.road <= 5.2 && demRelief(pm) < 62);
+  expansionAnchor ||= expansion.find(pm => pm.n >= 4) || expansion.find(pm => pm.cls === 'field') || expansion[0];
+  if (expansionAnchor) {
+    const remaining = (area.develop ? 24 : 15) - playerPlots.filter(plot => plot.neighborhood === area.name).length;
+    const nearby = expansion.map(pm => ({ pm, distance: Math.hypot(pm.x - expansionAnchor.x, pm.y - expansionAnchor.y) }))
+      .filter(item => item.distance < 6.8)
+      .sort((a, b) => (b.pm.n >= 4 ? 1 : 0) - (a.pm.n >= 4 ? 1 : 0) || a.distance - b.distance);
+    for (const { pm } of nearby.slice(0, remaining)) reserve(pm);
+  }
+  const frontage = available.filter(pm => !assignedPids.has(pm.pid) && pm.cls === 'lot' && pm.road < 3.5);
+  const outskirts = available.filter(pm => !assignedPids.has(pm.pid) && (pm.cls === 'field' || pm.cls === 'hill') && pm.road < 3.9);
+  const lots = frontage.slice(0, Math.round(area.radius * 4.2)).concat(outskirts.slice(0, area.role === 'street' ? 22 : 16));
+  for (const pm of lots) {
+    assignedPids.add(pm.pid);
+    const variety = cellHash(pm.ax + 17, pm.ay - 31);
+    let shop;
+    if (area.architecture === 'pbr') {
+      // 主城区：临街连排二层商铺，内巷马头墙合院，不放农舍
+      shop = pm.cls === 'lot' ? (variety > 0.22 ? 'streetfront' : 'homestead') : (variety > 0.3 ? 'homestead' : 'farmstead');
+    } else if (area.role === 'ferry' || area.role === 'mine' || area.role === 'street') {
+      // 渡口、工矿、集镇：临街挑棚铺面，后排院落
+      shop = pm.cls === 'lot' ? (variety > 0.3 ? 'streetfront' : 'homestead') : (variety > 0.4 ? 'homestead' : 'farmstead');
+    } else {
+      // 村落：院落和农舍为主
+      shop = pm.cls === 'lot' && variety > 0.75 ? 'streetfront' : (variety > 0.4 ? 'homestead' : 'farmstead');
+    }
+    const titleSuffix = shop === 'streetfront' ? '商坊' : shop === 'homestead' ? '院落' : '农舍';
+    npcPlots.push({ pid: pm.pid, shop, faction: area.faction, district: area.district, neighborhood: area.name, architecture: area.architecture, name: area.name + titleSuffix });
+  }
+}
+
+// Named strategic lots follow the architecture of their nearest settlement.
+for (const plot of PRESET_PLOTS) {
+  const neighborhood = neighborhoods.find(area => area.name === plot.neighborhood) ||
+    [...neighborhoods].sort((a, b) => Math.hypot(a.x - plot.ax, a.y - plot.ay) -
+      Math.hypot(b.x - plot.ax, b.y - plot.ay))[0];
+  plot.neighborhood = plot.neighborhood || neighborhood.name;
+  plot.architecture = neighborhood.architecture;
+}
+
+// 将三大战区内其余平缓、靠路的闲置大片空地进一步划为可建地块（不扩地图，只细化空地划块，且保留呼吸间距避免拥挤）
+const openExtras = Object.values(parcelMeta)
+  .filter(pm => {
+    if (assignedPids.has(pm.pid) || !opened(pm.ax, pm.ay)) return false;
+    if (pm.cls === 'hill' && pm.n < 4) return false;
+    if (demRelief(pm) > 65 || pm.n < 2) return false;
+    const x = pm.ax + pm.pw / 2, y = pm.ay + pm.ph / 2;
+    if (WAR_LANDMARKS.some(lm => x >= lm.x - 0.8 && x <= lm.x + lm.w + 0.8 && y >= lm.y - 0.8 && y <= lm.y + lm.h + 0.8)) return false;
+    const road = Math.min(...roadSegments.map(([a, b]) => segDist(x, y, a, b)));
+    return road <= 6.5;
+  })
+  .map(pm => {
+    const x = pm.ax + pm.pw / 2, y = pm.ay + pm.ph / 2;
+    const nearest = neighborhoods.reduce((best, area) => {
+      const d = Math.hypot(area.x - x, area.y - y);
+      return d < best.d ? { area, d } : best;
+    }, { area: neighborhoods[0], d: Infinity }).area;
+    return { pm, x, y, nearest };
+  })
+  .sort((a, b) => b.pm.n - a.pm.n || cellHash(b.pm.ax, b.pm.ay) - cellHash(a.pm.ax, a.pm.ay));
+
+const districtPlotCounts = { hexi: 0, guzhen: 0, hedong: 0 };
+playerPlots.forEach(p => { districtPlotCounts[p.district] = (districtPlotCounts[p.district] || 0) + 1; });
+const districtCaps = { hexi: 190, guzhen: 215, hedong: 195 };
+const extraCenters = [];
+
+for (const item of openExtras) {
+  if (playerPlots.length >= 580) break;
+  const { pm, x, y, nearest } = item;
+  if ((districtPlotCounts[nearest.district] || 0) >= (districtCaps[nearest.district] || 200)) continue;
+  // 留白防拥挤：已有相邻增划地块超过 2 块则跳过
+  let neighbors = 0;
+  for (let k = 0; k < extraCenters.length; k++) {
+    if (Math.hypot(extraCenters[k][0] - x, extraCenters[k][1] - y) < 4.5) {
+      if (++neighbors >= 2) break;
+    }
+  }
+  if (neighbors >= 2 && pm.n < 6) continue;
+  assignedPids.add(pm.pid);
+  extraCenters.push([x, y]);
+  districtPlotCounts[nearest.district] = (districtPlotCounts[nearest.district] || 0) + 1;
+  playerPlots.push({
+    pid: pm.pid,
+    ax: pm.ax,
+    ay: pm.ay,
+    pw: pm.pw,
+    ph: pm.ph,
+    area: pm.n,
+    city: pm.n >= 6,
+    district: nearest.district,
+    neighborhood: nearest.name,
+    architecture: nearest.architecture
+  });
 }
 
 // 同时收集道路名与水名位置用于清晰标注
@@ -434,7 +671,9 @@ const payload = {
   w: W,
   h: H,
   source: source.source,
+  layout: 'districts-5',
   regions,
+  districts: districts.map(({ id, name, x, y }) => ({ id, name, x, y })),
   places,
   roads: CLEAN_ROADS,
   roadLabels: ROAD_LABELS,
@@ -443,7 +682,6 @@ const payload = {
   presetPlots: PRESET_PLOTS,
   playerPlots,
   npcPlots,
-  cropland,
   map: CLEAN_MAP
 };
 
@@ -461,6 +699,5 @@ console.log('Generated war-base-map.js:', W + 'x' + H,
   '| landmarks:', LANDMARKS.length,
   '| strategic sites:', PRESET_PLOTS.length,
   '| NPC lots:', npcPlots.length,
-  '| player lots:', playerPlots.length,
-  '| city sites:', playerPlots.filter(pm => pm.city).length
+  '| player lots:', playerPlots.length
 );

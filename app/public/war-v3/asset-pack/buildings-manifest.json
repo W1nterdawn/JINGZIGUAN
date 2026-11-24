@@ -1,0 +1,122 @@
+{
+  "name": "荆紫关 V3 可复用 PBR 建筑与生态资产包",
+  "version": 1,
+  "entry": "building-assets.js",
+  "basePath": "pbr-assets/",
+  "axes": { "up": "+Y", "front": "+Z", "origin": "ground-center", "units": "meters" },
+  "assets": [
+    {
+      "id": "pbr_camp",
+      "name": "军营大寨群",
+      "category": "军事营寨",
+      "file": "SM_JZG_CampCompound_01.glb",
+      "roles": ["camp"],
+      "dimsM": [12.2, 6.93, 12.72],
+      "minY": -0.35,
+      "fitRatio": 0.94,
+      "desc": "原木尖桩栅栏、双望楼营门、八角中军大帐与四顶行军营帐"
+    },
+    {
+      "id": "pbr_watchtower",
+      "name": "木构飞檐哨塔箭楼",
+      "category": "军事城防",
+      "file": "SM_JZG_Watchtower_01.glb",
+      "roles": ["watchtower"],
+      "dimsM": [6.2, 9.73, 6.2],
+      "minY": -0.35,
+      "fitRatio": 0.88,
+      "desc": "三层收分石砖底座、悬挑暗木箭楼与翘角黛瓦顶"
+    },
+    {
+      "id": "pbr_granary",
+      "name": "双气楼屯粮仓",
+      "category": "后勤仓廪",
+      "file": "SM_JZG_Granary_01.glb",
+      "roles": ["granary"],
+      "dimsM": [11.05, 6.33, 7.8],
+      "minY": -0.35,
+      "fitRatio": 0.94,
+      "desc": "双座圆筒砖灰大粮仓、通风尖顶气楼与护仓值房"
+    },
+    {
+      "id": "pbr_city_gate",
+      "name": "荆紫关石拱城门",
+      "category": "城防关隘",
+      "file": "SM_JZG_CityGate_01_LOD1.glb",
+      "fileLod0": "SM_JZG_CityGate_01_LOD0.glb",
+      "roles": ["pass", "capital_gate"],
+      "dimsM": [14.1, 14.01, 7.7],
+      "minY": -0.35,
+      "fitRatio": 0.96,
+      "desc": "收分青砖城台、石券拱门、铁钉朱漆大门与二层重檐关楼"
+    },
+    {
+      "id": "pbr_city_wall",
+      "name": "8m 模块化城墙",
+      "category": "城防关隘",
+      "file": "SM_JZG_CityWall_8m_LOD1.glb",
+      "fileLod0": "SM_JZG_CityWall_8m_LOD0.glb",
+      "roles": ["capital_wall", "pass_wall"],
+      "dimsM": [8.0, 6.17, 4.6],
+      "minY": -0.35,
+      "fitRatio": 1.0,
+      "desc": "标准 8m 无缝模数收分城墙、穿透箭窗垛口与马道"
+    },
+    {
+      "id": "pbr_shop_row",
+      "name": "古街二层商铺楼",
+      "category": "城镇街巷",
+      "file": "SM_JZG_ShopRow_01.glb",
+      "roles": ["streetfront", "relay", "shop"],
+      "dimsM": [7.8, 7.98, 5.67],
+      "minY": -0.35,
+      "fitRatio": 0.94,
+      "desc": "沿街敞开木构铺面、挑檐雨篷、金字招牌与红灯笼"
+    },
+    {
+      "id": "pbr_courtyard_house",
+      "name": "豫鄂陕马头墙民居",
+      "category": "城镇民居",
+      "file": "SM_JZG_CourtyardHouse_01_LOD1.glb",
+      "fileLod0": "SM_JZG_CourtyardHouse_01_LOD0.glb",
+      "roles": ["homestead", "courtyard", "hamlet"],
+      "dimsM": [8.69, 8.03, 8.35],
+      "minY": -0.35,
+      "fitRatio": 0.93,
+      "desc": "抬高青石台基、青砖勒脚、暖米白灰墙与三叠马头墙"
+    },
+    {
+      "id": "pbr_cottage",
+      "name": "秦岭乡野农舍",
+      "category": "乡野农舍",
+      "file": "SM_JZG_Cottage_01.glb",
+      "roles": ["farmstead", "village"],
+      "dimsM": [7.77, 5.36, 6.47],
+      "minY": -0.35,
+      "fitRatio": 0.92,
+      "desc": "单层砖墙白灰农居配侧耳柴房与低矮院墙"
+    },
+    {
+      "id": "pbr_pine",
+      "name": "秦岭老松",
+      "category": "自然生态",
+      "file": "SM_JZG_QinlingPine.glb",
+      "roles": ["tree_pine"],
+      "dimsM": [4.32, 5.65, 4.3],
+      "minY": -0.25,
+      "fitRatio": 1.0,
+      "desc": "五层松针冠与微曲老松干，支持 InstancedMesh 批处理"
+    },
+    {
+      "id": "pbr_rock",
+      "name": "秦岭天然灰岩",
+      "category": "自然生态",
+      "file": "SM_JZG_LimestoneRock.glb",
+      "roles": ["rock_limestone"],
+      "dimsM": [3.22, 1.33, 3.22],
+      "minY": -0.2,
+      "fitRatio": 1.0,
+      "desc": "多面切角天然灰岩与青苔，用于山坡与河岸点缀"
+    }
+  ]
+}

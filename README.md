@@ -1,6 +1,6 @@
 # 荆紫关 · 小马顶点理发店打卡站
 
-线上：**https://jingziguan.vip**（Cloudflare Workers，代码推到 `main` 自动部署）
+线上 V2：**https://jingziguan.vip**（Cloudflare Workers，代码推到 `main` 自动部署）。本地 V3 的启动方式见 [商会战争](WAR.md)，继续开发从 [V3 开发交接](V3-HANDOFF.md) 开始。
 
 ## 目录
 
@@ -9,7 +9,7 @@
 | `app/` | 全部源码：后端 `server.js`、地图 `world.js`、前端 `public/`。改代码只看这里，说明见 `app/README.md` |
 | `cf/` | Cloudflare 适配层，让 `server.js` 原样跑在 Workers 上，说明见 `cf/README.md` |
 | `wrangler.toml` | Cloudflare 部署配置 |
-| `WAR.md` | 商会战争（已暂停）：做到哪、设计方案、代码在哪个提交 |
+| `WAR.md` | V3 本地商会战争玩法和启动方式，附 V2 旧方案留档 |
 | `.github/workflows/data-backup.yml` | 每天把线上数据备份到 `data` 分支 |
 
 ## 维护流程

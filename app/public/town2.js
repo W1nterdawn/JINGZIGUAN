@@ -1,4 +1,4 @@
-/* 荆紫关 2.0 界面：公告/指南、镇务（财政、钱庄、商会、执法）、集市（货物、地产、招工）、
+/* 荆紫关 2.0 界面：公告/指南、镇务（财政、钱庄、商会、执法）、集市（货物、地产）、
  * 地块卡片上的 2.0 操作（施肥、铲除、挂牌、退地、进货、改造、加工、收购、帮工）。
  * 依赖 index.html 暴露的 window.TownUI。文案尽量短。
  */
@@ -44,9 +44,10 @@
       });
     });
   }
+  var closePanelButton = '<button type="button" class="jzg-panel-close" data-close aria-label="关闭">×</button>';
   function empty(t, sub) { return '<div class="pane-empty"><b>' + t + '</b>' + (sub || '') + '</div>'; }
   function tabs(id, list, cur) {
-    return '<div class="t2-tabs" id="' + id + '">' + list.map(function (t) { return '<button data-tab="' + t[0] + '"' + (t[0] === cur ? ' class="on"' : '') + '>' + (t[2] ? ic(t[2]) : '') + '<span>' + t[1] + '</span></button>'; }).join('') + '</div>';
+    return '<div class="t2-tabs" id="' + id + '">' + list.map(function (t) { return '<button type="button" aria-pressed="' + (t[0] === cur) + '" data-tab="' + t[0] + '"' + (t[0] === cur ? ' class="on"' : '') + '>' + (t[2] ? ic(t[2]) : '') + '<span>' + t[1] + '</span></button>'; }).join('') + '</div>';
   }
   function bindTabs(pane, id, fn) {
     var bar = $(id);
@@ -416,15 +417,14 @@
     }).catch(function (e) { UI.toast(e.message); });
   }
   /* ---------- 街坊告示 ---------- */
-  var PCAT = { buy: '求购', sell: '出售', job: '招人', chat: '闲聊' }, PS = { cat: '', open: {} };
+  var PCAT = { buy: '求购', sell: '出售', chat: '闲聊' }, PS = { cat: '', open: {} };
   // 主页只放：一行集市动态、分类、列表、底部「贴一条」。发帖在二级页。
   // 数据拿一次存在 PS.r：切分类只在本地筛、只重画列表，不再请求、不整页重画；点赞回复只换那一张卡片
   function postsFeed() {
-    var D0 = UI.data() || {}, G0 = D0.g2 || {}, list0 = (PS.r && PS.r.list) || [];
-    var sells = (D0.market || []).filter(function (m) { return !m.mine; }), jobs = (G0.jobs || []).filter(function (j) { return !j.mine; });
+    var D0 = UI.data() || {}, list0 = (PS.r && PS.r.list) || [];
+    var sells = (D0.market || []).filter(function (m) { return !m.mine; });
     var feed = list0.filter(function (x) { return !PS.cat || x.cat === PS.cat; });
     if (!PS.cat || PS.cat === 'sell') sells.forEach(function (m) { feed.push({ sys: 'sell', at: m.at || 0, m: m, id: 'm' + m.id }); });
-    if (!PS.cat || PS.cat === 'job') jobs.forEach(function (j) { feed.push({ sys: 'job', at: j.at || 0, j: j, id: 'j' + j.id }); });
     return feed.sort(function (a, b) { return ((b.pin ? 1 : 0) - (a.pin ? 1 : 0)) || ((b.at || 0) - (a.at || 0)); });
   }
   function postCard(x) {
@@ -433,11 +433,6 @@
       var m = x.m, ref = Math.round((((window.TownEcon && TownEcon.price) ? TownEcon.price(m.crop) : 0)) || 0);
       return '<div class="lm-post sys" data-pid="' + x.id + '"><div class="lp-h"><i class="lp-c c-sell">出售</i><b>' + esc(m.seller) + '</b><span>' + hm(m.at) + '</span></div>'
         + '<div class="lp-sys">' + ic(m.crop) + '<span><b>' + esc(m.name) + ' ' + m.qty + ' ' + bu(m.crop) + '</b><em>每' + bu(m.crop) + ' ' + m.price + (ref ? ' · 行情 ' + ref + (m.price < ref ? ' · <i>便宜</i>' : '') : '') + '</em></span><button class="lp-go" data-mb="' + esc(m.id) + '">买</button></div></div>';
-    }
-    if (x.sys === 'job') {
-      var j = x.j;
-      return '<div class="lm-post sys" data-pid="' + x.id + '"><div class="lp-h"><i class="lp-c c-job">招人</i><b>' + esc(j.employer) + '</b><span>' + hm(j.at) + '</span></div>'
-        + '<div class="lp-sys">' + ic(j.role === 'shop' ? 'grocery' : 'harvest') + '<span><b>招' + (j.role === 'shop' ? '店伙计' : '农工') + ' · 日薪 ' + j.wage + '</b><em>干 ' + j.days + ' 天 · 共 ' + j.wage * j.days + '</em></span><button class="lp-go" data-jg="' + esc(j.id) + '">抢</button></div></div>';
     }
     var ref2 = x.ref ? (x.ref.item ? '<button class="lm-ref" data-ri="' + esc(x.ref.item) + '">' + ic(x.ref.item) + esc(itemName(x.ref.item)) + ' · 去集市</button>' : '<button class="lm-ref" data-rx="' + x.ref.x + ',' + x.ref.y + '">' + ic('pin') + '看地块</button>') : '';
     var open = PS.open[x.id];
@@ -473,13 +468,12 @@
     box.querySelectorAll('[data-ri]').forEach(function (b) { b.addEventListener('click', function () { UI.close(); UI.pane('market'); }); });
     box.querySelectorAll('[data-rx]').forEach(function (b) { b.addEventListener('click', function () { var v = b.getAttribute('data-rx').split(','); UI.close(); var q = UI.plotAt(+v[0], +v[1]); if (q) UI.focus(q); }); });
     box.querySelectorAll('[data-mb]').forEach(function (b) { b.addEventListener('click', function () { if (UI.buyOrder) UI.buyOrder(b.getAttribute('data-mb')); }); });
-    box.querySelectorAll('[data-jg]').forEach(function (b) { b.addEventListener('click', function () { b.disabled = true; act('/api/g2/jobs/' + b.getAttribute('data-jg') + '/take', {}, 'POST').then(drawPostList); }); });
   }
   function openPosts(cat) {
     if (cat !== undefined) PS.cat = cat;
     var draw = function () {
-      var D0 = UI.data() || {}, nS = (D0.market || []).filter(function (m) { return !m.mine; }).length, nJ = (((D0.g2 || {}).jobs) || []).filter(function (j) { return !j.mine; }).length, fz = D0.fair || {};
-      var html = '<button class="lm-mkt" data-tomkt="1">' + ic('market') + '<span>集市 ' + nS + ' 单在卖 · ' + nJ + ' 份招工' + (fz.on ? ' · ' + esc(fz.name) + '进行中' : '') + '</span><i>›</i></button>'
+      var D0 = UI.data() || {}, nS = (D0.market || []).filter(function (m) { return !m.mine; }).length, fz = D0.fair || {};
+      var html = '<button class="lm-mkt" data-tomkt="1">' + ic('market') + '<span>集市 ' + nS + ' 单在卖' + (fz.on ? ' · ' + esc(fz.name) + '进行中' : '') + '</span><i>›</i></button>'
         + '<div class="lm-tabs" id="lmTabs">' + [['', '全部']].concat(Object.keys(PCAT).map(function (k) { return [k, PCAT[k]]; })).map(function (t) {
           return '<button data-pc="' + t[0] + '" class="' + (PS.cat === t[0] ? 'on' : '') + '">' + t[1] + '</button>';
         }).join('') + '</div>'
@@ -505,7 +499,6 @@
     var pc = PS.compose || (PS.cat || 'chat');
     var html = '<div class="lm-tabs ps-kind">' + Object.keys(PCAT).map(function (k) { return '<button data-pk="' + k + '" class="' + (pc === k ? 'on' : '') + '">' + PCAT[k] + '</button>'; }).join('') + '</div>'
       + (pc === 'sell' ? (items.length ? '<label class="fl">卖什么</label><select class="fi" id="psSell">' + items.map(function (k) { return '<option value="' + k + '">' + esc(itemName(k)) + '（有 ' + bag[k] + '）</option>'; }).join('') + '</select><p class="sub keep">挂到集市后，告示里会出现这张单，街坊点一下就能买。</p><button class="pri pg-cta" id="psList">' + ic('market') + ' 去挂单</button>' : '<div class="tl-empty">仓库是空的，没东西可卖</div>')
-        : pc === 'job' ? '<p class="sub keep">招工单会出现在告示里，街坊点「抢」就接了。</p><button class="pri pg-cta" id="psJob">' + ic('people') + ' 去贴招工单</button>'
         : '<textarea class="fi" id="psT" maxlength="80" placeholder="' + (pc === 'buy' ? '想买什么、要多少、出什么价' : '说点什么') + '，80 字内"></textarea>'
           + (items.length ? '<select class="fi" id="psI"><option value="">不附货物</option>' + items.map(function (k) { return '<option value="' + k + '">附上：' + esc(itemName(k)) + '</option>'; }).join('') + '</select>' : '')
           + '<p class="sub keep">每天能贴 5 条。</p><button class="pri pg-cta" id="psGo">' + ic('chat') + ' 贴出去</button>');
@@ -513,7 +506,6 @@
     var sh = UI.sheet();
     sh.querySelectorAll('[data-pk]').forEach(function (b) { b.addEventListener('click', function () { PS.compose = b.getAttribute('data-pk'); postCompose(); }); });
     bind('psList', function () { var k = ($('psSell') || {}).value; if (k && UI.listForm) UI.listForm(k); });
-    bind('psJob', function () { UI.close(); cur.market = 'jobs'; UI.pane('market', true); });
     bind('psGo', function () {
       var t = String(($('psT') || {}).value || '').trim(); if (!t) return UI.toast('写点什么');
       var it = ($('psI') || {}).value;
@@ -549,34 +541,47 @@
     var pane = $('pane-guide');
     if (!pane) return;
     pane.className = 'town-pane t2-pane';
-    pane.innerHTML = '<div id="t2gBody"></div>';
-    var body = $('t2gBody');
-    var tmp = document.createElement('div'); orig(d, tmp);
-    var lg = tmp.querySelector('.legend');
-    var G = d.g2 || {}, list = (G.notices || []).slice().sort(function (a, b) { return (b.pinned - a.pinned) || (b.at - a.at); });
-    try { localStorage.setItem('jzg-notice-seen', String(Date.now())); } catch (e) {}
-    var html = hero('hall', '镇政府公告', list.length ? list.length + ' 条 · 执法和拨款自动公示' : '执法和拨款会自动公示在这里', isAdmin() ? '<button class="t2-btn" id="ntNew">发公告</button>' : '');
-    // 镇上的去处：街坊告示（有新回复标红点）、庙会福签、货运单
-    var L0 = lm();
-    if (UI.state()) html += '<div class="lm-quick"><button data-lq="posts">' + ic('chat') + '<b>街坊告示</b><em>' + (L0.unread ? L0.unread + ' 条新回复' : '求购 · 出售 · 招人') + '</em>' + (L0.unread ? '<i></i>' : '') + '</button>'
-      + '<button data-lq="fu">' + ic('lucky') + '<b>庙会福签</b><em>池子 ' + gold((L0.fu || {}).pool || 0) + '</em></button>'
-      + '<button data-lq="fr">' + ic('cargo') + '<b>货运单</b><em>今天 ' + (L0.fr == null ? 4 : L0.fr) + ' 张</em></button></div>';
-    var pins = list.filter(function (n) { return n.pinned; }), rest = list.filter(function (n) { return !n.pinned; });
-    function noteHTML(n) {
-      return '<div class="t2-note' + (n.pinned ? ' pin' : '') + '"><b>' + (n.pinned ? '<i>置顶</i>' : '') + esc(n.title) + '</b><p>' + esc(n.body) + '</p><span>' + hm(n.at)
-        + (isAdmin() ? ' · <a data-pin="' + n.id + '">' + (n.pinned ? '取消置顶' : '置顶') + '</a> · <a data-del="' + n.id + '">删</a>' : '') + '</span></div>';
+    var nav = [['notice', '公告'], ['life', '街坊'], ['guide', '玩法']];
+    var tab = nav.some(function (item) { return item[0] === cur.guide; }) ? cur.guide : 'notice';
+    pane.innerHTML = '<header class="jzg-panel-head">' + ic('scroll') + '<h3>镇上公告</h3>'
+      + (isAdmin() && tab === 'notice' ? '<button type="button" class="t2-btn jzg-head-action" id="ntNew">发布</button>' : '')
+      + closePanelButton + '</header>' + tabs('t2gTabs', nav, tab) + '<div id="t2gBody"></div>';
+    bindTabs(pane, 't2gTabs', function (t) { setTab('guide', t); });
+    var body = $('t2gBody'), G = d.g2 || {};
+    var list = (G.notices || []).slice().sort(function (a, b) { return (b.pinned - a.pinned) || (b.at - a.at); });
+    var html = '';
+    if (tab === 'notice') {
+      try { localStorage.setItem('jzg-notice-seen', String(Date.now())); } catch (e) {}
+      html = list.length ? '<div class="jzg-notices">' + list.map(function (n, i) {
+        return '<details class="jzg-notice"' + (i === 0 ? ' open' : '') + '><summary>'
+          + (n.pinned ? '<i>置顶</i>' : '') + '<b>' + esc(n.title) + '</b><small>' + hm(n.at, true) + '</small></summary>'
+          + (n.body ? '<p>' + esc(n.body) + '</p>' : '') + (isAdmin() ? '<div class="jzg-notice-actions">'
+          + '<button type="button" class="t2-btn ghost" data-pin="' + esc(n.id) + '">' + (n.pinned ? '取消置顶' : '置顶') + '</button>'
+          + '<button type="button" class="t2-btn ghost" data-del="' + esc(n.id) + '">删除</button></div>' : '') + '</details>';
+      }).join('') + '</div>' : empty('暂无公告');
+    } else if (tab === 'life') {
+      var data = lm();
+      html = UI.state() ? '<div class="t2-rows">' + [
+        ['posts', 'chat', '街坊告示', data.unread ? data.unread + ' 条新回复' : ''],
+        ['fu', 'lucky', '庙会福签', ''],
+        ['fr', 'cargo', '货运单', '']
+      ].map(function (item) {
+        return '<button type="button" class="t2-line" data-lq="' + item[0] + '">' + ic(item[1])
+          + '<span class="t2-row-m"><b>' + item[2] + '</b>' + (item[3] ? '<em>' + item[3] + '</em>' : '') + '</span><i class="t2-chev-r"></i></button>';
+      }).join('') + '</div>' : empty('登录后查看街坊活动');
+    } else {
+      var tmp = document.createElement('div'); orig(d, tmp);
+      var legend = tmp.querySelector('.legend');
+      html = guideHTML(true) + (legend ? fold('g-legend', 'view', '地图图例', '', legend.outerHTML, false) : '');
     }
-    if (!list.length) html += empty('暂无公告');
-    if (pins.length) html += '<div class="t2-list">' + pins.map(noteHTML).join('') + '</div>';
-    if (rest.length) html += fold('n-all', 'scroll', pins.length ? '其他公告' : '全部公告', rest.length + ' 条', '<div class="t2-list">' + rest.map(noteHTML).join('') + '</div>', true);
-    body.innerHTML = html + guideHTML(!list.length) + fold('g-legend', 'view', '地图图例', '', lg ? lg.outerHTML : '', false) + '<button class="ghost" data-close>关闭</button>';
+    body.innerHTML = html;
     body.querySelectorAll('[data-lq]').forEach(function (b) { b.addEventListener('click', function () { var k = b.getAttribute('data-lq'); if (k === 'posts') openPosts(''); else if (k === 'fu') openFu(); else openFreight(); }); });
     bindFolds(body);
     var nb = $('ntNew');
     if (nb) nb.addEventListener('click', function () {
       UI.open('<h3>发公告</h3><label class="fl">标题</label><input class="fi" id="ntT" maxlength="20"><label class="fl">内容</label><textarea class="fi" id="ntB" maxlength="300" rows="4"></textarea>'
         + '<label class="chk"><input type="checkbox" id="ntP"> 置顶</label><button class="pri" id="ntGo">发布</button><button class="ghost" data-close>取消</button>');
-      $('ntGo').addEventListener('click', function () { var t = val('ntT'); if (!t) return UI.toast('写个标题'); UI.close(); act('/api/g2/notice', { title: t, body: val('ntB'), pinned: $('ntP').checked }).then(function () { UI.pane('guide'); }); });
+      $('ntGo').addEventListener('click', function () { var t = val('ntT'); if (!t) return UI.toast('写个标题'); var post = { title: t, body: val('ntB'), pinned: $('ntP').checked }; UI.close(); act('/api/g2/notice', post).then(function () { UI.pane('guide'); }); });
     });
     body.querySelectorAll('[data-pin]').forEach(function (a) { a.addEventListener('click', function () { act('/api/g2/notice/' + a.getAttribute('data-pin') + '/pin', {}, 'POST'); }); });
     body.querySelectorAll('[data-del]').forEach(function (a) { a.addEventListener('click', function () { if (confirm('删掉这条公告？')) act('/api/g2/notice/' + a.getAttribute('data-del'), null, 'DELETE'); }); });
@@ -593,11 +598,11 @@
     var rules = [
       ['chart', '行情', '缺货涨、滞销跌，每天最多 12%。出口全镇统一报价，量大价低。'],
       ['grocery', '铺子', '货架有货才卖得出；地段好、定价低客人多；同行互相抢客。每天有开支。'],
-      ['coin', '税', '农产品 3%，铺子收账 6%，集市、合同、卖地 5%；自己吃不收。'],
+      ['coin', '税', '农产品 3%，铺子收账 6%，集市、卖地 5%；自己吃不收。'],
       ['user', '伙计', '按天付工钱，要有住宅住。农工照种植计划种收，店伙计照经营计划补货、开工。'],
       ['workshop', '加工养殖', '作坊榨汁、做酱、腌腊；鸡舍、猪圈、鱼塘喂饲料出蛋肉鱼。'],
       ['flag', '地产', '可挂牌卖地。出估值可强制收购（住宅除外），可竞价；地主冻结出价的 50% 就能守住。'],
-      ['hall', '商会钱庄', '3 家铺子能建商会，会员客流加成、合同免税。钱庄存款有日息。'],
+      ['hall', '商会钱庄', '3 家铺子能建商会，会员客流加成。钱庄存款有日息。'],
       ['hall', '地标', '城隍庙祈福、卫生院看诊、小学捐资、车站打零工、会馆留言、界碑打卡，点地标进去。'],
       ['steal', '其他', '熟透一小时没收的菜会被摘走一成，立稻草人可防。码头白天打鱼、晚上有夜市。']
     ];
@@ -613,11 +618,10 @@
     var tab = list.some(function (t) { return t[0] === cur.gov; }) ? cur.gov : 'money';
     if (!UI.state()) tab = 'money';
     pane.className = 'town-pane t2-pane';
-    pane.innerHTML = '<div class="mkt-heading"><img src="/assets/jzg-mark-2x.png" alt="" width="32" height="32"><h3>镇务</h3></div>' + tabs('t2vTabs', UI.state() ? list : [list[0]], tab) + '<div id="t2vBody"></div>';
+    pane.innerHTML = '<header class="jzg-panel-head">' + ic('hall') + '<h3>镇务</h3>' + closePanelButton + '</header>' + tabs('t2vTabs', UI.state() ? list.map(function (item) { return item.slice(0, 2); }) : [list[0].slice(0, 2)], tab) + '<div id="t2vBody"></div>';
     bindTabs(pane, 't2vTabs', function (t) { setTab('gov', t); });
     var body = $('t2vBody'), G = d.g2 || {};
     ({ money: govMoney, bank: govBank, chamber: govChamber, law: govLaw, grant: govGrant })[tab](body, G, d);
-    body.insertAdjacentHTML('beforeend', '<button class="ghost" data-close>关闭</button>');
     bindFolds(body);
   }
   function govMoney(body, G) {
@@ -632,11 +636,13 @@
     if (stale) L = [];
     var ledLabel = stale ? '待刷新' : '收 ' + gold(inSum) + ' · 支 ' + gold(outSum);
     var ledgerNote = !stale && G.ledgerPartial ? '<p class="t2-note">仅含已留存流水</p>' : '';
-    var html = hero('hall', '镇政府金库', G.treasury < 0 ? '支出暂超收入，后续财政收入抵扣' : '全镇财政余额', '<b class="t2-num">' + gold(G.treasury || 0) + '</b>')
-      + fold('v-tax', 'coin', '税率', '自己吃、自己用不收', '<div class="t2-chips"><i>铺子收账 ' + pct(T.shop) + '</i><i>农产品卖出 ' + pct(T.farm != null ? T.farm : 0.03) + '</i><i>集市、合同 ' + pct(T.market) + '</i><i>卖地 ' + pct(T.estate) + '</i><i>加工品出口 ' + pct(T.goods) + '</i></div>', true)
+    var html = '<div class="jzg-money-totals">' + [
+      ['金库余额', G.treasury || 0], ['今日收入', inSum], ['今日支出', outSum]
+    ].map(function (item) { return '<div><span>' + item[0] + '</span><b>' + gold(item[1]) + '</b></div>'; }).join('') + '</div>'
+      + fold('v-tax', 'coin', '税率', '自己吃、自己用不收', '<div class="t2-chips"><i>铺子收账 ' + pct(T.shop) + '</i><i>农产品卖出 ' + pct(T.farm != null ? T.farm : 0.03) + '</i><i>集市 ' + pct(T.market) + '</i><i>卖地 ' + pct(T.estate) + '</i><i>加工品出口 ' + pct(T.goods) + '</i></div>', true)
       + fold('v-ledger', 'scroll', '今日收支', ledLabel, ledgerNote + (L.length ? '<div class="gv-led">' + L.map(function (l, i) {
         return '<div class="gv-li' + (i >= 12 ? ' more' : '') + '"><span><b>' + esc(l.text) + '</b><em>' + hm(l.at, true) + '</em></span><i class="' + (l.amount >= 0 ? 'in' : 'out') + '">' + (l.amount >= 0 ? '+' : '') + gold(l.amount) + '</i></div>';
-      }).join('') + '</div>' + (L.length > 12 ? '<button class="t2-link" id="gvMore">再看 ' + (L.length - 12) + ' 笔</button>' : '') : empty(stale ? '跨日后请刷新' : '还没有收支')), true);
+      }).join('') + '</div>' + (L.length > 12 ? '<button class="t2-link" id="gvMore">再看 ' + (L.length - 12) + ' 笔</button>' : '') : empty(stale ? '跨日后请刷新' : '还没有收支')), false);
     body.innerHTML = html;
     bind('gvMore', function () { body.querySelectorAll('.gv-li.more').forEach(function (x) { x.classList.remove('more'); }); var b = $('gvMore'); if (b) b.remove(); });
   }
@@ -820,35 +826,97 @@
     draw();
   }
 
-  /* ================= 集市：货物、地产、招工 ================= */
+  /* ================= 集市：货物、地产 ================= */
   function marketPane(d, orig) {
     var pane = $('pane-market');
     if (!pane) return;
-    var tab = ['goods', 'shelf', 'contract', 'estate', 'jobs'].indexOf(cur.market) > -1 ? cur.market : 'goods';
-    var G = d.g2 || {};
-    var nE = (G.estate || []).length + (G.takeovers || []).length, nJ = (G.jobs || []).filter(function (j) { return !j.mine; }).length;
+    var tabsList = [['goods', '出售'], ['wanted', '求购'], ['shelf', '货架'], ['estate', '地产']];
+    var tab = tabsList.some(function (t) { return t[0] === cur.market; }) ? cur.market : 'goods';
+    var f = d.fair || {}, event = f.on || f.soon ? f : f.next;
     pane.className = 'town-pane t2-pane';
-    var nK = (((d.biz || {}).contracts) || []).filter(function (c) { return c.state === 'open' && !c.mineBuyer; }).length;
-    var fz = d.fair || {}, fnx = fz.next, fairCard = '';
-    if (UI.state() && (fz.on || fz.soon || fnx)) {
-      var ftitle = fz.on || fz.soon ? fz.name : (fnx.name || '赶集活动');
-      var fsub = fz.on ? '开市中 · ' + fz.stalls + ' 摊位'
-        : fz.soon ? '今天 ' + new Date(fz.start + 8 * 3600000).getUTCHours() + ' 点开市'
-        : (fnx.days === 1 ? '明天 ' : fnx.days + ' 天后 ') + new Date(fnx.start + 8 * 3600000).getUTCHours() + ' 点';
-      fairCard = '<button class="mkt-ent fair' + (fz.on ? ' on' : '') + '" data-fair="1">' + ic('market') + '<span><b>' + esc(ftitle) + '</b><em>' + esc(fsub) + '</em></span><i>›</i></button>';
-    }
-    var topEntries = fairCard ? '<div class="mkt-entries">' + fairCard + '</div>' : '';
-    pane.innerHTML = '<div class="mkt-heading"><img src="/assets/jzg-mark-2x.png" alt="" width="32" height="32"><h3>集市</h3></div>' + tabs('t2mTabs', [['goods', '挂单', 'market'], ['shelf', '货架', 'grocery'], ['contract', '合同' + (nK ? ' ' + nK : ''), 'scroll'], ['estate', '地产' + (nE ? ' ' + nE : ''), 'buy'], ['jobs', '招工' + (nJ ? ' ' + nJ : ''), 'user']], tab) + (tab === 'goods' ? topEntries : '') + '<div id="t2mBody"></div>';
+    pane.innerHTML = '<header class="jzg-panel-head">' + ic('market') + '<h3>集市</h3>'
+      + (event ? '<button type="button" class="jzg-event-link" data-fair>' + ic('flag') + '<span>' + esc(event.name) + '</span><small>' + (f.on ? '开市中' : '预告') + '</small></button>' : '')
+      + closePanelButton + '</header>' + tabs('t2mTabs', tabsList, tab) + '<div id="t2mBody"></div>';
     bindTabs(pane, 't2mTabs', function (t) { setTab('market', t); });
-    var fb = pane.querySelector('[data-fair]');
-    if (fb) fb.addEventListener('click', function () { if (window.TownGames) TownGames.fair(); });
+    var fair = pane.querySelector('[data-fair]');
+    if (fair) fair.onclick = function () { if (window.TownGames) TownGames.fair(); };
     var body = $('t2mBody');
-    if (tab === 'goods') { orig(d, body); body.insertAdjacentHTML('beforeend', '<button class="ghost" data-close>关闭</button>'); return; }
-    if (tab === 'shelf' && window.TownEcon) { body.innerHTML = TownEcon.shelfMarketHTML(); TownEcon.bindShelfMarket(body); }
-    else if (tab === 'contract' && window.TownBiz) TownBiz.contracts(body);
-    else if (tab === 'estate') mktEstate(body, G); else mktJobs(body, G);
-    body.insertAdjacentHTML('beforeend', '<button class="ghost" data-close>关闭</button>');
+    if (tab === 'goods') {
+      orig(d, body);
+      body.insertAdjacentHTML('afterbegin', '<div class="jzg-section-head"><b>出售挂单</b><button type="button" class="t2-btn" id="mktPostSell">发布出售</button></div>');
+      $('mktPostSell').onclick = function () { chooseMarketItem(d, false); };
+    } else if (tab === 'wanted') wantedPane(d, body);
+    else if (tab === 'shelf' && window.TownEcon) { body.innerHTML = TownEcon.shelfMarketHTML(); TownEcon.bindShelfMarket(body); }
+    else if (tab === 'estate') mktEstate(body, d.g2 || {});
     bindFolds(body);
+  }
+
+  function chooseMarketItem(d, wanted) {
+    var items = Object.entries((d.cfg || {}).items || {}).filter(function (entry) {
+      var it = entry[1];
+      return !it.contraband && !it.monopoly && (wanted || (d.bag || {})[entry[0]] > 0);
+    });
+    UI.page('<div class="jzg-pick-grid">' + (items.length ? items.map(function (entry) {
+      return '<button type="button" data-mkt-item="' + esc(entry[0]) + '">' + ic(entry[0]) + '<span>' + esc(itemName(entry[0])) + '</span></button>';
+    }).join('') : empty('仓库里没有可出售的商品')) + '</div>', { title: '选择商品', back: function () { UI.pane('market'); }, backTo: null });
+    UI.sheet().querySelectorAll('[data-mkt-item]').forEach(function (b) {
+      b.onclick = function () { if (wanted) wantedForm(d, b.dataset.mktItem); else UI.listForm(b.dataset.mktItem, function () { UI.pane('market'); }); };
+    });
+  }
+
+  function wantedForm(d, crop, order) {
+    var have = (d.bag || {})[crop] || 0, qtyMax = order ? Math.min(order.qty, have) : 9999;
+    var ref = window.TownEcon && TownEcon.price(crop);
+    var p = order ? order.price : Math.max(1, Math.min(99999, Math.round(ref || 10)));
+    var title = order ? '交货' : '发布求购', name = itemName(crop);
+    UI.page('<form id="wantForm"><div class="jzg-section-head"><b>' + esc(name) + '</b>' + ic(crop) + '</div>'
+      + '<label class="fl" for="wantQty">数量</label><input class="fi" id="wantQty" type="number" inputmode="numeric" min="1" max="' + qtyMax + '" value="1" required>'
+      + '<label class="fl" for="wantPrice">单价（金币）</label><input class="fi" id="wantPrice" type="number" inputmode="numeric" min="1" max="99999" value="' + p + '"' + (order ? ' readonly' : ' required') + '>'
+      + '<p class="t2-note" id="wantTotal" aria-live="polite"></p><button class="pri pg-cta" type="submit">' + title + '</button></form>',
+    { title: title, back: function () { UI.pane('market'); }, backTo: null });
+    var token = Array.from(crypto.getRandomValues(new Uint8Array(16)), function (n) { return n.toString(16).padStart(2, '0'); }).join('');
+    var form = $('wantForm'), qty = $('wantQty'), price = $('wantPrice'), submit = form.querySelector('button[type=submit]');
+    function quote() {
+      var total = Number(qty.value) * Number(price.value);
+      $('wantTotal').textContent = order ? '货款 ' + gold(total) + ' 金币（成交扣税）' : '预留 ' + gold(total) + ' 金币 · 剩余款项可撤回';
+    }
+    form.addEventListener('input', quote);
+    quote();
+    form.onsubmit = function (event) {
+      event.preventDefault();
+      if (submit.disabled || !form.reportValidity()) return;
+      submit.disabled = true;
+      UI.api('/api/town/wanted' + (order ? '/' + encodeURIComponent(order.id) + '/fill' : ''), { crop: crop, qty: Number(qty.value), price: Number(price.value), token: token, remaining: order && order.qty }, 'POST')
+        .then(function (out) {
+          if (out.town) UI.render(out.town);
+          UI.toast(out.msg);
+          if (form === $('wantForm')) UI.pane('market');
+        }).catch(function (e) { UI.toast(e.message); submit.disabled = false; });
+    };
+  }
+
+  function wantedPane(d, body) {
+    var rows = (d.wanted || []).slice().sort(function (a, b) { return Number(b.mine) - Number(a.mine) || b.at - a.at; });
+    body.innerHTML = '<div class="jzg-section-head"><b>求购单</b><button type="button" class="t2-btn" id="mktPostWant">发布求购</button></div>'
+      + (rows.length ? '<div class="mkt-list">' + rows.map(function (o, i) {
+        var canFill = (d.bag || {})[o.crop] > 0;
+        return '<div class="mkt-card">' + ic(o.crop) + '<div class="mkt-main"><b>' + esc(o.name) + ' × ' + o.qty + '</b><span>'
+          + (o.mine ? '我的求购' : esc(o.buyer)) + '</span></div><div class="mkt-price"><b>' + gold(o.price) + '</b><em>金币 / 单位</em></div>'
+          + '<button type="button" class="t2-btn' + (o.mine ? ' ghost' : '') + '" data-wanted="' + i + '"' + (!o.mine && !canFill ? ' disabled' : '') + '>'
+          + (o.mine ? '撤单' : canFill ? '交货' : '无货') + '</button></div>';
+      }).join('') + '</div>' : empty('暂无求购'));
+    $('mktPostWant').onclick = function () { chooseMarketItem(d, true); };
+    body.querySelectorAll('[data-wanted]').forEach(function (button) {
+      button.onclick = function () {
+        var o = rows[Number(button.dataset.wanted)];
+        if (!o.mine) return wantedForm(d, o.crop, o);
+        button.disabled = true;
+        UI.api('/api/town/wanted/' + encodeURIComponent(o.id), null, 'DELETE').then(function (out) {
+          if (out.town) UI.render(out.town);
+          UI.toast(out.msg);
+        }).catch(function (e) { UI.toast(e.message); button.disabled = false; });
+      };
+    });
   }
   function mktEstate(body, G) {
     var E = G.estate || [], T = G.takeovers || [];
@@ -880,38 +948,6 @@
     body.querySelectorAll('[data-tr]').forEach(function (b) { b.addEventListener('click', function () { var p = UI.plotAt(Number(b.getAttribute('data-x')), Number(b.getAttribute('data-y'))); UI.close(); if (p) openTakeover(p); }); });
     body.querySelectorAll('[data-tx]').forEach(function (b) { b.addEventListener('click', function () { var p = UI.plotAt(Number(b.getAttribute('data-tx')), Number(b.getAttribute('data-ty'))); UI.close(); if (p) openRespond(p); }); });
   }
-  // 招街坊：抢单 → 自动干活的伙计，住自己家不占老板住处
-  var JB = { role: 'farm', days: 3, wage: 0 };
-  function mktJobs(body, G) {
-    var J = G.jobs || [], M = G.me || {}, gigs = M.gigs || [], R = G.jobRule || { farm: 30, shop: 50, maxMul: 3, maxOpen: 3, maxGigs: 2 };
-    var nm = function (r) { return r === 'shop' ? '店伙计' : '农工'; };
-    var open = J.filter(function (j) { return !j.mine; }), mine = J.filter(function (j) { return j.mine; });
-    var base = R[JB.role] || 30; if (!(JB.wage >= base && JB.wage <= base * R.maxMul)) JB.wage = base;
-    var html = '<div class="mkt-bar"><b>街坊帮工</b><span>自动干活 · 不占住处</span></div>';
-    if (gigs.length) html += fold('j-gigs', 'user', '我在帮工', gigs.length + ' 份', '<div class="t2-list">' + gigs.map(function (g) {
-      return '<div class="t2-row">' + ic(g.role === 'shop' ? 'grocery' : 'harvest') + '<span><b>' + esc(g.boss) + ' · ' + nm(g.role) + '</b><em>日薪 ' + g.wage + ' · ' + (g.left ? '剩 ' + g.left + ' 天' : '最后一天') + ' · 已挣 ' + g.got + '</em></span><button class="t2-btn ghost" data-jq="' + g.id + '">辞工</button></div>';
-    }).join('') + '</div>', true);
-    html += fold('j-open', 'market', '招工单', open.length ? open.length + ' 份' : '', (open.length ? '<div class="jb-list">' + open.map(function (j) {
-      return '<div class="jb-card"><span class="jb-ic ' + j.role + '">' + ic(j.role === 'shop' ? 'grocery' : 'harvest') + '</span><span class="jb-m"><b>' + esc(j.employer) + ' · 招' + nm(j.role) + '</b><em>' + j.days + ' 天 · 共 ' + gold(j.wage * j.days) + '</em></span>'
-        + '<span class="jb-pay"><b>' + j.wage + '</b><em>/天</em></span><button class="jb-go" data-jt="' + j.id + '"' + (gigs.length >= R.maxGigs ? ' disabled' : '') + '>接单</button></div>';
-    }).join('') + '</div>' + (gigs.length >= R.maxGigs ? '<p class="sub">最多同时帮工 ' + R.maxGigs + ' 家</p>' : '') : empty('暂无招工单')), true);
-    var postInner = (mine.length ? '<div class="t2-list">' + mine.map(function (j) { return '<div class="t2-row">' + ic(j.role === 'shop' ? 'grocery' : 'harvest') + '<span><b>' + nm(j.role) + ' · 日薪 ' + j.wage + '</b><em>' + j.days + ' 天 · 待接单</em></span><button class="t2-btn ghost" data-jd="' + j.id + '">撤销</button></div>'; }).join('') + '</div>' : '')
-      + (mine.length < R.maxOpen ? '<div class="jb-form"><div class="jb-seg" id="jbR">' + ['farm', 'shop'].map(function (r) { return '<button data-r="' + r + '" class="' + (JB.role === r ? 'on' : '') + '"><b>' + nm(r) + '</b><em>' + (r === 'farm' ? '管 8 块地' : '管 1 格店') + '</em></button>'; }).join('') + '</div>'
-        + '<label class="fl">日薪（最低 ' + base + '）</label><input class="fi" id="jbW" type="number" min="' + base + '" max="' + base * R.maxMul + '" value="' + JB.wage + '" inputmode="numeric">'
-        + '<label class="fl">天数</label><div class="jb-seg days" id="jbD">' + [1, 3, 7].map(function (d) { return '<button data-d="' + d + '" class="' + (JB.days === d ? 'on' : '') + '"><b>' + d + ' 天</b></button>'; }).join('') + '</div>'
-        + '<button class="pri" id="jbGo">发布招工 · 共 ' + gold(JB.wage * JB.days) + '</button></div>' : '<p class="sub">最多同时挂 ' + R.maxOpen + ' 份招工单</p>');
-    html += fold('j-new', 'rename', '发布招工', mine.length ? '已挂 ' + mine.length + ' 份' : '', postInner, false);
-    body.innerHTML = html;
-    var re = function () { mktJobs(body, G); bindFolds(body); };
-    body.querySelectorAll('#jbR [data-r]').forEach(function (b) { b.addEventListener('click', function () { JB.role = b.getAttribute('data-r'); JB.wage = 0; re(); }); });
-    body.querySelectorAll('#jbD [data-d]').forEach(function (b) { b.addEventListener('click', function () { JB.days = +b.getAttribute('data-d'); JB.wage = num('jbW') || JB.wage; re(); }); });
-    var wi = $('jbW'); if (wi) wi.addEventListener('change', function () { JB.wage = num('jbW'); re(); });
-    body.querySelectorAll('[data-jt]').forEach(function (b) { b.addEventListener('click', function () { b.disabled = true; act('/api/g2/jobs/' + b.getAttribute('data-jt') + '/take', {}, 'POST'); }); });
-    body.querySelectorAll('[data-jq]').forEach(function (b) { b.addEventListener('click', function () { if (confirm('不再给这家帮工？')) act('/api/g2/jobs/quit', { id: b.getAttribute('data-jq') }, 'POST'); }); });
-    body.querySelectorAll('[data-jd]').forEach(function (b) { b.addEventListener('click', function () { act('/api/g2/jobs/' + b.getAttribute('data-jd'), null, 'DELETE'); }); });
-    bind('jbGo', function () { var w = num('jbW') || JB.wage; act('/api/g2/jobs', { role: JB.role, wage: w, days: JB.days }, 'POST'); });
-  }
-
   /* ================= 我的：三层（入口 → 列表 → 一样东西），同一个面板里换页 ================= */
   var MP = { page: '', item: '', farm: '', bag: 'all', scroll: {}, overviewTarget: '' };
   var MPAGE = { farm: ['field', '田地'], shops: ['grocery', '铺子'], sprice: ['coin', '定价'], wrec: ['workshop', '开工'], pens: ['coop', '养殖'], work: ['workshop', '作坊'], homes: ['home', '住宅'],
@@ -1020,7 +1056,6 @@
     pens.forEach(function (p) { var r = p.ranch; if (r.readyAt) wayAdd(r.out, { p: p, n: r.n, t: r.readyAt, txt: '养殖' + (r.readyAt <= Date.now() ? '能收了' : '在长') }); });
     all.forEach(function (p) { (p.imports || []).forEach(function (im) { wayAdd(im.k, { p: p, n: im.n, t: im.at, txt: '进口在路上，到了直接上货架' }); }); });
     if (M.trip) wayAdd('fish', { n: 0, t: M.trip.back, txt: '打鱼船在外' });
-    (BZ.contracts || []).forEach(function (c) { if (c.state !== 'active' && c.state !== 'open') return; if (c.mineSeller && c.state === 'active') wayAdd(c.item, { n: -c.qty, txt: '合同每天从仓库交 ' + c.qty + '，还剩 ' + c.left + ' 天', c: 1 }); if (c.mineBuyer) wayAdd(c.item, { n: 0, txt: c.state === 'open' ? '求购挂着，等人签' : '合同每天收 ' + c.qty + '，还剩 ' + c.left + ' 天', c: 1 }); });
     var wayN = function (k) { return (wayAt[k] || []).reduce(function (a, o) { return a + (o.n > 0 ? o.n : 0); }, 0); };
     var bagKeys = Object.keys(d.bag || {}).filter(function (k) { return d.bag[k] > 0; });
     Object.keys(shelfAt).concat(Object.keys(mktAt), Object.keys(wayAt)).forEach(function (k) { if (bagKeys.indexOf(k) < 0 && k !== 'fert') bagKeys.push(k); });
@@ -1261,7 +1296,7 @@
         + ((wayAt[it.k] || []).length ? '<div class="t2-sec"><b>还没到仓库' + (wayN(it.k) ? ' ' + wayN(it.k) + ' ' + it.unit : '') + '</b></div><div class="t2-rows">'
           + wayAt[it.k].map(function (o) {
             var tm = o.t ? (o.t <= Date.now() ? '到了' : UI.span(o.t - Date.now()) + '后') : '';
-            return '<div class="t2-line"' + (o.p ? ' data-open="' + o.p.x + ',' + o.p.y + '"' : '') + '>' + ic(o.p ? (o.p.shop || 'grocery') : o.c ? 'scroll' : 'boat') + '<span class="t2-row-m"><b>' + esc(o.p ? (o.p.title || o.p.name) : o.c ? '供货合同' : '码头') + '</b><em>' + o.txt + (tm ? ' · ' + tm : '') + '</em></span>' + (o.n > 0 ? '<span class="t2-row-q">' + o.n + ' ' + it.unit + '</span>' : '') + (o.p ? '<i class="t2-chev-r"></i>' : '') + '</div>';
+            return '<div class="t2-line"' + (o.p ? ' data-open="' + o.p.x + ',' + o.p.y + '"' : '') + '>' + ic(o.p ? (o.p.shop || 'grocery') : 'boat') + '<span class="t2-row-m"><b>' + esc(o.p ? (o.p.title || o.p.name) : '码头') + '</b><em>' + o.txt + (tm ? ' · ' + tm : '') + '</em></span>' + (o.n > 0 ? '<span class="t2-row-q">' + o.n + ' ' + it.unit + '</span>' : '') + (o.p ? '<i class="t2-chev-r"></i>' : '') + '</div>';
           }).join('') + '</div>' : '');
     } else if (page === 'staff') {
       html += navHead('伙计', '', MHELP.staff) + (window.TownBiz ? TownBiz.offersHTML() + TownBiz.staffHTML() : '');
@@ -1512,7 +1547,6 @@
       rank: withHero('pane-rank', 'trophy', '排行', '金币 + 存款 + 存粮 + 地产'), log: withHero('pane-log', 'guide', '动态', '镇上最近的事') },
     mineExtra: function () { return ''; }, bindMine: function () {},
     ui: { ic: ic, hero: hero, fold: fold, bindFolds: bindFolds, empty: empty, tabs: tabs },
-    jobs: function () { cur.market = 'jobs'; try { localStorage.setItem('jzg-t2tabs', JSON.stringify(cur)); } catch (e) {} UI.pane('market', true); },
     workshop: function (p) { openWorkshop(p); }, estate: function (p) { openEstate(p); }
   };
   // 脚本是进小镇后才加载的：加载完把当前数据再渲染一遍

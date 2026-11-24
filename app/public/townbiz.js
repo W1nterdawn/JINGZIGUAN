@@ -1,5 +1,5 @@
 /* 荆紫关 2.0 商业界面：盖房（建筑 → 用途 → 名字外观）、经营铺子（货架、定价、客流、合伙）、
- * 伙计、供货合同、农资店买化肥、看看村民。依赖 index.html 的 window.TownUI 和 town2.js 的组件。
+ * 伙计、农资店买化肥、看看村民。依赖 index.html 的 window.TownUI 和 town2.js 的组件。
  */
 (function () {
   'use strict';
@@ -176,7 +176,7 @@
           var it = ((cfg().items || {})[k]) || {}, sv = it.serv || 1, opn = (p.open || {})[k];
           var cup = Math.max(1, Math.round(refPrice(k) * lvM * (U.mult || 1) / sv));
           return '<div class="t2-row">' + K.ic(k) + '<span>' + esc(itemName(k)) + '<em>一' + su(k) + '卖 ' + cup + (opn ? ' · 开封剩 ' + opn + ' ' + su(k) : '') + '</em></span><b>' + shelf[k] + ' ' + bu(k) + '</b><button class="t2-btn ghost" data-off="' + k + '">下架</button></div>';
-        }).join('') + '</div>' : K.empty('货架是空的', U.tourist ? '民宿不用货，放点菜做早餐能多收两成' : '空货架不赚钱：从仓库上架，或签供货合同'));
+        }).join('') + '</div>' : K.empty('货架是空的', U.tourist ? '民宿不用货，放点菜做早餐能多收两成' : '空货架不赚钱：从仓库上架'));
       var IM = p.imports || [];
       if (IM.length) shelfHTML += '<div class="t2-list">' + IM.map(function (im) { return '<div class="t2-row">' + K.ic('boat') + '<span>' + esc(itemName(im.k)) + ' ' + im.n + ' ' + bu(im.k) + '<em>进口在路上</em></span><b>' + (im.at > Date.now() ? UI.span(im.at - Date.now()) : '马上到') + '</b></div>'; }).join('') + '</div>';
       var shelfT = (p.shelfN || 0) + '/' + (p.shelfCap || 0);
@@ -428,14 +428,12 @@
     var last = M.last ? '<p class="sub">上次 ' + hm(M.last.at) + '：种 ' + M.last.plant + ' 块 · 上架 ' + M.last.stock
       + (M.last.harvest ? ' · 收获 ' + M.last.harvest + ' 块' : '') + (M.last.buy ? ' · 集市进货 ' + M.last.buy : '') + (M.last.imp ? ' · 进口 ' + M.last.imp : '') + (M.last.sold ? ' · 出口 ' + M.last.sold : '') + (M.last.made ? ' · 作坊出货 ' + M.last.made : '') + (M.last.price ? ' · 调价 ' + M.last.price + ' 次' : '')
       + (M.last.skipCash ? ' · <b class="out">' + M.last.skipCash + ' 块钱不够留底，先空着</b>' : '') + '</p>' : '';
-    var jb = '<button class="ghost bz-line" data-jobs>' + K.ic('user') + ' 招街坊当伙计 · 不占住处</button>';
-    return head + rows + hire + jb + last;
+    return head + rows + hire + last;
   }
   function hm(ts) { var d = new Date(ts); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
   function bindStaff(root) {
     root.querySelectorAll('[data-hire]').forEach(function (b) { b.addEventListener('click', function () { var k = b.getAttribute('data-hire'), r = (BZ().staffRule || {})[k] || {}; if (confirm('雇一个' + r.name + '？每天 ' + r.wage + ' 工钱，今天的先付。')) call('/api/biz/staff', { op: 'hire', role: k }); }); });
     root.querySelectorAll('[data-sf]').forEach(function (b) { b.addEventListener('click', function () { if (confirm('辞退这个伙计？今天的工钱不退。')) call('/api/biz/staff', { op: 'fire', id: b.getAttribute('data-sf') }); }); });
-    root.querySelectorAll('[data-jobs]').forEach(function (b) { b.addEventListener('click', function () { if (window.Town2 && Town2.jobs) Town2.jobs(); }); });
     root.querySelectorAll('[data-sr]').forEach(function (b) { b.addEventListener('click', function () { call('/api/biz/staff', { op: 'role', id: b.getAttribute('data-sr'), role: b.getAttribute('data-to') }); }); });
   }
   // 别人请我合伙
@@ -451,65 +449,6 @@
     root.querySelectorAll('[data-on2]').forEach(function (b) { b.addEventListener('click', function () { call('/api/biz/partner', { op: 'decline', id: b.getAttribute('data-on2') }); }); });
   }
 
-  /* ================= 供货合同（集市） ================= */
-  function contractsTab(body) {
-    var C = BZ().contracts || [], R = BZ().contractRule || {};
-    var open = C.filter(function (c) { return c.state === 'open' && !c.mineBuyer; });
-    var mine = C.filter(function (c) { return (c.mineBuyer || c.mineSeller) && c.state !== 'done'; });
-    var done = C.filter(function (c) { return (c.mineBuyer || c.mineSeller) && c.state === 'done'; });
-    function row(c) {
-      var st = c.state === 'open' ? '待签' : c.state === 'active' ? '供货中 · 剩 ' + c.left + ' 期' : esc(c.endWhy);
-      var btn = c.state === 'open' && !c.mineBuyer ? '<button class="t2-btn" data-ks="' + c.id + '">签</button>'
-        : c.state === 'open' && c.mineBuyer ? '<button class="t2-btn ghost" data-kc="' + c.id + '">撤</button>'
-          : c.state === 'active' && c.mineSeller ? '<button type="button" class="t2-btn pri" data-kd="' + c.id + '">供货</button><button class="t2-btn ghost" data-kq="' + c.id + '">退出</button>' : '';
-      return '<div class="t2-row tight">' + K.ic(c.item) + '<span>' + esc(c.name) + ' · 日供 ' + c.qty + ' ' + bu(c.item) + '<em>' + esc(c.buyer) + (c.seller ? ' ← ' + esc(c.seller) : '') + ' · ' + c.days + ' 天 · ' + st + '</em></span><b>' + c.price + '/' + bu(c.item) + '</b>' + btn + '</div>';
-    }
-    var html = '<div class="mkt-bar"><b>供货合同</b><span>先押款 · 按期交货</span></div>';
-    html += K.fold('k-open', 'buy', '求购单', open.length ? open.length + ' 份' : '', open.length ? '<div class="t2-list">' + open.map(row).join('') + '</div>' : K.empty('暂无求购单'), true);
-    if (mine.length) html += K.fold('k-mine', 'transfer', '我的合同', mine.length + ' 份', '<div class="t2-list">' + mine.map(row).join('') + '</div>', true);
-    if (done.length) html += K.fold('k-done', 'guide', '已结束', done.length + ' 份', '<div class="t2-list">' + done.slice(-10).reverse().map(row).join('') + '</div>', false);
-    // 发求购
-    var items = Object.keys(cfg().crops || {}).filter(function (k) { return !cfg().crops[k].hidden; }).concat(Object.keys(cfg().goods || {}), ['fert']);
-    var shops = (D().plots || []).filter(function (p) { return p.owner === me() && p.anchor !== false && p.kind === 'shop' && !p.residential && p.shop !== 'workshop'; });
-    var form = '<div class="t2-two"><select class="fi" id="kI">' + items.map(function (k) { return '<option value="' + k + '">' + esc(itemName(k)) + '（行情 ' + refPrice(k) + '）</option>'; }).join('') + '</select></div>'
-      + '<div class="t2-three bz-in"><label><em>日供</em><input class="fi" id="kQ" type="number" min="1" value="10" inputmode="numeric"></label><label><em>单价</em><input class="fi" id="kP" type="number" min="1" inputmode="numeric"></label><label><em>天数</em><input class="fi" id="kD" type="number" min="1" max="' + (R.maxDays || 14) + '" value="3" inputmode="numeric"></label></div>'
-      + (shops.length ? '<label class="fl">交货到</label><select class="fi" id="kS"><option value="">我的仓库</option>' + shops.map(function (p) { return '<option value="' + p.x + ',' + p.y + '">' + esc(p.title || p.name) + '货架</option>'; }).join('') + '</select>' : '')
-      + '<div class="kv"><span>押金</span><b id="kE">0</b></div><button class="pri" id="kGo">' + K.ic('scroll') + ' 发布求购</button><p class="sub">连续 ' + (R.missLimit || 2) + ' 天未交货自动解约并退回押金</p>';
-    html += K.fold('k-new', 'rename', '发布求购', '', form, !open.length && !mine.length);
-    body.innerHTML = html;
-    K.bindFolds(body);
-    function upd() { var q = +($('kQ') || {}).value || 0, pr = +($('kP') || {}).value || 0, dd = +($('kD') || {}).value || 0; if ($('kE')) $('kE').textContent = gold(q * pr * dd); }
-    var ki = $('kI');
-    if (ki) { ki.addEventListener('change', function () { $('kP').value = refPrice(ki.value); upd(); }); $('kP').value = refPrice(ki.value); }
-    ['kQ', 'kP', 'kD'].forEach(function (id) { var el = $(id); if (el) el.addEventListener('input', upd); });
-    upd();
-    bind('kGo', function () {
-      var b = { item: $('kI').value, qty: +$('kQ').value, price: +$('kP').value, days: +$('kD').value };
-      var s = $('kS') && $('kS').value;
-      if (s) { var a = s.split(','); b.x = +a[0]; b.y = +a[1]; }
-      if (!confirm('押 ' + gold(b.qty * b.price * b.days) + ' 挂出求购？')) return;
-      call('/api/biz/contract', b);
-    });
-    body.querySelectorAll('[data-ks]').forEach(function (b) { b.addEventListener('click', function () {
-      // 签之前看自己仓库：一点没有不让签；不够第一天的量先提醒（交不到一半算没交上，连续两天就作废）
-      var c = C.find(function (x) { return x.id === b.getAttribute('data-ks'); }) || {}, have = Math.floor((D().bag || {})[c.item] || 0), u = bu(c.item);
-      if (!have) return UI.toast('仓库里没有' + (c.name || '') + '，先备货再签');
-      var msg = '签这份合同？每天从你仓库自动交 ' + c.qty + ' ' + u + c.name + '，一' + u + ' ' + c.price + '，共 ' + c.days + ' 天。';
-      if (have < c.qty) msg = '仓库只有 ' + have + ' ' + u + '，第一天要交 ' + c.qty + ' ' + u + '。\n交不到一半算这天没交上，连续两天合同就作废。\n还要签吗？';
-      if (confirm(msg)) call('/api/biz/contract/' + b.getAttribute('data-ks') + '/sign', { force: have < c.qty });
-    }); });
-    body.querySelectorAll('[data-kc]').forEach(function (b) { b.addEventListener('click', function () { call('/api/biz/contract/' + b.getAttribute('data-kc') + '/cancel', {}); }); });
-    body.querySelectorAll('[data-kd]').forEach(function (b) { b.addEventListener('click', function () {
-      if (b.disabled) return;
-      var c = C.find(function (x) { return x.id === b.getAttribute('data-kd'); });
-      if (!c) return;
-      b.disabled = true;
-      call('/api/biz/contract/' + c.id + '/deliver', { left: c.left }).finally(function () { b.disabled = false; });
-    }); });
-    body.querySelectorAll('[data-kq]').forEach(function (b) { b.addEventListener('click', function () { if (confirm('不做了？剩下的押金退给买家。')) call('/api/biz/contract/' + b.getAttribute('data-kq') + '/quit', {}); }); });
-  }
-
-  /* ================= 买化肥：农资店 or 系统 ================= */
   function openFertBuy(need, then) {
     var F = (BZ().farmshops || []).filter(function (f) { return f.stock > 0; }).sort(function (a, b) { return a.price - b.price; });
     var sys = (D().g2 || {}).fertPrice || 20;
@@ -581,7 +520,7 @@
 
   window.TownBiz = {
     build: openBuild, shop: function (p, pg) { return openShop(p, pg || ''); }, shelfQty: function (p, k, back) { return openShelfQty(p, k, 'on', back); }, otherShop: openOtherShop, convert: openConvert, villager: openVillager, fertBuy: openFertBuy,
-    staffHTML: staffHTML, bindStaff: bindStaff, offersHTML: offersHTML, bindOffers: bindOffers, contracts: contractsTab,
+    staffHTML: staffHTML, bindStaff: bindStaff, offersHTML: offersHTML, bindOffers: bindOffers,
     USE_ICON: USE_ICON, TRADE: TRADE
   };
   if (UI.data()) UI.render(UI.data());

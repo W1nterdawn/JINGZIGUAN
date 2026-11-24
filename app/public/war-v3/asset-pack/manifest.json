@@ -1,0 +1,15 @@
+{
+  "name": "荆紫关 V3 聚落街巷",
+  "version": 1,
+  "entry": "settlement-props.js",
+  "format": "procedural-primitives",
+  "axes": { "up": "+Y", "front": "+Z", "origin": "ground-center" },
+  "assets": [
+    { "id": "village_well", "name": "八角石井", "placement": ["village", "street"] },
+    { "id": "cloth_stall", "name": "布棚货摊", "placement": ["street"] },
+    { "id": "wood_stack", "name": "柴垛", "placement": ["village"] },
+    { "id": "dry_stone_edge", "name": "青石矮围", "placement": ["village", "street"] },
+    { "id": "tactical_barricade", "name": "拒马鹿砦", "placement": ["camp", "battlefield"] },
+    { "id": "beacon_brazier", "name": "烽火铜盆", "placement": ["pass", "camp", "battlefield"] }
+  ]
+}

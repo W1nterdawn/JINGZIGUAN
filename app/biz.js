@@ -1,5 +1,5 @@
 'use strict';
-/* 荆紫关 2.0 商业：建筑、经营用途、货架与客流、伙计、供货合同、合伙
+/* 荆紫关 2.0 商业：建筑、经营用途、货架与客流、伙计、合伙
  *
  * 土地决定位置和大小，建筑决定空间，经营用途决定怎么赚钱，三者分开：
  *   建筑：民房、院落、铺面、商楼、作坊、货栈（按格数有门槛，造价按格算）
@@ -11,12 +11,11 @@
  *   每家店有一份潜在客流（按地段，商铺扎堆的地方人更多），同类店在 300 米内会分走客人；
  *   定价越高客人越少；货架上有货才卖得出去，没货只剩一点零碎收入；
  *   每天有维护、人工开支；货架上的生鲜每天损耗一点，加工品不坏。
- *   货从哪来：自己种、在集市买、签供货合同、作坊加工，或者花钱从外面进口（几乎不赚钱，只是应急）。
+ *   货从哪来：自己种、在集市买、作坊加工，或者花钱从外面进口（几乎不赚钱，只是应急）。
  *
  * 伙计：地多了靠雇人干，不是免费按钮。伙计要住处（每格住宅住 1 个，四合院 1.5 个），按天发工钱。
  *   农工：按你交代的种植计划种地、把多余的货出口；店伙计：按经营计划补货上架、照作坊计划开工。
  *   计划内成熟自动收；计划外收菜、施肥、喂牲口、收账由玩家亲手来。
- * 供货合同：买家定好每天要多少、单价、几天，钱先押上；卖家签了以后每天自动从仓库交货。
  * 合伙：店主把铺子的一部分股份卖给街坊，收账时按股分钱；铺子卖掉时按股分卖价。
  */
 
@@ -75,7 +74,6 @@ const STAFF = {
   farm: { name: '农工', wage: 30, cap: 8, desc: '按指定轮次种地并收获，多余的货按出口计划处理' },
   shop: { name: '店伙计', wage: 50, cap: 1, desc: '每格店面要一个店伙计，按经营计划补货、照作坊计划开工' }
 };
-const CONTRACT = { maxOpen: 5, maxDays: 14, missLimit: 2, tax: 0.05, openDays: 3, halfMiss: 0.5 };
 
 module.exports = function (D) {
   // D: getDb, world(W), CROPS, G2() (延迟取：GOODS、tax、ledger、detained、fertPrice), uid, townNote, dateKey, save
@@ -148,7 +146,15 @@ module.exports = function (D) {
       if (!u.staffPrefs) u.staffPrefs = { replant: true, fert: false, restock: true, collect: true, keep: 5 };
       delete u.hire;
     });
-    if (!Array.isArray(d.contracts)) d.contracts = [];
+    // 下线供货合同：已完成的交割留在流水，未用的押金只退一次。
+    for (const c of Array.isArray(d.contracts) ? d.contracts : []) {
+      const buyer = d.users.find((u) => u.id === c.buyer);
+      const refund = c.state !== 'done' && Number.isSafeInteger(c.escrow) ? c.escrow : 0;
+      if (!buyer || refund <= 0) continue;
+      buyer.gold = (buyer.gold || 0) + refund;
+      G().book(buyer, 'in', 'deposit', refund, '供货合同下线 · 退回剩余押金');
+    }
+    delete d.contracts;
     // 开镇公告：只发一次
     if (!d.v2Welcome && Array.isArray(d.notices)) {
       d.v2Welcome = Date.now();
@@ -562,84 +568,6 @@ module.exports = function (D) {
     return best;
   }
 
-  /* ---------------- 供货合同 ---------------- */
-  function sameHall(a, b) {
-    const ua = userOf(a), ub = userOf(b);
-    if (!ua || !ub || !ua.chamber || ua.chamber !== ub.chamber) return false;
-    const c = (db().chambers || []).find((x) => x.id === ua.chamber);
-    return !!(c && c.hall != null);
-  }
-  function deliver(c, now) {
-    const buyer = userOf(c.buyer), seller = userOf(c.seller);
-    if (!buyer || !seller) { endContract(c, '有一方不在了'); return; }
-    // 卖家被拘留：这天停交货，不算违约，合同往后顺延一天
-    if (G().detained(seller, now)) { c.nextAt = (c.nextAt || now) + DAY; c.paused = (c.paused || 0) + 1; return; }
-    seller.bag = seller.bag || {};
-    const n = Math.min(c.qty, Math.floor(seller.bag[c.item] || 0));
-    const money = c.qty * c.price;
-    c.escrow -= money;
-    if (n > 0) {
-      seller.bag[c.item] -= n; if (!seller.bag[c.item]) delete seller.bag[c.item];
-      const pay = n * c.price;
-      const tx = sameHall(c.buyer, c.seller) ? 0 : G().tax('market', pay * G().tradeRate(c.item), '供货合同成交税', seller);
-      seller.gold = (seller.gold || 0) + pay - tx; G().book(seller, 'in', 'contract', pay - tx, nameOf(c.buyer) + ' 的合同 ' + n + ' ' + G().unitOf(c.item) + G().itemName(c.item));
-      // 玩家之间的钱（内循环）：按实际成交算，押金不算
-      if (D.Econ && D.Econ().flowAdd) D.Econ().flowAdd('inner', pay);
-      // 送到指定的铺子，放不下的进买家仓库
-      let left = n;
-      if (c.shop != null) {
-        const p = db().world.plots[c.shop];
-        if (p && p.owner === c.buyer && p.kind === 'shop' && canSell(p, c.item)) {
-          const put = Math.min(left, freeRoom(p));
-          if (put) {
-            settle(p, now);
-            p.shelf = p.shelf || {};
-            p.shelf[c.item] = (p.shelf[c.item] || 0) + put;
-            delete p.reclaimAt;
-            left -= put;
-          }
-        }
-      }
-      if (left) { buyer.bag = buyer.bag || {}; buyer.bag[c.item] = (buyer.bag[c.item] || 0) + left; }
-      // 没交够的那部分钱退给买家
-      const back = (c.qty - n) * c.price;
-      if (back > 0) { buyer.gold = (buyer.gold || 0) + back; G().book(buyer, 'in', 'deposit', back, G().itemName(c.item) + '合同没交够，退押金'); }
-      c.delivered = (c.delivered || 0) + n;
-      if (n < c.qty) c.short = (c.short || 0) + 1;
-      // 交不到一半也算这天没交上
-      if (n < c.qty * CONTRACT.halfMiss) c.miss = (c.miss || 0) + 1; else c.miss = 0;
-    } else {
-      buyer.gold = (buyer.gold || 0) + money; G().book(buyer, 'in', 'deposit', money, G().itemName(c.item) + '合同没交货，退押金');
-      c.miss = (c.miss || 0) + 1;
-    }
-    c.left -= 1;
-    c.nextAt = (c.nextAt || now) + DAY;
-    if (c.left <= 0) endContract(c, '交货期数已结清');
-    else if ((c.miss || 0) >= CONTRACT.missLimit) endContract(c, '连续 ' + CONTRACT.missLimit + ' 天没交够一半');
-  }
-  function endContract(c, why) {
-    const buyer = userOf(c.buyer);
-    if (buyer && c.escrow > 0) { buyer.gold = (buyer.gold || 0) + c.escrow; G().book(buyer, 'in', 'deposit', c.escrow, G().itemName(c.item) + '合同结束（' + why + '），退押金'); }
-    c.escrow = 0;
-    c.state = 'done';
-    c.endWhy = why;
-    c.endAt = Date.now();
-  }
-  function tickContracts(now) {
-    let any = false;
-    db().contracts.forEach((c) => {
-      // 挂出 3 天没人签：自动撤单，押金退回
-      if (c.state === 'open' && now - (c.at || now) > CONTRACT.openDays * DAY) { endContract(c, CONTRACT.openDays + ' 天没人签，自动撤了'); any = true; return; }
-      // 没人上线的那几天也要逐天交货，不跳过
-      let guard = 0;
-      while (c.state === 'active' && c.nextAt <= now && guard++ < 30) { deliver(c, c.nextAt); any = true; }
-    });
-    // 只留最近 40 条结束的
-    const cs = db().contracts;
-    if (cs.length > 60) db().contracts = cs.filter((c) => c.state !== 'done').concat(cs.filter((c) => c.state === 'done').slice(-40));
-    return any;
-  }
-
   /* ---------------- 合伙 ---------------- */
   function partnerPct(p) { return (p.partners || []).reduce((a, s) => a + s.pct, 0); }
   // 铺子卖掉 / 被收购：合伙人按股分卖价
@@ -726,13 +654,7 @@ module.exports = function (D) {
   function payload(me) {
     const d = db();
     const out = {
-      buildings: scaled(BUILDINGS, ['cost']), uses: scaled(USES, ['fit', 'upkeep']), prices: PRICES, staffRule: scaled(STAFF, ['wage']), biz: Object.assign({}, BIZ, { fertImport: Math.round(BIZ.fertImport * cpi()) }), contractRule: CONTRACT, cpi: cpi(),
-      contracts: d.contracts.filter((c) => c.state !== 'done' || (me && (c.buyer === me.id || c.seller === me.id))).slice(-40).map((c) => ({
-        id: c.id, item: c.item, name: G().itemName(c.item), qty: c.qty, price: c.price, days: c.days, left: c.left,
-        buyer: nameOf(c.buyer), seller: c.seller ? nameOf(c.seller) : null, state: c.state, nextAt: c.nextAt, delivered: c.delivered || 0,
-        mineBuyer: !!(me && c.buyer === me.id), mineSeller: !!(me && c.seller === me.id), endWhy: c.endWhy || '', at: c.at,
-        shop: c.shop != null
-      })),
+      buildings: scaled(BUILDINGS, ['cost']), uses: scaled(USES, ['fit', 'upkeep']), prices: PRICES, staffRule: scaled(STAFF, ['wage']), biz: Object.assign({}, BIZ, { fertImport: Math.round(BIZ.fertImport * cpi()) }), cpi: cpi(),
       offers: []
     };
     if (me) {
@@ -1236,7 +1158,7 @@ module.exports = function (D) {
       if (b.op === 'hire') {
         const role = STAFF[b.role] ? b.role : null;
         if (!role) return bad('没有这种伙计');
-        if (sysStaff(me).length >= lodging(me)) return bad(lodging(me) ? '住处满了，多盖几间房，或者去招工栏招街坊（不占住处）' : '伙计要有地方住，先盖一座住宅；或者去招工栏招街坊，不占住处');
+        if (sysStaff(me).length >= lodging(me)) return bad(lodging(me) ? '住处满了，多盖几间住宅' : '先盖一座住宅给伙计住');
         const w = wageOf(role);
         if ((me.gold || 0) < w) return bad('先付今天的工钱 ' + w);
         me.gold -= w; G().book(me, 'out', 'wage', w);
@@ -1264,62 +1186,6 @@ module.exports = function (D) {
         return ok('伙计按你的安排干活');
       }
       bad('不知道要干什么');
-    });
-
-    /* 供货合同 */
-    if (p === '/api/biz/contract' && method === 'POST') return body((b) => {
-      const k = String(b.item || '');
-      if (!G().tradable(k)) return bad('这个不能签合同');
-      const qty = Math.floor(Number(b.qty) || 0), price = Math.floor(Number(b.price) || 0), days = Math.floor(Number(b.days) || 0);
-      if (qty < 1 || qty > 999) return bad('每天 1 到 999 个');
-      if (price < 1 || price > 99999) return bad('单价不对');
-      if (days < 1 || days > CONTRACT.maxDays) return bad('1 到 ' + CONTRACT.maxDays + ' 天');
-      if (db().contracts.filter((c) => c.buyer === me.id && c.state !== 'done').length >= CONTRACT.maxOpen) return bad('最多同时 ' + CONTRACT.maxOpen + ' 份');
-      const escrow = qty * price * days;
-      if ((me.gold || 0) < escrow) return bad('要先押 ' + escrow);
-      let shop = null;
-      if (b.x != null) { const s = mine(b); if (s && s.kind === 'shop') shop = aIdx(s); }
-      me.gold -= escrow; G().book(me, 'out', 'deposit', escrow, '求购' + G().itemName(k) + '押金（没用完会退回）');
-      db().contracts.push({ id: D.uid('k_'), buyer: me.id, seller: null, item: k, qty: qty, price: price, days: days, left: days, escrow: escrow, shop: shop, state: 'open', at: now });
-      D.townNote(me.name + ' 求购' + G().itemName(k) + '：每天 ' + qty + ' ' + G().unitOf(k) + '，一' + G().unitOf(k) + ' ' + price + '，' + days + ' 天');
-      save(); ok('合同挂出去了，押了 ' + escrow);
-    });
-    if ((m = p.match(/^\/api\/biz\/contract\/([^/]+)\/(sign|cancel|quit|deliver)$/)) && method === 'POST') return body((b) => {
-      b = b || {};
-      const c = db().contracts.find((x) => x.id === m[1] && x.state !== 'done');
-      if (!c) return bad('合同已经结束', 404);
-      if (m[2] === 'sign') {
-        if (c.state !== 'open') return bad('已经有人签了');
-        if (c.buyer === me.id) return bad('不能和自己签');
-        const have = Math.floor(((me.bag || {})[c.item]) || 0), u = G().unitOf(c.item);
-        if (!have) return bad('仓库里没有' + G().itemName(c.item) + '，先备货再签');
-        if (have < c.qty && !b.force) return bad('仓库只有 ' + have + ' ' + u + '，第一天要交 ' + c.qty + ' ' + u + '，交不到一半算没交上');
-        c.seller = me.id; c.state = 'active'; c.signedAt = now; c.nextAt = now;
-        deliver(c, now);
-        D.townNote(me.name + ' 签下了 ' + nameOf(c.buyer) + ' 的' + G().itemName(c.item) + '供货合同');
-        save(); return ok('签了，第一天交了 ' + (c.delivered || 0) + ' ' + G().unitOf(c.item));
-      }
-      if (m[2] === 'cancel') {
-        if (c.buyer !== me.id) return bad('只能撤自己的', 403);
-        if (c.state !== 'open') return bad('已经有人签了，等对方交货或违约');
-        endContract(c, '买家撤了');
-        save(); return ok('撤了，押金退回');
-      }
-      if (c.seller !== me.id) return bad('你没签这份合同', 403);
-      if (m[2] === 'deliver') {
-        if (c.state !== 'active' || c.left <= 0) return bad('这份合同不能供货');
-        // 绑定页面上的期数，防止重复请求或自动交货后又扣下一期。
-        if (b.left !== c.left) return bad('合同进度已更新，请刷新后再供货', 409);
-        if (G().detained(me, now)) return bad('拘留期间暂停供货', 403);
-        if (c.escrow < c.qty * c.price) return bad('合同押金不足');
-        const u = G().unitOf(c.item), have = Math.floor((me.bag || {})[c.item] || 0);
-        if (have < c.qty) return bad('仓库还差 ' + (c.qty - have) + ' ' + u + G().itemName(c.item));
-        deliver(c, now);
-        save();
-        return ok('已供货 ' + c.qty + ' ' + u + G().itemName(c.item) + (c.left ? '，剩 ' + c.left + ' 期' : '，合同已结清'));
-      }
-      endContract(c, '卖家不做了');
-      save(); return ok('不做了，剩下的押金退给买家');
     });
 
     /* 合伙：店主出让股份，对方接受时付钱 */
@@ -1377,9 +1243,9 @@ module.exports = function (D) {
   }
 
   return {
-    BUILDINGS, USES, PRICES, STAFF, BIZ, CONTRACT, LEGACY_BLD,
+    BUILDINGS, USES, PRICES, STAFF, BIZ, LEGACY_BLD,
     migrate, settle, collect, demandOf, estDaily, upkeepOf, buildCost, buildValue, bldOf, useOf, isRes, isComm,
-    allShops, shelfValue, wageOf, staffWage, batchCap: (u, role) => ((u && u.staff) || []).filter((x) => x.role === role).length * ((STAFF[role] || {}).cap || 0), priceLevel: markupOf, PRICES_LIST: PRICES, isRanch, ranchFeed, ranchCollect, ranchClear, importsHome, bestCrop, shelfCap, shelfCount, unshelf, stockFrom, canSell, lodging, runStaff, tickContracts, payPartnersOnSale, view, payload, route, invalidate, ref
+    allShops, shelfValue, wageOf, staffWage, batchCap: (u, role) => ((u && u.staff) || []).filter((x) => x.role === role).length * ((STAFF[role] || {}).cap || 0), priceLevel: markupOf, PRICES_LIST: PRICES, isRanch, ranchFeed, ranchCollect, ranchClear, importsHome, bestCrop, shelfCap, shelfCount, unshelf, stockFrom, canSell, lodging, runStaff, payPartnersOnSale, view, payload, route, invalidate, ref
   };
 };
 

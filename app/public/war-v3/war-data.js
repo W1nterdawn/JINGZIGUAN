@@ -32,12 +32,12 @@
     },
     neutral: {
       id: 'neutral',
-      name: '丹江义勇',
-      short: '中立',
+      name: '丹江地方守备',
+      short: '守备',
       color: 0x5c6e7e,
       css: '#5c6e7e',
       emblem: '守',
-      desc: '扼守桥头关隘与山野村堡的中立守军'
+      desc: '扼守桥头渡口与山野村堡的地方守军'
     }
   };
 
@@ -47,11 +47,10 @@
     { id: 'watchtower', name: '箭楼哨塔', icon: '🗼', cost: 140, desc: '青石收分台基配三层木构飞檐箭楼，扼守路口与渡口视野' },
     { id: 'fort', name: '要塞军堡', icon: '🏰', cost: 340, desc: '青砖垛口防城垣、角楼与军议正厅（大块临街地尤佳）' },
     { id: 'city', name: '城池', cityOnly: true, desc: '四角城楼、城门、兵廊与帅殿' },
-    { id: 'granary', name: '屯粮仓廒', icon: '🌾', cost: 180, desc: '双座圆筒大粮仓配通风气楼与护仓房，持续产出军粮补给' },
+    { id: 'granary', name: '粮仓', icon: '🌾', cost: 180, desc: '储存军粮的圆筒仓廒与护仓房' },
     { id: 'workshop', name: '兵甲铁坊', icon: '⚒️', cost: 240, desc: '石砌高炉与锻造大棚，打造军械、长枪与攻城冲车' },
     { id: 'shop', name: '古镇商铺', icon: '🏮', cost: 160, desc: '沿街敞开铺面与后院天井，自动按地块面阔分间排布，繁荣商会税赋' },
-    { id: 'courtyard', name: '中式合院', icon: '🏯', cost: 190, desc: '青砖白墙三进合院民居，配马头墙、庭树与厢房，供兵员民户安居' },
-    { id: 'farm', name: '屯田耕作', icon: '🌱', cost: 60, desc: '在平川田块或坡地开垦良田庄稼，提供基础口粮与地脉连片风貌' }
+    { id: 'courtyard', name: '中式合院', icon: '🏯', cost: 190, desc: '青砖白墙三进合院民居，配马头墙、庭树与厢房，供兵员民户安居' }
   ];
   var SITE_MODELS = {
     waterfort: { name: '水寨', model: 'waterfort', desc: '临江栈台与水师箭楼' },
@@ -95,14 +94,39 @@
     { id: 'unit_banner', kind: 'proc', glb: 'assets/unit_banner.glb', name: '行军军旗', category: '作战兵种', desc: '金顶红缨燕尾大帅旗与执旗护旗兵' }
   ];
 
-  [['pass', '桥头关隘']].concat(Object.values(SITE_MODELS).map(function (site) { return [site.model, site.name, site.desc]; }))
+  [['pass', '桥头关隘', '收分石台、双翼敌台与重檐关楼']].concat(Object.values(SITE_MODELS).map(function (site) { return [site.model, site.name, site.desc]; }))
     .forEach(function (item) {
       ASSET_CATALOG.push({ id: item[0], kind: 'proc', glb: 'assets/' + item[0] + '.glb', name: item[1],
-        category: '战场建筑', desc: item[2] || '' });
+        category: '战场据点', desc: item[2] || '' });
     });
+
+  // 全部玩家地块营建建筑（围栅军营/箭楼/要塞军堡/粮仓/兵甲铁坊/连排商铺/三进合院）
+  [
+    { id: 'scene_camp', buildId: 'camp', pw: 2, ph: 2, name: '军营寨堡（地块营建）', desc: '尖桩木栅围合、双望楼寨门与中军大帐' },
+    { id: 'scene_fort', buildId: 'fort', pw: 2, ph: 2, name: '要塞军堡（地块营建）', desc: '青砖垛口城垣、四角碉台与军议正厅' },
+    { id: 'scene_watchtower', buildId: 'watchtower', pw: 1, ph: 1, name: '箭楼哨塔（地块营建）', desc: '青石台基配三层木构飞檐瞭望楼' },
+    { id: 'scene_granary', buildId: 'granary', pw: 2, ph: 2, name: '屯粮仓廒（地块营建）', desc: '双座圆筒仓廒配护仓值房' },
+    { id: 'scene_workshop', buildId: 'workshop', pw: 2, ph: 1, name: '兵甲铁坊（地块营建）', desc: '石砌高炉与军械锻造大棚' },
+    { id: 'scene_shop', buildId: 'shop', pw: 2, ph: 1, name: '古镇连排商铺（地块营建）', desc: '分间敞开式铺面、挑檐雨棚与后院天井' },
+    { id: 'scene_courtyard', buildId: 'courtyard', pw: 2, ph: 2, name: '三进中式合院（地块营建）', desc: '白墙黛瓦马头墙、门楼与东西厢房' },
+    { id: 'scene_city', buildId: 'city', pw: 3, ph: 3, name: '玩家筑城重镇（大型地块）', desc: '6格以上大型空地可筑四角城楼、城门与帅殿' }
+  ].forEach(function (b) {
+    ASSET_CATALOG.push({ id: b.id, buildId: b.buildId, pw: b.pw, ph: b.ph, kind: 'scene_build', name: b.name, category: '营建建筑', desc: b.desc });
+  });
+
+  // 全部主城、雄关与古镇历史文化地标（会馆/庙宇/集市/三省碑）
   if (root.WAR_BASE_MAP) {
-    root.WAR_BASE_MAP.landmarks.filter(function (lm) { return !lm.faction; }).forEach(function (lm) {
-      ASSET_CATALOG.push({ id: 'town_' + lm.id, kind: 'landmark', landmark: lm, name: lm.name, category: '古镇地标', desc: '' });
+    root.WAR_BASE_MAP.landmarks.forEach(function (lm) {
+      var cat = (lm.kind === 'capital' || lm.kind === 'pass') ? '主城雄关' : '古镇地标';
+      ASSET_CATALOG.push({ id: 'town_' + lm.id, kind: 'landmark', landmark: lm, name: lm.name, category: cat, desc: lm.desc || '' });
+    });
+  }
+
+  // 本地资产包可复用街巷与战场工事组件
+  if (root.WAR_SETTLEMENT_PROPS && root.WAR_SETTLEMENT_PROPS.models) {
+    Object.keys(root.WAR_SETTLEMENT_PROPS.models).forEach(function (pid) {
+      var p = root.WAR_SETTLEMENT_PROPS.models[pid];
+      ASSET_CATALOG.push({ id: 'prop_' + pid, propId: pid, kind: 'prop', name: p.name, category: '街巷工事组件', desc: '本地可复用场景原语组件' });
     });
   }
 

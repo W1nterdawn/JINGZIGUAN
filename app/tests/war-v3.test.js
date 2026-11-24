@@ -1,0 +1,498 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const createWar = require('../war-v3');
+const { battle, defRows, total, zero } = require('../war-v3-battle');
+
+const HOUR = 3600000;
+const START = Date.UTC(2026, 10, 22, 16);
+const map = {
+  w: 30, playerPlots: [{ pid: 33 }, { pid: 35 }, { pid: 20 }],
+  npcPlots: [{ pid: 20 }], presetPlots: [{ pid: 4, name: '粮庄', shop: 'village', faction: 'chushui' },
+    { pid: 36, name: '矿场', shop: 'workshop', faction: 'chushui' }],
+  landmarks: [{ id: 'town', name: '白浪主城', kind: 'capital', x: 7, y: 5, faction: 'qinchuan' }]
+};
+
+function game() {
+  let now = START + 1000;
+  const a = { id: 'a', claimed: true, chamber: 'alpha', gold: 6000, bag: { corn: 150 }, privatePlots: ['farm'] };
+  const b = { id: 'b', claimed: true, chamber: 'beta', gold: 6000, bag: { corn: 150 } };
+  const db = { chambers: [{ id: 'alpha', name: '丹江', leader: 'a', members: ['a'] },
+    { id: 'beta', name: '白浪', leader: 'b', members: ['b'] }] };
+  const ledger = [];
+  const war = createWar({ getDb: () => db, save() {}, book: (...line) => ledger.push(line),
+    crops: { corn: { name: '玉米', food: 25 } }, demo: true, map, clock: () => now, makeSeed: () => 42 });
+  const run = (me, action, fields) => war.command(me, { season: war.state(me).start, action, ...fields });
+  const ok = (...args) => {
+    const result = run(...args);
+    assert.equal(result.error, undefined, result.error);
+    return result;
+  };
+  const wait = (delta) => { now += delta; return war.state(a); };
+  const boot = (user, pid) => {
+    ok(user, 'join');
+    ok(user, 'gold', { amount: 4500 });
+    ok(user, 'build', { pid });
+    ok(user, 'grain', { crop: 'corn', amount: 50 });
+  };
+  return { war, db, a, b, run, ok, wait, boot, ledger };
+}
+
+test('报名没有免费营地，金币与粮草扣除实数，非法重建和募兵不扣资源', () => {
+  const { war, a, b, db, run, ok, wait, ledger } = game();
+  assert.equal(run(null, 'join').status, 401);
+  assert.equal(run({ ...a, id: 'non-member' }, 'join').status, 400);
+  assert.equal(ok(a, 'join').me.side.gold, 0);
+  assert.ok(war.state(a).sites.every((site) => !site.owner));
+  assert.equal(run(a, 'build', { pid: 33 }).status, 400);
+  assert.equal(run(a, 'gold', { amount: 6001 }).status, 400);
+  assert.equal(ok(a, 'gold', { amount: 3000 }).me.side.gold, 3000);
+  assert.equal(a.gold, 3000);
+  assert.deepEqual(ledger[0].slice(1), ['out', 'warV3', 3000, '商会战争捐献']);
+  assert.equal(run(a, 'build', { pid: 20 }).status, 400);
+  const camp = ok(a, 'build', { pid: 33 }).sites.find((s) => s.id === 'p-33');
+  assert.equal(total(camp.troops), 0);
+  assert.equal(war.state(a).me.side.gold, 2780);
+  assert.equal(run(a, 'build', { pid: 33 }).status, 400);
+  assert.equal(run(a, 'grain', { crop: 'corn', amount: 65 }).status, 400);
+  assert.equal(ok(a, 'grain', { crop: 'corn', amount: 40 }).me.side.grain, 1000);
+  assert.equal(a.bag.corn, 110);
+  assert.equal(run(b, 'recruit', { site: 'p-33', troops: { spear: 5 } }).status, 400);
+  assert.equal(run(a, 'recruit', { site: 'p-33', troops: { spear: '50' } }).status, 400);
+  assert.equal(run(a, 'recruit', { site: 'p-33', troops: { spear: 76 } }).status, 400);
+  assert.equal(db.warV3.sites['p-33'].training, null);
+  const after = ok(a, 'recruit', { site: 'p-33', troops: { spear: 50, arch: 20, siege: 5 } });
+  assert.equal(after.me.side.gold, 880);
+  assert.equal(after.me.side.grain, 760);
+  assert.equal(run(a, 'recruit', { site: 'p-33', troops: { spear: 1 } }).status, 400);
+  assert.equal(total(db.warV3.sites['p-33'].troops), 0);
+  wait(3000);
+  assert.equal(total(db.warV3.sites['p-33'].troops), 75);
+  assert.equal(run(a, 'recruit', { site: 'p-33', troops: { spear: 1 } }).status, 400);
+});
+
+test('攻占 NPC 城池后守军归零，幸存者手动驻守，城池可再募兵并向营地调兵', () => {
+  const { a, b, war, db, run, ok, wait, boot } = game();
+  boot(a, 33);
+  const troops = { spear: 40, arch: 25, siege: 10 };
+  ok(a, 'recruit', { site: 'p-33', troops });
+  wait(3000);
+  const order = ok(a, 'march', { from: 'p-33', site: 'l-town', troops }).armies[0];
+  assert.equal(total(db.warV3.sites['p-33'].troops), 0);
+  assert.equal(order.seed, undefined);
+  assert.equal(order.uid, undefined);
+  assert.equal(run(a, 'fight', { army: order.id, rows: defRows() }).status, 400);
+  wait(4500);
+  assert.equal(run(b, 'fight', { army: order.id, rows: defRows() }).status, 400);
+  const after = ok(a, 'fight', { army: order.id, rows: defRows() });
+  const report = after.reports[0];
+  assert.equal(report.win, 'a');
+  assert.equal(report.seed, 42);
+  assert.deepEqual(report.rounds, battle(report.inputs.a, report.inputs.d, report.seed).rounds);
+  assert.equal(db.warV3.sites['l-town'].owner, 'c-alpha');
+  assert.equal(db.warV3.sites['l-town'].npc, null);
+  assert.equal(total(db.warV3.sites['l-town'].troops), 0);
+  assert.equal(run(a, 'fight', { army: order.id, rows: defRows() }).status, 400);
+  ok(a, 'station', { army: order.id });
+  assert.equal(total(db.warV3.sites['l-town'].troops), total(report.left.a));
+  ok(a, 'recruit', { site: 'l-town', troops: { spear: 5 } });
+  wait(3000);
+  assert.equal(total(db.warV3.sites['l-town'].troops), total(report.left.a) + 5);
+  ok(a, 'transfer', { from: 'l-town', site: 'p-33', troops: { spear: 3 } });
+  wait(4500);
+  assert.equal(db.warV3.sites['p-33'].troops.spear, 3);
+  assert.equal(total(war.state(a).reports[0].left.a), total(report.left.a));
+  assert.equal(war.state(null).reports.length, 0);
+  assert.equal(war.state(null).sites.find((s) => s.id === 'l-town').rows, undefined);
+});
+
+test('敌对商会收到来袭，守备阵型参与结算，败军幸存者撤回', () => {
+  const { war, a, b, db, ok, wait, boot } = game();
+  boot(a, 33);
+  boot(b, 35);
+  ok(a, 'recruit', { site: 'p-33', troops: { spear: 4 } });
+  ok(b, 'recruit', { site: 'p-35', troops: { spear: 24, arch: 15 } });
+  ok(b, 'defend', { site: 'p-35', rows: { ...defRows(), arch: 1 } });
+  wait(3000);
+  const order = ok(a, 'march', { site: 'p-35', from: 'p-33', troops: { spear: 4 } }).armies[0];
+  assert.equal(war.state(b).armies[0].canOrder, false);
+  wait(4500);
+  const report = ok(a, 'fight', { army: order.id, rows: defRows() }).reports[0];
+  assert.equal(report.win, 'd');
+  assert.equal(report.inputs.d.rows.arch, 1);
+  assert.equal(db.warV3.sites['p-35'].owner, 'c-beta');
+  assert.equal(war.state(b).reports[0].id, report.id);
+  wait(4500);
+  assert.equal(db.warV3.sites['p-33'].troops.spear, report.left.a.spear);
+});
+
+test('重复捐款在服务重启后仍只扣一次，公款和个人账本保持一致', () => {
+  const { war, a, db, ok, ledger } = game();
+  ok(a, 'join');
+  const request = { season: START, action: 'gold', amount: 150, requestId: 'goldreceipt150' };
+  assert.equal(war.command(a, request).me.side.gold, 150);
+  const restored = JSON.parse(JSON.stringify(db));
+  const resident = structuredClone(a);
+  const restarted = createWar({ getDb: () => restored, save() {}, book: (...line) => ledger.push(line),
+    map, crops: {}, clock: () => START + 2000 });
+  assert.equal(restarted.command(resident, request).me.side.gold, 150);
+  assert.equal(resident.gold, 5850);
+  assert.equal(ledger.length, 1);
+});
+
+test('三大战区布局包含分级建设用地，初始阵营据点名称、坐标与建设空地互不冲突', () => {
+  const db = {};
+  const state = createWar({ getDb: () => db, save() {}, book() {}, crops: {}, clock: () => START + 1000 }).state(null);
+  assert.deepEqual(state.districts.map((area) => area.name), ['河西区', '古镇区', '河东区']);
+  assert.equal(state.sites.length, 97);
+  assert.equal(state.plots.length, 580);
+  assert.equal(new Set(state.plots.map((plot) => plot.neighborhood)).size, 21);
+  assert.equal(new Set(state.sites.map((site) => site.name)).size, state.sites.length);
+  assert.ok(state.sites.every((site) => ['qinchuan', 'chushui', 'shangluo'].includes(site.npc) && !site.name.includes('屯田')));
+  const generated = { window: {} };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../public/war-v3/war-base-map.js'), 'utf8'), generated);
+  const baseMap = generated.window.WAR_BASE_MAP;
+  assert.equal(baseMap.w, 150);
+  assert.equal(baseMap.h, 146);
+  assert.ok(baseMap.landmarks.filter((lm) => lm.faction).every((lm) => lm.faction !== 'neutral'));
+  const decorations = baseMap.npcPlots;
+  assert.equal(decorations.length, 719);
+  const usedPlots = state.sites.filter((site) => site.pid != null)
+    .concat(Array.from(decorations), state.plots).map((record) => record.pid);
+  assert.equal(new Set(usedPlots).size, usedPlots.length);
+  const buildableByArea = { hexi: 170, guzhen: 215, hedong: 195 };
+  for (const district of state.districts) {
+    const plots = state.plots.filter((plot) => plot.district === district.id);
+    assert.ok(state.sites.filter((site) => site.district === district.id).length >= 20);
+    assert.equal(plots.length, buildableByArea[district.id]);
+    assert.ok(plots.some((plot) => plot.city && plot.area >= 6));
+  }
+  for (const uiFile of ['index.html', 'war-play.js', 'war-field.js', 'war-ui.js', 'war-data.js', 'war-scene.js']) {
+    const src = fs.readFileSync(path.join(__dirname, '../public/war-v3', uiFile), 'utf8');
+    assert.equal(/['"]NPC['"]|·\s*NPC/.test(src), false, `禁止在界面文案出现 NPC (${uiFile})`);
+  }
+  const pins = state.sites.filter((site) => site.landmark).map(({ id, x, y }) => [id, x, y]);
+  assert.deepEqual(pins, [
+    ['l-bailang_city', 33, 16], ['l-jzg_city', 64, 28], ['l-danyang_city', 124, 123],
+    ['l-sansheng_pass', 15, 8], ['l-hexi_pass', 46, 46], ['l-qiaotou_fort', 76, 85]
+  ]);
+  for (const id of ['p-3179', 'p-1857', 'p-18427']) {
+    assert.ok(state.sites.some((site) => site.id === id));
+  }
+});
+
+test('更新 V3 地图时保留已攻占据点、当前驻军和个人经济资源', () => {
+  const { war, a, db, boot, ok, wait } = game();
+  boot(a, 33);
+  ok(a, 'recruit', { site: 'p-33', troops: { spear: 20, arch: 15, siege: 4 } });
+  wait(3000);
+  const order = ok(a, 'march', { from: 'p-33', site: 'p-4', troops: { spear: 20, arch: 15, siege: 4 } }).armies[0];
+  wait(4500);
+  assert.equal(ok(a, 'fight', { army: order.id, rows: defRows() }).reports[0].win, 'a');
+  ok(a, 'station', { army: order.id });
+  const old = war.state(a).sites.find((site) => site.id === 'p-4');
+  const privateAssets = structuredClone(a);
+  const upgraded = { ...map, layout: 'districts-test', presetPlots: [
+    { pid: 4, name: '村口粮仓', shop: 'granary', faction: 'chushui', district: 'guzhen' },
+    { pid: 33, name: '村口哨塔', shop: 'watchtower', faction: 'chushui', district: 'guzhen' },
+    ...map.presetPlots.slice(1), { pid: 38, name: '古镇哨塔', shop: 'watchtower', faction: 'chushui', district: 'guzhen' }
+  ] };
+  const state = createWar({ getDb: () => db, save() {}, book() {}, crops: {}, map: upgraded, clock: () => START + 10000 }).state(a);
+  const depot = state.sites.find((site) => site.id === old.id);
+  assert.equal(depot.name, '村口粮仓');
+  assert.equal(depot.type, 'granary');
+  assert.equal(depot.owner, old.owner);
+  assert.deepEqual(depot.troops, old.troops);
+  assert.equal(state.sites.find((site) => site.id === 'p-33').type, 'camp');
+  assert.equal(total(state.sites.find((site) => site.id === 'p-38').troops), 10);
+  assert.deepEqual(a, privateAssets);
+});
+
+test('本地试玩角色带初始营地，正常扣费和计时，重启后继续原存档', () => {
+  let now = START + 1000;
+  const player = {
+    id: 'test-player', name: '试玩掌柜', claimed: true, chamber: 'fixture', gold: 9000, bag: { corn: 40 }
+  };
+  const db = {
+    users: [player],
+    chambers: [{ id: 'fixture', name: '荆关商会', leader: player.id, members: [player.id] }]
+  };
+  const pristine = structuredClone(db);
+  const options = { getDb: () => db, save() {}, book() {}, crops: {}, clock: () => now };
+  const normal = createWar({ ...options, getDb: () => pristine }).state(pristine.users[0]);
+  assert.equal(normal.playtest, false);
+  assert.equal(normal.me.side, null);
+  assert.ok(normal.sites.every((site) => !site.built));
+
+  const war = createWar({ ...options, demo: true, testUserId: player.id });
+  const state = war.state(player);
+  assert.equal(state.playtest, true);
+  assert.equal(state.me.name, player.name);
+  const { id: ownId, gold, grain, ore } = state.me.side;
+  assert.deepEqual([gold, grain, ore], [4200, 720, 80]);
+  const camp = state.sites.find((site) => site.owner === ownId);
+  assert.equal(camp.district, 'guzhen');
+  assert.equal(camp.type, 'camp');
+  assert.deepEqual(camp.troops, { spear: 28, cav: 10, arch: 15, siege: 5 });
+  assert.deepEqual(state.armies, []);
+
+  const training = war.command(player, { season: state.start, action: 'recruit', site: camp.id, troops: { spear: 1 } });
+  assert.equal(training.error, undefined, training.error);
+  assert.equal(training.me.side.gold, gold - state.rules.units.spear.cost);
+  assert.equal(training.me.side.grain, grain - state.rules.foodCost.spear);
+  assert.equal(training.sites.find((site) => site.id === camp.id).troops.spear, 28);
+  const free = state.plots.find((plot) => plot.district === 'hexi');
+  const built = war.command(player, { season: state.start, action: 'build', pid: free.pid, type: 'granary' });
+  assert.equal(built.error, undefined, built.error);
+  assert.equal(built.me.side.ore, ore - state.rules.build.granary.ore);
+  assert.deepEqual(player, pristine.users[0]);
+
+  now += 3000;
+  const restored = JSON.parse(JSON.stringify(db));
+  const afterRestart = createWar({ ...options, demo: true, testUserId: player.id, getDb: () => restored }).state(restored.users[0]);
+  assert.equal(afterRestart.sites.find((site) => site.id === camp.id).troops.spear, 29);
+  assert.equal(afterRestart.sites.find((site) => site.id === 'p-' + free.pid).owner, ownId);
+  assert.deepEqual(afterRestart.me.side, built.me.side);
+  assert.equal(afterRestart.sites.filter((site) => site.owner === ownId && site.type === 'camp').length, 1);
+});
+
+test('矿场和农庄按小时产出，断粮会逃兵，换季清空战争资源并保留经济资产和荣誉', () => {
+  const { war, a, db, ok, wait, boot } = game();
+  boot(a, 33);
+  ok(a, 'recruit', { site: 'p-33', troops: { spear: 20, arch: 15, siege: 4 } });
+  wait(3000);
+  const assault = (site) => {
+    const troops = { ...db.warV3.sites['p-33'].troops };
+    const { id } = ok(a, 'march', { site, from: 'p-33', troops }).armies[0];
+    wait(4500);
+    assert.equal(ok(a, 'fight', { army: id, rows: defRows() }).reports[0].win, 'a');
+    ok(a, 'withdraw', { army: id });
+    wait(4500);
+  };
+  assault('p-36');
+  assault('p-4');
+  const grainBefore = db.warV3.sides['c-alpha'].grain;
+  wait(HOUR);
+  assert.equal(db.warV3.sides['c-alpha'].ore, 16);
+  assert.ok(db.warV3.sides['c-alpha'].grain > grainBefore);
+  wait(HOUR);
+  ok(a, 'build', { pid: 35 });
+  assert.equal(db.warV3.sides['c-alpha'].ore, 12);
+  db.warV3.sites['p-4'].owner = null;
+  db.warV3.sides['c-alpha'].grain = 0;
+  const soldiers = total(db.warV3.sites['p-33'].troops);
+  wait(HOUR);
+  assert.equal(db.warV3.sides['c-alpha'].hungry, true);
+  assert.ok(total(db.warV3.sites['p-33'].troops) < soldiers);
+  const before = structuredClone(a);
+  const next = wait(7 * 24 * HOUR);
+  assert.deepEqual(a, before);
+  assert.equal(next.me.side, null);
+  assert.equal(next.sites.some((s) => s.id === 'p-33'), false);
+  assert.equal(next.sites.find((s) => s.id === 'p-36').npc, 'chushui');
+  assert.equal(next.history[0].ranking[0].name, '丹江');
+  assert.ok(next.history[0].ranking[0].points > 0);
+  assert.equal(war.command(a, { season: START, action: 'join' }).status, 409);
+});
+
+test('三千组随机种子下回放一致，损失有界，攻城和克制方向符合规则', () => {
+  const c = (troops, wall = 0) => ({ troops: { ...zero(), ...troops }, rows: defRows(), wall });
+  const totals = { spear: 0, cav: 0, arch: 0, cavMirror: 0, archMirror: 0, spearMirror: 0,
+    siege: 0, noSiege: 0, properlyPlaced: 0, misplaced: 0 };
+  const castle = c({ spear: 13, arch: 8, cav: 5 }, 110);
+  for (let seed = 0; seed < 3000; seed++) {
+    const spears = c({ spear: 30 });
+    const archers = c({ arch: 30 });
+    const cavalry = c({ cav: 30 });
+    const infantry = c({ spear: 32, arch: 17 });
+    const engines = c({ spear: 25, arch: 17, siege: 7 });
+    const weakRows = { ...engines, rows: { spear: 2, cav: 2, arch: 0, siege: 2 } };
+    totals.spear += battle(spears, cavalry, seed).lossD;
+    totals.cav += battle(cavalry, archers, seed).lossD;
+    totals.arch += battle(archers, spears, seed).lossD;
+    totals.cavMirror += battle(cavalry, cavalry, seed).lossD;
+    totals.archMirror += battle(archers, archers, seed).lossD;
+    totals.spearMirror += battle(spears, spears, seed).lossD;
+    totals.siege += Number(battle(engines, castle, seed).win === 'a');
+    totals.noSiege += Number(battle(infantry, castle, seed).win === 'a');
+    totals.properlyPlaced += battle(engines, castle, seed).lossD;
+    totals.misplaced += battle(weakRows, castle, seed).lossD;
+    const out = battle(engines, castle, seed);
+    assert.deepEqual(out, battle(engines, castle, seed));
+    assert.ok(out.lossA >= 0 && out.lossA <= total(engines.troops));
+    assert.ok(out.lossD >= 0 && out.lossD <= total(castle.troops));
+    assert.ok(out.rounds.every((round) => round.la >= 0 && round.ld >= 0));
+  }
+  assert.ok(totals.spear > totals.cavMirror && totals.cav > totals.archMirror && totals.arch > totals.spearMirror,
+    JSON.stringify(totals));
+  assert.ok(totals.siege > totals.noSiege, JSON.stringify(totals));
+  assert.ok(totals.properlyPlaced > totals.misplaced, JSON.stringify(totals));
+});
+
+test('3×5 手动格子布阵校验拦截非法篡改，两翼突袭与随机事件在同种子下完全复现', () => {
+  const { war, a, b, ok, wait, boot, run } = game();
+  boot(a, 33);
+  boot(b, 35);
+  const troopsA = { spear: 20, cav: 14, arch: 12, siege: 4 };
+  const troopsB = { spear: 18, cav: 10, arch: 12, siege: 0 };
+  ok(a, 'recruit', { site: 'p-33', troops: troopsA });
+  ok(b, 'recruit', { site: 'p-35', troops: troopsB });
+  wait(3000);
+
+  // 校验守备布阵非法输入：重叠格位、越界坐标、虚报兵力均被拒绝
+  assert.equal(run(b, 'defend', {
+    site: 'p-35',
+    slots: [
+      { kind: 'spear', count: 18, row: 0, col: 2 },
+      { kind: 'cav', count: 10, row: 0, col: 2 },
+      { kind: 'arch', count: 12, row: 2, col: 2 }
+    ]
+  }).status, 400);
+  assert.equal(run(b, 'defend', {
+    site: 'p-35',
+    slots: [
+      { kind: 'spear', count: 18, row: 0, col: 5 },
+      { kind: 'cav', count: 10, row: 0, col: 0 },
+      { kind: 'arch', count: 12, row: 2, col: 2 }
+    ]
+  }).status, 400);
+  assert.equal(run(b, 'defend', {
+    site: 'p-35',
+    slots: [
+      { kind: 'spear', count: 99, row: 0, col: 2 },
+      { kind: 'cav', count: 10, row: 0, col: 0 },
+      { kind: 'arch', count: 12, row: 2, col: 2 }
+    ]
+  }).status, 400);
+
+  // 合法手动 3×5 守备布阵（拆分为左右两翼骑兵）
+  const defendSlots = [
+    { kind: 'spear', count: 18, row: 0, col: 2 },
+    { kind: 'cav', count: 5, row: 0, col: 0 },
+    { kind: 'cav', count: 5, row: 0, col: 4 },
+    { kind: 'arch', count: 12, row: 2, col: 2 }
+  ];
+  const afterDefend = ok(b, 'defend', { site: 'p-35', slots: defendSlots });
+  assert.deepEqual(afterDefend.sites.find((s) => s.id === 'p-35').slots, defendSlots);
+
+  // 攻方出征并手动摆放 3×5 格子
+  const order = ok(a, 'march', { from: 'p-33', site: 'p-35', troops: troopsA }).armies[0];
+  wait(4500);
+  const atkSlots = [
+    { kind: 'spear', count: 20, row: 0, col: 2 },
+    { kind: 'cav', count: 7, row: 0, col: 0 },
+    { kind: 'cav', count: 7, row: 0, col: 4 },
+    { kind: 'siege', count: 4, row: 1, col: 2 },
+    { kind: 'arch', count: 12, row: 2, col: 2 }
+  ];
+  // 虚报出征兵力必须被拒
+  assert.equal(run(a, 'fight', {
+    army: order.id,
+    slots: [{ kind: 'spear', count: 21, row: 0, col: 2 }]
+  }).status, 400);
+
+  const report = ok(a, 'fight', { army: order.id, slots: atkSlots }).reports[0];
+  assert.ok(report.env && report.env.id);
+  assert.ok(report.rounds.length >= 1);
+  assert.ok(report.rounds.every((r) => typeof r.moraleA === 'number' && typeof r.moraleD === 'number' && Array.isArray(r.slotsA)));
+  assert.deepEqual(report.rounds, battle(report.inputs.a, report.inputs.d, report.seed).rounds);
+
+  // 1000 组随机种子验证随机天时、士气、暴击/侧翼/格挡不出现负兵力或越界
+  let sawCritOrFlank = false;
+  let sawEnvVariety = new Set();
+  for (let s = 1; s <= 1000; s++) {
+    const out = battle({ troops: troopsA, slots: atkSlots }, { troops: troopsB, slots: defendSlots, wall: 50 }, s);
+    sawEnvVariety.add(out.env.id);
+    assert.ok(out.lossA >= 0 && out.lossA <= total(troopsA));
+    assert.ok(out.lossD >= 0 && out.lossD <= total(troopsB));
+    for (const r of out.rounds) {
+      assert.ok(r.la >= 0 && r.ld >= 0);
+      assert.ok(r.moraleA >= 40 && r.moraleA <= 120);
+      assert.ok(r.moraleD >= 40 && r.moraleD <= 120);
+      if (r.events.length) sawCritOrFlank = true;
+    }
+  }
+  assert.ok(sawCritOrFlank);
+  assert.ok(sawEnvVariety.size >= 3);
+});
+
+test('分级建造面积限制、营地野战与城池攻防差异、试玩即时开战与常规行军隔离', () => {
+  let now = START + 1000;
+  const gradedMap = {
+    w: 20,
+    playerPlots: [
+      { pid: 10, pw: 1, ph: 1, area: 1, district: 'guzhen' },
+      { pid: 11, pw: 2, ph: 1, area: 2, district: 'guzhen' },
+      { pid: 12, pw: 2, ph: 2, area: 4, district: 'guzhen' },
+      { pid: 13, pw: 3, ph: 2, area: 6, city: true, district: 'guzhen' }
+    ],
+    npcPlots: [],
+    presetPlots: [{ pid: 4, name: '关外营地', shop: 'camp', faction: 'qinchuan', district: 'hexi' }],
+    landmarks: [{ id: 'gate', name: '古关城', kind: 'capital', x: 5, y: 5, sector: 'guzhen', faction: 'chushui' }]
+  };
+  const a = { id: 'a', claimed: true, chamber: 'alpha', gold: 9000, bag: { corn: 200 } };
+  const db = { chambers: [{ id: 'alpha', name: '丹江盟', leader: 'a', members: ['a'] }] };
+  const demoWar = createWar({
+    getDb: () => db, save() {}, book() {}, crops: { corn: { name: '玉米', food: 25 } },
+    demo: true, map: gradedMap, clock: () => now, makeSeed: () => 77
+  });
+  const ok = (action, fields) => {
+    const res = demoWar.command(a, { season: START, action, ...fields });
+    assert.equal(res.error, undefined, res.error);
+    return res;
+  };
+  const failStatus = (action, fields) => demoWar.command(a, { season: START, action, ...fields }).status;
+
+  ok('join');
+  ok('gold', { amount: 5000 });
+  ok('grain', { crop: 'corn', amount: 15 });
+  db.warV3.sides['c-alpha'].ore = 100;
+  assert.equal(failStatus('build', { pid: 10, type: 'camp' }), 400);
+  ok('build', { pid: 11, type: 'camp' });
+  assert.equal(failStatus('build', { pid: 11, type: 'fort' }), 400);
+  assert.equal(failStatus('build', { pid: 12, type: 'city' }), 400);
+  ok('build', { pid: 10, type: 'outpost' });
+  const fortBuilt = ok('build', { pid: 12, type: 'fort' });
+  assert.equal(fortBuilt.sites.find((s) => s.id === 'p-12').wall, 85);
+  ok('grain', { crop: 'corn', amount: 25 });
+  const cityBuilt = ok('build', { pid: 13, type: 'city' });
+  const playerCity = cityBuilt.sites.find((s) => s.id === 'p-13');
+  assert.equal(playerCity.type, 'city');
+  assert.equal(playerCity.wall, 125);
+  assert.equal(cityBuilt.rules.types.city.cap, 160);
+
+  ok('recruit', { site: 'p-11', troops: { spear: 30, arch: 15, siege: 3 } });
+  now += 3000;
+  const inst = ok('march', { from: 'p-11', site: 'p-4', troops: { spear: 30, arch: 15, siege: 3 }, instant: true });
+  assert.equal(inst.armies[0].status, 'ready');
+  const fightReport = ok('fight', { army: inst.armies[0].id, rows: defRows() }).reports[0];
+  assert.equal(fightReport.battleMode, 'camp');
+
+  // 非 demo 模式下忽略 instant，必须按常规行军等待
+  const nonDemoDb = { chambers: [{ id: 'alpha', name: '丹江盟', leader: 'a', members: ['a'] }] };
+  const prodWar = createWar({
+    getDb: () => nonDemoDb, save() {}, book() {}, crops: { corn: { name: '玉米', food: 25 } },
+    demo: false, map: gradedMap, clock: () => now, makeSeed: () => 77
+  });
+  const pOk = (action, fields) => prodWar.command(a, { season: START, action, ...fields });
+  pOk('join');
+  pOk('gold', { amount: 2000 });
+  pOk('grain', { crop: 'corn', amount: 15 });
+  pOk('build', { pid: 11, type: 'camp' });
+  nonDemoDb.warV3.sites['p-11'].troops.spear = 20;
+  const regOrder = pOk('march', { from: 'p-11', site: 'p-4', troops: { spear: 20 }, instant: true }).armies[0];
+  assert.equal(regOrder.status, 'marching');
+
+  // 营地野战 vs 城池攻防减伤对比
+  const atk = { troops: { spear: 30, cav: 10, arch: 15, siege: 0 }, rows: defRows() };
+  const def = { troops: { spear: 20, cav: 8, arch: 14, siege: 0 }, rows: defRows(), wall: 90 };
+  const campRes = battle(atk, { ...def, mode: 'camp' }, 123);
+  const siegeRes = battle(atk, { ...def, mode: 'siege' }, 123);
+  assert.equal(campRes.battleMode, 'camp');
+  assert.equal(siegeRes.battleMode, 'siege');
+  assert.ok(siegeRes.lossD < campRes.lossD);
+});
