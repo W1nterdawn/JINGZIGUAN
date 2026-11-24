@@ -48,6 +48,7 @@
   let state, app, selected, page = 'fund', plotView = 'overview', field, encounter, playback, busy = false, timer;
   let district = 'guzhen', directory = 'sites';
   let selectedCell = null;
+  let activeBrush = 'spear';
   let replaySpeed = 1, replayPaused = false, replayIndex = 0, activeReport = null;
   let transport = 0;
 
@@ -75,72 +76,57 @@
   }
 
   function applyPreset(preset, troops) {
-    const activeKinds = KINDS.filter((k) => (troops[k] || 0) > 0);
-    if (!activeKinds.length) return [];
-    if (preset === 'default') return B.defaultSlots(troops, ROWS_DEFAULT);
-    const out = [];
-    const used = new Set();
-    const put = (kind, count, r, c) => {
-      if (count <= 0) return;
-      let rr = r, cc = c;
-      if (used.has(rr + ':' + cc)) {
-        for (const rTry of [r, 0, 1, 2]) {
-          for (const cTry of [2, 1, 3, 0, 4]) {
-            if (!used.has(rTry + ':' + cTry)) { rr = rTry; cc = cTry; break; }
-          }
-          if (!used.has(rr + ':' + cc)) break;
-        }
-      }
-      used.add(rr + ':' + cc);
-      out.push({ kind, count, row: rr, col: cc });
-    };
+    if (!total(troops)) return [];
+    if (preset === 'inner') return B.groupSlots(troops, { mode: 'inner' });
+    if (preset === 'outer') return B.groupSlots(troops, { mode: 'outer' });
+    if (preset === 'random') return B.groupSlots(troops, { mode: 'random' });
+    return B.groupSlots(troops, { mode: 'default', rows: ROWS_DEFAULT });
+  }
 
-    if (preset === 'wedge') {
-      if (troops.spear) put('spear', troops.spear, 0, 2);
-      if (troops.cav) {
-        if (troops.cav >= 6) {
-          const half = Math.floor(troops.cav / 2);
-          put('cav', half, 0, 1);
-          put('cav', troops.cav - half, 0, 3);
-        } else put('cav', troops.cav, 0, 1);
-      }
-      if (troops.siege) put('siege', troops.siege, 1, 2);
-      if (troops.arch) put('arch', troops.arch, 2, 2);
-      return out;
+  function defaultBrushFor(pool, slots) {
+    const placed = slotsToTroops(slots);
+    const order = ['spear', 'arch', 'cav', 'siege'];
+    return order.find((k) => (pool[k] || 0) - (placed[k] || 0) > 0) ||
+      order.find((k) => (pool[k] || 0) > 0) || 'spear';
+  }
+
+  function fillRemainingGroups(slots, pool) {
+    const out = cloneSlots(slots);
+    const placed = slotsToTroops(out);
+    const remTroops = B.zero();
+    let hasRem = false;
+    for (const k of KINDS) {
+      remTroops[k] = Math.max(0, (pool[k] || 0) - (placed[k] || 0));
+      if (remTroops[k] > 0) hasRem = true;
     }
-    if (preset === 'flank') {
-      if (troops.spear) put('spear', troops.spear, 0, 2);
-      if (troops.cav) {
-        if (troops.cav >= 4) {
-          const half = Math.floor(troops.cav / 2);
-          put('cav', half, 0, 0);
-          put('cav', troops.cav - half, 0, 4);
-        } else put('cav', troops.cav, 0, 0);
+    if (!hasRem) return out;
+    const maxCells = B.GRID.rows * B.GRID.cols;
+    const cap = Math.max(B.SQUAD_SIZE || 8, Math.ceil(total(pool) / (maxCells - 2)));
+    const used = new Set(out.map((s) => s.row + ':' + s.col));
+    for (const k of ['spear', 'cav', 'siege', 'arch']) {
+      let rem = remTroops[k];
+      while (rem > 0) {
+        const take = Math.min(cap, rem);
+        let put = false;
+        for (const r of [ROWS_DEFAULT[k] ?? 1, 1, 2, 0]) {
+          for (const c of [2, 1, 3, 0, 4]) {
+            if (!used.has(r + ':' + c)) {
+              used.add(r + ':' + c);
+              out.push({ kind: k, count: take, row: r, col: c });
+              put = true;
+              break;
+            }
+          }
+          if (put) break;
+        }
+        if (!put) {
+          const same = out.find((s) => s.kind === k);
+          if (same) same.count += take;
+        }
+        rem -= take;
       }
-      if (troops.siege) put('siege', troops.siege, 1, 2);
-      if (troops.arch) {
-        if (troops.arch >= 6) {
-          const half = Math.floor(troops.arch / 2);
-          put('arch', half, 2, 1);
-          put('arch', troops.arch - half, 2, 3);
-        } else put('arch', troops.arch, 2, 2);
-      }
-      return out;
     }
-    if (preset === 'random') {
-      const cells = [];
-      for (let r = 0; r < 3; r++) for (let c = 0; c < 5; c++) cells.push([r, c]);
-      for (let i = cells.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [cells[i], cells[j]] = [cells[j], cells[i]];
-      }
-      activeKinds.forEach((k, idx) => {
-        const pos = cells[idx];
-        put(k, troops[k], pos[0], pos[1]);
-      });
-      return out;
-    }
-    return B.defaultSlots(troops, ROWS_DEFAULT);
+    return out;
   }
 
   function factionObj(fid) {
@@ -736,12 +722,19 @@
       battleMode: opts.battleMode || 'camp',
       editable: !!opts.editable,
       editableSide: opts.editableSide || 'a',
-      onSlotsChange(nextSlots) {
+      initialBrush: activeBrush,
+      onSlotsChange(nextSlots, nextBrush) {
         if (!encounter) return;
-        const sideKey = encounter.mode === 'defend' ? 'd' : 'a';
+        const sideKey = encounter.editSide || (encounter.mode === 'defend' ? 'd' : 'a');
         encounter[sideKey].slots = nextSlots;
         encounter[sideKey].troops = slotsToTroops(nextSlots);
-        syncFieldTopStats(encounter.a, encounter.d, encounter.target.wall, 0, 100, 100);
+        if (nextBrush) activeBrush = nextBrush;
+        syncFieldTopStats(
+          { troops: encounter.a.pool || encounter.a.troops },
+          { troops: encounter.d.pool || encounter.d.troops },
+          encounter.target.wall, 0, 100, 100,
+          { battleMode: encounter.battleMode, maxWall: encounter.maxWall, atkName: encounter.atkName, defName: encounter.target.name }
+        );
         if (encounter.mode !== 'replay') renderPlacementDock();
       },
       onSelectionChange(cell, hintText) {
@@ -753,7 +746,6 @@
         } else {
           hintEl.hidden = true;
         }
-        if (encounter && encounter.mode !== 'replay') renderPlacementDock();
       }
     });
   }
@@ -809,47 +801,63 @@
 
   function renderPlacementDock() {
     if (!encounter) return;
+    const editSide = encounter.editSide || (encounter.mode === 'defend' ? 'd' : 'a');
     const isDefend = encounter.mode === 'defend';
-    const slots = isDefend ? encounter.d.slots : encounter.a.slots;
-    const troops = isDefend ? encounter.d.troops : encounter.a.troops;
-    const selSlot = selectedCell && slots.find((s) => s.row === selectedCell.row && s.col === selectedCell.col);
-    const canSplit = !!(selSlot && selSlot.count >= 2 && slots.length < 12);
-
-    const submitLabel = encounter.mode === 'drill' ? '开始随机战斗'
-      : isDefend ? '保存守备阵型' : '确认开战';
-    const submitIcon = isDefend ? 'defend' : 'sword';
-    const submitTone = isDefend ? 'primary' : 'attack';
+    const sideObj = encounter[editSide];
+    const pool = sideObj.pool || sideObj.troops;
+    const slots = sideObj.slots || [];
+    const placed = slotsToTroops(slots);
     const bMode = encounter.battleMode || battleModeFor(encounter.target?.type);
 
-    const modeSwitch = encounter.mode === 'drill'
-      ? UI.actionBtn({
-          icon: bMode === 'siege' ? 'city' : 'camp',
-          label: bMode === 'siege' ? '切至营地战' : '切至攻城战',
-          action: 'toggleDrillMode',
-          id: bMode === 'siege' ? 'camp' : 'siege'
-        })
+    const pickOrder = ['spear', 'arch', 'cav', 'siege'].filter((k) => (pool[k] || 0) > 0);
+    if (pickOrder.length && !pickOrder.includes(activeBrush)) activeBrush = pickOrder[0];
+    field?.setBrush?.(activeBrush);
+
+    const unitCards = pickOrder.map((k) => {
+      const rem = Math.max(0, (pool[k] || 0) - (placed[k] || 0));
+      const isAct = activeBrush === k;
+      return `<button type="button" class="w-unit-pick${isAct ? ' is-active' : ''}${rem === 0 ? ' is-full-placed' : ''}" data-war-action="pickBrush" data-id="${k}">
+        ${ico(k)}
+        <strong>${TITLES[k]}</strong>
+        <em>×${rem > 0 ? rem : pool[k]}</em>
+      </button>`;
+    }).join('');
+
+    const siegeDefBtns = (bMode === 'siege' && editSide === 'd')
+      ? `<button type="button" class="w-dock-link" data-war-action="preset" data-id="inner">城内固守</button>
+         <button type="button" class="w-dock-link" data-war-action="preset" data-id="outer">出城迎敌</button>`
       : '';
 
+    const drillExtras = encounter.mode === 'drill'
+      ? `<button type="button" class="w-dock-link" data-war-action="toggleDrillMode" data-id="${bMode === 'siege' ? 'camp' : 'siege'}">${bMode === 'siege' ? '营地野战' : '城池攻防'}</button>
+         <button type="button" class="w-dock-link is-side" data-war-action="toggleDrillSide" data-id="">布阵:${editSide === 'a' ? '攻方' : '守方'}</button>`
+      : '';
+
+    const submitLabel = encounter.mode === 'drill' ? '开始战斗'
+      : isDefend ? '保存布阵' : '开始战斗';
+    const submitIcon = isDefend ? 'defend' : 'sword';
+    const submitTone = isDefend ? 'primary' : 'attack';
+
     get('warFieldControls').innerHTML = `<div class="w-bf-dock">
-      <div class="w-board-presets">
+      <div class="w-dock-left">
         ${UI.actionBtn({ icon: 'grid', label: '默认', action: 'preset', id: 'default' })}
-        ${UI.actionBtn({ icon: 'sword', label: '锋矢', action: 'preset', id: 'wedge' })}
-        ${UI.actionBtn({ icon: 'flank', label: '两翼', action: 'preset', id: 'flank' })}
-        ${UI.actionBtn({ icon: 'shuffle', label: '随机', action: 'preset', id: 'random' })}
-        ${UI.actionBtn({ icon: 'split', label: '分兵', action: 'splitSlot', id: '', disabled: !canSplit })}
-        ${modeSwitch}
+        ${siegeDefBtns}
+        <div class="w-unit-bar" role="group" aria-label="选择兵种按组布阵">${unitCards}</div>
       </div>
-      <div class="w-board-presets">
-        ${UI.actionBtn({ icon: submitIcon, label: submitLabel, action: 'submitBattle', id: '', tone: submitTone, disabled: !total(troops) })}
+      <div class="w-dock-right">
+        ${drillExtras}
+        <button type="button" class="w-dock-link" data-war-action="clearBoard" data-id="">× 清空</button>
+        <button type="button" class="w-dock-link" data-war-action="preset" data-id="random">⇄ 自动布阵</button>
+        ${UI.actionBtn({ icon: submitIcon, label: submitLabel, action: 'submitBattle', id: '', tone: submitTone, disabled: !total(pool) })}
       </div>
     </div>`;
 
     const hintEl = get('warFieldHint');
-    if (!selectedCell) {
+    if (hintEl && hintEl.hidden) {
       hintEl.hidden = false;
-      hintEl.textContent = selSlot
-        ? ''
-        : '直接在战场格上拖拽或点击己方兵牌调整站位 · 上下两翼骑兵可触发侧翼突袭';
+      hintEl.textContent = (bMode === 'siege' && editSide === 'd')
+        ? '选中兵种点击城外或城内大格，每格放置一组 8 人 · 城池耐久归零前城墙掩护城内守军'
+        : '选中下方兵种点击战场大格（一组 8 人）· 点击已有兵组收回，拖拽可互换阵位';
     }
   }
 
@@ -858,23 +866,30 @@
     const target = siteFor(army.to);
     const bMode = battleModeFor(target.type);
     selectedCell = null;
-    const aSlots = B.defaultSlots(army.troops, ROWS_DEFAULT);
-    const dSlots = B.defaultSlots(target.troops, ROWS_DEFAULT);
+    const aPool = { ...army.troops };
+    const dPool = { ...target.troops };
+    const aSlots = B.groupSlots(aPool, { mode: 'default', rows: ROWS_DEFAULT });
+    const dSlots = B.groupSlots(dPool, { mode: bMode === 'siege' ? 'outer' : 'default', rows: ROWS_DEFAULT });
     const maxWall = state?.rules?.types[target.type]?.wall || Math.max(target.wall || 1, 1);
+    const atkName = state.me?.chamber || '攻方';
+    activeBrush = defaultBrushFor(aPool, []);
 
     encounter = {
       mode: 'fight',
+      editSide: 'a',
       battleMode: bMode,
+      atkName,
       army,
       target,
       maxWall,
-      a: { troops: { ...army.troops }, rows: { ...ROWS_DEFAULT }, slots: aSlots },
-      d: { troops: { ...target.troops }, rows: { ...ROWS_DEFAULT }, slots: dSlots }
+      a: { pool: aPool, troops: slotsToTroops(aSlots), rows: { ...ROWS_DEFAULT }, slots: aSlots },
+      d: { pool: dPool, troops: slotsToTroops(dSlots), rows: { ...ROWS_DEFAULT }, slots: dSlots }
     };
     showField({ battleMode: bMode, editable: true, editableSide: 'a' });
-    syncFieldTopStats(encounter.a, encounter.d, target.wall, 0, 100, 100, { battleMode: bMode, maxWall, atkName: state.me?.chamber || '攻方' });
+    syncFieldTopStats({ troops: aPool }, { troops: dPool }, target.wall, 0, 100, 100, { battleMode: bMode, maxWall, atkName });
     field.setData({
       aSlots: encounter.a.slots, dSlots: encounter.d.slots,
+      totalPool: aPool, activeBrush,
       wall: target.wall, maxWall, moraleA: 100, moraleD: 100,
       targetName: target.name, battleMode: bMode, round: 0
     });
@@ -885,21 +900,30 @@
     if (!target?.rows) return;
     const bMode = battleModeFor(target.type);
     selectedCell = null;
-    const dSlots = cloneSlots(target.slots && target.slots.length ? target.slots : B.defaultSlots(target.troops, target.rows));
+    const dPool = { ...target.troops };
+    const dSlots = cloneSlots(target.slots && target.slots.length
+      ? target.slots
+      : B.groupSlots(dPool, { mode: bMode === 'siege' ? 'inner' : 'default', rows: target.rows }));
     const maxWall = state?.rules?.types[target.type]?.wall || Math.max(target.wall || 1, 1);
+    const sampleAtk = bMode === 'siege' ? { spear: 16, cav: 8, arch: 8, siege: 4 } : { spear: 16, cav: 8, arch: 8, siege: 0 };
+    const previewASlots = B.groupSlots(sampleAtk);
+    activeBrush = defaultBrushFor(dPool, []);
 
     encounter = {
       mode: 'defend',
+      editSide: 'd',
       battleMode: bMode,
+      atkName: '假想敌军',
       target,
       maxWall,
-      a: { troops: B.zero(), rows: { ...ROWS_DEFAULT }, slots: [] },
-      d: { troops: { ...target.troops }, rows: { ...target.rows }, slots: dSlots }
+      a: { pool: sampleAtk, troops: sampleAtk, rows: { ...ROWS_DEFAULT }, slots: previewASlots },
+      d: { pool: dPool, troops: slotsToTroops(dSlots), rows: { ...target.rows }, slots: dSlots }
     };
     showField({ battleMode: bMode, editable: true, editableSide: 'd' });
-    syncFieldTopStats(encounter.a, encounter.d, target.wall, 0, 100, 100, { battleMode: bMode, maxWall, atkName: '来犯模拟', defName: target.name });
+    syncFieldTopStats({ troops: sampleAtk }, { troops: dPool }, target.wall, 0, 100, 100, { battleMode: bMode, maxWall, atkName: '假想敌军', defName: target.name });
     field.setData({
-      aSlots: [], dSlots: encounter.d.slots,
+      aSlots: previewASlots, dSlots: encounter.d.slots,
+      totalPool: dPool, activeBrush,
       wall: target.wall, maxWall, moraleA: 100, moraleD: 100,
       targetName: target.name, battleMode: bMode, round: 0
     });
@@ -910,28 +934,35 @@
     selectedCell = null;
     const bMode = modeOverride === 'siege' ? 'siege' : 'camp';
     const sampleA = bMode === 'siege'
-      ? { spear: 26, cav: 12, arch: 18, siege: 6 }
-      : { spear: 24, cav: 16, arch: 16, siege: 0 };
+      ? { spear: 24, arch: 16, cav: 12, siege: 4 }
+      : { spear: 24, arch: 16, cav: 16, siege: 0 };
     const sampleD = bMode === 'siege'
-      ? { spear: 22, cav: 8, arch: 16, siege: 0 }
-      : { spear: 20, cav: 12, arch: 14, siege: 0 };
-    const wall = bMode === 'siege' ? 95 : 40;
+      ? { spear: 24, arch: 16, cav: 8, siege: 0 }
+      : { spear: 24, arch: 16, cav: 8, siege: 0 };
+    const wall = bMode === 'siege' ? 100 : 40;
     const target = bMode === 'siege'
-      ? { id: 'drill', name: '荆紫关重城（沙盘）', type: 'city', district: 'guzhen', wall, def: 0.9 }
-      : { id: 'drill', name: '丹江岸畔大营（沙盘）', type: 'camp', district: 'guzhen', wall, def: 1.0 };
+      ? { id: 'drill', name: '荆紫关雄城', type: 'city', district: 'guzhen', wall, def: 0.95 }
+      : { id: 'drill', name: '丹江岸畔大营', type: 'camp', district: 'guzhen', wall, def: 1.0 };
+
+    const aSlots = B.groupSlots(sampleA, { mode: 'default' });
+    const dSlots = B.groupSlots(sampleD, { mode: bMode === 'siege' ? 'outer' : 'default' });
+    activeBrush = 'spear';
 
     encounter = {
       mode: 'drill',
+      editSide: 'a',
       battleMode: bMode,
+      atkName: '攻方',
       target,
       maxWall: wall,
-      a: { troops: sampleA, rows: { ...ROWS_DEFAULT }, slots: applyPreset('flank', sampleA) },
-      d: { troops: sampleD, rows: { ...ROWS_DEFAULT }, slots: applyPreset('wedge', sampleD) }
+      a: { pool: sampleA, troops: { ...sampleA }, rows: { ...ROWS_DEFAULT }, slots: aSlots },
+      d: { pool: sampleD, troops: { ...sampleD }, rows: { ...ROWS_DEFAULT }, slots: dSlots }
     };
     showField({ battleMode: bMode, editable: true, editableSide: 'a' });
-    syncFieldTopStats(encounter.a, encounter.d, wall, 0, 100, 100, { battleMode: bMode, maxWall: wall, atkName: '演武攻军', defName: target.name });
+    syncFieldTopStats({ troops: sampleA }, { troops: sampleD }, wall, 0, 100, 100, { battleMode: bMode, maxWall: wall, atkName: '攻方', defName: target.name });
     field.setData({
       aSlots: encounter.a.slots, dSlots: encounter.d.slots,
+      totalPool: sampleA, activeBrush,
       wall, maxWall: wall, moraleA: 100, moraleD: 100,
       targetName: target.name, battleMode: bMode, round: 0
     });
@@ -940,11 +971,15 @@
 
   function runSandDrill() {
     if (!encounter || encounter.mode !== 'drill') return;
+    if (!encounter.a.slots.length) encounter.a.slots = B.groupSlots(encounter.a.pool);
+    if (!encounter.d.slots.length) encounter.d.slots = B.groupSlots(encounter.d.pool, { mode: encounter.battleMode === 'siege' ? 'inner' : 'default' });
     const seed = (crypto.getRandomValues(new Uint32Array(1))[0]) >>> 0;
+    const aTroops = slotsToTroops(encounter.a.slots);
+    const dTroops = slotsToTroops(encounter.d.slots);
     const inputs = {
-      a: { troops: { ...encounter.a.troops }, slots: cloneSlots(encounter.a.slots), hungry: false },
+      a: { troops: aTroops, slots: cloneSlots(encounter.a.slots), hungry: false },
       d: {
-        troops: { ...encounter.d.troops },
+        troops: dTroops,
         slots: cloneSlots(encounter.d.slots),
         wall: encounter.target.wall,
         mode: encounter.battleMode,
@@ -1185,13 +1220,63 @@
       openSandDrill(id === 'siege' ? 'siege' : 'camp');
       return;
     }
-    if (action === 'preset' && encounter) {
+    if (action === 'toggleDrillSide' && encounter?.mode === 'drill') {
+      encounter.editSide = encounter.editSide === 'a' ? 'd' : 'a';
+      const nextSideObj = encounter[encounter.editSide];
+      activeBrush = defaultBrushFor(nextSideObj.pool, nextSideObj.slots);
+      field?.setData({
+        editableSide: encounter.editSide,
+        totalPool: nextSideObj.pool,
+        activeBrush
+      });
+      const hintEl = get('warFieldHint');
+      if (hintEl) {
+        hintEl.hidden = false;
+        hintEl.textContent = encounter.editSide === 'd' && encounter.battleMode === 'siege'
+          ? '已切至守城方布阵 · 可在「城外」与「城内」格子自由点选摆放（一组 8 人）'
+          : `已切至${encounter.editSide === 'a' ? '攻方' : '守方'}布阵 · 选中兵种点格摆放`;
+      }
+      renderPlacementDock();
+      return;
+    }
+    if (action === 'pickBrush' && encounter) {
+      activeBrush = id;
+      field?.setBrush?.(id);
+      renderPlacementDock();
+      return;
+    }
+    if (action === 'clearBoard' && encounter) {
       selectedCell = null;
-      const isDefend = encounter.mode === 'defend';
-      const targetSide = isDefend ? encounter.d : encounter.a;
-      targetSide.slots = applyPreset(id, targetSide.troops);
+      const editSide = encounter.editSide || (encounter.mode === 'defend' ? 'd' : 'a');
+      const targetSide = encounter[editSide];
+      targetSide.slots = [];
+      targetSide.troops = B.zero();
+      activeBrush = defaultBrushFor(targetSide.pool, []);
       field?.setData({
         aSlots: encounter.a.slots, dSlots: encounter.d.slots,
+        totalPool: targetSide.pool, activeBrush,
+        wall: encounter.target.wall, maxWall: encounter.maxWall,
+        moraleA: 100, moraleD: 100,
+        targetName: encounter.target.name, battleMode: encounter.battleMode, round: 0
+      });
+      const hintEl = get('warFieldHint');
+      if (hintEl) {
+        hintEl.hidden = false;
+        hintEl.textContent = `已清空 · 选中下方兵种点击战场大格，每次放置一组 8 人`;
+      }
+      renderPlacementDock();
+      return;
+    }
+    if (action === 'preset' && encounter) {
+      selectedCell = null;
+      const editSide = encounter.editSide || (encounter.mode === 'defend' ? 'd' : 'a');
+      const targetSide = encounter[editSide];
+      const pool = targetSide.pool || targetSide.troops;
+      targetSide.slots = applyPreset(id, pool);
+      targetSide.troops = slotsToTroops(targetSide.slots);
+      field?.setData({
+        aSlots: encounter.a.slots, dSlots: encounter.d.slots,
+        totalPool: pool, activeBrush,
         wall: encounter.target.wall, maxWall: encounter.maxWall,
         moraleA: 100, moraleD: 100,
         targetName: encounter.target.name, battleMode: encounter.battleMode, round: 0
@@ -1199,15 +1284,13 @@
       renderPlacementDock();
       return;
     }
-    if (action === 'splitSlot' && encounter) {
-      field?.splitSelected?.();
-      return;
-    }
     if (action === 'submitBattle' && encounter) {
       if (encounter.mode === 'drill') { runSandDrill(); return; }
       const isDefend = encounter.mode === 'defend';
       const armyId = encounter.army?.id;
-      const slots = isDefend ? encounter.d.slots : encounter.a.slots;
+      const sideObj = isDefend ? encounter.d : encounter.a;
+      const slots = fillRemainingGroups(sideObj.slots, sideObj.pool || sideObj.troops);
+      sideObj.slots = slots;
       const payload = { site: encounter.target.id, army: armyId, slots };
       const result = await send(isDefend ? 'defend' : 'fight', payload);
       if (result && !isDefend) replay(result.reports.find((item) => item.id === armyId) || result.reports[0]);

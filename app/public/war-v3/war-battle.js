@@ -1,18 +1,20 @@
-/* 荆紫关 V3 · 3×5 战场格子布阵与可复现随机战斗引擎（前后端同构） */
+/* 荆紫关 V3 · 战场格子布阵（8人编组 / 攻城内外防线）与可复现随机战斗引擎（前后端同构） */
 (function (root) {
   'use strict';
 
   const GRID = { rows: 3, cols: 5 };
-  const RULE = { rounds: 8, breakAt: 0.6 };
+  const SQUAD_SIZE = 8;
+  const RULE = { campRounds: 8, siegeRounds: 10, breakAt: 0.62 };
   const UNITS = {
-    spear: { name: '枪兵', cost: 20, atk: 3, hp: 12, wall: 0.3, row: 0 },
-    cav: { name: '骑兵', cost: 40, atk: 4.5, hp: 14, wall: 0.2, row: 0 },
-    arch: { name: '弓兵', cost: 25, atk: 3.5, hp: 8, wall: 0.3, row: 2 },
-    siege: { name: '攻城车', cost: 80, atk: 1, hp: 15, wall: 8, row: 1 }
+    spear: { name: '枪兵', cost: 20, atk: 3, hp: 12, wall: 0.42, row: 0 },
+    cav: { name: '骑兵', cost: 40, atk: 4.5, hp: 14, wall: 0.28, row: 0 },
+    arch: { name: '弓兵', cost: 25, atk: 3.5, hp: 8, wall: 0.32, row: 2 },
+    siege: { name: '攻城车', cost: 80, atk: 1.1, hp: 16, wall: 9.5, row: 1 }
   };
   const KINDS = Object.keys(UNITS);
   const BEATS = { spear: 'cav', cav: 'arch', arch: 'spear' };
   const COL_ORDER = [2, 1, 3, 0, 4];
+  const WING_ORDER = [0, 4, 1, 3, 2];
   const ENV_TAGS = [
     { id: 'flat', name: '平川列阵', tip: '地势平坦 · 常规交锋' },
     { id: 'tailwind', name: '顺风利矢', tip: '风助箭势 · 弓兵伤害 +10%' },
@@ -42,8 +44,12 @@
     return BEATS[a] === t ? 1.65 : BEATS[t] === a ? 0.68 : 1;
   }
 
-  // 每排的出手力度：前排全力；中排六成（攻城车全力）；后排只有弓兵全力，其余三成
-  const rowPow = (k, r) => (r === 0 ? 1 : r === 1 ? (k === 'siege' ? 1 : 0.6) : (k === 'arch' ? 1 : 0.3));
+  // 每排的出手力度：前排全力；中排六成（攻城车全力，守城方城内第1排弓兵凭城头全力）；后排弓兵全力，其余三成
+  function rowPow(k, r, isSiegeInnerArch) {
+    if (r === 0) return 1;
+    if (r === 1) return (k === 'siege' || isSiegeInnerArch) ? 1 : 0.62;
+    return k === 'arch' ? 1 : 0.3;
+  }
 
   function defaultSlots(troops, rows) {
     const rMap = { ...defRows(), ...rows };
@@ -66,6 +72,87 @@
       list.push({ kind, count, row, col });
     }
     return list;
+  }
+
+  /**
+   * 按「一组 8 个」编组自动排入 3×5 棋盘格（超过 15×8 时自动抬升单组容量以保证全军入阵）
+   * opts: { rows?, mode?: 'default'|'inner'|'outer'|'random', seed? }
+   */
+  function groupSlots(troops, opts = {}) {
+    const sumAll = total(troops);
+    if (sumAll <= 0) return [];
+    const maxCells = GRID.rows * GRID.cols;
+    const unitCap = Math.max(SQUAD_SIZE, Math.ceil(sumAll / (maxCells - 2)));
+    const mode = opts.mode || 'default';
+    const rMap = {
+      ...defRows(),
+      ...(mode === 'inner' ? { spear: 1, cav: 1, arch: 2, siege: 1 } : {}),
+      ...(mode === 'outer' ? { spear: 0, cav: 0, arch: 1, siege: 1 } : {}),
+      ...(opts.rows || {})
+    };
+
+    const chunks = [];
+    for (const kind of ['spear', 'cav', 'siege', 'arch']) {
+      let rem = Math.round((troops && troops[kind]) || 0);
+      while (rem > 0) {
+        const take = Math.min(unitCap, rem);
+        chunks.push({ kind, count: take });
+        rem -= take;
+      }
+    }
+
+    const used = new Set();
+    const out = [];
+    const rng = opts.seed != null ? mulberry32(opts.seed >>> 0) : Math.random;
+
+    if (mode === 'random') {
+      const cells = [];
+      const allowedRows = opts.innerOnly ? [1, 2] : [0, 1, 2];
+      for (const r of allowedRows) for (let c = 0; c < GRID.cols; c++) cells.push([r, c]);
+      for (let i = cells.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        [cells[i], cells[j]] = [cells[j], cells[i]];
+      }
+      chunks.forEach((ch, idx) => {
+        if (idx < cells.length) {
+          const [row, col] = cells[idx];
+          out.push({ kind: ch.kind, count: ch.count, row, col });
+        } else {
+          const same = out.find((s) => s.kind === ch.kind) || out[0];
+          if (same) same.count += ch.count;
+        }
+      });
+      return out;
+    }
+
+    const rowOrderFor = (kind) => {
+      const p = [0, 1, 2].includes(rMap[kind]) ? rMap[kind] : UNITS[kind].row;
+      if (mode === 'inner') return p === 2 ? [2, 1, 0] : [1, 2, 0];
+      return p === 0 ? [0, 1, 2] : p === 2 ? [2, 1, 0] : [1, 0, 2];
+    };
+
+    for (const ch of chunks) {
+      const cols = ch.kind === 'cav' ? WING_ORDER : COL_ORDER;
+      const rows = rowOrderFor(ch.kind);
+      let placed = false;
+      for (const r of rows) {
+        for (const c of cols) {
+          const key = r + ':' + c;
+          if (!used.has(key)) {
+            used.add(key);
+            out.push({ kind: ch.kind, count: ch.count, row: r, col: c });
+            placed = true;
+            break;
+          }
+        }
+        if (placed) break;
+      }
+      if (!placed) {
+        const same = out.find((s) => s.kind === ch.kind) || out[0];
+        if (same) same.count += ch.count;
+      }
+    }
+    return out;
   }
 
   function normalizeSlots(side) {
@@ -103,13 +190,17 @@
 
   /**
    * a / d：{ troops: {spear,cav,arch,siege}, rows?: {...}, slots?: [{kind,count,row,col},...] }
-   * d 另有 wall（城墙）、mode（'camp'|'siege'）、def（守城减伤，1=没有）
-   * 返回 { win: 'a'|'d', battleMode, env, rounds: [...], lossA, lossD, left: {a, d}, wallLeft }
+   * d 另有 wall（城墙耐久）、mode（'camp'|'siege'）、def（地形减伤，1=常规）
+   * 攻城模式 (siege)：
+   *   - 守方 row 0 视作「城外迎敌阵地」，row 1/2 视作「城内固守阵地」；
+   *   - 城墙耐久 wall > 0 时，城内守军受城墙高额掩护，若城外无守军阻拦则攻方近战与攻城车全力轰击城墙；
+   *   - 城池必须摧毁（wall <= 0）且击溃守军方可攻克，否则守城成功。
    */
   function battle(a, d, seed) {
     const R = mulberry32(seed >>> 0);
     const env = pickEnv(R);
     const battleMode = d.mode || ((d.wall || 0) >= 80 ? 'siege' : 'camp');
+    const maxRounds = battleMode === 'siege' ? RULE.siegeRounds : RULE.campRounds;
     const moraleBoost = env.id === 'drum' ? 10 : 0;
     const initSlotsA = normalizeSlots(a).map((s) => ({ ...s, t: s.count }));
     const initSlotsD = normalizeSlots(d).map((s) => ({ ...s, t: s.count }));
@@ -134,15 +225,16 @@
       return -1;
     };
 
-    function hit(S, T, sideTag, onWall) {
+    function hit(S, T, sideTag, attackingWall) {
       const dmg = new Array(T.slots.length).fill(0);
       let wallDmg = 0;
       const events = [];
       const tf = frontRow(T);
-      if (tf < 0) return { dmg, wallDmg, events };
+      const outerDefAlive = attackingWall && battleMode === 'siege' && T.slots.some((e) => e.row === 0 && e.t >= 0.5);
+      const wallBlocksMelee = attackingWall && battleMode === 'siege' && wall > 0 && !outerDefAlive;
 
       const moraleMul = 0.92 + ((S.morale - 40) / 80) * 0.16;
-      const frontEnemies = T.slots.filter((e) => e.row === tf && e.t >= 0.5);
+      const frontEnemies = tf >= 0 ? T.slots.filter((e) => e.row === tf && e.t >= 0.5) : [];
 
       for (const s of S.slots) {
         const n = s.t;
@@ -155,20 +247,32 @@
 
         const laneBlocked = frontEnemies.some((e) => Math.abs(e.col - s.col) <= 0);
         const onWing = s.col === 0 || s.col === 4;
-        const isFlank = (s.kind === 'cav' && (onWing || !laneBlocked)) || (s.kind !== 'siege' && onWing && !laneBlocked);
+        const isFlank = !wallBlocksMelee && ((s.kind === 'cav' && (onWing || !laneBlocked)) || (s.kind !== 'siege' && onWing && !laneBlocked));
         const flankMul = s.kind === 'cav' && isFlank ? 1.18 : isFlank ? 1.08 : 1;
 
-        const critRate = (s.kind === 'cav' && isFlank ? 0.22 : s.kind === 'arch' && s.row === 2 ? 0.18 : 0.12) * (S.morale / 100);
+        const isSiegeInnerArch = sideTag === 'd' && battleMode === 'siege' && wall > 0 && s.kind === 'arch' && s.row >= 1;
+        const critRate = (s.kind === 'cav' && isFlank ? 0.22 : s.kind === 'arch' && (s.row === 2 || isSiegeInnerArch) ? 0.18 : 0.12) * (S.morale / 100);
         const isCrit = R() < critRate;
         const critMul = isCrit ? 1.38 : 1;
 
-        const f = n * unit.atk * rowPow(s.kind, s.row) * S.supply * variance * envMul * flankMul * critMul * moraleMul;
-        if (onWall && wall > 0) {
-          wallDmg += n * unit.wall * S.supply * (0.85 + 0.3 * R()) * (isCrit && s.kind === 'siege' ? 1.25 : 1);
+        const rPow = rowPow(s.kind, s.row, isSiegeInnerArch);
+        const f = n * unit.atk * rPow * S.supply * variance * envMul * flankMul * critMul * moraleMul;
+
+        if (attackingWall && wall > 0) {
+          // 城外无敌军阻拦时，近战兵力直抵城门下集中撞击/登城破防；若有城外守军迎战则部分火力受阻
+          const focusWall = wallBlocksMelee && s.kind !== 'arch' ? 1.65 : (outerDefAlive && s.kind !== 'siege' ? 0.72 : 1);
+          const posWallMul = s.kind === 'siege' ? (s.row <= 1 ? 1 : 0.65) : rPow;
+          wallDmg += n * unit.wall * posWallMul * focusWall * S.supply * (0.85 + 0.3 * R()) * (isCrit && s.kind === 'siege' ? 1.25 : 1);
         }
 
+        if (tf < 0) continue;
+        // 攻城战中若城外已无守军且城墙未破，近战兵力主要受阻于石墙，仅少量登城杀伤城内，弓兵抛射越墙
+        const overWallFactor = wallBlocksMelee
+          ? (s.kind === 'arch' ? 0.52 : s.kind === 'siege' ? 0.35 : 0.22)
+          : 1;
+
         const nr = nextRow(T, tf);
-        const cavBypass = s.kind === 'cav' ? (isFlank ? 0.4 : 0.3) : 0;
+        const cavBypass = (!wallBlocksMelee && s.kind === 'cav') ? (isFlank ? 0.4 : 0.3) : 0;
         const split = cavBypass > 0 && nr >= 0 ? [[tf, 1 - cavBypass], [nr, cavBypass]] : [[tf, 1]];
 
         let bestTarget = null;
@@ -191,12 +295,12 @@
               braceMul = 0.75;
               if (events.length < 6) events.push({ side: sideTag === 'a' ? 'd' : 'a', tag: 'brace', kind: e.kind, row: e.row, col: e.col, dmg: 0 });
             }
-            const deal = (f * part * (item.w / weightSum) * mult(s.kind, e.kind) * braceMul) / UNITS[e.kind].hp;
+            const deal = (f * overWallFactor * part * (item.w / weightSum) * mult(s.kind, e.kind) * braceMul) / UNITS[e.kind].hp;
             dmg[item.ti] += deal;
             if (!bestTarget || deal > bestTarget.deal) bestTarget = { e, deal };
           }
         }
-        const volley = s.kind === 'arch' && s.row === 2 && !isCrit && R() < 0.16;
+        const volley = s.kind === 'arch' && (s.row === 2 || isSiegeInnerArch) && !isCrit && R() < 0.16;
         if ((isCrit || (s.kind === 'cav' && isFlank) || volley) && bestTarget && events.length < 6) {
           events.push({
             side: sideTag,
@@ -214,23 +318,22 @@
     }
 
     let win = 'd';
-    for (let i = 0; i < RULE.rounds; i++) {
+    for (let i = 0; i < maxRounds; i++) {
       const ha = hit(A, Dd, 'a', true);
       const hd = hit(Dd, A, 'd', false);
       const envDef = env.id === 'highland' ? 0.92 : 1;
-      const wallShield = wall > 0 ? (battleMode === 'siege' ? 0.35 : 0.82) : 1;
-      const shield = wallShield * def * envDef;
 
       const curD = sumSlotTroops(Dd.slots);
       const curDTotal = Math.max(1, total(curD));
       const wallArchBonus = (battleMode === 'siege' && wall > 0 && curD.arch >= 0.5)
-        ? 1 + 0.15 * Math.min(1, curD.arch / curDTotal) * 2 : 1;
+        ? 1 + 0.16 * Math.min(1, curD.arch / curDTotal) * 2 : 1;
 
       const wallBefore = wall;
       wall = Math.max(0, wall - ha.wallDmg);
       const events = ha.events.concat(hd.events);
       if (wallBefore > 0 && wall === 0) {
-        events.unshift({ side: 'a', tag: 'siege_break', kind: 'siege', row: 1, col: 2, targetRow: 0, targetCol: 2, dmg: Math.round(wallBefore) });
+        events.unshift({ side: 'a', tag: 'siege_break', kind: 'siege', row: 1, col: 2, targetRow: 1, targetCol: 2, dmg: Math.round(wallBefore) });
+        Dd.morale = Math.max(40, Dd.morale - 10);
       }
       if (R() < 0.14 && events.length < 6) {
         const rallySide = R() < 0.5 ? 'a' : 'd';
@@ -244,7 +347,17 @@
       }
 
       for (let ti = 0; ti < Dd.slots.length; ti++) {
-        Dd.slots[ti].t = Math.max(0, Dd.slots[ti].t - ha.dmg[ti] * shield);
+        const slotD = Dd.slots[ti];
+        // 攻城战：城外迎敌 (row 0) 仅受城下地利轻度掩护；城内固守 (row >= 1) 在城破前受坚城大幅减伤
+        let slotWallShield = 1;
+        if (wallBefore > 0) {
+          if (battleMode === 'siege') {
+            slotWallShield = slotD.row === 0 ? 0.68 : 0.30;
+          } else {
+            slotWallShield = 0.84;
+          }
+        }
+        slotD.t = Math.max(0, slotD.t - ha.dmg[ti] * slotWallShield * def * envDef);
       }
       for (let ai = 0; ai < A.slots.length; ai++) {
         A.slots[ai].t = Math.max(0, A.slots[ai].t - hd.dmg[ai] * wallArchBonus);
@@ -278,12 +391,14 @@
       const dRem = Dd.slots.reduce((s, x) => s + x.t, 0);
       const aBroke = aRem < 0.5 || a0 - aRem > a0 * RULE.breakAt;
       const dBroke = dRem < 0.5 || (d0 > 0 && d0 - dRem > d0 * RULE.breakAt);
-      if (d0 === 0 || (dBroke && !aBroke)) { win = 'a'; break; }
+      const wallIntact = battleMode === 'siege' && wall > 0;
+
       if (aBroke) { win = 'd'; break; }
-      if (dBroke) { win = 'a'; break; }
+      if ((d0 === 0 || dBroke) && !wallIntact) { win = 'a'; break; }
     }
 
-    if (d0 === 0) win = 'a';
+    if (d0 === 0 && !(battleMode === 'siege' && wall > 0)) win = 'a';
+    if (battleMode === 'siege' && wall > 0) win = 'd';
     const leftA = sumSlotTroops(A.slots);
     const leftD = sumSlotTroops(Dd.slots);
     if (!total(leftA)) win = 'd';
@@ -299,7 +414,10 @@
     };
   }
 
-  const api = { GRID, UNITS, KINDS, ENV_TAGS, zero, total, addTo, defRows, defaultSlots, normalizeSlots, battle };
+  const api = {
+    GRID, SQUAD_SIZE, UNITS, KINDS, ENV_TAGS,
+    zero, total, addTo, defRows, defaultSlots, groupSlots, normalizeSlots, battle
+  };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.WAR_BATTLE = api;
 })(typeof window === 'undefined' ? globalThis : window);

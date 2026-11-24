@@ -3,7 +3,7 @@
 const { randomInt, randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { battle, UNITS, KINDS, GRID, ENV_TAGS, zero, total, addTo, defRows, defaultSlots } = require('./war-v3-battle');
+const { battle, UNITS, KINDS, GRID, ENV_TAGS, zero, total, addTo, defRows, defaultSlots, groupSlots } = require('./war-v3-battle');
 
 const HOUR = 3600000;
 const WEEK = 168 * HOUR;
@@ -311,7 +311,7 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
   }
 
   function validateSlots(input, troops) {
-    if (!Array.isArray(input) || input.length > 12) return null;
+    if (!Array.isArray(input) || input.length > GRID.rows * GRID.cols) return null;
     const sum = zero();
     const seen = new Set();
     const clean = [];
@@ -342,10 +342,10 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
   }
 
   function reconcileSlots(slots, troops, rows) {
-    if (!Array.isArray(slots) || !slots.length) return defaultSlots(troops, rows);
+    if (!Array.isArray(slots) || !slots.length) return groupSlots(troops, { rows });
     const valid = slots.filter((s) => s && KINDS.includes(s.kind) && s.count > 0 &&
       [0, 1, 2].includes(s.row) && [0, 1, 2, 3, 4].includes(s.col));
-    if (!valid.length) return defaultSlots(troops, rows);
+    if (!valid.length) return groupSlots(troops, { rows });
     const out = [];
     const used = new Set();
     for (const kind of KINDS) {

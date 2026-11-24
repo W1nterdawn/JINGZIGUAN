@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const createWar = require('../war-v3');
-const { battle, defRows, total, zero } = require('../war-v3-battle');
+const { battle, defRows, groupSlots, SQUAD_SIZE, total, zero } = require('../war-v3-battle');
 
 const HOUR = 3600000;
 const START = Date.UTC(2026, 10, 22, 16);
@@ -495,4 +495,37 @@ test('分级建造面积限制、营地野战与城池攻防差异、试玩即�
   assert.equal(campRes.battleMode, 'camp');
   assert.equal(siegeRes.battleMode, 'siege');
   assert.ok(siegeRes.lossD < campRes.lossD);
+});
+
+test('一组 8 个编组排布、攻城战城内城外自由布阵与城墙血量摧毁判定', () => {
+  assert.equal(SQUAD_SIZE, 8);
+  const sample = { spear: 24, arch: 16, cav: 12, siege: 4 };
+  const grouped = groupSlots(sample);
+  assert.equal(grouped.filter((s) => s.kind === 'spear').length, 3);
+  assert.ok(grouped.filter((s) => s.kind === 'spear').every((s) => s.count === 8));
+  assert.equal(grouped.reduce((n, s) => n + s.count, 0), 56);
+
+  // 攻城战：即便城内无守军，若攻击火力不足以在回合内将城墙血量归零，城池依然固守不失
+  const lightScout = { troops: { spear: 4, cav: 0, arch: 0, siege: 0 }, slots: [{ kind: 'spear', count: 4, row: 0, col: 2 }] };
+  const intactCity = { troops: zero(), slots: [], wall: 125, mode: 'siege' };
+  const unbreached = battle(lightScout, intactCity, 99);
+  assert.ok(unbreached.wallLeft > 0);
+  assert.equal(unbreached.win, 'd');
+
+  // 带攻城车摧毁城池血量后成功攻克
+  const siegeForce = { troops: { spear: 16, cav: 0, arch: 8, siege: 6 }, slots: groupSlots({ spear: 16, arch: 8, siege: 6 }) };
+  const breached = battle(siegeForce, intactCity, 99);
+  assert.equal(breached.wallLeft, 0);
+  assert.equal(breached.win, 'a');
+
+  // 守军自由选择城外迎敌 (row 0) vs 城内固守 (row 1, 2)：城墙完好时城内固守战损更低
+  const defPool = { spear: 16, arch: 16, cav: 8, siege: 0 };
+  const outerSlots = groupSlots(defPool, { mode: 'outer' });
+  const innerSlots = groupSlots(defPool, { mode: 'inner' });
+  assert.ok(outerSlots.some((s) => s.row === 0));
+  assert.ok(innerSlots.every((s) => s.row >= 1));
+  const atk = { troops: { spear: 24, cav: 8, arch: 16, siege: 0 }, slots: groupSlots({ spear: 24, cav: 8, arch: 16 }) };
+  const resOuter = battle(atk, { troops: defPool, slots: outerSlots, wall: 110, mode: 'siege' }, 2026);
+  const resInner = battle(atk, { troops: defPool, slots: innerSlots, wall: 110, mode: 'siege' }, 2026);
+  assert.ok(resInner.lossD < resOuter.lossD);
 });
