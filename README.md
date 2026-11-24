@@ -1,6 +1,6 @@
 # 荆紫关 · 小马顶点理发店打卡站
 
-线上 V2：**https://jingziguan.vip**（Cloudflare Workers，代码推到 `main` 自动部署）。本地 V3 的启动方式见 [商会战争](WAR.md)，继续开发从 [V3 开发交接](V3-HANDOFF.md) 开始。
+站点入口是 **https://jingziguan.vip**。`V3` 是主版本开发分支，`V2` 留存历史代码，`data` 保留 V2 历史备份并接续 V3 数据。本地启动见 [商会战争](WAR.md)，部署与开发入口见 [V3 开发交接](V3-HANDOFF.md)。
 
 ## 目录
 
@@ -14,7 +14,7 @@
 
 ## 维护流程
 
-线上数据一直在 Cloudflare 里，部署新代码不会动它。每天北京时间 04:30，GitHub 自动把线上数据和图片备份到 `data` 分支（同时 R2 里也有一份）。
+线上数据一直在 Cloudflare 里，部署新代码不会动它。每天北京时间 04:30，GitHub 自动把线上数据和图片备份到 `data` 分支（同时在 V3 的 R2 备份桶保存一份）。
 
 ```bash
 git clone https://github.com/Gnep-AiJ/JINGZIGUAN.git     # 第一次；以后 git pull
@@ -24,20 +24,14 @@ node scripts/pull-data.js        # 拉数据到本地：来自 data 分支（每
 node server.js                   # 打开 http://localhost:3000 本地调试，零依赖
 ```
 
-改完：
-
-```bash
-git add -A && git commit -m "说明改了什么" && git push origin main
-```
-
-推上去 Cloudflare 自动部署，几分钟后 jingziguan.vip 就是新版本，数据原样保留。
+V3 部署使用仓库根目录的 Wrangler 配置。先在目标环境验证战争 API、管理员账号及数据库，再更新主站。V3 的 Worker 与媒体、备份存储独立，部署更新沿用该 V3 数据库。
 
 - 本地的 `data.json`、图片不会进仓库（`.gitignore` 挡住了），本地改的数据也不会传回线上。
 - 想马上备份一次线上数据：GitHub → Actions →「数据备份」→ Run workflow。
 - 改了数据结构（比如给帖子加字段）：在 `server.js` 读数据的地方给老数据补默认值。线上启动时会照样跑一遍，老数据自动升级。
 - 首页直接进小镇，不登录也能逛（只读）；打卡、广场、图片和小镇里的操作都要登录。
 - 注册要邀请码：管理员在「我 → 邀请码」里看，每 24 小时自动换，也能手动换新（旧码立刻作废）。
-- 背景音乐：免费可商用的曲子（Pixabay 等），放在 R2 `jingziguan-media` 的 `music/` 下，经 `/music/u-xxxx.mp3` 播放；曲子由管理员在「我的账号 → 管理 → 背景音乐」上传并分类（晴天轻柔 / 伤感雨天 / 夜晚安静 / 热闹集市）。本地调试上传的文件存进 `app/public/music/`（不进仓库）。
+- 背景音乐：免费可商用的曲子（Pixabay 等），放在 R2 `jingziguan-v3-media` 的 `music/` 下，经 `/music/u-xxxx.mp3` 播放；曲子由管理员在「我的账号 → 管理 → 背景音乐」上传并分类（晴天轻柔 / 伤感雨天 / 夜晚安静 / 热闹集市）。本地调试上传的文件存进 `app/public/music/`（不进仓库）。
 - 地图数据：`app/scripts/gen-map.py` 用 OSM + 高德（`app/scripts/amap-data.json`：路名、真实地点、村道走向）生成 `world.js` 里的 MAP / ROADS。
 
 ## 数据会不会越来越大

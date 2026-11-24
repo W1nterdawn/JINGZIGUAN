@@ -1,4 +1,4 @@
-# 每天把线上数据备份回 GitHub 的 data 分支（不进 main，不会触发 Cloudflare 正式部署）。
+# 每天把线上数据备份回 GitHub 的 data 分支（与 V2 历史快照目录独立）。
 # 不需要配置任何密钥：用 GitHub 自带的身份令牌（OIDC）向线上证明「我是这个仓库」。
 # 维护时在本地跑 node scripts/pull-data.js，就能拿到这里的最新数据（要当下最新的用 --live）。
 name: 数据备份
@@ -45,15 +45,15 @@ jobs:
         run: |
           cd backup
           DAY=$(TZ=Asia/Shanghai date +%F)
-          mkdir -p backups/data
+          mkdir -p backups/v3
           node -e '
             const fs = require("fs"); const e = require("../export.json");
-            fs.writeFileSync("backups/data/'"$DAY"'.json", e.data);
+            fs.writeFileSync("backups/v3/'"$DAY"'.json", e.data);
             fs.writeFileSync("latest.json", e.data);
             fs.writeFileSync("media.txt", e.media.join("\n") + "\n");
           '
           # 只留最近 60 天
-          ls backups/data/*.json | sort | head -n -60 | xargs -r git rm -q
+          ls backups/v3/*.json | sort | head -n -60 | xargs -r git rm -q
           URL=$(printf '%s' https://jingziguan.vip)
           # 图片要登录才能看：再要一张身份令牌，下载时带上
           TOKEN=$(curl -s -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=jingziguan-export" | jq -r .value)
