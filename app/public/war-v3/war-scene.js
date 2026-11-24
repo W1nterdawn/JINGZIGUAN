@@ -21,6 +21,9 @@
   var VILLAGE_PROPS = ['village_well', 'wood_stack', 'dry_stone_edge'];
   var sceneWeather = BASE.source.weather.k;
   var BUILDING_LOTS = new Map(BASE.playerPlots.map(function (plot) { return [plot.pid, plot]; }));
+  var PARCEL_DISTRICTS = new Map(BASE.playerPlots.concat(BASE.npcPlots, BASE.presetPlots).map(function (plot) {
+    return [plot.pid, plot.district];
+  }));
   var PLAYER_BUILDINGS = new Map();
   var SAVE_KEY = 'jzg-war-v3:buildings:map-' + BASE.source.mapVersion;
 
@@ -340,6 +343,7 @@
           n: boxInfo ? boxInfo.n : 1,
           anchor: pid >= 0 ? (idx === pid) : true,
           area: boxInfo ? boxInfo.n : 1,
+          district: PARCEL_DISTRICTS.get(pid),
           buildable: BUILDING_LOTS.has(pid),
           citySite: !!(BUILDING_LOTS.get(pid)?.city || (boxInfo && boxInfo.n >= 6 && BUILDING_LOTS.has(pid))),
           neighborhood: BUILDING_LOTS.get(pid)?.neighborhood || '',
@@ -2080,7 +2084,7 @@
       var medCamp = !bigCity && (c.area >= 4);
       var padCol = bigCity ? 0xe7d9b0 : medCamp ? 0xd9d6b3 : 0xd5cbb0;
       plate(B, c, c.x, c.y, gy, padCol, bigCity ? 0.022 : 0.016);
-      if (!c.anchor) return;
+      if (!c.anchor || (!bigCity && !medCamp)) return;
       var bx = pbox(c);
       var ringCol = bigCity ? 0xc29335 : medCamp ? 0x2f8564 : 0x897655;
       fenceRing(B, bx, ringCol, 0, bx.top + 0.014, -1, true);
@@ -2106,61 +2110,69 @@
       all: { x: (W - 1) / 2, y: (H - 1) / 2, minX: 0, minY: 0, maxX: W, maxY: H, yaw: 0, pitch: 1.22 }
     };
     Object.keys(D.REGIONS).forEach(function (id) {
-      var matches = function (district) { return D.REGIONS[id].districts.includes(district); };
-      var points = (BASE.playerPlots || []).concat(BASE.presetPlots || [])
-        .filter(function (p) { return matches(p.district); })
-        .map(function (p) { return [p.ax, p.ay]; });
-      (BASE.landmarks || []).filter(function (lm) { return matches(lm.sector); })
-        .forEach(function (lm) { points.push([lm.x, lm.y], [lm.x + lm.w, lm.y + lm.h]); });
-      var xs = points.map(function (p) { return p[0]; });
-      var ys = points.map(function (p) { return p[1]; });
-      var minX = Math.max(0, Math.min.apply(null, xs) - 4), maxX = Math.min(W, Math.max.apply(null, xs) + 5);
-      var minY = Math.max(0, Math.min.apply(null, ys) - 4), maxY = Math.min(H, Math.max.apply(null, ys) + 5);
-      var townRegion = BASE.regions.find(function (region) { return region.id === id; });
-      var home = townRegion?.home;
-      if (townRegion) {
-        minX = Math.min(minX, townRegion.x0);
-        minY = Math.min(minY, townRegion.y0);
-        maxX = Math.max(maxX, Math.min(W, townRegion.x0 + townRegion.w));
-        maxY = Math.max(maxY, Math.min(H, townRegion.y0 + townRegion.h));
-      }
-      VIEW_PRESETS[id] = { x: home ? home[0] : (minX + maxX) / 2, y: home ? home[1] : (minY + maxY) / 2,
-        minX: minX, maxX: maxX, minY: minY, maxY: maxY,
-        cameraBounds: townRegion ? {
-          minX: townRegion.x0 - 1, maxX: townRegion.x0 + townRegion.w + 1,
-          minY: townRegion.y0 - 1, maxY: townRegion.y0 + townRegion.h + 1
-        } : null, yaw: 0, pitch: 0.95 };
+      var town = BASE.regions.find(function (region) { return region.id === id; });
+      // 区域以经济地图为准，按跨区边缘的可玩地块扩展。
+      var minX = town.x0, minY = town.y0, maxX = town.x0 + town.w, maxY = town.y0 + town.h;
+      PARCEL_DISTRICTS.forEach(function (district, pid) {
+        var plot = PARCEL_BOXES[pid];
+        if (!plot || district !== id) return;
+        minX = Math.min(minX, plot.ax);
+        minY = Math.min(minY, plot.ay);
+        maxX = Math.max(maxX, plot.ax + plot.pw);
+        maxY = Math.max(maxY, plot.ay + plot.ph);
+      });
+      VIEW_PRESETS[id] = { x: town.home[0], y: town.home[1],
+        minX: Math.max(0, minX - 2), maxX: Math.min(W, maxX + 2),
+        minY: Math.max(0, minY - 2), maxY: Math.min(H, maxY + 2),
+        cameraBounds: {
+          minX: minX - 1, maxX: maxX + 1, minY: minY - 1, maxY: maxY + 1
+        }, yaw: 0, pitch: 0.95 };
     });
     function inActiveRegion(district) {
       return !district || activeRegion === 'all' || D.regionId(district) === activeRegion;
     }
 
-    var lotOverlay = null, freeLotKey = '';
+    var lotOverlay = null, freeLotKey = '', showLots = false;
+    var serverLots = null, occupiedLots = new Set();
     function syncLotOverlay() {
-      var available = Array.from(BUILDING_LOTS.values()).filter(function (lot) { return inActiveRegion(lot.district) && !CELLS[lot.pid].owner; });
+      if (!showLots) return;
+      var plots = serverLots || Array.from(BUILDING_LOTS.values());
+      var available = plots.filter(function (lot) {
+        return inActiveRegion(lot.district) && !occupiedLots.has(lot.pid) && !CELLS[lot.pid]?.owner;
+      });
       var key = available.map(function (lot) { return lot.pid; }).join(',');
-      if (lotOverlay && key === freeLotKey) return;
+      if (lotOverlay && key === freeLotKey) { lotOverlay.visible = true; return; }
       freeLotKey = key;
       var batch = new Batch();
+      var outline = [];
       available.forEach(function (lot) {
         var lotCol = lot.city ? 0xe8b948 : (lot.area >= 4 ? 0x45b887 : 0x76b2c2);
         (PARCEL_CELLS[lot.pid] || []).forEach(function (index) {
           var c = CELLS[index];
-          var top = groundY(c.x, c.y) + 0.046;
+          var top = groundY(c.x, c.y) + 0.075;
           var corners = cellQ(c.x, c.y).map(function (p) { return [p[0] - W / 2, top, p[1] - H / 2]; });
           quad(batch, corners[0], corners[1], corners[2], corners[3], lotCol);
+          [[0, -1], [1, 0], [0, 1], [-1, 0]].forEach(function (offset, edge) {
+            var neighbor = cell(c.x + offset[0], c.y + offset[1]);
+            if (neighbor?.pid !== lot.pid) outline.push(...corners[edge], ...corners[(edge + 1) % 4]);
+          });
         });
       });
-      var mesh = batch.mesh(new T.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.32, depthWrite: false }));
-      mesh.castShadow = false;
-      mesh.receiveShadow = false;
-      mesh.visible = lotOverlay ? lotOverlay.visible : false;
+      var group = new T.Group();
+      if (batch.p.length) {
+        group.add(batch.mesh(new T.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.48, depthWrite: false })));
+        var edges = new T.BufferGeometry();
+        edges.setAttribute('position', new T.Float32BufferAttribute(outline, 3));
+        group.add(new T.LineSegments(edges, new T.LineBasicMaterial({ color: 0xffefab })));
+      }
       if (lotOverlay) {
         S.mapRoot.remove(lotOverlay);
-        lotOverlay.geometry.dispose();
-        lotOverlay.material.dispose();
+        lotOverlay.children.forEach(function (object) {
+          object.geometry.dispose();
+          object.material.dispose();
+        });
       }
-      lotOverlay = mesh;
+      lotOverlay = group;
       S.mapRoot.add(lotOverlay);
     }
 
@@ -2685,13 +2697,17 @@
           a.p.distanceToSquared(S.target) - b.p.distanceToSquared(S.target);
       });
       var zoom = 18 / S.dist, taken = [];
-      var labelLimit = Math.max(4, Math.min(12, Math.floor(S.vw * S.vh / 42000)));
+      var labelLimit = Math.max(3, Math.min(mobile ? 6 : 10, Math.floor(S.vw * S.vh / 48000)));
       var top = 54, bottom = S.vh - 16;
       var rect = canvas.getBoundingClientRect();
       var topbar = document.querySelector('.topbar');
       var dock = document.querySelector('.war-hud');
+      var tools = document.querySelector('.map-tools')?.getBoundingClientRect();
       if (topbar) top = Math.max(top, topbar.getBoundingClientRect().bottom - rect.top + 6);
       if (dock && dock.getBoundingClientRect().height) bottom = Math.min(bottom, dock.getBoundingClientRect().top - rect.top - 8);
+      if (tools?.height) taken.push({ x0: tools.left - rect.left, x1: tools.right - rect.left,
+        y0: tools.top - rect.top, y1: tools.bottom - rect.top });
+      var placedCount = 0;
       for (var i = 0; i < all.length; i++) {
         var l = all[i];
         _p.copy(l.p).project(S.cam);
@@ -2699,7 +2715,7 @@
         var vis = _p.z < 1 && _p.x > -1.08 && _p.x < 1.08 && _p.y > -1.08 && _p.y < 1.08 && (isSelected || zoom >= l.min) && (!l.max || zoom <= l.max);
         var sx = (_p.x + 1) / 2 * S.vw, sy = (1 - _p.y) / 2 * S.vh;
         if (vis && !inActiveRegion(l.district)) vis = false;
-        if (vis && (sy < top || sy > bottom || (!isSelected && taken.length >= labelLimit))) vis = false;
+        if (vis && (sy < top || sy > bottom || (!isSelected && placedCount >= labelLimit))) vis = false;
         if (vis) {
           if (!l.w) { l.el.style.display = ''; l.on = true; l.w = l.el.offsetWidth || 44; l.h = l.el.offsetHeight || 16; }
           var r = { x0: sx - l.w / 2 - 4, x1: sx + l.w / 2 + 4, y0: sy - l.h / 2 - 3, y1: sy + l.h / 2 + 3 };
@@ -2707,7 +2723,7 @@
             var t = taken[k];
             if (r.x0 < t.x1 && r.x1 > t.x0 && r.y0 < t.y1 && r.y1 > t.y0) { vis = false; break; }
           }
-          if (vis) taken.push(r);
+          if (vis) { taken.push(r); placedCount++; }
         }
         if (!vis) { if (l.on !== false) { l.el.style.display = 'none'; l.on = false; } continue; }
         if (l.on !== true) { l.el.style.display = ''; l.on = true; }
@@ -2823,6 +2839,8 @@
       var factions = ['chushui', 'qinchuan', 'shangluo'];
       var colors = new Map(data.sides.map(function (s, i) { return [s.id, factions[i % factions.length]]; }));
       var owners = new Map(data.sides.map(function (s) { return [s.id, s.name]; }));
+      serverLots = data.plots;
+      occupiedLots = new Set(data.sites.map(function (site) { return site.pid; }));
       ownSitePids = new Set(data.sites.filter(function (site) {
         return data.me?.side && site.owner === data.me.side.id;
       }).map(function (site) { return site.pid; }));
@@ -2859,8 +2877,8 @@
         });
         rebuildLandmarks();
         rebuildPlots(false);
-        syncLotOverlay();
       }
+      syncLotOverlay();
       var routes = JSON.stringify(data.armies.map(function (a) { return [a.id, a.status, a.from, a.to, a.at]; }));
       if (routes === routeLayer.userData.signature) return;
       routeLayer.userData.signature = routes;
@@ -3080,11 +3098,7 @@
     }
 
     async function buildRegionGround(revision) {
-      var preset = VIEW_PRESETS[activeRegion];
-      var bounds = activeRegion === 'all' ? preset : {
-        ...preset, minX: Math.max(0, preset.minX - 4), minY: Math.max(0, preset.minY - 4),
-        maxX: Math.min(W, preset.maxX + 4), maxY: Math.min(H, preset.maxY + 4)
-      };
+      var bounds = VIEW_PRESETS[activeRegion];
       pendingGround = null;
       clearRegionGround();
       regionGround = new T.Group();
@@ -3197,12 +3211,12 @@
     }
 
     function clampCam() {
-      // V2 从区内地图中心各放宽一格。瓦片渲染范围独立，避免拖到区外。
+      // 保留经济地图的手势范围，仅为延伸到区边的可玩地块扩展拖动边界。
       var preset = VIEW_PRESETS[activeRegion];
       var bounds = preset.cameraBounds || preset;
       goal.x = T.MathUtils.clamp(goal.x, bounds.minX - W / 2, bounds.maxX - W / 2);
       goal.z = T.MathUtils.clamp(goal.z, bounds.minY - H / 2, bounds.maxY - H / 2);
-      goal.dist = Math.max(3.2, Math.min(activeRegion === 'all' ? overviewDistance() : 100, goal.dist));
+      goal.dist = Math.max(3.2, Math.min(activeRegion === 'all' ? overviewDistance() : (mobile ? 82 : 90), goal.dist));
       goal.pitch = Math.max(0.45, Math.min(1.35, goal.pitch));
       // 太阳阴影跟着视野中心移动，全图每一寸地都有高清阴影！
       sun.target.position.set(S.target.x, 0, S.target.z);
@@ -3687,7 +3701,11 @@
       setWarSites: setWarSites,
       setMarchPreview: setMarchPreview,
       setSuspended: function (value) { S.suspended = value; },
-      showBuildPlots: function (visible) { if (lotOverlay) lotOverlay.visible = visible; },
+      showBuildPlots: function (visible) {
+        showLots = visible;
+        if (visible) syncLotOverlay();
+        else if (lotOverlay) lotOverlay.visible = false;
+      },
       setPlotBuild: setPlotBuild,
       getCellInfo: cell,
       setViewerAsset: setViewerAsset,

@@ -361,7 +361,6 @@
 
     /* ---------------- 地形环境：草坡、黄土古道、左翼山崖松林、右翼丹江碧水、营寨与城关 ---------------- */
     let arena = null, waterMesh = null, wallGroup = null, gateDoorL = null, gateDoorR = null, breachRubble = null;
-    let wallHpTag = null;
     const tiles = [];
     const staticLabels = [];
     const flags = [];
@@ -489,7 +488,6 @@
       staticLabels.length = 0;
       flags.length = 0;
       tiles.length = 0;
-      if (wallHpTag) { wallHpTag.remove(); wallHpTag = null; }
 
       arena = new T.Group();
       scene.add(arena);
@@ -611,12 +609,6 @@
         });
         breachRubble.visible = false;
         arena.add(breachRubble);
-
-        // 城门楼正上方独立城池血量条
-        wallHpTag = document.createElement('div');
-        wallHpTag.className = 'wf-wall-hp';
-        wallHpTag.innerHTML = `<div class="wf-wall-hp-top"><b>城池耐久</b><span></span></div><i><em></em></i>`;
-        overlay.appendChild(wallHpTag);
 
         // 城内后景屋舍点缀（不遮挡 row 1/2 城内布阵格）
         const backX = WALL_X + 6.4;
@@ -939,7 +931,9 @@
       hoverCell = hit;
       const slot = hit ? slotAt(hit.side === 'a' ? state.aSlots : state.dSlots, hit.row, hit.col) : null;
       canvas.style.cursor = (hit && editable && hit.side === editableSide) ? (slot ? 'grab' : 'pointer') : 'default';
-      if (hit && !anim) onSelectionChange(selectedCell, tipForCell(hit.side, hit.row, hit.col, slot));
+      if (editable && !anim && ev.pointerType === 'mouse') {
+        onSelectionChange(selectedCell, hit ? tipForCell(hit.side, hit.row, hit.col, slot) : '');
+      }
     }
 
     function onPointerUp(ev) {
@@ -1207,7 +1201,7 @@
       cam.lookAt(camTarget.x + Math.sin(ts * 0.11) * shake, camTarget.y, camTarget.z);
       cam.updateMatrixWorld();
 
-      // 3) 城墙血量显示与破城门洞开表现
+      // 3) 破城后打开城门并显示碎石
       const curWall = anim
         ? anim.startWall + (anim.wall - anim.startWall) * Math.min(1, Math.max(0, (progress - HIT_TIME) / 0.21))
         : state.wall;
@@ -1224,12 +1218,6 @@
         }
         if (breachRubble) breachRubble.visible = breached;
         wallGroup.position.y = breached ? -0.14 : -(1 - wallFrac) * 0.08;
-        if (wallHpTag) {
-          wallHpTag.querySelector('span').textContent = `${Math.max(0, Math.round(curWall))}/${state.maxWall}`;
-          wallHpTag.querySelector('em').style.width = `${Math.round(wallFrac * 100)}%`;
-          wallHpTag.classList.toggle('is-broken', breached);
-          place(wallHpTag, new T.Vector3(WALL_X, 2.75, 0), 0);
-        }
       }
 
       paintTiles(ts);

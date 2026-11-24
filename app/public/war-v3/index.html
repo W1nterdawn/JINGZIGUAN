@@ -26,7 +26,7 @@
   <header class="topbar">
     <div class="brand">
       <a href="/" id="warBack" class="brand-back" aria-label="返回经济地图" title="经济地图" hidden>‹</a>
-      <img src="./war-mark.svg" width="34" height="34" alt="">
+      <img src="./war-mark.svg" width="30" height="30" alt="">
       <div><h1>商会战争</h1><span id="warSeason" class="weather"></span><span class="weather" id="weather"></span></div>
     </div>
     <div id="warBalance" class="war-ledger" aria-label="商会战资"></div>
@@ -56,7 +56,7 @@
 
   <div id="warPlay" hidden>
     <nav class="war-hud" aria-label="商会战争">
-      <button data-war-action="office" data-id="fund"><img src="./war-mark.svg" width="26" height="26" alt=""><span>战资</span></button>
+      <button data-war-action="office" data-id="fund"><img src="./war-mark.svg" width="30" height="30" alt=""><span>战资</span></button>
       <button data-war-action="office" data-id="territory"><span data-icon="compass"></span><span>据点</span></button>
       <button data-war-action="office" data-id="orders"><span data-icon="flag"></span><span>军令</span><b class="war-badge" id="warArmyCount"></b></button>
       <button data-war-action="office" data-id="reports"><span data-icon="scroll"></span><span>战报</span></button>
@@ -74,7 +74,7 @@
       <p id="warOfficeNotice" class="war-alert" role="status"></p>
       <div id="warOfficeBody"></div>
     </dialog>
-    <dialog id="warBattle" class="war-battle">
+    <dialog id="warBattle" class="war-battle" aria-label="战场">
       <header id="warFieldTop" class="w-bf-top">
         <div id="warFieldStats" class="w-bf-stats"></div>
         <div class="w-bf-top-right">
@@ -331,7 +331,7 @@
         onReady: function () { if (!initialViewer && !warGraphicsFailed) warLoading.hidden = true; },
         onError: function (error) { app = null; warLoadFailed(error); }
       });
-      if (!initialViewer) window.WarPlay.attach(app);
+      if (!initialViewer) window.WarPlay.attach(app, function (region) { return focusView(region).catch(warLoadFailed); });
 
       document.getElementById('pClose').addEventListener('click', function () {
         app?.selectCell(-1, -1);
@@ -351,7 +351,6 @@
       btnBuildPlots.addEventListener('click', function () {
         var visible = this.getAttribute('aria-pressed') !== 'true';
         setBuildPlots(visible);
-        if (visible) showToast('描边地块可建造战争建筑');
       });
 
       var btnModeMap = document.getElementById('btnModeMap');

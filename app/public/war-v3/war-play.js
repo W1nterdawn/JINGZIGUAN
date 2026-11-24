@@ -21,7 +21,7 @@
     waterfort: 'pass', bastion: 'fort', muster: 'camp', relay: 'shop', market: 'shop', guild: 'guild',
     village: 'farm', hamlet: 'hall', workshop: 'workshop', courtyard: 'hall', shop: 'shop'
   };
-  const OFFICE_TITLE = { fund: '商会战资', territory: '据点', orders: '军令', reports: '战报', ranking: '赛季排行' };
+  const OFFICE_TITLE = { fund: '商会战资', territory: '我的据点', orders: '军令', reports: '战报', ranking: '赛季排行' };
   const OFFICE_ICONS = { fund: 'hall', territory: 'compass', orders: 'flag', reports: 'scroll', ranking: 'trophy' };
   const localDate = (time) => new Date(time).toLocaleString('zh-CN', {
     timeZone: 'Asia/Singapore', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false
@@ -35,7 +35,7 @@
   const PRESET_META = new Map((BASE.presetPlots || []).map((p) => [p.pid, p]));
 
   let state, app, selected, page = 'fund', plotView = 'overview', field, encounter, busy = false, timer;
-  let district = 'guzhen';
+  let district = 'guzhen', switchMapRegion;
   let selectedCell = null;
   let activeBrush = 'spear';
   let replaySpeed = 1, replayPaused = false, replayIndex = 0, activeReport = null;
@@ -179,7 +179,9 @@
     else if (editingUnits) syncFormSummary(editingUnits.form);
     if (get('warOffice').open && (force || !get('warOfficeBody').contains(document.activeElement))) renderOffice(page);
     if (encounter?.army && !busy && !state.armies.some((army) => army.id === encounter.army.id && army.status === 'ready')) {
-      get('warFieldNotice').textContent = '部队状态已变更，请返回地图。';
+      const fieldNotice = get('warFieldNotice');
+      fieldNotice.textContent = '部队状态已变更，请返回地图。';
+      fieldNotice.hidden = false;
       const launch = get('warFieldControls').querySelector('[data-war-action="submitBattle"]');
       if (launch) launch.disabled = true;
     }
@@ -423,7 +425,7 @@
       meta.textContent = `${districtName(lm.sector || 'guzhen')} · 古镇地标`;
       area.innerHTML = `<div class="w-acts">
 
-        ${UI.actionBtn({ icon: 'compass', label: '本区据点', action: 'openDistrict', id: lm.sector || 'guzhen', tone: 'neutral' })}
+        ${UI.actionBtn({ icon: 'compass', label: '我的据点', action: 'openDistrict', id: lm.sector || 'guzhen', tone: 'neutral' })}
       </div>`;
       return;
     }
@@ -443,7 +445,7 @@
       meta.textContent = [districtName(dist), m.neighborhood, `${c.pw || 1}×${c.ph || 1}`].filter(Boolean).join(' · ');
       area.innerHTML = `<div class="w-acts">
 
-        ${UI.actionBtn({ icon: 'compass', label: '本区据点', action: 'openDistrict', id: dist, tone: 'neutral' })}
+        ${UI.actionBtn({ icon: 'compass', label: '我的据点', action: 'openDistrict', id: dist, tone: 'neutral' })}
       </div>`;
       return;
     }
@@ -529,12 +531,6 @@
               <button type="submit" class="w-btn is-primary is-full">${ico('recruit')}<span>募兵</span></button>
             </form>`;
       const form = area.querySelector('form');
-      if (!form) return;
-      const kind = event.target.dataset.unitNumber;
-      if (kind) {
-        const slider = form.elements[kind];
-        slider.value = Math.max(0, Math.min(Number(slider.max), Math.round(Number(event.target.value) || 0)));
-      }
       syncFormSummary(form);
       countdowns();
       return;
@@ -629,33 +625,48 @@
   /* ================================================================
    * War Office Dialog (#warOffice)
    * ================================================================ */
-  function renderDirectory() {
-    const sites = state.sites.filter((site) => (!site.secondary || (mySide() && site.owner === mySide())) &&
-      (district === 'all' || window.WAR_DATA.regionId(site.district) === district));
-    sites.sort((a, b) => Number(b.owner === mySide()) - Number(a.owner === mySide()) ||
-      Number(b.type === 'city') - Number(a.type === 'city'));
-    const rows = sites.map((site) => UI.listRow({
-      icon: SITE_ICONS[site.type] || 'hall',
-      color: ownerColor(site),
-      title: site.name,
-      meta: `${ownerName(site)} · ${total(site.troops)} 兵 · ${site.wall} 城防`,
-      right: '›',
-      action: 'focusSite',
-      id: site.id,
-      tone: site.owner === mySide() ? 'mine' : ''
-    })).join('');
-    return rows ? `<div class="war-directory">${rows}</div>` : '<p class="war-muted w-empty-section">本区暂无据点</p>';
+  function renderDirectory(preferredDistrict) {
+    const side = mySide();
+    if (!side) return '<p class="war-muted w-empty-section">商会参战后可查看据点</p>';
+    const sites = state.sites.filter((site) => site.owner === side && site.canManage !== false);
+    if (!sites.length) return '<p class="war-muted w-empty-section">暂无我管理的据点</p>';
+
+    const D = window.WAR_DATA;
+    const groups = Object.entries(D.REGIONS).map(([id, region]) => ({
+      id, name: region.name, sites: sites.filter((site) => D.regionId(site.district) === id)
+    })).filter((group) => group.sites.length);
+    const existing = [...get('warOfficeBody').querySelectorAll('details[data-war-district]')];
+    const openRegions = new Set(preferredDistrict || !existing.length
+      ? [groups.find((group) => group.id === (preferredDistrict || district))?.id || groups[0].id]
+      : existing.filter((group) => group.open).map((group) => group.dataset.warDistrict));
+    const troopsAt = (entries) => entries.reduce((sum, site) => sum + total(site.troops), 0);
+
+    return `<div class="war-directory">
+      <div class="w-directory-overview">
+        <span>${ico('hall')} 建筑 <b>${number(sites.length)}</b></span>
+        <span>${ico('shield')} 驻军 <b>${number(troopsAt(sites))}</b></span>
+      </div>
+      ${groups.map((group) => {
+        const rows = group.sites.sort((a, b) => total(b.troops) - total(a.troops)).map((site) => UI.listRow({
+          icon: SITE_ICONS[site.type] || 'hall', title: site.name, right: number(total(site.troops)) + ' 兵',
+          action: 'focusSite', id: site.id
+        })).join('');
+        return `<details class="w-directory-region" data-war-district="${group.id}"${openRegions.has(group.id) ? ' open' : ''}>
+          <summary>${ico('compass')}<b>${html(group.name)}</b><small>${group.sites.length} 处 · ${number(troopsAt(group.sites))} 兵</small></summary>
+          <div class="w-directory-sites">${rows}</div>
+        </details>`;
+      }).join('')}
+    </div>`;
   }
 
-  function renderOffice(tab) {
+  function renderOffice(tab, preferredDistrict) {
     page = tab;
     const office = get('warOfficeBody');
     const side = state.me?.side;
     get('warOfficeTitle').textContent = OFFICE_TITLE[tab];
     get('warOfficeIcon').innerHTML = tab === 'fund'
       ? '<img src="./war-mark.svg" width="30" height="30" alt="">' : ico(OFFICE_ICONS[tab]);
-    get('warOfficeSubtitle').textContent = tab === 'territory' ? (window.WAR_DATA.REGIONS[district]?.name || '全图')
-      : state.me?.chamber || '';
+    get('warOfficeSubtitle').textContent = state.me?.chamber || '';
     if (tab === 'fund' && !state.me) {
       office.innerHTML = `<div class="w-card"><p class="war-muted">加入商会后即可参战</p>${economyLink}</div>`;
     } else if (tab === 'fund' && !side) {
@@ -683,7 +694,7 @@
       office.innerHTML = `<div class="w-fund">${resGrid}
         <form data-war-form="gold" class="w-card">
           <div class="w-card-head"><span class="w-section-title">${ico('gold')}捐献</span><span class="war-muted">个人金币 ${number(state.me.gold)}</span></div>
-          ${state.me.gold > 0 ? `<div class="w-input-row"><input name="amount" type="number" min="1" max="${state.me.gold}" placeholder="金币数量" aria-label="捐献金币数量" required><button class="w-btn is-primary" type="submit">入库</button></div>` : ''}
+          ${state.me.gold > 0 ? `<div class="w-input-row"><input name="amount" type="number" inputmode="numeric" enterkeyhint="done" min="1" max="${state.me.gold}" placeholder="金币数量" aria-label="捐献金币数量" required><button class="w-btn is-primary" type="submit">入库</button></div>` : ''}
         </form>
         <div class="w-card">
           <div class="w-card-head"><span class="w-section-title">${ico('grain')}补给</span><span class="war-muted">余量 ${number(spaceLeft)}</span></div>
@@ -694,7 +705,7 @@
       office.innerHTML = state.armies.map((army) => armyCard(army)).join('') ||
         '<div class="w-card"><p class="war-muted">暂无军令</p></div>';
     } else if (tab === 'territory') {
-      office.innerHTML = renderDirectory();
+      office.innerHTML = renderDirectory(preferredDistrict);
     } else if (tab === 'reports') {
       office.innerHTML = state.reports.map((r) => UI.listRow({
         icon: (r.battleMode || battleModeFor(r.type)) === 'siege' ? 'city' : 'camp',
@@ -717,8 +728,8 @@
     countdowns();
   }
 
-  function openOffice(tab) {
-    renderOffice(tab);
+  function openOffice(tab, preferredDistrict) {
+    renderOffice(tab, preferredDistrict);
     if (!get('warOffice').open) get('warOffice').showModal();
   }
 
@@ -733,7 +744,8 @@
     resEl.innerHTML = '';
     get('warBattle').classList.remove('has-result');
     get('warBattle').classList.toggle('is-defense-edit', opts.editable && opts.editableSide === 'd');
-    get('warFieldNotice').textContent = '';
+    get('warFieldHint').hidden = true;
+    get('warFieldNotice').hidden = true;
     if (!get('warBattle').open) get('warBattle').showModal();
     app?.setSuspended(true);
 
@@ -752,7 +764,7 @@
           syncFieldTopStats(
             { troops: encounter.a.pool || encounter.a.troops },
             { troops: encounter.d.pool || encounter.d.troops },
-            encounter.target.wall, 0, 100, 100,
+            encounter.target.wall, 100, 100,
             { battleMode: encounter.battleMode, maxWall: encounter.maxWall, atkName: encounter.atkName, defName: encounter.target.name }
           );
           if (encounter.mode !== 'replay') renderPlacementDock();
@@ -775,35 +787,35 @@
     }
   }
 
-  function syncFieldTopStats(a, d, wall, round = 0, moraleA = 100, moraleD = 100, meta = {}) {
+  function syncFieldTopStats(a, d, wall, moraleA, moraleD, meta = {}) {
     const target = encounter?.target || meta.target;
     const type = meta.type || target?.type || 'camp';
     const bMode = meta.battleMode || battleModeFor(type);
     const maxWall = meta.maxWall || (state?.rules?.types[type]?.wall) || Math.max(wall || 0, 1);
-    const wallPct = Math.max(0, Math.min(100, Math.round(((wall || 0) / Math.max(1, maxWall)) * 100)));
     const atkName = meta.atkName || '攻方';
     const defName = meta.defName || target?.name || '守方';
     const aCount = total(a?.troops || slotsToTroops(a?.slots));
     const dCount = total(d?.troops || slotsToTroops(d?.slots));
 
     const env = activeReport?.env;
+    const wallValue = (wall || 0) + '/' + maxWall;
     const faction = (icon, name, count, morale, side) => `<div class="w-bf-side is-${side}">
-      <div class="w-bf-side-top">${ico(icon)}<b>${html(name)}</b></div>
-      <div class="w-bf-counts"><strong aria-label="兵力 ${count}">${count} 兵</strong>
-        <span title="士气 ${morale}">${ico('morale')}${morale}</span></div>
+      <div class="w-bf-side-top">${ico(icon)}<b title="${html(name)}">${html(name)}</b></div>
+      <div class="w-bf-counts"><strong>${count} 兵</strong>
+        ${activeReport ? `<span title="士气 ${morale}" aria-label="士气 ${morale}">${ico('morale')}${morale}</span>` : ''}</div>
     </div>`;
 
     if (encounter?.mode === 'defend') {
       get('warFieldStats').innerHTML = faction('shield', defName, dCount, moraleD, 'def') +
-        '<span class="w-bf-wall">' + ico(bMode === 'siege' ? 'city' : 'camp') + ' 城防 ' + (wall || 0) + '/' + maxWall + '</span>';
+        '<span class="w-bf-wall">' + ico(bMode === 'siege' ? 'city' : 'camp') + '城防 ' + wallValue + '</span>';
       return;
     }
     get('warFieldStats').innerHTML = `
       ${faction('sword', atkName, aCount, moraleA, 'atk')}
       <div class="w-bf-center">
         <span class="w-bf-mode" ${env ? `title="${html(env.name)} · ${html(env.tip)}"` : ''}>
-          ${ico(bMode === 'siege' ? 'city' : 'camp')}${bMode === 'siege' ? '攻城' : '野战'}${env ? ico('dice') : ''}</span>
-        ${bMode !== 'siege' ? `<span class="w-bf-wall" aria-label="工事 ${wall || 0}/${maxWall}">${wall || 0}/${maxWall}</span>` : ''}
+          ${ico(bMode === 'siege' ? 'city' : 'camp')}${bMode === 'siege' ? '攻城' : '野战'}</span>
+        <span class="w-bf-wall" aria-label="${bMode === 'siege' ? '城防' : '工事'} ${wallValue}">${wallValue}</span>
       </div>
       ${faction('shield', defName, dCount, moraleD, 'def')}`;
   }
@@ -825,10 +837,12 @@
     const unitCards = pickOrder.map((k) => {
       const rem = Math.max(0, (pool[k] || 0) - (placed[k] || 0));
       const isAct = activeBrush === k;
-      return `<button type="button" class="w-unit-pick${isAct ? ' is-active' : ''}${rem === 0 ? ' is-full-placed' : ''}" data-war-action="pickBrush" data-id="${k}">
+      const label = TITLES[k] + '，待布阵 ' + rem + ' 人';
+      return `<button type="button" class="w-unit-pick${isAct ? ' is-active' : ''}" data-war-action="pickBrush" data-id="${k}"
+          aria-pressed="${isAct}" aria-label="${label}" title="${label}">
         ${ico(k)}
         <strong>${TITLES[k]}</strong>
-        <em>×${rem > 0 ? rem : pool[k]}</em>
+        <em>${rem}</em>
       </button>`;
     }).join('');
 
@@ -837,30 +851,25 @@
          <button type="button" class="w-dock-link" data-war-action="preset" data-id="outer">出城迎敌</button>`
       : '';
 
-    const submitLabel = isDefend ? '保存布阵' : '开战';
+    const submitLabel = isDefend ? '保存' : '开战';
     const submitIcon = isDefend ? 'defend' : 'sword';
     const submitTone = isDefend ? 'primary' : 'attack';
 
-    get('warFieldControls').innerHTML = `<div class="w-bf-dock">
-      <div class="w-dock-left">
-        ${UI.actionBtn({ icon: 'grid', label: '整队', action: 'preset', id: 'default' })}
-        ${siegeDefBtns}
-        <div class="w-unit-bar" role="group" aria-label="选择兵种按组布阵">${unitCards}</div>
-      </div>
-      <div class="w-dock-right">
-        <button type="button" class="w-dock-link" data-war-action="clearBoard" data-id="">× 清空</button>
-        <button type="button" class="w-dock-link" data-war-action="preset" data-id="random">⇄ 随机</button>
-        ${UI.actionBtn({ icon: submitIcon, label: submitLabel, action: 'submitBattle', id: '', tone: submitTone, disabled: !total(pool) })}
-      </div>
+    get('warFieldControls').innerHTML = `<div class="w-bf-dock w-placement">
+      ${unitCards ? `<div class="w-unit-bar" role="group" aria-label="布阵兵种，数字为待布阵人数">${unitCards}</div>` : ''}
+      <details class="w-formation">
+        <summary class="w-btn">${ico('grid')}阵型</summary>
+        <div class="w-formation-panel">
+          <p>点格布阵 · 拖动换位</p>
+          <button type="button" class="w-dock-link" data-war-action="preset" data-id="default">自动布阵</button>
+          ${siegeDefBtns}
+          <button type="button" class="w-dock-link" data-war-action="preset" data-id="random">随机布阵</button>
+          <button type="button" class="w-dock-link" data-war-action="clearBoard" data-id="">清空</button>
+        </div>
+      </details>
+      ${UI.actionBtn({ icon: submitIcon, label: submitLabel, action: 'submitBattle', id: '', tone: submitTone,
+        disabled: !total(pool) || !get('warFieldNotice').hidden })}
     </div>`;
-
-    const hintEl = get('warFieldHint');
-    if (hintEl && hintEl.hidden) {
-      hintEl.hidden = false;
-      hintEl.textContent = (bMode === 'siege' && editSide === 'd')
-        ? '点格布阵 · 城内有掩护'
-        : '点格布阵 · 拖动换位';
-    }
   }
 
   function enterBattle(army) {
@@ -889,7 +898,7 @@
       d: { pool: dPool, troops: slotsToTroops(dSlots), rows: { ...ROWS_DEFAULT }, slots: dSlots }
     };
     showField({ battleMode: bMode, editable: true, editableSide: 'a' });
-    syncFieldTopStats({ troops: aPool }, { troops: dPool }, target.wall, 0, 100, 100, { battleMode: bMode, maxWall, atkName });
+    syncFieldTopStats({ troops: aPool }, { troops: dPool }, target.wall, 100, 100, { battleMode: bMode, maxWall, atkName });
     field.setData({
       aSlots: encounter.a.slots, dSlots: encounter.d.slots,
       totalPool: aPool, activeBrush,
@@ -921,7 +930,7 @@
       d: { pool: dPool, troops: slotsToTroops(dSlots), rows: { ...target.rows }, slots: dSlots }
     };
     showField({ battleMode: bMode, editable: true, editableSide: 'd' });
-    syncFieldTopStats({ troops: emptyAttack }, { troops: dPool }, target.wall, 0, 100, 100, { battleMode: bMode, maxWall, defName: target.name });
+    syncFieldTopStats({ troops: emptyAttack }, { troops: dPool }, target.wall, 100, 100, { battleMode: bMode, maxWall, defName: target.name });
     field.setData({
       aSlots: [], dSlots: encounter.d.slots,
       totalPool: dPool, activeBrush,
@@ -943,11 +952,10 @@
     selectedCell = null;
 
     showField({ battleMode: bMode, editable: false });
-    get('warFieldHint').hidden = true;
     replaySpeed = 1;
 
     const { a, d } = report.inputs;
-    syncFieldTopStats(a, d, d.wall, 0, 100, 100, { type, battleMode: bMode, maxWall, atkName: '攻方', defName: report.target });
+    syncFieldTopStats(a, d, d.wall, 100, 100, { type, battleMode: bMode, maxWall, atkName: '攻方', defName: report.target });
     field.setData({
       aSlots: B.normalizeSlots(a),
       dSlots: B.normalizeSlots(d, B.gridRows('d', bMode)),
@@ -1028,7 +1036,6 @@
         { troops: round.troopsA },
         { troops: round.troopsD },
         round.wall,
-        replayIndex,
         round.moraleA ?? 100,
         round.moraleD ?? 100,
         { type, battleMode: bMode, maxWall, atkName: '攻方', defName: activeReport?.target }
@@ -1048,7 +1055,6 @@
       { troops: report.left.a },
       { troops: report.left.d },
       report.wallLeft,
-      report.rounds.length,
       lastRound?.moraleA ?? 100,
       lastRound?.moraleD ?? 100,
       { type, battleMode: bMode, maxWall, atkName: '攻方', defName: report.target }
@@ -1125,9 +1131,7 @@
 
     if (action === 'office') openOffice(id);
     if (action === 'openDistrict') {
-      const region = window.WAR_DATA.regionId(id);
-      if (region !== district) get('warRegions').querySelector(`[data-view="${region}"]`)?.click();
-      openOffice('territory');
+      openOffice('territory', window.WAR_DATA.regionId(id));
       return;
     }
     if (action === 'toggleBuildPlots') { get('btnBuildPlots')?.click(); return; }
@@ -1135,8 +1139,9 @@
     if (action === 'exitBattle') { get('warBattle').close(); return; }
     if (action === 'pickBrush' && encounter) {
       activeBrush = id;
-      field?.setBrush?.(id);
       renderPlacementDock();
+      get('warFieldControls').querySelector('.w-unit-pick.is-active')?.focus({ preventScroll: true });
+      get('warFieldHint').hidden = true;
       return;
     }
     if (action === 'clearBoard' && encounter) {
@@ -1156,13 +1161,14 @@
       const hintEl = get('warFieldHint');
       if (hintEl) {
         hintEl.hidden = false;
-        hintEl.textContent = `已清空 · 选中下方兵种点击战场大格，每次放置一组 8 人`;
+        hintEl.textContent = '已清空 · 点格布阵';
       }
       renderPlacementDock();
       return;
     }
     if (action === 'preset' && encounter) {
       selectedCell = null;
+      get('warFieldHint').hidden = true;
       const editSide = encounter.editSide || (encounter.mode === 'defend' ? 'd' : 'a');
       const targetSide = encounter[editSide];
       const pool = targetSide.pool || targetSide.troops;
@@ -1204,12 +1210,16 @@
       if (!site) return;
       get('warOffice').close();
       if (app) {
-        if (document.body.dataset.mode === 'viewer') get('btnModeMap').click();
-        app.focusAt(site.x, site.y, 17);
-        app.selectSite(site);
-      } else {
-        select({ id: site.id });
+        const region = window.WAR_DATA.regionId(site.district);
+        if (region !== district) await switchMapRegion?.(region);
+        if (app && region === district) {
+          app.focusAt(site.x, site.y, 17);
+          app.selectSite(site);
+          return;
+        }
       }
+      select({ id: site.id });
+      return;
     }
     if (action === 'quickGrain') {
       const [crop, qty] = String(id).split('/');
@@ -1287,7 +1297,18 @@
     document.addEventListener('submit', onSubmit);
     document.addEventListener('input', (event) => {
       const form = event.target.closest('[data-war-form]');
-      if (form) syncFormSummary(form);
+      if (!form) return;
+      const kind = event.target.dataset.unitNumber;
+      if (kind) {
+        const slider = form.elements[kind];
+        slider.value = Math.max(0, Math.min(Number(slider.max), Math.round(Number(event.target.value) || 0)));
+      }
+      syncFormSummary(form);
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' || !event.target.matches('[data-unit-number]')) return;
+      event.preventDefault();
+      event.target.blur();
     });
     document.addEventListener('change', (event) => {
       const form = event.target.closest('[data-war-form]');
@@ -1317,9 +1338,9 @@
 
   window.WarPlay = {
     ready: start(),
-    attach(scene) { app = scene; if (state) app.setWarSites(state); },
-    detach() { app = null; },
-    openDirectory() { if (state) { district = 'all'; openOffice('territory'); } },
+    attach(scene, switchRegion) { app = scene; switchMapRegion = switchRegion; if (state) app.setWarSites(state); },
+    detach() { app = null; switchMapRegion = null; },
+    openDirectory() { if (state) openOffice('territory'); },
     isPlaytest() { return Boolean(state?.playtest); },
     closePlot() { select(null); },
     setDistrict(id) { district = id; },
