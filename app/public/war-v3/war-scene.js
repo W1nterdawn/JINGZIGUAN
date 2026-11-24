@@ -384,6 +384,7 @@
     var onSelectParcel = opts.onSelectParcel || function () {};
     var onSelectLandmark = opts.onSelectLandmark || function () {};
     var appliedSites = '';
+    var ownSitePids = new Set();
     var landmarkLabels = {};
     var routeLayer = new T.Group();
     var marchPins = [];
@@ -2591,9 +2592,14 @@
       return l;
     }
     function homeLabel(c, X, gy, Z) {
-      var l = addLabel(c.title, X, gy + 0.85, Z, 'home', 0.45);
+      var mine = ownSitePids.has(c.pid);
+      var military = !/^(streetfront|homestead|farmstead)$/.test(c.shop || '');
+      var l = addLabel(c.title, X, gy + 0.85, Z, 'home', mine ? 0 : military ? 0.9 : 1.25);
       l.el.style.background = c.ownerFg || '#5c6e7e';
       l.district = c.district;
+      l.pid = c.pid;
+      l.mine = mine;
+      l.prio = mine ? 1 : 3;
       S.labels.pop();
       S.homeLabels.push(l);
     }
@@ -2606,17 +2612,17 @@
       (BASE.landmarks || []).forEach(function (lm) {
         var topY = groundY(lm.x, lm.y) + (lm.kind === 'capital' ? 1.45 : (lm.kind === 'pass' ? 1.35 : 1.15));
         var l = addLabel(lm.name, cellX(lm.x) + (lm.w - 1) / 2, topY, cellZ(lm.y) + (lm.h - 1) / 2,
-          'lm' + (lm.kind === 'capital' ? ' capital' : (lm.id === 'market' ? ' hot' : '')), lm.faction ? 0 : 0.22);
+          'lm' + (lm.kind === 'capital' ? ' capital' : (lm.id === 'market' ? ' hot' : '')), lm.kind === 'capital' || lm.kind === 'pass' ? 0 : 1.05);
         if (lm.faction && D.FACTIONS[lm.faction]) l.el.style.borderLeft = '4px solid ' + D.FACTIONS[lm.faction].css;
         l.district = lm.sector;
         landmarkLabels[lm.id] = l.el;
       });
       (BASE.roadLabels || []).forEach(function (rl) {
         addLabel(rl.name, wx(rl.x), groundY(Math.floor(rl.x), Math.floor(rl.y)) + 0.3, wz(rl.y),
-          'road' + (rl.main ? ' main' : ''), rl.main ? 0.55 : 0.9);
+          'road' + (rl.main ? ' main' : ''), rl.main ? 0.9 : 1.25);
       });
       (BASE.places || []).forEach(function (pl) {
-        addLabel(pl.name, cellX(pl.x), groundY(Math.floor(pl.x), Math.floor(pl.y)) + 0.5, cellZ(pl.y), 'place', 0.35);
+        addLabel(pl.name, cellX(pl.x), groundY(Math.floor(pl.x), Math.floor(pl.y)) + 0.5, cellZ(pl.y), 'place', 0.95);
       });
       var rp = riverPath();
       [25, 92].forEach(function (row, i) {
@@ -2636,15 +2642,29 @@
       if (!S.dirty || S.mode !== 'map') return;
       S.dirty = false;
       var all = S.labels.concat(S.homeLabels);
-      all.sort(function (a, b) { return prioOf(a) - prioOf(b); });
+      var selected = cell(S.selX, S.selY);
+      all.sort(function (a, b) {
+        var aSelected = selected && a.pid != null && a.pid === selected.pid;
+        var bSelected = selected && b.pid != null && b.pid === selected.pid;
+        return Number(Boolean(bSelected)) - Number(Boolean(aSelected)) || prioOf(a) - prioOf(b) ||
+          a.p.distanceToSquared(S.target) - b.p.distanceToSquared(S.target);
+      });
       var zoom = 18 / S.dist, taken = [];
+      var labelLimit = Math.max(4, Math.min(12, Math.floor(S.vw * S.vh / 42000)));
+      var top = 54, bottom = S.vh - 16;
+      var rect = canvas.getBoundingClientRect();
+      var topbar = document.querySelector('.topbar');
+      var dock = document.querySelector('.war-hud');
+      if (topbar) top = Math.max(top, topbar.getBoundingClientRect().bottom - rect.top + 6);
+      if (dock && dock.getBoundingClientRect().height) bottom = Math.min(bottom, dock.getBoundingClientRect().top - rect.top - 8);
       for (var i = 0; i < all.length; i++) {
         var l = all[i];
         _p.copy(l.p).project(S.cam);
-        var vis = _p.z < 1 && _p.x > -1.08 && _p.x < 1.08 && _p.y > -1.08 && _p.y < 1.08 && zoom >= l.min && (!l.max || zoom <= l.max);
+        var isSelected = l.pid != null && selected && selected.pid === l.pid;
+        var vis = _p.z < 1 && _p.x > -1.08 && _p.x < 1.08 && _p.y > -1.08 && _p.y < 1.08 && (isSelected || zoom >= l.min) && (!l.max || zoom <= l.max);
         var sx = (_p.x + 1) / 2 * S.vw, sy = (1 - _p.y) / 2 * S.vh;
         if (vis && !inActiveRegion(l.district)) vis = false;
-        if (vis && (sy < 54 || sy > S.vh - 16)) vis = false;
+        if (vis && (sy < top || sy > bottom || (!isSelected && taken.length >= labelLimit))) vis = false;
         if (vis) {
           if (!l.w) { l.el.style.display = ''; l.on = true; l.w = l.el.offsetWidth || 44; l.h = l.el.offsetHeight || 16; }
           var r = { x0: sx - l.w / 2 - 4, x1: sx + l.w / 2 + 4, y0: sy - l.h / 2 - 3, y1: sy + l.h / 2 + 3 };
@@ -2768,7 +2788,10 @@
       var factions = ['chushui', 'qinchuan', 'shangluo'];
       var colors = new Map(data.sides.map(function (s, i) { return [s.id, factions[i % factions.length]]; }));
       var owners = new Map(data.sides.map(function (s) { return [s.id, s.name]; }));
-      var signature = JSON.stringify(data.sites.map(function (s) { return [s.id, s.owner, s.npc, s.name]; }));
+      ownSitePids = new Set(data.sites.filter(function (site) {
+        return data.me?.side && site.owner === data.me.side.id;
+      }).map(function (site) { return site.pid; }));
+      var signature = JSON.stringify([data.me?.side?.id, data.sites.map(function (s) { return [s.id, s.owner, s.npc, s.name]; })]);
       if (signature !== appliedSites) {
         appliedSites = signature;
         var presets = new Map(BASE.presetPlots.map(function (p) { return [p.pid, p]; }));
