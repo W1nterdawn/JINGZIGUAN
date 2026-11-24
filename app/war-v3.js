@@ -20,6 +20,7 @@ const NPC_FACTIONS = {
 };
 const SHORT_MARCH = 40;
 const RESERVE_RETRY = 5 * 60_000;
+const OCCUPATION_WAIT = 2 * HOUR;
 const BUILD = {
   camp: { name: '营地', gold: CAMP_COST, model: 'camp', minArea: 2 },
   granary: { name: '粮仓', gold: 180, model: 'granary', minArea: 1 },
@@ -178,7 +179,7 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
       if (army.id === except) continue;
       const arriving = arrivalArmy(army);
       const id = arriving ? army.to : (army.home || army.from);
-      if ((!arriving && !fieldArmy(army) && army.status !== 'reserve') || siteAt(war, id)?.owner !== army.side) continue;
+      if ((!arriving && !fieldArmy(army)) || siteAt(war, id)?.owner !== army.side) continue;
       const booked = sites.get(id) || { inbound: 0, deployed: 0 };
       booked[arriving ? 'inbound' : 'deployed'] += total(army.troops);
       sites.set(id, booked);
@@ -322,30 +323,72 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
     side.merit[uid] = (side.merit[uid] || 0) + points;
   }
 
+  function armyOrigin(war, army) {
+    if (army.status === 'ready' || army.status === 'victory') {
+      const point = army.anchor || army.path?.at(-1);
+      if (point) return { id: army.to, x: point[0], y: point[1] };
+    }
+    const point = army.anchor || army.path?.[0];
+    return siteAt(war, army.from) || (point && { id: army.from, x: point[0], y: point[1] }) || siteAt(war, army.home);
+  }
+
   function returnArmy(war, army, from, at) {
     if (!total(army.troops)) { delete war.armies[army.id]; return; }
     const home = army.home || army.from;
     const available = reservations(war, army.id);
-    const bases = own(war, army.side).sort((a, b) => Number(b.id === home) - Number(a.id === home) ||
-      Math.hypot(a.x - from.x, a.y - from.y) - Math.hypot(b.x - from.x, b.y - from.y));
-    for (const base of bases) {
-      const portion = troopPortion(army.troops, troopSpace(base, available).free);
+    const bases = from ? own(war, army.side).flatMap((site) => {
+      const room = troopSpace(site, available).free;
+      if (!room) return [];
+      if (site === from) return [{ site, room, route: null }];
+      const route = marchRoutes(war, from, site, army.side, true).find((r) => !blockade(war, from, site, army.side, r.path));
+      return route ? [{ site, room, route }] : [];
+    }).sort((a, b) => Number(b.site.id === home) - Number(a.site.id === home) ||
+      Number(controllerOf(b.site) === army.uid) - Number(controllerOf(a.site) === army.uid) ||
+      (a.route?.distance || 0) - (b.route?.distance || 0) || a.site.id.localeCompare(b.site.id)) : [];
+    for (const { site, room, route } of bases) {
+      const portion = troopPortion(army.troops, room);
       if (!total(portion)) continue;
-      const route = base === from ? null : marchRoutes(war, from, base, army.side, true)[0];
-      if (base !== from && !route) continue;
       addTo(army.troops, portion, -1);
-      if (base === from) addTo(base.troops, portion);
+      if (!route) addTo(site.troops, portion);
       else {
         const id = total(army.troops) ? randomUUID() : army.id;
-        war.armies[id] = { ...army, id, home, from: from.id, to: base.id, troops: portion, grainSpent: 0,
-          status: 'returning', path: route.path, distance: route.distance, departed: at, at: at + travelTime(route, portion) };
+        war.armies[id] = { ...army, id, home, from: from.id, to: site.id, troops: portion, grainSpent: 0,
+          anchor: [from.x, from.y], status: 'returning', path: route.path, distance: route.distance,
+          departed: at, at: at + travelTime(route, portion) };
         if (id === army.id) return;
       }
       if (!total(army.troops)) break;
     }
     if (!total(army.troops)) { delete war.armies[army.id]; return; }
-    war.armies[army.id] = { ...army, home, from: from.id, to: from.id, status: 'reserve',
+    war.armies[army.id] = { ...army, home, from: from?.id, to: from?.id,
+      anchor: from && [from.x, from.y], status: 'reserve',
       path: [], distance: 0, departed: at, at: at + RESERVE_RETRY };
+  }
+
+  function stationArmy(war, army, site, at) {
+    const room = troopSpace(site, reservations(war, army.id)).free;
+    const admitted = troopPortion(army.troops, room);
+    addTo(site.troops, admitted);
+    addTo(army.troops, admitted, -1);
+    if (total(army.troops)) army.redistributing = true;
+    returnArmy(war, army, site, at);
+  }
+
+  function distributeOverflow(war, now) {
+    let changed = false;
+    let booked = reservations(war);
+    for (const site of Object.values(war.sites)) {
+      if (!site.owner) continue;
+      const excess = Math.min(total(site.troops), troopSpace(site, booked).over);
+      if (!excess) continue;
+      const troops = troopPortion(site.troops, excess);
+      addTo(site.troops, troops, -1);
+      returnArmy(war, { id: randomUUID(), uid: controllerOf(site), side: site.owner, home: site.id, troops,
+        redistributing: true }, site, now);
+      booked = reservations(war);
+      changed = true;
+    }
+    return changed;
   }
 
   function supply(war) {
@@ -381,31 +424,24 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
       for (const site of sites) {
         if (site.training?.at !== at) continue;
         const trained = site.training.troops;
-        const room = Math.max(0, TYPES[site.type].cap - total(site.troops));
-        const admitted = troopPortion(trained, room);
-        addTo(site.troops, admitted);
         site.training = site.trainingQueue?.shift() || null;
         if (!site.trainingQueue?.length) delete site.trainingQueue;
-        if (total(trained) > room) {
-          const overflow = addTo({ ...trained }, admitted, -1);
-          returnArmy(war, { id: randomUUID(), uid: controllerOf(site), side: site.owner,
-            home: site.id, troops: overflow }, site, at);
-        }
+        if (site.owner) stationArmy(war, { id: randomUUID(), uid: controllerOf(site), side: site.owner,
+          home: site.id, troops: trained }, site, at);
+        else addTo(site.troops, troopPortion(trained, Math.max(0, TYPES[site.type].cap - total(site.troops))));
       }
       for (const army of armies) {
         if (army.at !== at) continue;
         let target = siteAt(war, army.to);
         if (!target) {
-          const origin = siteAt(war, army.from) || siteAt(war, army.home);
-          if (origin) returnArmy(war, army, origin, at);
-          else delete war.armies[army.id];
+          returnArmy(war, army, armyOrigin(war, army), at);
           continue;
         }
-        if (['marching', 'transferring'].includes(army.status) && army.path) {
-          const from = siteAt(war, army.from);
+        if ((army.status === 'marching' || arrivalArmy(army)) && army.path) {
+          const from = armyOrigin(war, army);
           const guard = from && blockade(war, from, target, army.side, army.path);
           if (guard) {
-            if (army.status === 'transferring') { returnArmy(war, army, guard, at); continue; }
+            if (arrivalArmy(army)) { returnArmy(war, army, from, at); continue; }
             target = guard;
             army.to = guard.id;
             army.status = 'marching';
@@ -413,13 +449,11 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
         }
         if (army.status === 'marching' && canAttack(target, army.side, army.uid)) {
           army.status = 'ready';
-          army.at = at + 12 * HOUR;
-        } else if ((army.status === 'marching' || arrivalArmy(army)) && target.owner === army.side) {
-          const room = troopSpace(target, reservations(war, army.id)).free;
-          const admitted = troopPortion(army.troops, room);
-          addTo(target.troops, admitted);
-          addTo(army.troops, admitted, -1);
-          returnArmy(war, army, target, at);
+          army.anchor = [target.x, target.y];
+          army.at = at + OCCUPATION_WAIT;
+        } else if ((arrivalArmy(army) && target.owner === army.side) ||
+            (fieldArmy(army) && !canAttack(target, army.side, army.uid))) {
+          stationArmy(war, army, target, at);
         } else {
           returnArmy(war, army, target, at);
         }
@@ -467,8 +501,15 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
         old.npcCapacityRules = 1;
         migrated = true;
       }
+      for (const army of Object.values(old.armies)) {
+        if ((army.status === 'ready' || army.status === 'victory') && army.at > now + OCCUPATION_WAIT) {
+          army.at = now + OCCUPATION_WAIT;
+          migrated = true;
+        }
+      }
       const progressed = advance(old, now);
-      return seedPlaytest(old, now) || progressed || mapped || populated || migrated;
+      const distributed = distributeOverflow(old, now);
+      return seedPlaytest(old, now) || distributed || progressed || mapped || populated || migrated;
     }
     if (old && old.start > start) return false;
     const history = old ? old.history.slice() : [];
@@ -781,7 +822,7 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
       target.training = null;
       delete target.trainingQueue;
       army.status = 'victory';
-      army.at = now + 12 * HOUR;
+      army.at = now + OCCUPATION_WAIT;
       if (external && TYPES[target.type].weight && !side.captures.includes(target.id)) {
         side.captures.push(target.id);
         mark(side, me.id, 10 * TYPES[target.type].weight);
@@ -901,7 +942,7 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
           id: key, side: id, uid: me.id, from: from.id, home: from.id, to: target.id, troops, grainSpent,
           status: instant ? 'ready' : friendly ? 'transferring' : 'marching',
           departed: now,
-          at: instant ? now + 12 * HOUR : now + travelTime(route, troops),
+          at: instant ? now + OCCUPATION_WAIT : now + travelTime(route, troops),
           path: route.path, distance: route.distance,
           seed
         };
@@ -951,13 +992,8 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
           }
           fought = settleBattle(war, side, army, site, rows, now, me, slots);
         } else if (body.action === 'station') {
-          if (site.owner !== id || (army.status === 'ready' && canAttack(site, id, me.id))) return fail('须先夺取据点才能进驻');
-          const room = troopSpace(site, reservations(war, army.id)).free;
-          if (!room) return fail('据点兵位已满，可撤回待命部队');
-          const admitted = troopPortion(army.troops, room);
-          addTo(site.troops, admitted);
-          addTo(army.troops, admitted, -1);
-          if (!total(army.troops)) delete war.armies[army.id];
+          if (canAttack(site, id, me.id)) return fail('须先夺取据点才能进驻');
+          stationArmy(war, army, site, now);
         } else {
           returnArmy(war, army, site, now);
         }

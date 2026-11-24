@@ -13,7 +13,7 @@
 
   const TITLES = { spear: '枪兵', cav: '骑兵', arch: '弓兵', siege: '攻城车' };
   const ROWS_DEFAULT = B.defRows();
-  const STATUSES = { marching: '行军', transferring: '调兵', returning: '撤回', reserve: '待安置', ready: '待战', victory: '占领待驻' };
+  const STATUSES = { marching: '行军', transferring: '调兵', returning: '撤回', reserve: '待分驻', ready: '待战', victory: '待驻' };
   const routeRequests = new WeakMap();
   const SITE_ICONS = {
     city: 'city', camp: 'camp', pass: 'pass', fort: 'fort',
@@ -619,7 +619,7 @@
       rule.grain ? '每小时 +' + rule.grain + ' 军粮' : '',
       site.type === 'city' || site.type === 'pass' ? '封锁敌军道路' : '',
       rule.sight ? '侦察附近行军' : '',
-      rule.cap ? '可募兵与驻军' : ''
+      rule.train ? '可募兵' : ''
     ].filter(Boolean);
     desc.textContent = effect.join(' · ');
     const transfers = marchSources(site.id);
@@ -722,26 +722,31 @@
     renderPlot();
   }
 
+  function stationButton(army, target) {
+    const troops = total(army.troops);
+    const room = target.space?.free || 0;
+    const label = !room ? '分驻' : room < troops ? '进驻并分流' : '进驻 ' + troops + ' 兵';
+    return UI.actionBtn({ icon: 'flag', label, action: 'station', id: army.id, tone: 'primary' });
+  }
+
   function armyCard(army, showName = true) {
     const target = siteFor(army.to);
     const mine = army.side === mySide();
-    const from = siteFor(army.home || army.from);
+    const from = siteFor(army.from);
     const readyToFight = canStartBattle(army);
-    const status = army.status === 'ready' && mine && !canAttackSite(target) ? '待进驻' : STATUSES[army.status];
-    const stationCount = Math.min(total(army.troops), target?.space?.free || 0);
+    const status = army.status === 'returning' && army.redistributing ? '分驻途中'
+      : army.status === 'ready' && mine && target && !canAttackSite(target) ? '待驻' : STATUSES[army.status];
     const btns = [];
     if (readyToFight) {
       btns.push(UI.actionBtn({ icon: 'sword', label: '进入战场', action: 'battle', id: army.id, tone: 'attack' }));
     }
     if (army.canOrder && ['ready', 'victory'].includes(army.status)) {
-      if (stationCount && target?.owner === mySide() && (army.status !== 'ready' || !target.canAttack)) {
-        btns.push(UI.actionBtn({ icon: 'flag', label: '进驻 ' + stationCount + ' 兵', action: 'station', id: army.id, tone: 'primary' }));
-      }
+      if (target?.owner === mySide() && !canAttackSite(target)) btns.push(stationButton(army, target));
       btns.push(UI.actionBtn({ icon: 'back', label: '撤回', action: 'withdraw', id: army.id }));
     }
     return `<div class="war-order">
       <div class="war-order-head">
-        <span class="war-order-title">${ico(army.status === 'transferring' ? 'transfer' : mine ? 'sword' : 'flag')}<span>${html(showName ? (target?.name || '') : from?.name || '前沿部队')}</span></span>
+        <span class="war-order-title">${ico(army.status === 'transferring' || army.redistributing ? 'transfer' : mine ? 'sword' : 'flag')}<span>${html((showName ? target?.name : from?.name) || '前沿部队')}</span></span>
         <span class="war-status-tag ${readyToFight ? 'is-ready' : ''}">${mine ? '' : '敌军 · '}${status}${army.status === 'reserve' ? '' : ' · ' + timeLeft(army.at)}</span>
       </div>
       ${UI.unitChips(army.troops)}
@@ -1223,9 +1228,9 @@
 
     const army = state.armies.find((item) => item.id === report.id);
     const station = army?.canOrder && army.status === 'victory';
-    const stationCount = station ? Math.min(total(army.troops), siteFor(army.to)?.space?.free || 0) : 0;
+    const target = station ? siteFor(army.to) : null;
     const actions = station
-      ? (stationCount ? UI.actionBtn({ icon: 'flag', label: '进驻 ' + stationCount + ' 兵', action: 'station', id: army.id, tone: 'primary' }) : '') +
+      ? (target && !canAttackSite(target) ? stationButton(army, target) : '') +
         UI.actionBtn({ icon: 'back', label: '撤回', action: 'withdraw', id: army.id })
       : UI.actionBtn({ icon: 'play', label: '重播', action: 'report', id: report.id }) +
         UI.actionBtn({ icon: 'back', label: '回地图', action: 'exitBattle', tone: 'primary' });

@@ -2918,12 +2918,10 @@
       });
       marchPins = [];
       S.mapRoot.add(routeLayer);
-      var sites = new Map(data.sites.map(function (s) { return [s.id, s]; }));
       data.armies.forEach(function (army) {
-        var from = sites.get(army.from), to = sites.get(army.to);
-        if (!from || !to || !['marching', 'transferring', 'returning'].includes(army.status)) return;
+        if (!['marching', 'transferring', 'returning'].includes(army.status)) return;
         var tint = army.side === data.me?.side?.id ? 0x29a7cb : 0xe2583e;
-        if (!army.path || army.path.length < 2 || from.id === to.id) return;
+        if (!army.path || army.path.length < 2) return;
         var points = army.path;
         var curve = marchCurve(points);
         var track = new T.Mesh(new T.TubeGeometry(curve, Math.min(280, Math.max(20, points.length * 2)), 0.06, 5),

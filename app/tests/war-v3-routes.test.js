@@ -7,7 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const createWar = require('../war-v3');
 const createRoads = require('../war-v3-roads');
-const { defRows, zero } = require('../war-v3-battle');
+const { defRows, total, zero } = require('../war-v3-battle');
 
 const WIDTH = 32;
 const pid = (x, y) => y * WIDTH + x;
@@ -163,10 +163,11 @@ test('粮仓被俘时扣除原持有方在该仓的粮食', () => {
   const stationed = ok(a, 'station', { army: army.id });
   assert.equal(granary.troops.spear + granary.troops.arch, 24);
   const remaining = stationed.armies.find((order) => order.id === army.id);
-  assert.equal(remaining.status, 'victory');
+  assert.equal(remaining.status, 'returning');
+  assert.equal(remaining.redistributing, true);
   assert.equal(remaining.troops.spear + remaining.troops.arch, 26);
-  const withdrawn = ok(a, 'withdraw', { army: army.id }).armies.find((order) => order.id === army.id);
-  const home = advance(withdrawn.at).sites.find((site) => site.id === from);
+  assert.ok(remaining.path.some(([, y]) => y === 2));
+  const home = advance(remaining.at).sites.find((site) => site.id === from);
   assert.equal(home.troops.spear + home.troops.arch, 26);
 });
 
@@ -213,10 +214,8 @@ test('同一玩家可并行出征，先夺取目标后友军可以进驻', () =>
   const east = march(second, market, 10);
   assert.equal(war.state(a).sites.find((site) => site.id === from).space.deployed, 20);
   assert.equal(db.warV3.sites[from].troops.spear, 10);
-  db.warV3.sites[from].troops.spear = 70; // 旧存档超编驻军仍受累计出征容量限制。
-  assert.match(run(a, 'march', { from, site: market, troops: { spear: 56 } }).error, /可用兵位/);
-  assert.equal(db.warV3.sites[from].troops.spear, 70);
-  db.warV3.sites[from].troops.spear = 10;
+  assert.match(run(a, 'march', { from, site: market, troops: { spear: 11 } }).error, /兵力无效/);
+  assert.equal(db.warV3.sites[from].troops.spear, 10);
   advance(Math.max(first.at, relief.at, east.at));
   assert.equal(db.warV3.armies[east.id].status, 'ready');
   const result = ok(a, 'fight', { army: first.id, rows: defRows() });
@@ -225,6 +224,58 @@ test('同一玩家可并行出征，先夺取目标后友军可以进驻', () =>
   ok(a, 'station', { army: relief.id });
   assert.equal(db.warV3.sites[store].troops.spear, 8);
   assert.equal(db.warV3.armies[east.id].status, 'ready');
+});
+
+test('历史超编按预留空位自动分批，同一轮不会重复分驻', () => {
+  const { war, db, a, ok, advance } = setup();
+  const second = 'p-' + pid(2, 2);
+  ok(a, 'build', { pid: pid(2, 2) });
+  db.warV3.sites[from].troops.spear = 100;
+  db.warV3.sites[second].troops.spear = 64;
+  Object.assign(db.warV3.sites[store], { owner: 'c-alpha', controller: a.id, troops: zero() });
+  const state = war.state(a);
+  const orders = state.armies.filter((army) => army.redistributing);
+  assert.equal(state.sites.find((site) => site.id === from).space.over, 0);
+  assert.equal(db.warV3.sites[from].troops.spear, 75);
+  assert.deepEqual(Object.fromEntries(orders.map((army) => [army.to, total(army.troops)])), { [second]: 11, [store]: 14 });
+  assert.deepEqual(war.state(a).armies.map((army) => army.id), state.armies.map((army) => army.id));
+  const settled = advance(Math.max(...orders.map((army) => army.at)));
+  assert.equal(settled.armies.length, 0);
+  assert.equal(total(db.warV3.sites[second].troops), 75);
+  assert.equal(total(db.warV3.sites[store].troops), 14);
+});
+
+test('抵达待战与胜后待驻各两小时，超时自动撤回或进驻', () => {
+  const { war, db, a, ok, advance } = setup();
+  const hold = 2 * 3600_000;
+  const camp = db.warV3.sites[from];
+  const target = db.warV3.sites[store];
+  Object.assign(target, { troops: zero(), wall: 0 });
+  camp.troops.spear = 32;
+  const route = war.routes(a, from, store).routes.find((choice) => !choice.blocked);
+  const march = () => ok(a, 'march', { from, site: store, troops: { spear: 32 }, route: route.id }).armies.at(-1);
+  const first = march();
+  advance(first.at);
+  assert.equal(db.warV3.armies[first.id].at, first.at + hold);
+  advance(first.at + hold - 1);
+  assert.equal(db.warV3.armies[first.id].status, 'ready');
+  advance(first.at + hold);
+  assert.equal(db.warV3.armies[first.id].status, 'returning');
+  advance(db.warV3.armies[first.id].at);
+  assert.equal(target.owner, null);
+  assert.equal(camp.troops.spear, 32);
+
+  const second = march();
+  advance(second.at);
+  ok(a, 'fight', { army: second.id, rows: defRows() });
+  assert.equal(db.warV3.armies[second.id].at, second.at + hold);
+  advance(second.at + hold - 1);
+  assert.equal(total(target.troops), 0);
+  advance(second.at + hold);
+  assert.equal(total(target.troops), 24);
+  assert.equal(db.warV3.armies[second.id].redistributing, true);
+  advance(db.warV3.armies[second.id].at);
+  assert.equal(camp.troops.spear, 8);
 });
 
 test('调兵途中易主则撤回，兵位已满时保留待安置部队', () => {
@@ -244,10 +295,29 @@ test('调兵途中易主则撤回，兵位已满时保留待安置部队', () =>
   advance(training.trainingEnds);
   assert.equal(home.troops.spear, 75);
   home.troops.spear -= 5;
+  assert.equal(war.state(a).sites.find((site) => site.id === from).space.free, 5);
   const returning = advance(parked.at).armies.find((army) => army.id === transfer.id);
   assert.equal(returning.status, 'returning');
   advance(returning.at);
   assert.equal(home.troops.spear, 75);
+});
+
+test('旧地图缺少起讫据点时用保存的道路坐标重新安置部队', () => {
+  const { war, db, a, ok, advance } = setup();
+  const to = 'p-' + pid(2, 2);
+  ok(a, 'build', { pid: pid(2, 2) });
+  db.warV3.sites[from].troops.spear = 7;
+  Object.assign(db.warV3.sites[store], { owner: 'c-alpha', controller: a.id, troops: zero() });
+  const route = war.routes(a, from, to).routes.find((choice) => !choice.blocked);
+  const order = ok(a, 'transfer', { from, site: to, troops: { spear: 7 }, route: route.id }).armies[0];
+  delete db.warV3.sites[from];
+  delete db.warV3.sites[to];
+  const redirected = advance(order.at).armies.find((army) => army.id === order.id);
+  assert.equal(redirected.status, 'returning');
+  assert.equal(redirected.to, store);
+  assert.ok(redirected.path.some(([, y]) => y === 2));
+  advance(redirected.at);
+  assert.equal(total(db.warV3.sites[store].troops), 7);
 });
 
 test('短程沿用原耗时，远程按最慢兵种计速并只扣一次军粮', () => {
