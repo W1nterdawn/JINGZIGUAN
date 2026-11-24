@@ -5,7 +5,7 @@
 (function (root) {
   'use strict';
 
-  const { GRID, SQUAD_SIZE: GROUP_SIZE, gridRows, groupCapacity } = root.WAR_BATTLE;
+  const { GRID, SQUAD_SIZE: GROUP_SIZE, UNITS, gridRows, groupCapacity } = root.WAR_BATTLE;
   const COLS = GRID.cols;
   const HIT_TIME = 0.48;
   const UNIT_SHORT = { spear: '枪', cav: '骑', arch: '弓', siege: '车' };
@@ -671,7 +671,7 @@
       const siege = battleMode === 'siege';
       const sealed = siege && wall > 0;
       const rear = slot.row * 0.78;
-      const pace = slot.kind === 'cav' ? 1.6 : 1.25;
+      const pace = UNITS[slot.kind].speed * 1.25;
       if (side === 'a') {
         const line = !siege ? -0.42 : outerGuard ? 0.15 : sealed ? WALL_X - 0.58 : WALL_X + 0.38;
         const atGate = siege && !outerGuard && base.x < WALL_X;

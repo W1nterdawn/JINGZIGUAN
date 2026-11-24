@@ -2,7 +2,7 @@
 (function (root) {
   'use strict';
 
-  const GRID = { rows: 4, cols: 5 };
+  const GRID = { rows: 4, cols: 5, maxSquad: 24 };
   // 城墙是守方第 2 排。兵阵坐标沿用旧存档的连续行号，不包含墙位。
   const gridRows = (side, mode) => GRID.rows - (side === 'd' && mode === 'siege' ? 1 : 0);
   const validRow = (row, rows = GRID.rows) => Number.isInteger(row) && row >= 0 && row < rows;
@@ -10,10 +10,10 @@
   const SQUAD_SIZE = 8;
   const RULE = { campRounds: 8, siegeRounds: 10, breakAt: 0.62 };
   const UNITS = {
-    spear: { name: '枪兵', cost: 20, atk: 3, hp: 12, range: 1, wall: 0.42, row: 0 },
-    cav: { name: '骑兵', cost: 40, atk: 4.5, hp: 14, range: 2, wall: 0.28, row: 0 },
-    arch: { name: '弓兵', cost: 25, atk: 3.5, hp: 8, range: 4, wall: 0.32, row: 2 },
-    siege: { name: '攻城车', cost: 80, atk: 1.1, hp: 16, range: 3, wall: 9.5, row: 1 }
+    spear: { name: '枪兵', cost: 25, atk: 3, hp: 12, range: 1, speed: 1, wall: 0.42, row: 0 },
+    cav: { name: '骑兵', cost: 50, atk: 4.5, hp: 14, range: 2, speed: 1.4, wall: 0.28, row: 0 },
+    arch: { name: '弓兵', cost: 32, atk: 3.5, hp: 8, range: 4, speed: 1, wall: 0.32, row: 2 },
+    siege: { name: '攻城车', cost: 100, atk: 1.1, hp: 16, range: 3, speed: 0.7, wall: 9.5, row: 1 }
   };
   const KINDS = Object.keys(UNITS);
   const BEATS = { spear: 'cav', cav: 'arch', arch: 'spear' };
@@ -29,6 +29,10 @@
 
   const zero = () => ({ spear: 0, cav: 0, arch: 0, siege: 0 });
   const total = (o) => KINDS.reduce((s, k) => s + ((o && o[k]) || 0), 0);
+  function marchPace(troops) {
+    const speeds = KINDS.filter((kind) => troops?.[kind] > 0).map((kind) => UNITS[kind].speed);
+    return speeds.length ? Math.min(...speeds) : 1;
+  }
   const addTo = (a, b, m) => { KINDS.forEach((k) => { a[k] = (a[k] || 0) + ((b && b[k]) || 0) * (m == null ? 1 : m); }); return a; };
   function defRows() { const r = {}; KINDS.forEach((k) => { r[k] = UNITS[k].row; }); return r; }
 
@@ -329,7 +333,7 @@
         ? 1 + 0.12 * (curD.arch / curDTotal) : 1;
 
       const wallBefore = wall;
-      wall = Math.max(0, wall - ha.wallDmg);
+      wall = Math.max(0, wall - Math.min(ha.wallDmg, d.breachLimit ?? Infinity));
       const events = ha.events.concat(hd.events);
       if (wallBefore > 0 && wall === 0) {
         events.unshift({ side: 'a', tag: 'siege_break', kind: 'siege', row: 1, col: 2, targetRow: 1, targetCol: 2, dmg: Math.round(wallBefore) });
@@ -418,7 +422,7 @@
     return {
       win,
       outcome,
-      rulesVersion: 3,
+      rulesVersion: 4,
       battleMode,
       env,
       rounds,
@@ -431,7 +435,7 @@
 
   const api = {
     GRID, gridRows, validRow, validCell, groupCapacity, SQUAD_SIZE, UNITS, KINDS, ENV_TAGS,
-    zero, total, addTo, defRows, defaultSlots, groupSlots, normalizeSlots, battle
+    zero, total, addTo, marchPace, defRows, defaultSlots, groupSlots, normalizeSlots, battle
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.WAR_BATTLE = api;

@@ -60,6 +60,7 @@ function setup() {
   ok(a, 'join'); ok(c, 'join');
   ok(a, 'gold', { amount: 5000 });
   ok(a, 'build', { pid: pid(1, 9) });
+  ok(a, 'grain', { crop: 'chrys', amount: 10 });
   return { war, db, a, b, c, alpha, run, ok, advance };
 }
 
@@ -90,10 +91,12 @@ test('同会个人战金独立，可继续排队募兵，赛季奖励只给商�
   const first = ok(a, 'recruit', { site: from, troops: { spear: 8 } }).sites.find((site) => site.id === from);
   const second = ok(a, 'recruit', { site: from, troops: { spear: 2 } }).sites.find((site) => site.id === from);
   assert.equal(second.queued, 10);
-  assert.ok(second.training.at < first.training.at);
-  advance(second.training.at);
-  assert.equal(db.warV3.sites[from].troops.spear, 2);
+  assert.equal(second.training.at, first.training.at);
+  assert.equal(second.trainingEnds - first.training.at, 18_000);
   advance(first.training.at);
+  assert.equal(db.warV3.sites[from].troops.spear, 8);
+  advance(second.trainingEnds);
+  assert.equal(db.warV3.sites[from].troops.spear, 10);
   const target = 'p-' + pid(2, 2);
   const own = war.state(a).sites.find((site) => site.id === target);
   assert.equal(own.canAttack, true);
@@ -118,11 +121,106 @@ test('粮仓被俘时扣除原持有方在该仓的粮食', () => {
   Object.assign(granary, { owner: 'c-beta', controller: c.id, troops: zero(), wall: 0 });
   db.warV3.sides['c-beta'].grain = 1800;
   const stored = war.state(c).sites.find((site) => site.id === store).grainStored;
+  const supplies = war.state(a).me.side.grain;
   const route = war.routes(a, from, store).routes.find((choice) => !choice.blocked);
   const army = ok(a, 'march', { from, site: store, troops: camp.troops, route: route.id }).armies[0];
   advance(army.at);
   const won = ok(a, 'fight', { army: army.id, rows: defRows() });
   assert.equal(won.reports[0].win, 'a');
   assert.equal(war.state(c).me.side.grain, 1800 - stored);
-  assert.equal(won.me.side.grain, stored);
+  assert.equal(won.me.side.grain, supplies - army.grainSpent + stored);
+  const stationed = ok(a, 'station', { army: army.id });
+  assert.equal(granary.troops.spear + granary.troops.arch, 24);
+  const remaining = stationed.armies.find((order) => order.id === army.id);
+  assert.equal(remaining.status, 'victory');
+  assert.equal(remaining.troops.spear + remaining.troops.arch, 26);
+  const withdrawn = ok(a, 'withdraw', { army: army.id }).armies.find((order) => order.id === army.id);
+  const home = advance(withdrawn.at).sites.find((site) => site.id === from);
+  assert.equal(home.troops.spear + home.troops.arch, 26);
+});
+
+test('多处调兵同时运行，容量按在途预留，出征仍可并行', () => {
+  const { war, db, a, run, ok, advance } = setup();
+  const second = 'p-' + pid(2, 2);
+  const market = 'p-' + pid(25, 2);
+  ok(a, 'build', { pid: pid(2, 2) });
+  db.warV3.sites[from].troops.spear = 30;
+  db.warV3.sites[second].troops.spear = 30;
+  Object.assign(db.warV3.sites[store], { owner: 'c-alpha', controller: a.id, troops: { ...zero(), spear: 4 } });
+  Object.assign(db.warV3.sites[market], { owner: 'c-alpha', controller: a.id, troops: zero() });
+  ok(a, 'march', { from, site: 'l-gate', troops: { spear: 5 } });
+  const transfer = (source, to, count) => {
+    const route = war.routes(a, source, to).routes.find((item) => !item.blocked);
+    return [a, 'transfer', { from: source, site: to, troops: { spear: count }, route: route.id }];
+  };
+  ok(...transfer(from, store, 9));
+  ok(...transfer(second, store, 10));
+  assert.match(run(...transfer(second, store, 2)).error, /兵位不足/);
+  const orders = ok(...transfer(from, market, 3));
+  assert.equal(orders.armies.filter((army) => army.status === 'transferring').length, 3);
+  assert.equal(orders.sites.find((site) => site.id === store).space.inbound, 19);
+  assert.equal(orders.sites.find((site) => site.id === from).space.deployed, 5);
+  advance(Math.max(...orders.armies.map((army) => army.at)));
+  assert.equal(db.warV3.sites[store].troops.spear, 23);
+  assert.equal(db.warV3.sites[market].troops.spear, 3);
+});
+
+test('调兵途中易主则撤回，兵位已满时保留待安置部队', () => {
+  const { war, db, a, ok, advance } = setup();
+  const to = 'p-' + pid(2, 2);
+  ok(a, 'build', { pid: pid(2, 2) });
+  const home = db.warV3.sites[from], enemy = db.warV3.sites[to];
+  home.troops.spear = 75;
+  const initial = war.routes(a, from, to).routes.find((item) => !item.blocked);
+  const transfer = ok(a, 'transfer', { from, site: to, troops: { spear: 5 }, route: initial.id }).armies[0];
+  const training = ok(a, 'recruit', { site: from, troops: { spear: 5 } }).sites.find((site) => site.id === from);
+  Object.assign(enemy, { owner: 'c-beta', controller: 'c' });
+  const parked = advance(transfer.at).armies.find((army) => army.id === transfer.id);
+  assert.equal(parked.status, 'reserve');
+  assert.equal(enemy.troops.spear, 0);
+  assert.equal(parked.troops.spear, 5);
+  advance(training.trainingEnds);
+  assert.equal(home.troops.spear, 75);
+  home.troops.spear -= 5;
+  const returning = advance(parked.at).armies.find((army) => army.id === transfer.id);
+  assert.equal(returning.status, 'returning');
+  advance(returning.at);
+  assert.equal(home.troops.spear, 75);
+});
+
+test('短程沿用原耗时，远程按最慢兵种计速并只扣一次军粮', () => {
+  const w = 120, home = 1, near = 31, far = 91;
+  const newMap = { w, h: 2, roads: [{ pts: [[1.1, 0.1], [100.1, 0.1]] }],
+    playerPlots: [{ pid: home, area: 3 }], presetPlots: [
+      { pid: near, name: '近城', shop: 'camp' }, { pid: far, name: '远城', shop: 'camp' }
+    ], landmarks: [], npcPlots: [] };
+  const a = { id: 'a', claimed: true, chamber: 'alpha', gold: 10_000, bag: { corn: 20 } };
+  const db = { chambers: [{ id: 'alpha', name: '丹江', leader: a.id, members: [a.id] }] };
+  let now = Date.UTC(2026, 10, 23, 0, 0);
+  const war = createWar({ getDb: () => db, save() {}, book() {}, map: newMap,
+    crops: { corn: { name: '玉米', food: 30 } }, clock: () => now, makeSeed: () => 17 });
+  const send = (action, opts) => {
+    const res = war.command(a, { season: war.state(a).start, action, ...opts });
+    assert.equal(res.error, undefined, res.error);
+    return res;
+  };
+  send('join'); send('gold', { amount: 3000 }); send('build', { pid: home }); send('grain', { crop: 'corn', amount: 20 });
+  db.warV3.sites['p-' + home].troops = { ...zero(), cav: 24, siege: 8 };
+  const shortRoute = war.routes(a, 'p-' + home, 'p-' + near).routes[0];
+  assert.equal(shortRoute.time, Math.round(12_000 + 1400 * shortRoute.distance));
+  const route = war.routes(a, 'p-' + home, 'p-' + far).routes[0];
+  assert.ok(route.extraTime > 0);
+  const before = war.state(a).me.side.grain;
+  const options = { from: 'p-' + home, site: 'p-' + far, route: route.id, troops: { cav: 10 }, requestId: 'aabbccddeeff' };
+  const first = send('march', options);
+  const army = first.armies[0];
+  assert.equal(army.at - now, route.baseTime + Math.round(route.extraTime / 1.4));
+  assert.ok(army.grainSpent >= Math.ceil(route.grainPerSoldier[0] * 10));
+  assert.ok(army.grainSpent <= Math.ceil(route.grainPerSoldier[1] * 10));
+  assert.equal(first.me.side.grain, before - army.grainSpent);
+  assert.equal(send('march', options).me.side.grain, first.me.side.grain);
+  now = army.at;
+  send('withdraw', { army: army.id });
+  const slower = send('march', { ...options, requestId: 'eeff11223344', troops: { cav: 5, siege: 1 } });
+  assert.ok(slower.armies.some((order) => order.status === 'marching' && order.at - now === route.baseTime + Math.round(route.extraTime / 0.7)));
 });

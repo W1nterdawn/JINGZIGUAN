@@ -2922,8 +2922,8 @@
         var from = sites.get(army.from), to = sites.get(army.to);
         if (!from || !to || !['marching', 'transferring', 'returning'].includes(army.status)) return;
         var tint = army.side === data.me?.side?.id ? 0x29a7cb : 0xe2583e;
-        var points = army.path?.length > 1 ? army.path : [[from.x, from.y], [to.x, to.y]];
-        if (from.id === to.id) return;
+        if (!army.path || army.path.length < 2 || from.id === to.id) return;
+        var points = army.path;
         var curve = marchCurve(points);
         var track = new T.Mesh(new T.TubeGeometry(curve, Math.min(280, Math.max(20, points.length * 2)), 0.06, 5),
           new T.MeshBasicMaterial({ color: tint, transparent: true, opacity: 0.9, depthTest: false }));

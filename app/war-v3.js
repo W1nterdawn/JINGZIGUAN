@@ -4,13 +4,16 @@ const { randomInt, randomUUID } = require('node:crypto');
 const fs = require('fs');
 const path = require('node:path');
 const createRoads = require('./war-v3-roads');
-const { battle, UNITS, KINDS, GRID, ENV_TAGS, zero, total, addTo, defRows, groupSlots, gridRows, validRow, validCell } = require('./war-v3-battle');
+const { battle, UNITS, KINDS, GRID, ENV_TAGS, zero, total, addTo, marchPace, defRows, groupSlots, gridRows, validRow, validCell } = require('./war-v3-battle');
 
 const HOUR = 3600000;
 const WEEK = 168 * HOUR;
 const MONDAY = Date.UTC(1970, 0, 4, 16);
 const CAMP_COST = 220;
 const SEASON_REWARD = 500_000;
+const TRAIN_BASE = 10_000;
+const SHORT_MARCH = 40;
+const RESERVE_RETRY = 5 * 60_000;
 const BUILD = {
   camp: { name: '营地', gold: CAMP_COST, model: 'camp', minArea: 2 },
   granary: { name: '粮仓', gold: 180, model: 'granary', minArea: 1 },
@@ -19,17 +22,19 @@ const BUILD = {
   city: { name: '城池', gold: 600, model: 'city', minArea: 6 }
 };
 const TYPES = {
-  camp: { name: '营地', weight: 1, wall: 50, cap: 75, train: 2500, storage: 1_000 },
-  city: { name: '城池', weight: 3, wall: 125, cap: 160, train: 1600, storage: 1_600 },
-  fort: { name: '要塞', weight: 2, wall: 85, sight: 9 },
-  pass: { name: '关隘', weight: 2, wall: 105 },
-  farm: { name: '农庄', weight: 1, wall: 15, grain: 48 },
-  granary: { name: '粮仓', weight: 1, wall: 35, storage: 2_400 },
-  outpost: { name: '据点', weight: 1, wall: 30, sight: 6 },
-  market: { name: '商坊', weight: 0, wall: 12, gold: 12 },
-  hamlet: { name: '民居', weight: 0, wall: 10, grain: 12 },
-  guild: { name: '地标', weight: 0, wall: 16, gold: 16 }
+  camp: { name: '营地', weight: 1, wall: 50, cap: 75, train: 4000, control: 7, storage: 1_000 },
+  city: { name: '城池', weight: 3, wall: 240, breachLimit: 84, cap: 160, train: 2500, control: 12, storage: 1_600 },
+  fort: { name: '要塞', weight: 2, wall: 145, breachLimit: 61, cap: 110, train: 3500, control: 9, sight: 9 },
+  pass: { name: '关隘', weight: 2, wall: 180, breachLimit: 72, cap: 100, control: 9 },
+  farm: { name: '农庄', weight: 1, wall: 15, cap: 24, grain: 48 },
+  granary: { name: '粮仓', weight: 1, wall: 35, cap: 24, storage: 2_400 },
+  outpost: { name: '据点', weight: 1, wall: 30, cap: 35, control: 6, sight: 6 },
+  market: { name: '商坊', weight: 0, wall: 12, cap: 30, gold: 12 },
+  hamlet: { name: '民居', weight: 0, wall: 10, cap: 16, grain: 12 },
+  guild: { name: '地标', weight: 0, wall: 16, cap: 24, gold: 16 }
 };
+const MAX_GARRISON = Math.max(...Object.values(TYPES).map((type) => type.cap));
+const OLD_WALLS = { city: 125, fort: 85, pass: 105 };
 const SITE_TYPES = {
   camp: 'camp', village: 'farm', granary: 'granary', workshop: 'outpost',
   watchtower: 'outpost', outpost: 'outpost', bastion: 'outpost', waterfort: 'outpost',
@@ -39,13 +44,29 @@ const grainValue = (crop) => typeof crop?.sell === 'number' && crop.sell > 0
   ? Math.max(1, Math.round(5 * Math.sqrt(crop.sell))) : Math.max(0, crop?.food || 0);
 const queued = (site) => (site.training ? total(site.training.troops) : 0) +
   (site.trainingQueue || []).reduce((sum, job) => sum + total(job.troops), 0);
-const foodCost = { spear: 3, cav: 5, arch: 3, siege: 6 };
+const foodCost = { spear: 5, cav: 8, arch: 5, siege: 10 };
 const battleModeFor = (type) => ['city', 'pass', 'fort'].includes(type) ? 'siege' : 'camp';
 const defenseRows = (site) => gridRows('d', battleModeFor(site.type));
 const seasonAt = (now) => MONDAY + Math.floor((now - MONDAY) / WEEK) * WEEK;
 const sum = (sites, key) => sites.reduce((n, site) => n + (TYPES[site.type][key] || 0), 0);
 const publicSite = ({ id, name, type, x, y, pid, landmark, district, neighborhood, built, owner, npc, wall, troops, training, secondary }) =>
   ({ id, name, type, x, y, pid, landmark, district, neighborhood, built, owner, npc, wall, troops, training, secondary });
+const fieldArmy = (army) => ['marching', 'ready', 'victory'].includes(army.status);
+const arrivalArmy = (army) => ['transferring', 'returning'].includes(army.status);
+
+function troopPortion(troops, limit) {
+  const size = total(troops);
+  if (limit >= size) return { ...troops };
+  let prefix = 0, selected = 0;
+  const portion = zero();
+  for (const kind of KINDS) {
+    prefix += troops[kind] || 0;
+    const next = Math.round(prefix * Math.max(0, limit) / size);
+    portion[kind] = next - selected;
+    selected = next;
+  }
+  return portion;
+}
 
 function readMap() {
   const file = fs.readFileSync(path.join(__dirname, 'public', 'war-v3', 'war-base-map.js'), 'utf8');
@@ -87,9 +108,9 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
   const districts = map.districts || [];
   const blockedPlots = new Set(map.presetPlots.concat(map.npcPlots).map((plot) => plot.pid));
   const plots = new Map(map.playerPlots.filter((plot) => !blockedPlots.has(plot.pid)).map((plot) => [plot.pid, parcel(plot)]));
-  function travelTime(distance) {
-    return demo ? 4500 : Math.round(12_000 + 1400 * distance);
-  }
+  const marchBase = (distance) => demo ? 4500 : Math.round(12_000 + 1400 * distance);
+  const marchExtra = (distance) => demo ? 0 : 1050 * Math.max(0, distance - SHORT_MARCH) ** 1.2;
+  const travelTime = (route, troops) => route.baseTime + Math.round(route.extraTime / marchPace(troops));
   function blockade(war, from, to, side, path) {
     const hostile = Object.values(war.sites).filter((site) =>
       ['city', 'pass'].includes(site.type) && site.id !== from.id && site.id !== to.id && site.owner !== side);
@@ -102,9 +123,23 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
     return null;
   }
   function marchRoutes(war, from, to, side, ignoreBlockade = false) {
+    const holdings = ignoreBlockade ? [] : own(war, side);
     return roadNetwork.options(from, to).map((route) => {
       const guard = ignoreBlockade ? null : blockade(war, from, to, side, route.path);
-      return { ...route, time: travelTime(route.distance), blocked: guard ? { id: guard.id, name: guard.name } : null };
+      let foreign = 0;
+      if (!ignoreBlockade) {
+        for (let i = 1; i < route.path.length; i++) {
+          const [ax, ay] = route.path[i - 1], [bx, by] = route.path[i];
+          const x = (ax + bx) / 2, y = (ay + by) / 2;
+          if (!holdings.some((site) => Math.hypot(x - site.x, y - site.y) <= (TYPES[site.type].control || 3))) {
+            foreign += Math.hypot(ax - bx, ay - by);
+          }
+        }
+      }
+      const baseTime = marchBase(route.distance), extraTime = marchExtra(route.distance);
+      return { ...route, baseTime, extraTime, time: baseTime + Math.round(extraTime),
+        blocked: guard ? { id: guard.id, name: guard.name } : null,
+        grainPerSoldier: demo ? [0, 0] : [foreign * 0.025, foreign * 0.055] };
     });
   }
   const own = (war, id) => Object.values(war.sites).filter((site) => site.owner === id);
@@ -114,6 +149,33 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
   const chamberFor = (id) => getDb().chambers?.find((c) => 'c-' + c.id === id);
   const controllerOf = (site) => site.controller || chamberFor(site.owner)?.leader;
   const canAttack = (site, side, uid) => site.owner !== side || (controllerOf(site) && controllerOf(site) !== uid);
+  function reservations(war, except) {
+    const sites = new Map();
+    for (const army of Object.values(war.armies)) {
+      if (army.id === except) continue;
+      const arriving = arrivalArmy(army);
+      const id = arriving ? army.to : (army.home || army.from);
+      if ((!arriving && !fieldArmy(army) && army.status !== 'reserve') || siteAt(war, id)?.owner !== army.side) continue;
+      const booked = sites.get(id) || { inbound: 0, deployed: 0 };
+      booked[arriving ? 'inbound' : 'deployed'] += total(army.troops);
+      sites.set(id, booked);
+    }
+    return sites;
+  }
+  function troopSpace(site, reserved) {
+    const cap = TYPES[site.type].cap;
+    const { inbound = 0, deployed = 0 } = reserved.get(site.id) || {};
+    const training = queued(site);
+    const used = total(site.troops) + training + inbound + deployed;
+    return { cap, training, inbound, deployed, free: Math.max(0, cap - used), over: Math.max(0, used - cap) };
+  }
+  function sideTroopSpace(war, id) {
+    const sites = own(war, id);
+    const cap = sum(sites, 'cap');
+    let used = sites.reduce((n, site) => n + total(site.troops) + queued(site), 0);
+    for (const army of Object.values(war.armies)) if (army.side === id) used += total(army.troops);
+    return { cap, used, free: Math.max(0, cap - used) };
+  }
   function personalGold(side, uid) {
     if (!side.balances) return chamberFor(side.id)?.leader === uid ? side.gold : 0;
     return side.balances[uid] || 0;
@@ -144,7 +206,8 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
 
   function fresh(start, history) {
     const sites = Object.fromEntries(npcSites.map((spec) => [spec.id, initialSite(spec, start)]));
-    return { start, ends: start + WEEK, nextSupply: start + HOUR, layout: map.layout, sites, sides: {}, armies: {}, reports: [], receipts: [], history };
+    return { start, ends: start + WEEK, nextSupply: start + HOUR, layout: map.layout, fortificationRules: 2,
+      sites, sides: {}, armies: {}, reports: [], receipts: [], history };
   }
 
   function newSide(chamber) {
@@ -240,28 +303,29 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
   }
 
   function returnArmy(war, army, from, at) {
-    const home = siteAt(war, army.from);
-    const base = home?.owner === army.side ? home : own(war, army.side)
-      .filter((site) => TYPES[site.type].cap)
-      .sort((a, b) => Math.hypot(a.x - from.x, a.y - from.y) - Math.hypot(b.x - from.x, b.y - from.y))[0];
-    if (!base || !total(army.troops)) {
-      delete war.armies[army.id];
-      return;
+    if (!total(army.troops)) { delete war.armies[army.id]; return; }
+    const home = army.home || army.from;
+    const available = reservations(war, army.id);
+    const bases = own(war, army.side).sort((a, b) => Number(b.id === home) - Number(a.id === home) ||
+      Math.hypot(a.x - from.x, a.y - from.y) - Math.hypot(b.x - from.x, b.y - from.y));
+    for (const base of bases) {
+      const portion = troopPortion(army.troops, troopSpace(base, available).free);
+      if (!total(portion)) continue;
+      const route = base === from ? null : marchRoutes(war, from, base, army.side, true)[0];
+      if (base !== from && !route) continue;
+      addTo(army.troops, portion, -1);
+      if (base === from) addTo(base.troops, portion);
+      else {
+        const id = total(army.troops) ? randomUUID() : army.id;
+        war.armies[id] = { ...army, id, home, from: from.id, to: base.id, troops: portion, grainSpent: 0,
+          status: 'returning', path: route.path, distance: route.distance, departed: at, at: at + travelTime(route, portion) };
+        if (id === army.id) return;
+      }
+      if (!total(army.troops)) break;
     }
-    if (base === from) {
-      addTo(base.troops, army.troops);
-      delete war.armies[army.id];
-      return;
-    }
-    const route = marchRoutes(war, from, base, army.side, true)[0];
-    if (!route) { delete war.armies[army.id]; return; }
-    army.from = from.id;
-    army.to = base.id;
-    army.path = route?.path;
-    army.distance = route?.distance;
-    army.status = 'returning';
-    army.departed = at;
-    army.at = at + route.time;
+    if (!total(army.troops)) { delete war.armies[army.id]; return; }
+    war.armies[army.id] = { ...army, home, from: from.id, to: from.id, status: 'reserve',
+      path: [], distance: 0, departed: at, at: at + RESERVE_RETRY };
   }
 
   function supply(war) {
@@ -296,18 +360,32 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
       changed = true;
       for (const site of sites) {
         if (site.training?.at !== at) continue;
-        addTo(site.troops, site.training.troops);
+        const trained = site.training.troops;
+        const room = Math.max(0, TYPES[site.type].cap - total(site.troops));
+        const admitted = troopPortion(trained, room);
+        addTo(site.troops, admitted);
         site.training = site.trainingQueue?.shift() || null;
         if (!site.trainingQueue?.length) delete site.trainingQueue;
+        if (total(trained) > room) {
+          const overflow = addTo({ ...trained }, admitted, -1);
+          returnArmy(war, { id: randomUUID(), uid: controllerOf(site), side: site.owner,
+            home: site.id, troops: overflow }, site, at);
+        }
       }
       for (const army of armies) {
         if (army.at !== at) continue;
         let target = siteAt(war, army.to);
-        if (!target) { delete war.armies[army.id]; continue; }
+        if (!target) {
+          const origin = siteAt(war, army.from) || siteAt(war, army.home);
+          if (origin) returnArmy(war, army, origin, at);
+          else delete war.armies[army.id];
+          continue;
+        }
         if (['marching', 'transferring'].includes(army.status) && army.path) {
           const from = siteAt(war, army.from);
           const guard = from && blockade(war, from, target, army.side, army.path);
           if (guard) {
+            if (army.status === 'transferring') { returnArmy(war, army, guard, at); continue; }
             target = guard;
             army.to = guard.id;
             army.status = 'marching';
@@ -316,9 +394,12 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
         if (army.status === 'marching' && canAttack(target, army.side, army.uid)) {
           army.status = 'ready';
           army.at = at + 12 * HOUR;
-        } else if (['marching', 'transferring', 'returning'].includes(army.status) && target.owner === army.side) {
-          addTo(target.troops, army.troops);
-          delete war.armies[army.id];
+        } else if ((army.status === 'marching' || arrivalArmy(army)) && target.owner === army.side) {
+          const room = troopSpace(target, reservations(war, army.id)).free;
+          const admitted = troopPortion(army.troops, room);
+          addTo(target.troops, admitted);
+          addTo(army.troops, admitted, -1);
+          returnArmy(war, army, target, at);
         } else {
           returnArmy(war, army, target, at);
         }
@@ -336,6 +417,14 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
     const old = db.warV3;
     if (old && old.start === start) {
       let migrated = false;
+      if (old.fortificationRules !== 2) {
+        for (const site of Object.values(old.sites)) {
+          const before = OLD_WALLS[site.type];
+          if (before && site.wall <= before) site.wall = Math.ceil(site.wall * TYPES[site.type].wall / before);
+        }
+        old.fortificationRules = 2;
+        migrated = true;
+      }
       for (const site of Object.values(old.sites)) {
         if (site.type !== 'mine') continue;
         site.type = 'outpost';
@@ -380,22 +469,28 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
     const chamber = membership(me);
     const side = chamber && war.sides['c-' + chamber.id];
     const scouts = side ? own(war, side.id).filter((site) => TYPES[site.type].sight) : [];
+    const reserved = side ? reservations(war) : null;
     const sites = [], locations = [];
     for (const site of Object.values(war.sites)) {
       const item = publicSite(site);
+      const fieldTroops = troopPortion(site.troops, TYPES[site.type].cap);
+      if (total(site.troops) > TYPES[site.type].cap) item.fieldTroops = fieldTroops;
       if (side && site.owner === side.id) {
         item.rows = site.rows;
-        item.slots = reconcileSlots(site.slots, site.troops, site.rows, defenseRows(site));
+        item.slots = reconcileSlots(site.slots, fieldTroops, site.rows, defenseRows(site));
         item.queued = queued(site);
         item.canAttack = canAttack(site, side.id, me.id);
         item.canManage = controllerOf(site) === me.id;
+        item.space = troopSpace(site, reserved);
+        item.canRecruit = item.canManage && Boolean(TYPES[site.type].train);
+        item.trainingEnds = site.trainingQueue?.at(-1)?.at || site.training?.at || 0;
         if (TYPES[site.type].storage) item.grainStored = grainAt(war, site);
       } else item.training = null;
       (site.secondary ? locations : sites).push(item);
     }
     return {
       start: war.start, ends: war.ends, now, demo, playtest: !!testUserId, districts,
-      rules: { types: TYPES, units: UNITS, foodCost, build: BUILD, grid: GRID, envTags: ENV_TAGS },
+      rules: { types: TYPES, units: UNITS, foodCost, build: BUILD, grid: GRID, envTags: ENV_TAGS, trainingBase: TRAIN_BASE },
       sites, locations,
       plots: [...plots.values()], sides: Object.values(war.sides).map(({ id, name }) => ({ id, name })),
       armies: side ? Object.values(war.armies).filter((army) => {
@@ -416,16 +511,17 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
         crops: Object.entries(crops).filter(([id, crop]) => grainValue(crop) && me.bag?.[id] > 0)
           .map(([id, crop]) => ({ id, name: crop.name, food: grainValue(crop), quantity: me.bag[id] })),
         side: side ? { id: side.id, gold: side.gold, personalGold: personalGold(side, me.id), grain: side.grain,
-          hungry: side.hungry, storage: storage(war, side.id), merit: side.merit[me.id] || 0 } : null } : null
+          hungry: side.hungry, storage: storage(war, side.id), merit: side.merit[me.id] || 0,
+          troopSpace: sideTroopSpace(war, side.id) } : null } : null
     };
   }
 
   function counts(input) {
     if (!input || Array.isArray(input) || typeof input !== 'object') return null;
     if (Object.keys(input).some((kind) => !KINDS.includes(kind) || !Number.isSafeInteger(input[kind]) ||
-      input[kind] < 0 || input[kind] > 180)) return null;
+      input[kind] < 0 || input[kind] > MAX_GARRISON)) return null;
     const troops = addTo(zero(), input);
-    return total(troops) > 0 && total(troops) <= 180 ? troops : null;
+    return total(troops) > 0 && total(troops) <= MAX_GARRISON ? troops : null;
   }
 
   function formation(input, rowCount = GRID.rows) {
@@ -440,7 +536,7 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
     const clean = [];
     for (const item of input) {
       if (!item || typeof item !== 'object' || !KINDS.includes(item.kind)) return null;
-      if (!Number.isSafeInteger(item.count) || item.count <= 0) return null;
+      if (!Number.isSafeInteger(item.count) || item.count <= 0 || item.count > GRID.maxSquad) return null;
       if (!validCell(item.row, item.col, rowCount)) return null;
       const cellKey = item.row + ':' + item.col;
       if (seen.has(cellKey)) return null;
@@ -501,28 +597,30 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
   function settleBattle(war, side, army, target, rows, now, me, slots) {
     const defender = war.sides[target.owner];
     const aSlots = slots || groupSlots(army.troops, { rows });
-    const dSlots = reconcileSlots(target.slots, target.troops, target.rows, defenseRows(target));
+    const committedDefense = troopPortion(target.troops, TYPES[target.type].cap);
+    const reserveDefense = addTo({ ...target.troops }, committedDefense, -1);
+    const dSlots = reconcileSlots(target.slots, committedDefense, target.rows, defenseRows(target));
     const battleMode = battleModeFor(target.type);
     const inputs = {
       a: { troops: army.troops, rows, slots: aSlots, hungry: side.hungry },
-      d: { troops: target.troops, rows: target.rows, slots: dSlots, wall: target.wall,
+      d: { troops: committedDefense, rows: target.rows, slots: dSlots, wall: target.wall,
+        maxWall: TYPES[target.type].wall, breachLimit: TYPES[target.type].breachLimit,
         mode: battleMode, def: target.type === 'pass' ? 0.85 : 1, hungry: !!defender?.hungry }
     };
     const result = battle(inputs.a, inputs.d, army.seed);
     const report = structuredClone({ id: army.id, at: now, target: target.name, type: target.type, battleMode, attacker: side.id,
       defender: defender?.id ?? null, seed: army.seed, inputs, ...result });
     army.troops = result.left.a;
-    target.troops = result.left.d;
+    target.troops = addTo({ ...result.left.d }, reserveDefense);
     target.wall = result.wallLeft;
     if (result.win === 'a') {
       const external = defender !== side;
       const seizedGrain = defender && external ? grainAt(war, target) : 0;
       if (defender) {
         if (external) defender.held += (now - target.since) * TYPES[target.type].weight;
-        const retreat = { id: randomUUID(), side: defender.id, troops: target.troops };
+        const retreat = { id: randomUUID(), uid: controllerOf(target), side: defender.id, troops: target.troops };
         target.owner = null;
         returnArmy(war, retreat, target, now);
-        if (retreat.status) war.armies[retreat.id] = retreat;
       }
       target.owner = side.id;
       target.controller = army.uid;
@@ -544,7 +642,7 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
         mark(side, me.id, 10 * TYPES[target.type].weight);
       }
     } else {
-      target.slots = reconcileSlots(dSlots, target.troops, target.rows, defenseRows(target));
+      target.slots = reconcileSlots(dSlots, troopPortion(target.troops, TYPES[target.type].cap), target.rows, defenseRows(target));
       returnArmy(war, army, target, now);
     }
     war.reports.unshift(report);
@@ -601,7 +699,7 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
         if (!side || !plot || siteAt(war, place) || !rule) return fail('请在未占领的战争空地选择可建建筑');
         if ((plot.area || 1) < (rule.minArea || 1)) return fail(`${rule.name}需至少 ${rule.minArea} 格空地（当前 ${plot.area || 1} 格）`);
         const buildings = own(war, id);
-        if (type !== 'camp' && !buildings.some((site) => TYPES[site.type].cap)) return fail('须先拥有一座营地或城池');
+        if (type !== 'camp' && !buildings.some((site) => ['camp', 'city'].includes(site.type))) return fail('须先拥有一座营地或城池');
         if (personalGold(side, me.id) < rule.gold) return fail(`建筑需要 ${rule.gold} 金币`);
         changeGold(side, me.id, -rule.gold);
         war.sites[place] = newSite({ ...plot, id: place, name: chamber.name + rule.name, type, npc: null, built: true,
@@ -610,25 +708,21 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
       }
       case 'recruit': {
         const troops = counts(body.troops);
-        if (!side || !isMine || controllerOf(target) !== me.id || !TYPES[target.type].cap) return fail('此据点不可募兵');
+        if (!side || !isMine || controllerOf(target) !== me.id || !TYPES[target.type].train) return fail('此据点不可募兵');
         if (!troops) return fail('请输入有效兵数');
         const rule = TYPES[target.type];
         const gold = KINDS.reduce((n, kind) => n + UNITS[kind].cost * troops[kind], 0);
         const grain = KINDS.reduce((n, kind) => n + foodCost[kind] * troops[kind], 0);
-        if (total(target.troops) + queued(target) + total(troops) > rule.cap) return fail('驻军及待训已达容量上限');
+        if (total(troops) > troopSpace(target, reservations(war)).free) return fail('此据点剩余兵位不足');
+        if (total(troops) > sideTroopSpace(war, id).free) return fail('商会建筑总兵位不足');
         if (gold > personalGold(side, me.id)) return fail('个人战金不足');
         if (grain > side.grain) return fail('军粮不足');
         changeGold(side, me.id, -gold);
         side.grain -= grain;
-        const training = { troops, at: now + (demo ? 3000 : 6000 + rule.train * total(troops)) };
+        const starts = target.trainingQueue?.at(-1)?.at || target.training?.at || now;
+        const training = { troops, at: starts + (demo ? 3000 : TRAIN_BASE + rule.train * total(troops)) };
         if (!target.training) target.training = training;
-        else if (training.at < target.training.at) {
-          (target.trainingQueue ||= []).unshift(target.training);
-          target.training = training;
-        } else {
-          (target.trainingQueue ||= []).push(training);
-          target.trainingQueue.sort((a, b) => a.at - b.at);
-        }
+        else (target.trainingQueue ||= []).push(training);
         break;
       }
       case 'march':
@@ -639,28 +733,38 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
         if (!side || !from || from.owner !== id || controllerOf(from) !== me.id || !target || target === from ||
           (friendly ? !isMine : !canAttack(target, id, me.id)) || !troops ||
           KINDS.some((kind) => troops[kind] > from.troops[kind])) return fail('出发地、目的地或兵力无效');
-        if (Object.values(war.armies).some((army) => army.side === id && army.uid === me.id)) return fail('每位成员同时只能指挥一支部队');
+        if (friendly && total(troops) > troopSpace(target, reservations(war)).free) return fail('目的地剩余兵位不足');
+        if (!friendly && total(troops) > TYPES[from.type].cap) return fail('出征兵力超过出发地容量');
+        if (!friendly && Object.values(war.armies).some((army) =>
+          army.side === id && army.uid === me.id && fieldArmy(army))) return fail('已有一支出征部队');
         const routes = marchRoutes(war, from, target, id);
         const route = body.route === undefined ? routes[0] : routes.find((item) => item.id === body.route);
         if (!route) return fail('两处据点之间没有可通行的道路');
         if (route.blocked) return fail('此路线受 ' + route.blocked.name + ' 封锁，请先夺取据点或改道');
+        const [grainMin, grainMax] = route.grainPerSoldier.map((rate) => Math.ceil(rate * total(troops)));
+        if (side.grain < grainMax) return fail('行军备粮不足，最多需 ' + grainMax + ' 军粮');
+        const seed = makeSeed();
+        const roll = ((seed ^ 0xa5a5a5a5) >>> 0) / 0x100000000;
+        const grainSpent = grainMin + Math.floor((grainMax - grainMin + 1) * roll);
+        side.grain -= grainSpent;
         addTo(from.troops, troops, -1);
         const key = randomUUID();
         const instant = demo && !friendly && Boolean(body.instant);
         war.armies[key] = {
-          id: key, side: id, uid: me.id, from: from.id, to: target.id, troops,
+          id: key, side: id, uid: me.id, from: from.id, home: from.id, to: target.id, troops, grainSpent,
           status: instant ? 'ready' : friendly ? 'transferring' : 'marching',
           departed: now,
-          at: instant ? now + 12 * HOUR : now + route.time,
+          at: instant ? now + 12 * HOUR : now + travelTime(route, troops),
           path: route.path, distance: route.distance,
-          seed: makeSeed()
+          seed
         };
         break;
       }
       case 'defend': {
         if (!isMine || controllerOf(target) !== me.id) return fail('只能调整自己管理的建筑阵型');
+        const fieldTroops = troopPortion(target.troops, TYPES[target.type].cap);
         if (body.slots !== undefined) {
-          const validSlots = validateSlots(body.slots, target.troops, defenseRows(target));
+          const validSlots = validateSlots(body.slots, fieldTroops, defenseRows(target));
           if (!validSlots) return fail('守备阵位与兵力不符或格位重复');
           target.slots = validSlots;
           target.rows = rowsFromSlots(validSlots, target.rows);
@@ -668,7 +772,7 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
           const rows = formation(body.rows, defenseRows(target));
           if (!rows) return fail('守备阵型无效');
           target.rows = rows;
-          target.slots = groupSlots(target.troops, { rows, rowCount: defenseRows(target) });
+          target.slots = groupSlots(fieldTroops, { rows, rowCount: defenseRows(target) });
         }
         break;
       }
@@ -686,6 +790,7 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
           return fail('部队尚未到达，或你无权指挥这支部队');
         }
         const site = siteAt(war, army.to);
+        if (!site) return fail('此据点已不存在');
         if (body.action === 'fight') {
           if (army.status !== 'ready' || !canAttack(site, id, me.id)) return fail('目标已易主或部队尚未待战');
           let rows, slots = null;
@@ -700,8 +805,12 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
           settleBattle(war, side, army, site, rows, now, me, slots);
         } else if (body.action === 'station') {
           if (site.owner !== id || (army.status === 'ready' && canAttack(site, id, me.id))) return fail('须先夺取据点才能进驻');
-          addTo(site.troops, army.troops);
-          delete war.armies[army.id];
+          const room = troopSpace(site, reservations(war, army.id)).free;
+          if (!room) return fail('据点兵位已满，可撤回待命部队');
+          const admitted = troopPortion(army.troops, room);
+          addTo(site.troops, admitted);
+          addTo(army.troops, admitted, -1);
+          if (!total(army.troops)) delete war.armies[army.id];
         } else {
           returnArmy(war, army, site, now);
         }

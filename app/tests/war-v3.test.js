@@ -66,12 +66,17 @@ test('报名没有免费营地，金币与粮草扣除实数，非法重建和�
   assert.equal(run(a, 'recruit', { site: 'p-33', troops: { spear: 76 } }).status, 400);
   assert.equal(db.warV3.sites['p-33'].training, null);
   const after = ok(a, 'recruit', { site: 'p-33', troops: { spear: 50, arch: 20, siege: 5 } });
-  assert.equal(after.me.side.gold, 880);
-  assert.equal(after.me.side.grain, 760);
+  assert.equal(after.me.side.gold, 390);
+  assert.equal(after.me.side.grain, 600);
   assert.equal(run(a, 'recruit', { site: 'p-33', troops: { spear: 1 } }).status, 400);
   assert.equal(total(db.warV3.sites['p-33'].troops), 0);
   wait(3000);
   assert.equal(total(db.warV3.sites['p-33'].troops), 75);
+  assert.match(run(a, 'defend', { site: 'p-33', slots: [
+    { kind: 'spear', count: 50, row: 0, col: 0 },
+    { kind: 'arch', count: 20, row: 2, col: 0 },
+    { kind: 'siege', count: 5, row: 1, col: 0 }
+  ] }).error, /阵位/);
   assert.equal(run(a, 'recruit', { site: 'p-33', troops: { spear: 1 } }).status, 400);
 });
 
@@ -463,12 +468,12 @@ test('分级建造面积限制、营地野战与城池攻防差异、试玩即�
   assert.equal(failStatus('build', { pid: 12, type: 'city' }), 400);
   ok('build', { pid: 10, type: 'outpost' });
   const fortBuilt = ok('build', { pid: 12, type: 'fort' });
-  assert.equal(fortBuilt.sites.find((s) => s.id === 'p-12').wall, 85);
+  assert.equal(fortBuilt.sites.find((s) => s.id === 'p-12').wall, 145);
   ok('grain', { crop: 'corn', amount: 25 });
   const cityBuilt = ok('build', { pid: 13, type: 'city' });
   const playerCity = cityBuilt.sites.find((s) => s.id === 'p-13');
   assert.equal(playerCity.type, 'city');
-  assert.equal(playerCity.wall, 125);
+  assert.equal(playerCity.wall, 240);
   assert.equal(cityBuilt.rules.types.city.cap, 160);
   db.warV3.sites['p-13'].troops.spear = 8;
   const wallCell = { kind: 'spear', count: 8, row: 3, col: 2 };
@@ -510,7 +515,7 @@ test('分级建造面积限制、营地野战与城池攻防差异、试玩即�
 
 test('一组 8 个编组排布、攻城战城内城外自由布阵与城墙血量摧毁判定', () => {
   assert.equal(SQUAD_SIZE, 8);
-  assert.deepEqual(GRID, { rows: 4, cols: 5 });
+  assert.deepEqual(GRID, { rows: 4, cols: 5, maxSquad: 24 });
   const full = { spear: 47, cav: 44, arch: 46, siege: 43 };
   for (const [side, mode, count] of [['a', 'siege', 20], ['d', 'camp', 20], ['d', 'siege', 15]]) {
     const rowCount = gridRows(side, mode);
@@ -595,4 +600,21 @@ test('未破城墙增加射程，越墙命中只记录能够射到的编队', ()
   assert.ok(firstRound.wall > 0);
   assert.equal(firstRound.la, 0);
   assert.deepEqual(firstRound.shots, [['a', 2, 0, 1, 2]]);
+});
+
+test('大城满耐久至少承受三轮轰击，已有城防维持受损比例', () => {
+  const { war, db, a } = game();
+  war.state(a);
+  const city = db.warV3.sites['l-town'];
+  delete db.warV3.fortificationRules;
+  city.wall = 65;
+  war.state(a);
+  assert.equal(city.wall, 125);
+  war.state(a);
+  assert.equal(city.wall, 125);
+  const rules = war.state(a).rules.types.city;
+  const result = battle({ troops: { siege: 80 } }, {
+    troops: zero(), wall: rules.wall, breachLimit: rules.breachLimit, mode: 'siege'
+  }, 3);
+  assert.equal(result.rounds.findIndex((round) => !round.wall), 2);
 });

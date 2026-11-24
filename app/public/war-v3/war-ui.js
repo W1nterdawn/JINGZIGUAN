@@ -87,7 +87,7 @@
     var costs = opts.costs || null;
     var foodCost = opts.foodCost || null;
     var values = opts.values || {};
-    var capLimit = opts.capLimit || 180;
+    var capLimit = opts.capLimit ?? 180;
     return '<div class="w-slider-list">' + KINDS.map(function (k) {
       var m = Math.max(0, Math.min(capLimit, maxMap[k] != null ? maxMap[k] : capLimit));
       var val = Math.max(0, Math.min(m, Number(values[k] || 0)));
@@ -115,7 +115,7 @@
   function unitRows(opts) {
     var maxMap = opts.maxMap || {};
     var values = opts.values || {};
-    var capLimit = opts.capLimit || 180;
+    var capLimit = opts.capLimit ?? 180;
     var costs = opts.costs || null;
     var kinds = KINDS.filter(function (k) { return opts.showAll || Number(maxMap[k] || 0) > 0; });
     if (!kinds.length) return '<div class="w-empty-inline">' + ico('shield') + '<span>没有可派兵力</span></div>';
@@ -142,12 +142,12 @@
   function unitGuide(units) {
     return '<details class="w-unit-guide"><summary>' + ico('sword') + '兵种属性</summary>' +
       '<table><thead><tr><th scope="col">兵种</th><th scope="col">攻击</th><th scope="col">生命</th>' +
-      '<th scope="col">射程</th><th scope="col">破防</th></tr></thead><tbody>' +
+      '<th scope="col">射程</th><th scope="col">速度</th><th scope="col">破防</th></tr></thead><tbody>' +
       KINDS.map(function (kind) {
         var unit = units[kind];
         return '<tr><th scope="row">' + ico(kind) + esc(unit.name) + '</th><td>' + unit.atk + '</td><td>' + unit.hp +
-          '</td><td>' + unit.range + ' 格</td><td>' + unit.wall + '</td></tr>';
-      }).join('') + '</tbody></table><p>射程按阵线纵深计算。未破城墙多占 1 格，近战无法越墙。</p></details>';
+          '</td><td>' + unit.range + ' 格</td><td>' + unit.speed + '×</td><td>' + unit.wall + '</td></tr>';
+      }).join('') + '</tbody></table><p>远程行军按最慢兵种计速。未破城墙多占 1 格射程，近战无法越墙。</p></details>';
   }
 
   root.WAR_UI = Object.freeze({

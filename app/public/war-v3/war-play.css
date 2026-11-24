@@ -423,6 +423,8 @@ body.card-open .war-hud {
   overflow: auto;
 }
 .plot-card.open, .viewer-info.open { display: block; animation: cardUp .16s ease; }
+.plot-card.is-dispatch { max-width: 580px; max-height: calc(100dvh - 76px); padding: 14px 16px; }
+.plot-card.is-dispatch .card-head { display: none; }
 .plot-card.is-picking-source { padding: 7px 10px; }
 .plot-card.is-picking-source > :not(.w-source-picker) { display: none; }
 .w-source-picker { display: flex; align-items: center; gap: 7px; }
@@ -511,9 +513,20 @@ body.card-open .war-hud {
 /* Layer-2 出征 / 调兵 / 募兵：单列兵种行 */
 .w-march { display: grid; gap: 10px; }
 .w-src-row { display: flex; align-items: center; gap: 8px; }
-.w-route-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.w-route-row .w-march-routes { flex: 1 1 180px; min-width: 0; }
-.w-route-row .w-ratio { margin-left: auto; }
+.w-dispatch-route {
+  display: grid; gap: 6px; padding: 8px;
+  border: 1px solid var(--edge); background: var(--surface-warm); border-radius: 12px;
+}
+.w-dispatch-path { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.w-dispatch-path > b { color: var(--green-dark); font-size: 12px; white-space: nowrap; }
+.w-dispatch-path > b:empty { display: none; }
+.w-dispatch-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 6px; }
+.w-dispatch-tools:has(.w-unit-guide[open]) { grid-template-columns: minmax(0, 1fr); }
+.w-dispatch-tools .w-ratio { justify-self: end; }
+.w-dispatch-footer { display: grid; gap: 4px; position: sticky; bottom: 0; background: var(--paper); }
+.w-dispatch-footer small { text-align: center; color: var(--muted); }
+.w-capacity { display: flex; flex-wrap: wrap; gap: 5px 10px; font-size: 12px; color: var(--muted); }
+.w-capacity b { color: var(--green-dark); }
 .w-src {
   flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px;
   min-height: 36px; padding: 0 10px; border-radius: 11px;
@@ -735,6 +748,10 @@ body[data-mode="viewer"] .war-hud, body[data-mode="viewer"] .war-ledger, body[da
 .w-directory-region > summary::-webkit-details-marker { display: none; }
 .w-directory-sites { display: grid; gap: 4px; margin-top: 4px; }
 .w-directory-sites .w-row-right { white-space: nowrap; }
+.w-site-entry { display: flex; align-items: stretch; gap: 4px; }
+.w-site-entry > .w-row { min-width: 0; flex: 1; }
+.w-site-entry > .w-btn { flex: none; padding: 4px 7px; }
+.w-site-entry > .w-btn .w-ico { width: 16px; height: 16px; }
 .w-row {
   display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 10px;
   width: 100%; padding: 6px 9px; border: 1px solid #efe3cb; border-radius: 11px; background: #fff; color: var(--ink); text-align: left;
@@ -1042,6 +1059,8 @@ button.w-row:hover { border-color: #cbbfa3; background: var(--surface-warm); }
   .war-ledger .war-chip .w-ico { width: 15px; height: 15px; }
 }
 @media (max-width: 550px) {
+  .plot-card.is-dispatch { padding: 10px 11px; }
+  .plot-card.is-dispatch.is-picking-source { padding: 7px 10px; }
   .brand h1 { font-size: 13.5px; }
   #warSeason:not(:empty) + #weather { display: none; }
   .war-chip small { display: none; }
