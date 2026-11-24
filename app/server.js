@@ -1947,7 +1947,10 @@ function api(req, res, url) {
     return json(res, 200, { ok: true, users: db.users.length, posts: db.posts.length, ...(WAR_V3_BETA && { version: 'V3' }) });
   }
   if (WarV3 && p === '/api/war-v3') {
-    if (method === 'GET') return json(res, 200, WarV3.state(me));
+    if (method === 'GET') {
+      const from = url.searchParams.get('from'), to = url.searchParams.get('to');
+      return json(res, 200, from && to ? WarV3.routes(me, from, to) : WarV3.state(me));
+    }
     if (method !== 'POST') return json(res, 405, { error: '不支持的战争请求' });
     if (!me) return json(res, 401, { error: '请先在经济地图进入居民身份' });
     return withBody(req, res, (body) => {
@@ -1955,8 +1958,8 @@ function api(req, res, url) {
       return json(res, out.status || 200, out);
     });
   }
-  if (WAR_V3_ENABLED && (p.startsWith('/api/pay/') || p === '/api/auth/email-code' || p === '/api/me/email-code' ||
-    p.startsWith('/api/admin/backup'))) {
+  if ((WAR_V3_LOCAL && p.startsWith('/api/pay/')) || (WAR_V3_ENABLED && (p === '/api/auth/email-code' || p === '/api/me/email-code' ||
+    p.startsWith('/api/admin/backup')))) {
     return json(res, 404, { error: '此服务暂未开放' });
   }
   if (WAR_V3_BETA && method === 'POST' && p === '/api/auth/register') {
@@ -3631,7 +3634,7 @@ function withShareCode(req, html) {
   if (WAR_V3_ENABLED) {
     html = html.replace('class="dock" id="townDock"', 'class="dock local-war" id="townDock"')
       .replace('<!-- v3-side-entry -->',
-        '<button type="button" data-pane="log" aria-label="动态" title="动态"><span class="ti sm" data-icon="flag"></span></button>' +
+        '<button type="button" data-pane="log" aria-label="动态" title="动态"><span class="ti sm" data-icon="book"></span></button>' +
         '<button type="button" data-pane="rank" aria-label="排行" title="排行"><span class="ti sm" data-icon="trophy"></span></button>')
       .replace(/<!-- local-nav:start -->.*?<!-- local-nav:end -->/,
         '<button type="button" data-pane="guide"><span class="ti" data-icon="scroll"></span><span>公告</span><em class="badge" id="badge-guide"></em></button>' +

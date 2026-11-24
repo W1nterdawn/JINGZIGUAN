@@ -1658,7 +1658,11 @@
         } else guildHall(B, lm);
     }
     function buildLandmarks(B) {
-      BASE.landmarks.forEach(function (lm) { if (inActiveRegion(lm.sector)) buildLandmark(B, lm); });
+      var region = VIEW_PRESETS[activeRegion];
+      BASE.landmarks.forEach(function (lm) {
+        if (inActiveRegion(lm.sector) || (lm.x + lm.w >= region.minX - 8 && lm.x <= region.maxX + 8 &&
+          lm.y + lm.h >= region.minY - 8 && lm.y <= region.maxY + 8)) buildLandmark(B, lm);
+      });
       streetGates(B);
     }
     function rebuildLandmarks() {
@@ -1966,7 +1970,7 @@
     }));
     function styleOf(c) { return parcelStyles.get(c.pid) === 'pbr' ? 'pbr' : 'proc'; }
     function pbrRoleForCell(c) {
-      if (!BLD || !S.pbrReady || !c || !c.shop || styleOf(c) !== 'pbr') return null;
+      if (!BLD || !S.pbrReady || !c || !c.shop || !inActiveRegion(c.district) || styleOf(c) !== 'pbr') return null;
       var spec = BLD.forRole(c.shop);
       if (!spec || !S.pbrTemplates[spec.id]) return null;
       return spec.id;
@@ -2130,7 +2134,8 @@
         var t = c.terrain;
         if (t !== 'lot' && t !== 'field' && t !== 'hill') continue;
         var gy = groundY(x, y);
-        if (!inActiveRegion(c.district)) continue;
+        // 相邻战区的建筑保留为接边远景。在自己的战区方可选择据点。
+        if (!inActiveRegion(c.district) && !c.npc) continue;
         if (!c.owner) { unoccupiedPlot(B, c, gy); continue; }
         plate(B, c, x, y, gy, 0xd9ccb0, 0.025);
         if (c.anchor === false) continue;
@@ -2316,7 +2321,7 @@
     /* ================================================================
      * 真实四周群山地形与江水、柳苇、古船、行人、地名标签
      * ================================================================ */
-    function buildTerrain(bounds) {
+    function buildTerrain(bounds, backdrop) {
       var T0 = terrainWin();
       if (!T0) return null;
       var pad0 = T0.pad, C1 = T0.cols + 1, R1 = T0.rows + 1;
@@ -2335,10 +2340,11 @@
         return n ? sum / n : null;
       }
       function demHeight(c, r) { return (T0.data[r * C1 + c] - T0.base) / T0.cellM * VZ; }
-      var fromRow = activeRegion === 'all' ? 0 : bounds.minY + pad0;
-      var toRow = activeRegion === 'all' ? R1 - 1 : bounds.maxY + pad0;
-      var fromCol = activeRegion === 'all' ? 0 : bounds.minX + pad0;
-      var toCol = activeRegion === 'all' ? C1 - 1 : bounds.maxX + pad0;
+      var wholeTerrain = backdrop || activeRegion === 'all';
+      var fromRow = wholeTerrain ? 0 : bounds.minY + pad0;
+      var toRow = wholeTerrain ? R1 - 1 : bounds.maxY + pad0;
+      var fromCol = wholeTerrain ? 0 : bounds.minX + pad0;
+      var toCol = wholeTerrain ? C1 - 1 : bounds.maxX + pad0;
       var hs = new Float32Array(C1 * R1);
       for (var r = fromRow; r <= toRow; r++) for (var c = fromCol; c <= toCol; c++) {
         var mx = c - pad0, my = r - pad0, dem = demHeight(c, r), eh = edgeHeight(mx, my), h;
@@ -2374,14 +2380,17 @@
         nrm.crossVectors(e2v, e1).normalize();
         if (nrm.y < 0) nrm.negate();
         var k = faceColor((ax + bx + cx) / 3, (az + bz + cz) / 3, (ya + yb + yc) / 3, nrm.y);
-        pos.push(X(ax), ya, Z(az), X(bx), yb, Z(bz), X(cx), yc, Z(cz));
+        var offset = backdrop ? 0.09 : 0;
+        pos.push(X(ax), ya - offset, Z(az), X(bx), yb - offset, Z(bz), X(cx), yc - offset, Z(cz));
         for (var q = 0; q < 3; q++) col.push(k.r, k.g, k.b);
       }
-      for (r = fromRow; r < toRow; r++) for (c = fromCol; c < toCol; c++) {
+      var step = backdrop ? 2 : 1;
+      for (r = fromRow; r < toRow; r += step) for (c = fromCol; c < toCol; c += step) {
         var x2 = c - pad0, y2 = r - pad0;
-        if (isMapCell(x2, y2) && terr(x2, y2) !== 'mountain') continue;
-        if ((c + r) % 2) { tri(c, r, c, r + 1, c + 1, r); tri(c + 1, r, c, r + 1, c + 1, r + 1); }
-        else { tri(c, r, c, r + 1, c + 1, r + 1); tri(c, r, c + 1, r + 1, c + 1, r); }
+        if (!backdrop && isMapCell(x2, y2) && terr(x2, y2) !== 'mountain') continue;
+        var bottom = Math.min(r + step, toRow), right = Math.min(c + step, toCol);
+        if ((c + r) % 2) { tri(c, r, c, bottom, right, r); tri(right, r, c, bottom, right, bottom); }
+        else { tri(c, r, c, bottom, right, bottom); tri(c, r, right, bottom, right, r); }
       }
       var g = new T.BufferGeometry();
       g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
@@ -2389,6 +2398,7 @@
       g.computeVertexNormals();
       var mesh = new T.Mesh(g, S.mat);
       mesh.receiveShadow = true;
+      if (backdrop) return mesh;
 
       var TB = new Batch();
       cyl(TB, null, 0, 0, 0, 0.05, 0.3, P.trunk, 5);
@@ -2718,6 +2728,32 @@
       return cell(c.ax, c.ay);
     }
 
+    function marchCurve(points) {
+      var curve = new T.CurvePath();
+      var vectors = points.map(function (point) {
+        var x = point[0], y = point[1];
+        return new T.Vector3(cellX(x), Math.max(groundY(x, y), roadH(x + 0.5, y + 0.5)) + 0.24, cellZ(y));
+      });
+      for (var i = 1; i < vectors.length; i++) curve.add(new T.LineCurve3(vectors[i - 1], vectors[i]));
+      return curve;
+    }
+
+    var marchPreview = null;
+    function setMarchPreview(path) {
+      if (marchPreview) {
+        S.mapRoot.remove(marchPreview);
+        marchPreview.geometry.dispose();
+        marchPreview.material.dispose();
+        marchPreview = null;
+      }
+      if (!path || path.length < 2) return;
+      marchPreview = new T.Mesh(new T.TubeGeometry(marchCurve(path), Math.min(240, Math.max(16, path.length * 2)), 0.06, 5),
+        new T.MeshBasicMaterial({ color: 0xf1ab3c, transparent: true, opacity: 0.78, depthTest: false }));
+      marchPreview.renderOrder = 10;
+      S.mapRoot.add(marchPreview);
+      S.dirty = true;
+    }
+
     function setWarSites(data) {
       var factions = ['chushui', 'qinchuan', 'shangluo'];
       var colors = new Map(data.sides.map(function (s, i) { return [s.id, factions[i % factions.length]]; }));
@@ -2744,10 +2780,11 @@
             }
           } else {
             var preset = presets.get(site.pid);
-            var model = site.built ? (data.rules.build[site.type]?.model || site.type) : preset?.shop;
+            var model = site.built ? (data.rules.build[site.type]?.model || site.type) : defaults.get(site.pid)?.shop;
             if (!model) return;
+            if (site.secondary && !site.owner) return;
             placeOnParcel(site.pid, model, faction, site.name,
-              !!preset || !!site.npc, true);
+              !!preset || !!site.npc || Boolean(site.secondary), !site.secondary);
             if (site.built) PLAYER_BUILDINGS.set(site.pid, [model, faction]);
           }
         });
@@ -2770,12 +2807,10 @@
         var from = sites.get(army.from), to = sites.get(army.to);
         if (!from || !to || !['marching', 'transferring', 'returning'].includes(army.status)) return;
         var tint = army.side === data.me?.side?.id ? 0x29a7cb : 0xe2583e;
-        var start = new T.Vector3(cellX(from.x), groundY(from.x, from.y) + 1.1, cellZ(from.y));
-        var end = new T.Vector3(cellX(to.x), groundY(to.x, to.y) + 1.1, cellZ(to.y));
-        var middle = start.clone().lerp(end, 0.5);
-        middle.y = Math.max(start.y, end.y) + 0.7 + start.distanceTo(end) * 0.13;
-        var curve = new T.QuadraticBezierCurve3(start, middle, end);
-        var track = new T.Mesh(new T.TubeGeometry(curve, 20, 0.07, 5),
+        var points = army.path?.length > 1 ? army.path : [[from.x, from.y], [to.x, to.y]];
+        if (from.id === to.id) return;
+        var curve = marchCurve(points);
+        var track = new T.Mesh(new T.TubeGeometry(curve, Math.min(280, Math.max(20, points.length * 2)), 0.06, 5),
           new T.MeshBasicMaterial({ color: tint, transparent: true, opacity: 0.9, depthTest: false }));
         var pin = new T.Mesh(new T.ConeGeometry(0.28, 0.75, 6), new T.MeshBasicMaterial({ color: tint, depthTest: false }));
         track.renderOrder = 11; pin.renderOrder = 12;
@@ -2976,7 +3011,11 @@
     }
 
     async function buildRegionGround(revision) {
-      var bounds = VIEW_PRESETS[activeRegion];
+      var preset = VIEW_PRESETS[activeRegion];
+      var bounds = activeRegion === 'all' ? preset : {
+        ...preset, minX: Math.max(0, preset.minX - 10), minY: Math.max(0, preset.minY - 10),
+        maxX: Math.min(W, preset.maxX + 10), maxY: Math.min(H, preset.maxY + 10)
+      };
       pendingGround = null;
       clearRegionGround();
       regionGround = new T.Group();
@@ -3068,16 +3107,7 @@
     /* ================================================================
      * 相机控制、手势拾取、交互与渲染循环
      * ================================================================ */
-    function applyRegionClipping() {
-      var pr = VIEW_PRESETS[activeRegion];
-      renderer.clippingPlanes = S.mode !== 'map' || activeRegion === 'all' ? [] : [
-        new T.Plane(new T.Vector3(1, 0, 0), W / 2 - pr.minX),
-        new T.Plane(new T.Vector3(-1, 0, 0), pr.maxX - W / 2),
-        new T.Plane(new T.Vector3(0, 0, 1), H / 2 - pr.minY),
-        new T.Plane(new T.Vector3(0, 0, -1), pr.maxY - H / 2)
-      ];
-    }
-    applyRegionClipping();
+
     var townStart = VIEW_PRESETS[activeRegion];
     var startAspect = (canvas.clientWidth || window.innerWidth || 1) / (canvas.clientHeight || window.innerHeight || 1);
     var goal = { x: cellX(townStart.x), z: cellZ(townStart.y), dist: entryDistance(startAspect), yaw: townStart.yaw, pitch: townStart.pitch };
@@ -3368,6 +3398,7 @@
 
     var lastTime = performance.now(), walkT = 0;
     var ready = false;
+    var backdropScheduled = false;
     function renderFrame() {
       renderer.render(scene, cam);
       if (S.failed) return false;
@@ -3380,7 +3411,19 @@
           if (S.mode === 'map' && !pendingGround) loadMapPbrAssets();
         }, 300);
       }
-      if (S.mode === 'map') scheduleRegionDetail();
+      if (S.mode === 'map') {
+        if (!backdropScheduled) {
+          backdropScheduled = true;
+          requestAnimationFrame(function () {
+            if (S.failed) return;
+            try {
+              var ground = buildTerrain(VIEW_PRESETS.all, true);
+              if (ground) S.staticGroup.add(ground);
+            } catch (error) { console.warn('远景地形加载失败', error); }
+          });
+        }
+        scheduleRegionDetail();
+      }
       return true;
     }
     var riverC = riverPath();
@@ -3523,7 +3566,6 @@
     var api = {
       setMode: async function (mode) {
         S.mode = mode;
-        applyRegionClipping();
         S.mapRoot.visible = mode === 'map';
         S.viewerRoot.visible = mode === 'viewer';
         labelLayer.style.display = mode === 'map' ? 'block' : 'none';
@@ -3539,7 +3581,6 @@
         var changedRegion = activeRegion !== nextRegion;
         if (changedRegion) {
           activeRegion = nextRegion;
-          applyRegionClipping();
           var revision = ++regionRevision;
           regionLoading = true;
           try {
@@ -3575,6 +3616,7 @@
         selectCell(site.x, site.y);
       },
       setWarSites: setWarSites,
+      setMarchPreview: setMarchPreview,
       setSuspended: function (value) { S.suspended = value; },
       showBuildPlots: function (visible) { if (lotOverlay) lotOverlay.visible = visible; },
       setPlotBuild: setPlotBuild,

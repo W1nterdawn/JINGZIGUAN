@@ -534,7 +534,7 @@
       });
 
       // 4. 攻守双方 4×5 棋盘，攻城时墙位不可布阵
-      for (const side of ['a', 'd']) {
+      for (const side of editable && editableSide === 'd' ? ['d'] : ['a', 'd']) {
         for (let r = 0; r < gridRows(side, battleMode); r++) {
           for (let c = 0; c < COLS; c++) addGroundCell(arena, side, r, c);
           const lblPos = cellPos(side, r, 0);
@@ -551,12 +551,14 @@
       }
 
       // 5. 左下近景：我方/攻方中军大营（蓝帐 + 望楼 + 拒马 +「攻」字帅旗）
-      addWarTent(arena, -8.8, 0, 1.95, SIDE_HEX.a, 0);
-      addWatchtower(arena, -8.9, 0, -2.15, SIDE_HEX.a);
-      addStakes(arena, -6.45, 0, 3.35, 1.4, Math.PI / 2);
-      addFlag(arena, -6.15, 0, -3.95, SIDE_HEX.a, '攻');
-      addFlag(arena, -6.15, 0, 3.95, SIDE_HEX.a, '攻');
-      addFlag(arena, -1.25, 0, 4.05, SIDE_HEX.a, '攻', 1.45);
+      if (!editable || editableSide !== 'd') {
+        addWarTent(arena, -8.8, 0, 1.95, SIDE_HEX.a, 0);
+        addWatchtower(arena, -8.9, 0, -2.15, SIDE_HEX.a);
+        addStakes(arena, -6.45, 0, 3.35, 1.4, Math.PI / 2);
+        addFlag(arena, -6.15, 0, -3.95, SIDE_HEX.a, '攻');
+        addFlag(arena, -6.15, 0, 3.95, SIDE_HEX.a, '攻');
+        addFlag(arena, -1.25, 0, 4.05, SIDE_HEX.a, '攻', 1.45);
+      }
 
       // 6. 右上远景：营地野战 vs 城池攻防
       wallGroup = null;
@@ -960,14 +962,28 @@
       viewH = r.height;
       renderer.setSize(viewW, viewH, false);
       const aspect = viewW / viewH;
-      const baseSpan = battleMode === 'siege' ? 6.25 : 5.65;
-      const halfH = Math.max(baseSpan, (baseSpan * 1.48) / Math.max(0.35, aspect));
+      const defenseEdit = editable && editableSide === 'd';
+      const sides = defenseEdit ? ['d'] : ['a', 'd'];
+      const cells = sides.flatMap((side) => {
+        const last = gridRows(side, battleMode) - 1;
+        return [0, last].flatMap((row) => [0, COLS - 1].map((col) => cellPos(side, row, col)));
+      });
+      const centerX = (Math.min(...cells.map((p) => p.x)) + Math.max(...cells.map((p) => p.x))) / 2;
+      camTarget.set(centerX, defenseEdit ? 0.35 : 0.22, 0);
+      cam.position.copy(camTarget).add(CAM_OFFSET);
+      cam.lookAt(camTarget);
+      cam.updateMatrixWorld();
+      const right = new T.Vector3().setFromMatrixColumn(cam.matrixWorld, 0);
+      const up = new T.Vector3().setFromMatrixColumn(cam.matrixWorld, 1);
+      const offsets = cells.map((p) => new T.Vector3(p.x, p.y + 0.2, p.z).sub(camTarget));
+      const spanX = Math.max(...offsets.map((p) => Math.abs(p.dot(right))));
+      const spanY = Math.max(...offsets.map((p) => Math.abs(p.dot(up))));
+      const halfH = Math.max((spanY + 1) / (editable ? 0.72 : 0.86), (spanX + (editable ? 1.05 : 1.6)) / aspect);
       const halfW = halfH * aspect;
       cam.left = -halfW;
       cam.right = halfW;
-      cam.top = halfH * 1.04;
-      cam.bottom = -halfH * 0.96;
-      camTarget.set(battleMode === 'siege' ? 0.55 : 0.0, 0.22, 0.0);
+      cam.top = halfH;
+      cam.bottom = -halfH;
       cam.updateProjectionMatrix();
     }
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;

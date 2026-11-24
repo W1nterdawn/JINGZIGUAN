@@ -656,6 +656,14 @@ for (const item of openExtras) {
   });
 }
 
+// 补齐已铺街巷之间的短接线，沿陆地衔接三个原有路段群。
+// 放在地块划分之后，发布时保留现有存档的地块编号。
+CLEAN_ROADS.push(
+  { kind: 'lane', name: '穆营北道', pts: [[16.5, 0.5], [20.5, 0.5]] },
+  { kind: 'lane', name: '史村连道', pts: [[73.5, 79.5], [75.5, 77.5]] },
+  { kind: 'lane', name: '会沟驿路', pts: [[96.5, 122.5], [95.5, 124.5]] }
+);
+
 // 同时收集道路名与水名位置用于清晰标注
 const ROAD_LABELS = [];
 const seenRoads = new Set();

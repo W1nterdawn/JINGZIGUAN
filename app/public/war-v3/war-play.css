@@ -1006,3 +1006,14 @@ button.w-row:hover { border-color: #cbbfa3; background: var(--surface-warm); }
   .w-bf-exit { width: 38px; height: 38px; min-height: 38px; }
   .w-slider-list, .w-bp-grid { grid-template-columns: 1fr; }
 }
+
+.w-march-routes { min-height: 34px; color: var(--muted); font-size: 12px; }
+.w-march-routes select { width: 100%; min-height: 36px; }
+.is-defense-edit .w-bf-stats { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.is-defense-edit .w-bf-side.is-def { text-align: left; justify-items: start; }
+.is-defense-edit .wf-wall-hp { display: none; }
+@media (max-width: 550px) {
+  .w-bf-dock:not(.w-transport) { padding: 5px 8px; gap: 3px; }
+  .w-bf-dock:not(.w-transport) .w-btn, .w-bf-dock .w-dock-link { min-height: 35px; padding: 4px 7px; font-size: 12px; }
+  .wf-tag { min-width: 22px; padding: 1px 3px; font-size: 10px; }
+}
