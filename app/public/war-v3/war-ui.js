@@ -36,9 +36,10 @@
   /** 分段胶囊 Tabs */
   function tabs(items, activeId, action, extraClass) {
     return '<nav class="w-tabs ' + (extraClass || '') + '">' + items.map(function (it) {
-      var active = it.id === activeId ? ' active' : '';
+      var selected = it.id === activeId;
+      var active = selected ? ' active' : '';
       var badge = it.badge ? '<em class="w-tab-badge">' + esc(it.badge) + '</em>' : '';
-      return '<button type="button" class="w-tab' + active + '" data-war-action="' + esc(action) + '" data-id="' + esc(it.id) + '">' +
+      return '<button type="button" class="w-tab' + active + '" aria-pressed="' + selected + '" data-war-action="' + esc(action) + '" data-id="' + esc(it.id) + '">' +
         (it.icon ? ico(it.icon) : '') + '<span>' + esc(it.label) + '</span>' + badge + '</button>';
     }).join('') + '</nav>';
   }

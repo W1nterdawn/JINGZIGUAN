@@ -444,6 +444,12 @@
     display:flex;flex-direction:column;align-items:center;gap:2px;font-family:inherit;transition:background .15s}
   .dock button:hover{background:#f4ead6}
   .dock button .ti{width:26px;height:26px}
+  .dock.local-war{width:min(430px,calc(100% - 20px));grid-template-columns:repeat(6,minmax(0,1fr))}
+  .dock .dock-war{background:#f1e6d1}
+  .dock .dock-war img{display:block;width:26px;height:26px}
+  .dock .dock-war:hover{background:#ead9b7}
+  .map-tools button[data-pane]{position:relative}
+  .map-tools button[data-pane] .badge{position:absolute;top:1px;right:1px}
   .dock .dock-stock{background:#e9eddf}
   .dock .dock-stock:hover{background:#dce5d2}
   .dock button > span:not(.ti){font-size:11px;font-weight:700;color:#6b5a3e;letter-spacing:1px}
@@ -817,13 +823,26 @@
   .sheet .fx-pills{gap:5px}
   .sheet .fx-pills button{border-radius:8px;border:1px solid #e2d4b9;background:#fff9ec;color:#5c472e;min-height:40px}
   .sheet .fx-pills button.on{background:#e5ede1;border-color:#839a88;color:#365644}
-  .jzg-notices{margin:8px 0;display:grid;gap:0}
-  .jzg-notice{padding:10px 0;border-bottom:1px solid #ebdfcc;overflow-wrap:anywhere}
-  .jzg-notice summary{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;cursor:pointer;font-weight:700}
-  .jzg-notice summary small{margin-left:auto;color:#715e4b;font-weight:400}
-  .jzg-notice p{white-space:pre-wrap;margin:7px 0;color:#5a4836;line-height:1.6}
-  .jzg-notice i{font-style:normal;font-size:11px;color:#8e4a34}
-  .jzg-notice-actions{display:flex;gap:5px}
+  .jzg-notices{display:grid;gap:7px;margin:9px 0}
+  .jzg-notice{background:#fffcf5;border:1px solid #e9dfcc;border-radius:13px;overflow-wrap:anywhere}
+  .jzg-notice.is-pinned{background:#faf0d9;border-color:#e3d0a7}
+  .jzg-notice summary{display:grid;grid-template-columns:36px minmax(0,1fr) 12px;gap:9px;align-items:center;padding:9px 11px;min-height:56px;cursor:pointer;list-style:none;border-radius:12px}
+  .jzg-notice summary::-webkit-details-marker{display:none}
+  .jzg-notice summary:hover{background:#f3ead849}
+  .jzg-notice summary:focus-visible{outline:2px solid #417b63;outline-offset:2px}
+  .jzg-notice-icon{width:36px;height:36px;display:grid;place-items:center;border-radius:9px;background:#f3e8d1}
+  .jzg-notice-icon .ti{width:23px;height:23px}
+  .jzg-notice-meta{display:grid;gap:3px;color:#392e21}
+  .jzg-notice-meta b{font-size:14px;line-height:1.4}
+  .jzg-notice-meta small{display:flex;align-items:center;gap:7px;color:#74624e;font-size:11px}
+  .jzg-notice-meta i{font-style:normal;color:#82521e;font-weight:800}
+  .jzg-notice-chevron{width:8px;height:8px;border-right:2px solid #8f795b;border-bottom:2px solid #8f795b;transform:rotate(-45deg)}
+  .jzg-notice[open] .jzg-notice-chevron{transform:rotate(45deg)}
+  .jzg-notice-content{margin:0 11px;padding:9px 0 12px;border-top:1px solid #e7dac2}
+  .jzg-notice p{white-space:pre-wrap;margin:0;color:#594c3d;font-size:13px;line-height:1.75}
+  .jzg-notice-actions{display:flex;gap:5px;margin-top:8px}
+  .jzg-notice-empty{display:grid;justify-items:center;gap:4px;padding:25px 10px;color:#74624e}
+  .jzg-notice-empty .ti{width:26px;height:26px}
   .jzg-money-totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:9px 0}
   .jzg-money-totals div{min-width:0;padding:8px;background:#f8f1e2;border:1px solid #e8dcc4;border-radius:8px;overflow-wrap:anywhere}
   .jzg-money-totals span{display:block;font-size:11px;color:#6c5844}
@@ -1228,10 +1247,10 @@
   /* 公告弹窗 */
   .np-mask{position:fixed;inset:0;z-index:300;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(28,22,16,.42);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);animation:fadeIn .2s ease}
   .np-mask.out{opacity:0;transition:opacity .18s}
-  .np-card{width:100%;max-width:400px;max-height:min(78vh,620px);display:flex;flex-direction:column;border-radius:22px;background:#fffdf8;box-shadow:0 24px 60px rgba(30,20,10,.28);overflow:hidden;animation:npUp .32s cubic-bezier(.2,.9,.3,1.15)}
+  .np-card{width:100%;max-width:420px;max-height:min(78dvh,620px);border:1px solid #eadbc0;display:flex;flex-direction:column;border-radius:22px;background:#fffdf8;box-shadow:0 24px 60px rgba(30,20,10,.28);overflow:hidden;animation:npUp .32s cubic-bezier(.2,.9,.3,1.15)}
   @keyframes npUp{from{transform:translateY(18px) scale(.98);opacity:0}to{transform:none;opacity:1}}
-  .np-head{display:flex;align-items:center;gap:10px;padding:16px 16px 0}
-  .np-head img{border-radius:10px;flex:0 0 auto}
+  .np-head{display:flex;align-items:center;gap:10px;padding:12px 16px;background:#f6ecd8;border-bottom:1px solid #eadbc0}
+  .np-head>.ti{width:35px;height:35px;flex:none;background:#fff9ed;border-radius:9px;padding:5px}
   .np-head div{flex:1;min-width:0}.np-head b{display:block;font-size:13px;letter-spacing:2px;color:#3d6b5c;font-weight:800}.np-head span{display:block;font-size:11.5px;color:#a39888;margin-top:1px}
   .np-x{width:32px;height:32px;flex:0 0 auto;border:0;border-radius:50%;background:#f3ead6;color:#6b5a3e;font-size:13px;cursor:pointer}
   .np-title{margin:14px 20px 0;font-size:19px;line-height:1.4;font-weight:800;color:#2b2520}
@@ -2505,13 +2524,13 @@
             </div>
           </div>
           <button type="button" class="hud-fair" id="hudFair" hidden><img src="/assets/jzg-mark.png" alt="" width="29" height="29"><span><b id="hudFairT">集市节日</b><small id="hudFairS"></small></span></button>
-          <div class="map-tools">
+          <div class="map-tools" id="townMapTools">
             <button id="mtHome" aria-label="回到我的地"><span class="ti sm" data-icon="pin"></span></button>
             <button id="mtGo" aria-label="去哪儿"><span class="ti sm" data-icon="compass"></span></button>
             <button id="mtView" aria-label="换视角"><span class="ti sm" data-icon="view"></span></button>
             <button id="mtMusic" aria-label="背景音乐"><span class="ti sm" data-icon="music"></span></button>
             <button id="mtPay" aria-label="充值" title="充值" hidden><span class="ti sm" data-icon="pay"></span></button>
-            <!-- v3-war-entry -->
+            <!-- v3-side-entry -->
           </div>
           <div class="go-list" id="goList" hidden></div>
           <div class="tile-card" id="tileCard" role="dialog" aria-live="polite"></div>
@@ -2520,7 +2539,7 @@
             <button type="button" data-pane="market"><span class="ti" data-icon="market"></span><span>集市</span><em class="badge" id="badge-market"></em></button>
             <button type="button" data-pane="stock" class="dock-stock"><span class="ti" data-icon="chart"></span><span>股市</span></button>
             <button type="button" data-pane="gov"><span class="ti" data-icon="hall"></span><span>镇务</span><em class="badge" id="badge-gov"></em></button>
-            <button type="button" data-pane="more"><span class="ti" data-icon="guide"></span><span>更多</span><em class="badge" id="badge-more"></em></button>
+            <!-- local-nav:start --><button type="button" data-pane="more"><span class="ti" data-icon="guide"></span><span>更多</span><em class="badge" id="badge-more"></em></button><!-- local-nav:end -->
           </nav>
           <div class="fx-layer" id="townFx"></div>
           <div class="town-load" id="townLoad">
@@ -4376,18 +4395,29 @@
   }
   function showNoticeCard(n) {
     var w = document.createElement('div');
-    w.id = 'npPop'; w.className = 'np-mask'; w.setAttribute('role', 'dialog'); w.setAttribute('aria-label', '公告');
+    w.id = 'npPop'; w.className = 'np-mask'; w.setAttribute('role', 'dialog'); w.setAttribute('aria-modal', 'true'); w.setAttribute('aria-labelledby', 'npNoticeTitle');
     var dt = new Date(n.at || Date.now());
-    w.innerHTML = '<div class="np-card"><div class="np-head"><img src="/assets/jzg-mark-2x.png" alt="" width="34" height="34"><div><b>古镇公告</b><span>' + (dt.getMonth() + 1) + ' 月 ' + dt.getDate() + ' 日</span></div><button type="button" class="np-x" aria-label="关闭">✕</button></div>'
-      + '<h3 class="np-title">' + esc(n.title) + '</h3>'
+    var stamp = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: 'long', day: 'numeric' }).format(dt);
+    var previousFocus = document.activeElement;
+    w.innerHTML = '<div class="np-card"><div class="np-head">' + tagHTML(n.pinned ? 'flag' : 'scroll', 'sm')
+      + '<div><b>镇上公告</b><span>' + stamp + (n.pinned ? ' · 置顶' : '') + '</span></div><button type="button" class="np-x" aria-label="关闭">✕</button></div>'
+      + '<h3 class="np-title" id="npNoticeTitle">' + esc(n.title) + '</h3>'
       + (n.body ? '<div class="np-body">' + esc(n.body) + '</div>' : '')
       + '<div class="np-acts"><button type="button" class="np-more">全部公告</button><button type="button" class="np-ok">知道了</button></div></div>';
-    var close = function () { w.classList.add('out'); setTimeout(function () { w.remove(); }, 180); document.removeEventListener('keydown', onKey); };
+    var close = function (restoreFocus) {
+      if (w.classList.contains('out')) return;
+      w.classList.add('out');
+      w.inert = true;
+      setTimeout(function () { w.remove(); }, 180);
+      document.removeEventListener('keydown', onKey);
+      if (restoreFocus !== false && previousFocus && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
+    };
     var onKey = function (e) { if (e.key === 'Escape') close(); };
     w.addEventListener('click', function (e) { if (e.target === w || e.target.closest('.np-x') || e.target.closest('.np-ok')) close(); });
-    w.querySelector('.np-more').addEventListener('click', function () { close(); openPane('guide'); });
+    w.querySelector('.np-more').addEventListener('click', function () { close(false); openPane('guide'); window.Town2?.showNotices?.(); });
     document.addEventListener('keydown', onKey);
     document.body.appendChild(w);
+    w.querySelector('.np-ok').focus({ preventScroll: true });
   }
 
   var townPane = null, townModalBack = null;
@@ -6498,6 +6528,10 @@
     }
   }, { capture: true });
   $('townDock').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-pane]');
+    if (b) openPane(b.getAttribute('data-pane'));
+  });
+  $('townMapTools').addEventListener('click', function (e) {
     var b = e.target.closest('[data-pane]');
     if (b) openPane(b.getAttribute('data-pane'));
   });

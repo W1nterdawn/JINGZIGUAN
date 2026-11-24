@@ -472,7 +472,7 @@ PRESET_SPECS.forEach(spec => {
 // Named towns and bridge approaches define settlement clusters. Reserve player lots before filling them in.
 const districts = [
   { id: 'hexi', name: '河西区', faction: 'qinchuan', x: 32, y: 21, points: [
-    [32, 19, 12, '白浪老街', 'street', true], [46, 47, 8, '西渡', 'ferry'], [22, 53, 9, '西岭', 'mine', true],
+    [32, 19, 12, '白浪老街', 'street', true], [46, 47, 8, '西渡', 'ferry'], [22, 53, 9, '西岭', 'workshops', true],
     [18, 31, 8, '白寺', 'village'], [12, 9, 8, '三省桥', 'ferry'], [22, 69, 8, '南坡', 'village']] },
   { id: 'guzhen', name: '古镇区', faction: 'chushui', x: 60, y: 28, points: [
     [59, 13, 9, '北街', 'street'], [61, 25, 10, '中街', 'street'], [63, 36, 11, '南街', 'street', true],
@@ -481,9 +481,9 @@ const districts = [
   { id: 'hedong', name: '河东区', faction: 'shangluo', x: 123, y: 122, points: [
     [123, 78, 9, '北川', 'village'], [103, 84, 9, '河东渡', 'ferry'], [106, 112, 11, '全庄', 'street', true],
     [125, 125, 12, '吴村', 'street', true], [136, 117, 9, '麻坎', 'village'], [139, 137, 8, '山根', 'village'],
-    [93, 126, 9, '会沟', 'mine'], [80, 136, 9, '寺沟', 'village', true]] }
+    [93, 126, 9, '会沟', 'workshops'], [80, 136, 9, '寺沟', 'village', true]] }
 ];
-// 建筑风格按区域集中：三大区主城区统一用 P3 贴图砖木建筑，其余村落、渡口、工矿统一用 P4 低多边形建筑。
+// 建筑风格按区域集中：三大区主城区统一用 P3 贴图砖木建筑，其余村落、渡口、工坊统一用 P4 低多边形建筑。
 const MAIN_CITY_QUARTERS = new Set([
   '白浪老街',            // 河西 · 白浪城
   '北街', '中街', '南街', // 古镇 · 荆紫关城
@@ -518,7 +518,7 @@ const assignedPids = new Set(PRESET_PLOTS.map(p => p.pid));
 const clusterBuildings = {
   street: [['商栈', 'relay'], ['望楼', 'watchtower'], ['常平仓', 'granary'], ['巡防营', 'camp']],
   ferry: [['渡口哨楼', 'watchtower'], ['水防寨', 'bastion'], ['转运粮仓', 'granary']],
-  mine: [['冶铁坊', 'workshop'], ['护矿营', 'camp'], ['山驿', 'relay']],
+  workshops: [['冶铁坊', 'workshop'], ['护卫营', 'camp'], ['山驿', 'relay']],
   village: [['村口望楼', 'watchtower'], ['社仓', 'granary'], ['田庄', 'village']]
 };
 for (const area of neighborhoods) {
@@ -580,8 +580,8 @@ for (const area of neighborhoods) {
     if (area.architecture === 'pbr') {
       // 主城区：临街连排二层商铺，内巷马头墙合院，不放农舍
       shop = pm.cls === 'lot' ? (variety > 0.22 ? 'streetfront' : 'homestead') : (variety > 0.3 ? 'homestead' : 'farmstead');
-    } else if (area.role === 'ferry' || area.role === 'mine' || area.role === 'street') {
-      // 渡口、工矿、集镇：临街挑棚铺面，后排院落
+    } else if (area.role === 'ferry' || area.role === 'workshops' || area.role === 'street') {
+      // 渡口、工坊、集镇：临街挑棚铺面，后排院落
       shop = pm.cls === 'lot' ? (variety > 0.3 ? 'streetfront' : 'homestead') : (variety > 0.4 ? 'homestead' : 'farmstead');
     } else {
       // 村落：院落和农舍为主

@@ -373,6 +373,13 @@
   /* ---------------- 核心应用与场景状态 ---------------- */
   async function createApp(opts) {
     var canvas = opts.canvas;
+    var mobile = Boolean(window.matchMedia?.('(pointer: coarse)').matches || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent));
+    var viewer = new URLSearchParams(location.search).get('mode') === 'viewer';
+    async function yieldBuild(message) {
+      if (S.failed) throw new Error('WebGL 上下文已丢失');
+      opts.onProgress?.(message);
+      await new Promise(function (resolve) { setTimeout(resolve, 0); });
+    }
     var labelLayer = opts.labelLayer;
     var onSelectParcel = opts.onSelectParcel || function () {};
     var onSelectLandmark = opts.onSelectLandmark || function () {};
@@ -1383,89 +1390,63 @@
       box(B, courtyard, 0, 0, 0, w - 0.14, 0.01, d - 0.14, P.slab3);
       box(B, courtyard, 0, 0.005, 0.02, Math.min(0.46, w * 0.22), 0.012, d - 0.24, P.slab);
 
-      // 2) 四周按比例围合的青砖垛口城垣与四隅角楼（PBR 城门与城墙加载后由 PBR InstancedMesh 接管外城垣）
+      // 城墙、城门和角楼一起生成，与院内建筑共享同一地块。
       var wallH = 0.28, wallT = 0.08;
       var hw = w / 2 - wallT / 2 - 0.03, hd = d / 2 - wallT / 2 - 0.03;
-      if (!S.pbrReady) {
-        box(B, courtyard, 0, 0, -hd, w - 0.08, wallH, wallT, P.brick);
-        box(B, courtyard, 0, wallH, -hd, w - 0.06, 0.025, wallT + 0.02, P.tileDark);
-        [-1, 1].forEach(function (sx) {
-          box(B, courtyard, sx * hw, 0, 0, wallT, wallH, d - 0.08, P.brick);
-          box(B, courtyard, sx * hw, wallH, 0, wallT + 0.02, 0.025, d - 0.06, P.tileDark);
-          var nm = Math.max(4, Math.floor(d / 0.34));
-          for (var m = 0; m < nm; m++) {
-            var mz = -hd + 0.22 + (m + 0.5) * ((d - 0.44) / nm);
-            box(B, courtyard, sx * hw, wallH + 0.025, mz, wallT, 0.065, 0.14, P.brickDark);
-          }
-        });
-        var nmBack = Math.max(4, Math.floor(w / 0.34));
-        for (var mb = 0; mb < nmBack; mb++) {
-          var mx = -hw + 0.22 + (mb + 0.5) * ((w - 0.44) / nmBack);
-          box(B, courtyard, mx, wallH + 0.025, -hd, 0.14, 0.065, wallT, P.brickDark);
+      box(B, courtyard, 0, 0, -hd, w - 0.08, wallH, wallT, P.brick);
+      box(B, courtyard, 0, wallH, -hd, w - 0.06, 0.025, wallT + 0.02, P.tileDark);
+      [-1, 1].forEach(function (sx) {
+        box(B, courtyard, sx * hw, 0, 0, wallT, wallH, d - 0.08, P.brick);
+        box(B, courtyard, sx * hw, wallH, 0, wallT + 0.02, 0.025, d - 0.06, P.tileDark);
+        var nm = Math.max(4, Math.floor(d / 0.34));
+        for (var m = 0; m < nm; m++) {
+          var mz = -hd + 0.22 + (m + 0.5) * ((d - 0.44) / nm);
+          box(B, courtyard, sx * hw, wallH + 0.025, mz, wallT, 0.065, 0.14, P.brickDark);
         }
-        var gateGap = Math.min(0.68, w * 0.32);
-        var wingW = Math.max(0.24, (w - 0.08 - gateGap) / 2);
-        [-1, 1].forEach(function (sx) {
-          var wxCenter = sx * (gateGap / 2 + wingW / 2);
-          box(B, courtyard, wxCenter, 0, hd, wingW, wallH, wallT, P.brick);
-          box(B, courtyard, wxCenter, wallH, hd, wingW + 0.02, 0.025, wallT + 0.02, P.tileDark);
-          box(B, courtyard, wxCenter, wallH + 0.025, hd, wingW * 0.72, 0.065, wallT, P.brickDark);
-        });
-        [-1, 1].forEach(function (sx) {
-          [-1, 1].forEach(function (sz) {
-            var cx = sx * (hw - 0.02), cz = sz * (hd - 0.02);
-            box(B, courtyard, cx, 0, cz, 0.24, wallH + 0.10, 0.24, P.stoneDark);
-            box(B, courtyard, cx, wallH + 0.10, cz, 0.18, 0.16, 0.18, P.red);
-            roof(B, courtyard, cx, wallH + 0.26, cz, 0.28, 0.28, 0.11, P.tileDark, 0.06);
-          });
-        });
-        var gw = gateGap + 0.18, gd = 0.28, gh = 0.34;
-        box(B, courtyard, 0, 0, hd, gw, gh, gd, P.stoneDark);
-        box(B, courtyard, 0, 0.01, hd + gd * 0.36, gw * 0.44, gh * 0.68, gd * 0.32, 0x2a1b12);
-        box(B, courtyard, -gw * 0.11, 0.01, hd + gd * 0.38, gw * 0.18, gh * 0.66, 0.03, P.doorRed || P.redDark);
-        box(B, courtyard, gw * 0.11, 0.01, hd + gd * 0.38, gw * 0.18, gh * 0.66, 0.03, P.doorRed || P.redDark);
-        box(B, courtyard, 0, gh, hd, gw * 0.74, 0.22, gd * 0.76, P.red);
-        box(B, courtyard, 0, gh + 0.14, hd + gd * 0.4, gw * 0.36, 0.06, 0.015, 0x2d1e14);
-        box(B, courtyard, 0, gh + 0.145, hd + gd * 0.41, gw * 0.28, 0.04, 0.008, P.gold);
-        roof(B, courtyard, 0, gh + 0.22, hd, gw * 1.06, gd * 1.35, 0.16, P.tileDark, 0.09);
-        roof(B, courtyard, 0, gh + 0.36, hd, gw * 0.76, gd * 0.96, 0.14, mainRoofColor, 0.08);
-        [-gw * 0.32, gw * 0.32].forEach(function (lx) {
-          ball(B, courtyard, lx, gh - 0.04, hd + gd * 0.56, 0.032, P.red, 1.3);
-          var gp = sub(courtyard, lx, hd + gd * 0.56);
-          S.lamps.push([gp.x, gp.y + gh - 0.04, gp.z]);
-        });
-      } else {
-        var pWallS = Math.min(0.088, w / 31.0), pGateS = pWallS * 0.96;
-        var cbW = 4.6 * pWallS * 1.18, cbH = 5.45 * pWallS;
-        var cOffX = w / 2 - 0.14, cOffZ = d / 2 - 0.14;
-        // 四隅厚重青砖包石角台（宽于城墙断面，彻底封死 90° 拐角接缝，承托上层角楼）
-        [-1, 1].forEach(function (sx) {
-          [-1, 1].forEach(function (sz) {
-            box(B, courtyard, sx * cOffX, -0.02, sz * cOffZ, cbW + 0.05, 0.14, cbW + 0.05, P.stoneDark);
-            box(B, courtyard, sx * cOffX, 0.12, sz * cOffZ, cbW, cbH - 0.12, cbW, P.brick);
-            box(B, courtyard, sx * cOffX, cbH, sz * cOffZ, cbW + 0.04, 0.045, cbW + 0.04, P.stoneDark);
-          });
-        });
-        // 城门两翼抱柱敌台（封合城门台座与翼墙衔接落差）
-        [-1, 1].forEach(function (sx) {
-          var gxJoin = sx * (7.05 * pGateS - 0.02);
-          box(B, courtyard, gxJoin, 0, cOffZ, 0.16, cbH + 0.03, cbW * 0.96, P.stoneDark);
-        });
-        // 城门正前三级青石踏道与御路（平顺衔接城台与街道）
-        var stepZ = cOffZ + 3.85 * pGateS;
-        box(B, courtyard, 0, -0.09, stepZ + 0.07, 0.86, 0.09, 0.22, P.stone);
-        box(B, courtyard, 0, -0.05, stepZ + 0.03, 0.74, 0.06, 0.16, P.slab);
-        drawPropAt(B, courtyard, 'beacon_brazier', -hw * 0.48, hd + 0.12, 0.34);
-        drawPropAt(B, courtyard, 'beacon_brazier', hw * 0.48, hd + 0.12, 0.34);
+      });
+      var nmBack = Math.max(4, Math.floor(w / 0.34));
+      for (var mb = 0; mb < nmBack; mb++) {
+        var mx = -hw + 0.22 + (mb + 0.5) * ((w - 0.44) / nmBack);
+        box(B, courtyard, mx, wallH + 0.025, -hd, 0.14, 0.065, wallT, P.brickDark);
       }
-      // 旗杆立在院内前庭，不与城墙垛口穿插
-      var flagZ = S.pbrReady ? hd - 0.62 : hd - 0.16, flagX = S.pbrReady ? hw - 0.62 : hw - 0.26;
+      var gateGap = Math.min(0.68, w * 0.32);
+      var wingW = Math.max(0.24, (w - 0.08 - gateGap) / 2);
+      [-1, 1].forEach(function (sx) {
+        var wxCenter = sx * (gateGap / 2 + wingW / 2);
+        box(B, courtyard, wxCenter, 0, hd, wingW, wallH, wallT, P.brick);
+        box(B, courtyard, wxCenter, wallH, hd, wingW + 0.02, 0.025, wallT + 0.02, P.tileDark);
+        box(B, courtyard, wxCenter, wallH + 0.025, hd, wingW * 0.72, 0.065, wallT, P.brickDark);
+      });
+      [-1, 1].forEach(function (sx) {
+        [-1, 1].forEach(function (sz) {
+          var cx = sx * (hw - 0.02), cz = sz * (hd - 0.02);
+          box(B, courtyard, cx, 0, cz, 0.24, wallH + 0.10, 0.24, P.stoneDark);
+          box(B, courtyard, cx, wallH + 0.10, cz, 0.18, 0.16, 0.18, P.red);
+          roof(B, courtyard, cx, wallH + 0.26, cz, 0.28, 0.28, 0.11, P.tileDark, 0.06);
+        });
+      });
+      var gw = gateGap + 0.18, gd = 0.28, gh = 0.34;
+      box(B, courtyard, 0, 0, hd, gw, gh, gd, P.stoneDark);
+      box(B, courtyard, 0, 0.01, hd + gd * 0.36, gw * 0.44, gh * 0.68, gd * 0.32, 0x2a1b12);
+      box(B, courtyard, -gw * 0.11, 0.01, hd + gd * 0.38, gw * 0.18, gh * 0.66, 0.03, P.doorRed || P.redDark);
+      box(B, courtyard, gw * 0.11, 0.01, hd + gd * 0.38, gw * 0.18, gh * 0.66, 0.03, P.doorRed || P.redDark);
+      box(B, courtyard, 0, gh, hd, gw * 0.74, 0.22, gd * 0.76, P.red);
+      box(B, courtyard, 0, gh + 0.14, hd + gd * 0.4, gw * 0.36, 0.06, 0.015, 0x2d1e14);
+      box(B, courtyard, 0, gh + 0.145, hd + gd * 0.41, gw * 0.28, 0.04, 0.008, P.gold);
+      roof(B, courtyard, 0, gh + 0.22, hd, gw * 1.06, gd * 1.35, 0.16, P.tileDark, 0.09);
+      roof(B, courtyard, 0, gh + 0.36, hd, gw * 0.76, gd * 0.96, 0.14, mainRoofColor, 0.08);
+      [-gw * 0.32, gw * 0.32].forEach(function (lx) {
+        ball(B, courtyard, lx, gh - 0.04, hd + gd * 0.56, 0.032, P.red, 1.3);
+        var gp = sub(courtyard, lx, hd + gd * 0.56);
+        S.lamps.push([gp.x, gp.y + gh - 0.04, gp.z]);
+      });
+      var flagZ = hd - 0.16, flagX = hw - 0.26;
       flagpole(B, courtyard, flagX, flagZ, fac.color, 1.05);
       flagpole(B, courtyard, -flagX, flagZ, fac.color, 1.05);
 
       // 4) 中庭对称东西厢房配殿 + 铜鼎香炉（与城墙内侧留出檐口间距）
       var wingRoomW = Math.min(0.28, w * 0.14), wingRoomD = Math.min(0.86, d * 0.34);
-      var wingInset = S.pbrReady ? (w / 2 - 0.14 - 4.6 * Math.min(0.088, w / 31.0) / 2 - 0.08) : (hw - 0.12);
+      var wingInset = hw - 0.12;
       [-1, 1].forEach(function (sx) {
         var wxPos = sx * (wingInset - wingRoomW / 2);
         var wf = sub(courtyard, wxPos, 0.02);
@@ -1517,26 +1498,21 @@
       box(B, f, 0, -0.18, 0, w - 0.04, 0.24, d - 0.04, P.stone);
       var base = { x: f.x, y: f.y + 0.06, z: f.z, r: f.r };
       var gw = w - 0.12, gd = d * 0.62, gh = 0.38;
-      if (!S.pbrReady) {
-        box(B, base, 0, 0, -0.02, gw, gh, gd, P.brick);
-        box(B, base, 0, 0, -0.02, gw + 0.06, 0.12, gd + 0.06, P.stoneDark);
-        box(B, base, 0, 0, gd / 2, gw * 0.34, gh * 0.72, 0.08, 0x261a12);
-        box(B, base, 0, 0, gd / 2 + 0.01, gw * 0.28, gh * 0.68, 0.02, P.redDark);
-        for (var k = -2; k <= 2; k++) {
-          box(B, base, k * gw * 0.20, gh, gd / 2 - 0.04, gw * 0.12, 0.08, 0.06, P.brickDark);
-          box(B, base, k * gw * 0.20, gh, -gd / 2 + 0.04, gw * 0.12, 0.08, 0.06, P.brickDark);
-        }
-        box(B, base, 0, gh, -0.02, gw * 0.72, 0.24, gd * 0.66, P.red);
-        roof(B, base, 0, gh + 0.24, -0.02, gw * 0.94, gd * 0.92, 0.18, P.tileDark, 0.10);
-        box(B, base, 0, gh + 0.38, -0.02, gw * 0.44, 0.12, gd * 0.40, P.redDark);
-        roof(B, base, 0, gh + 0.50, -0.02, gw * 0.62, gd * 0.58, 0.14, P.tileDark, 0.08);
-        [-gw * 0.32, gw * 0.32].forEach(function (px) {
-          box(B, base, px, 0, gd / 2 + 0.18, 0.24, 0.08, 0.08, P.woodDark, 0.35);
-        });
-      } else {
-        drawPropAt(B, base, 'tactical_barricade', -gw * 0.34, gd / 2 + 0.18, 0.36);
-        drawPropAt(B, base, 'tactical_barricade', gw * 0.34, gd / 2 + 0.18, 0.36);
+      box(B, base, 0, 0, -0.02, gw, gh, gd, P.brick);
+      box(B, base, 0, 0, -0.02, gw + 0.06, 0.12, gd + 0.06, P.stoneDark);
+      box(B, base, 0, 0, gd / 2, gw * 0.34, gh * 0.72, 0.08, 0x261a12);
+      box(B, base, 0, 0, gd / 2 + 0.01, gw * 0.28, gh * 0.68, 0.02, P.redDark);
+      for (var k = -2; k <= 2; k++) {
+        box(B, base, k * gw * 0.20, gh, gd / 2 - 0.04, gw * 0.12, 0.08, 0.06, P.brickDark);
+        box(B, base, k * gw * 0.20, gh, -gd / 2 + 0.04, gw * 0.12, 0.08, 0.06, P.brickDark);
       }
+      box(B, base, 0, gh, -0.02, gw * 0.72, 0.24, gd * 0.66, P.red);
+      roof(B, base, 0, gh + 0.24, -0.02, gw * 0.94, gd * 0.92, 0.18, P.tileDark, 0.10);
+      box(B, base, 0, gh + 0.38, -0.02, gw * 0.44, 0.12, gd * 0.40, P.redDark);
+      roof(B, base, 0, gh + 0.50, -0.02, gw * 0.62, gd * 0.58, 0.14, P.tileDark, 0.08);
+      [-gw * 0.32, gw * 0.32].forEach(function (px) {
+        box(B, base, px, 0, gd / 2 + 0.18, 0.24, 0.08, 0.08, P.woodDark, 0.35);
+      });
       flagpole(B, base, gw * 0.38, 0.12, fac.color, 0.96);
       flagpole(B, base, -gw * 0.38, 0.12, fac.color, 0.96);
     }
@@ -1682,7 +1658,7 @@
         } else guildHall(B, lm);
     }
     function buildLandmarks(B) {
-      BASE.landmarks.forEach(function (lm) { buildLandmark(B, lm); });
+      BASE.landmarks.forEach(function (lm) { if (inActiveRegion(lm.sector)) buildLandmark(B, lm); });
       streetGates(B);
     }
     function rebuildLandmarks() {
@@ -2078,9 +2054,48 @@
       });
     }
 
+    var activeRegion = D.regionId(opts.region || 'guzhen');
+    var regionRevision = 0;
+    var regionLoading = false;
+    var regionGround = null;
+    var plotAreas = [];
+    var pendingGround = null;
+    var VIEW_PRESETS = {
+      all: { x: (W - 1) / 2, y: (H - 1) / 2, minX: 0, minY: 0, maxX: W, maxY: H, yaw: 0, pitch: 1.22 }
+    };
+    Object.keys(D.REGIONS).forEach(function (id) {
+      var matches = function (district) { return D.REGIONS[id].districts.includes(district); };
+      var points = (BASE.playerPlots || []).concat(BASE.presetPlots || [])
+        .filter(function (p) { return matches(p.district); })
+        .map(function (p) { return [p.ax, p.ay]; });
+      (BASE.landmarks || []).filter(function (lm) { return matches(lm.sector); })
+        .forEach(function (lm) { points.push([lm.x, lm.y], [lm.x + lm.w, lm.y + lm.h]); });
+      var xs = points.map(function (p) { return p[0]; });
+      var ys = points.map(function (p) { return p[1]; });
+      var minX = Math.max(0, Math.min.apply(null, xs) - 4), maxX = Math.min(W, Math.max.apply(null, xs) + 5);
+      var minY = Math.max(0, Math.min.apply(null, ys) - 4), maxY = Math.min(H, Math.max.apply(null, ys) + 5);
+      var townRegion = BASE.regions.find(function (region) { return region.id === id; });
+      var home = townRegion?.home;
+      if (townRegion) {
+        minX = Math.min(minX, townRegion.x0);
+        minY = Math.min(minY, townRegion.y0);
+        maxX = Math.max(maxX, Math.min(W, townRegion.x0 + townRegion.w));
+        maxY = Math.max(maxY, Math.min(H, townRegion.y0 + townRegion.h));
+      }
+      VIEW_PRESETS[id] = { x: home ? home[0] : (minX + maxX) / 2, y: home ? home[1] : (minY + maxY) / 2,
+        minX: minX, maxX: maxX, minY: minY, maxY: maxY,
+        cameraBounds: townRegion ? {
+          minX: townRegion.x0 - 1, maxX: townRegion.x0 + townRegion.w + 1,
+          minY: townRegion.y0 - 1, maxY: townRegion.y0 + townRegion.h + 1
+        } : null, yaw: 0, pitch: 0.95 };
+    });
+    function inActiveRegion(district) {
+      return !district || activeRegion === 'all' || D.regionId(district) === activeRegion;
+    }
+
     var lotOverlay = null, freeLotKey = '';
     function syncLotOverlay() {
-      var available = Array.from(BUILDING_LOTS.values()).filter(function (lot) { return !CELLS[lot.pid].owner; });
+      var available = Array.from(BUILDING_LOTS.values()).filter(function (lot) { return inActiveRegion(lot.district) && !CELLS[lot.pid].owner; });
       var key = available.map(function (lot) { return lot.pid; }).join(',');
       if (lotOverlay && key === freeLotKey) return;
       freeLotKey = key;
@@ -2115,6 +2130,7 @@
         var t = c.terrain;
         if (t !== 'lot' && t !== 'field' && t !== 'hill') continue;
         var gy = groundY(x, y);
+        if (!inActiveRegion(c.district)) continue;
         if (!c.owner) { unoccupiedPlot(B, c, gy); continue; }
         plate(B, c, x, y, gy, 0xd9ccb0, 0.025);
         if (c.anchor === false) continue;
@@ -2132,27 +2148,41 @@
     function chunkSig(x0, y0, x1, y1) {
       var s = [];
       for (var y = y0; y < y1; y++) for (var x = x0; x < x1; x++) {
-        var c = cell(x, y); if (c && c.owner) s.push(cellSig(c));
+        var c = cell(x, y);
+        if (c && c.owner) s.push(cellSig(c) + ':' + (c.anchor !== false && pbrRoleForCell(c) || ''));
       }
       return s.join('|');
     }
-    function rebuildPlots(force) {
+    function rebuildPlots(force, addedArea) {
       if (!S.plotGroup) { S.plotGroup = new T.Group(); S.mapRoot.add(S.plotGroup); S.chunks = {}; }
       var changed = false;
-      for (var y0 = 0; y0 < H; y0 += CH) for (var x0 = 0; x0 < W; x0 += CH) {
-        var x1 = Math.min(W, x0 + CH), y1 = Math.min(H, y0 + CH);
-        var key = x0 + ',' + y0, sig = chunkSig(x0, y0, x1, y1), ch = S.chunks[key];
-        if (!force && ch && ch.sig === sig) continue;
-        if (ch) {
-          if (ch.mesh) { S.plotGroup.remove(ch.mesh); ch.mesh.geometry.dispose(); }
-          ch.homeLabels.forEach(function (l) { l.el.remove(); });
-        }
-        S.winLights = []; S.chimneys = []; S.homeLabels = [];
-        var mesh = buildPlots(x0, y0, x1, y1);
-        if (mesh) S.plotGroup.add(mesh);
-        S.chunks[key] = { sig: sig, mesh: mesh, homeLabels: S.homeLabels.slice(), winLights: S.winLights.slice(), chimneys: S.chimneys.slice() };
+      if (!addedArea) Object.keys(S.chunks).forEach(function (key) {
+        var xy = key.split(',').map(Number);
+        if (plotAreas.some(function (area) {
+          return xy[0] >= area.minX && xy[0] < area.maxX && xy[1] >= area.minY && xy[1] < area.maxY;
+        })) return;
+        var chunk = S.chunks[key];
+        if (chunk.mesh) { S.plotGroup.remove(chunk.mesh); chunk.mesh.geometry.dispose(); }
+        chunk.homeLabels.forEach(function (label) { label.el.remove(); });
+        delete S.chunks[key];
         changed = true;
-      }
+      });
+      (addedArea ? [addedArea] : plotAreas).forEach(function (pr) {
+        for (var y0 = pr.minY; y0 < pr.maxY; y0 += CH) for (var x0 = pr.minX; x0 < pr.maxX; x0 += CH) {
+          var x1 = Math.min(pr.maxX, x0 + CH), y1 = Math.min(pr.maxY, y0 + CH);
+          var key = x0 + ',' + y0, sig = x1 + ',' + y1 + ':' + chunkSig(x0, y0, x1, y1), ch = S.chunks[key];
+          if (!force && ch && ch.sig === sig) continue;
+          if (ch) {
+            if (ch.mesh) { S.plotGroup.remove(ch.mesh); ch.mesh.geometry.dispose(); }
+            ch.homeLabels.forEach(function (l) { l.el.remove(); });
+          }
+          S.winLights = []; S.chimneys = []; S.homeLabels = [];
+          var mesh = buildPlots(x0, y0, x1, y1);
+          if (mesh) S.plotGroup.add(mesh);
+          S.chunks[key] = { sig: sig, mesh: mesh, homeLabels: S.homeLabels.slice(), winLights: S.winLights.slice(), chimneys: S.chimneys.slice() };
+          changed = true;
+        }
+      });
       if (!changed) return;
       S.winLights = []; S.chimneys = []; S.homeLabels = [];
       Object.keys(S.chunks).forEach(function (k) {
@@ -2165,12 +2195,14 @@
       if (S.renderer) S.renderer.shadowMap.needsUpdate = true;
       if (S.pbrReady) rebuildPbrLayer();
       S.dirty = true;
+      return true;
     }
 
     function computeScatterPoses() {
       if (S.pbrScatter) return S.pbrScatter;
       var pines = [], rocks = [];
-      for (var y = 2; y < H - 2; y++) for (var x = 2; x < W - 2; x++) {
+      var pr = VIEW_PRESETS[activeRegion];
+      for (var y = Math.max(2, pr.minY); y < Math.min(H - 2, pr.maxY); y++) for (var x = Math.max(2, pr.minX); x < Math.min(W - 2, pr.maxX); x++) {
         var c = cell(x, y);
         if (!c || c.owner || c.buildable) continue;
         var t = c.terrain;
@@ -2231,81 +2263,18 @@
     function rebuildPbrLayer() {
       if (!S.pbrReady || !BLD) return;
       var buckets = Object.create(null);
-      BLD.assets.forEach(function (spec) { buckets[spec.id] = []; });
+      Object.keys(S.pbrTemplates).forEach(function (id) { buckets[id] = []; });
 
-      for (var i = 0; i < CELLS.length; i++) {
-        var c = CELLS[i];
-        if (!c || !c.owner || c.anchor === false) continue;
-        var assetId = pbrRoleForCell(c);
-        if (!assetId) continue;
-        var info = buildingFrame(c, pbox(c));
-        var mat4 = BLD.computePose(T, assetId, info.f, { sink: 0.18 });
-        if (mat4) buckets[assetId].push(mat4);
-      }
-
-      BASE.landmarks.forEach(function (lm) {
-        if (lm.kind !== 'pass' && lm.kind !== 'capital') return;
-        var L = lmStreet(lm), f = L.f, w = L.w, d = L.d;
-        if (lm.kind === 'pass') {
-          var baseY = f.y + 0.06;
-          var gateScale = Math.min((w * 0.56) / 14.10, (d * 0.64) / 7.70);
-          var gf = { x: f.x, y: baseY, z: f.z, r: f.r };
-          buckets.pbr_city_gate.push(BLD.computePose(T, 'pbr_city_gate', gf, { uniformScale: gateScale, sink: 0.18 }));
-          var wallScale = gateScale * 0.88;
-          var wingOff = 7.05 * gateScale + 4.0 * wallScale - 0.04;
-          [-wingOff, wingOff].forEach(function (wx2) {
-            var wf = sub(gf, wx2, 0);
-            buckets.pbr_city_wall.push(BLD.computePose(T, 'pbr_city_wall', wf, { uniformScale: wallScale, sink: 0.18 }));
-            // 翼墙外端敌台：收住墙头，避免墙端悬空露断面
-            var pf = sub(gf, wx2 + Math.sign(wx2) * (4.0 * wallScale - 0.02), 0);
-            pf.r = gf.r;
-            buckets.pbr_watchtower.push(BLD.computePose(T, 'pbr_watchtower', pf, { uniformScale: wallScale * 1.1, sink: 0.18 }));
-          });
-        } else {
-          var cy = f.y + 0.10;
-          var cf = { x: f.x, y: cy, z: f.z, r: f.r };
-          var wallS = Math.min(0.088, w / 31.0);
-          var gateS = wallS * 0.96;
-          var hw = w / 2 - 0.14, hd = d / 2 - 0.14;
-          var frontGate = sub(cf, 0, hd);
-          buckets.pbr_city_gate.push(BLD.computePose(T, 'pbr_city_gate', frontGate, { uniformScale: gateS, sink: 0.18 }));
-          // Fit each run between measured endpoints. Fixed-size pieces left gaps
-          // whenever a warped parcel was deeper or wider than the assumed module.
-          function wallRun(x, z, angle, length) {
-            var frame = sub(cf, x, z);
-            frame.r = cf.r + angle;
-            var count = Math.max(1, Math.ceil(length / (8 * wallS)));
-            var step = length / count;
-            for (var segment = 0; segment < count; segment++) {
-              var center = sub(frame, -length / 2 + step * (segment + 0.5), 0);
-              center.r = frame.r;
-              var pose = BLD.computePose(T, 'pbr_city_wall', center, { uniformScale: wallS, sink: 0.18 });
-              pose.multiply(new T.Matrix4().makeScale((step + 0.035) / (8 * wallS), 1, 1));
-              buckets.pbr_city_wall.push(pose);
-            }
-          }
-          var gateHalf = 7.05 * gateS;
-          var wallThick = 4.6 * wallS;
-          // 四隅角楼：压住两道城墙的 90° 接缝，墙端全部插入角楼内
-          var towerS = wallS * 1.12, towerHalf = 3.1 * towerS;
-          var embed = towerHalf * 0.55;
-          [-1, 1].forEach(function (sx) {
-            [-1, 1].forEach(function (sz) {
-              var tf = sub(cf, sx * hw, sz * hd);
-              tf.r = cf.r;
-              buckets.pbr_watchtower.push(BLD.computePose(T, 'pbr_watchtower', tf, { uniformScale: towerS, sink: 0.18 }));
-            });
-          });
-          // 正面两翼：从城门台基内侧起，到角楼内侧止
-          var wingStart = gateHalf - 0.04, wingEnd = hw - embed;
-          var wingLength = Math.max(0.1, wingEnd - wingStart);
-          [-1, 1].forEach(function (side) {
-            wallRun(side * (wingStart + wingLength / 2), hd, 0, wingLength);
-            // 左右侧墙：两端都插入角楼
-            wallRun(side * hw, 0, Math.PI / 2, hd * 2 - embed * 2);
-          });
-          wallRun(0, -hd, 0, hw * 2 - embed * 2);
-          S.capitalWallInner = { hw: hw - wallThick / 2, hd: hd - wallThick / 2 };
+      plotAreas.forEach(function (pr) {
+        for (var y = pr.minY; y < pr.maxY; y++) for (var x = pr.minX; x < pr.maxX; x++) {
+          var c = cell(x, y);
+          if (!c || !inActiveRegion(c.district) || !c.owner || c.anchor === false) continue;
+          if (c.terrain !== 'lot' && c.terrain !== 'field' && c.terrain !== 'hill') continue;
+          var assetId = pbrRoleForCell(c);
+          if (!assetId) continue;
+          var info = buildingFrame(c, pbox(c));
+          var mat4 = BLD.computePose(T, assetId, info.f, { sink: 0.18 });
+          if (mat4) buckets[assetId].push(mat4);
         }
       });
 
@@ -2322,19 +2291,20 @@
 
     var pbrLoadingStarted = false;
     async function loadMapPbrAssets() {
-      if (pbrLoadingStarted || !BLD || !window.JZG_GLB) return;
+      if (pbrLoadingStarted || !BLD || !window.JZG_GLB || S.failed) return;
       pbrLoadingStarted = true;
       try {
-        await Promise.all(BLD.assets.map(function (spec) {
+        var mapAssets = BLD.assets.filter(function (spec) {
+          return spec.id !== 'pbr_city_gate' && spec.id !== 'pbr_city_wall';
+        });
+        await Promise.all(mapAssets.map(function (spec) {
           return window.JZG_GLB.loadGLB(T, spec.file).then(function (res) {
-            S.pbrTemplates[spec.id] = res.group;
+            if (res.group.children.some(function (part) { return part.isMesh; })) S.pbrTemplates[spec.id] = res.group;
           }).catch(function () {});
         }));
-        if (!Object.keys(S.pbrTemplates).length) return;
+        if (S.failed || !Object.keys(S.pbrTemplates).length) return;
         S.pbrReady = true;
-        rebuildLandmarks();
-        rebuildPlots(true);
-        rebuildPbrLayer();
+        if (!rebuildPlots(false)) rebuildPbrLayer();
         var pbrCount = Object.values(S.pbrPools).reduce(function (n, pool) {
           return n + (pool.meshes[0] ? pool.meshes[0].count : 0);
         }, 0);
@@ -2346,7 +2316,7 @@
     /* ================================================================
      * 真实四周群山地形与江水、柳苇、古船、行人、地名标签
      * ================================================================ */
-    function buildTerrain() {
+    function buildTerrain(bounds) {
       var T0 = terrainWin();
       if (!T0) return null;
       var pad0 = T0.pad, C1 = T0.cols + 1, R1 = T0.rows + 1;
@@ -2365,8 +2335,12 @@
         return n ? sum / n : null;
       }
       function demHeight(c, r) { return (T0.data[r * C1 + c] - T0.base) / T0.cellM * VZ; }
+      var fromRow = activeRegion === 'all' ? 0 : bounds.minY + pad0;
+      var toRow = activeRegion === 'all' ? R1 - 1 : bounds.maxY + pad0;
+      var fromCol = activeRegion === 'all' ? 0 : bounds.minX + pad0;
+      var toCol = activeRegion === 'all' ? C1 - 1 : bounds.maxX + pad0;
       var hs = new Float32Array(C1 * R1);
-      for (var r = 0; r < R1; r++) for (var c = 0; c < C1; c++) {
+      for (var r = fromRow; r <= toRow; r++) for (var c = fromCol; c <= toCol; c++) {
         var mx = c - pad0, my = r - pad0, dem = demHeight(c, r), eh = edgeHeight(mx, my), h;
         if (eh != null) h = eh;
         else if (mx >= 0 && my >= 0 && mx <= W && my <= H) h = Math.max(dem, 0.12);
@@ -2403,7 +2377,7 @@
         pos.push(X(ax), ya, Z(az), X(bx), yb, Z(bz), X(cx), yc, Z(cz));
         for (var q = 0; q < 3; q++) col.push(k.r, k.g, k.b);
       }
-      for (r = 0; r < R1 - 1; r++) for (c = 0; c < C1 - 1; c++) {
+      for (r = fromRow; r < toRow; r++) for (c = fromCol; c < toCol; c++) {
         var x2 = c - pad0, y2 = r - pad0;
         if (isMapCell(x2, y2) && terr(x2, y2) !== 'mountain') continue;
         if ((c + r) % 2) { tri(c, r, c, r + 1, c + 1, r); tri(c + 1, r, c, r + 1, c + 1, r + 1); }
@@ -2422,7 +2396,8 @@
       cone(TB, null, 0, 0.48, 0, 0.22, 0.4, 0xeaf2e4, 6);
       var treeGeo = TB.mesh(S.mat).geometry;
       var spots = [];
-      for (r = 1; r < R1 - 1; r += 2) for (c = 1; c < C1 - 1; c += 2) {
+      for (r = fromRow + (fromRow % 2 ? 0 : 1); r < toRow; r += 2)
+        for (c = fromCol + (fromCol % 2 ? 0 : 1); c < toCol; c += 2) {
         var mx3 = c - pad0, my3 = r - pad0;
         var inside = isMapCell(mx3, my3) && terr(mx3, my3) === 'mountain';
         if (isMapCell(mx3, my3) && !inside) continue;
@@ -2454,9 +2429,9 @@
       return grp;
     }
 
-    function riverside(B) {
+    function riverside(B, bounds) {
       var D4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-      for (var y = 0; y < H; y++) for (var x = 0; x < W; x++) {
+      for (var y = bounds.minY; y < bounds.maxY; y++) for (var x = bounds.minX; x < bounds.maxX; x++) {
         var t = terr(x, y);
         if (t === 'water') {
           D4.forEach(function (d, k) {
@@ -2598,6 +2573,7 @@
     function homeLabel(c, X, gy, Z) {
       var l = addLabel(c.title, X, gy + 0.85, Z, 'home', 0.45);
       l.el.style.background = c.ownerFg || '#5c6e7e';
+      l.district = c.district;
       S.labels.pop();
       S.homeLabels.push(l);
     }
@@ -2605,12 +2581,14 @@
       (BASE.districts || []).forEach(function (district) {
         var label = addLabel(district.name, cellX(district.x), groundY(district.x, district.y) + 3, cellZ(district.y), 'district', 0);
         label.max = 0.57;
+        label.district = district.id;
       });
       (BASE.landmarks || []).forEach(function (lm) {
         var topY = groundY(lm.x, lm.y) + (lm.kind === 'capital' ? 1.45 : (lm.kind === 'pass' ? 1.35 : 1.15));
         var l = addLabel(lm.name, cellX(lm.x) + (lm.w - 1) / 2, topY, cellZ(lm.y) + (lm.h - 1) / 2,
           'lm' + (lm.kind === 'capital' ? ' capital' : (lm.id === 'market' ? ' hot' : '')), lm.faction ? 0 : 0.22);
         if (lm.faction && D.FACTIONS[lm.faction]) l.el.style.borderLeft = '4px solid ' + D.FACTIONS[lm.faction].css;
+        l.district = lm.sector;
         landmarkLabels[lm.id] = l.el;
       });
       (BASE.roadLabels || []).forEach(function (rl) {
@@ -2645,6 +2623,7 @@
         _p.copy(l.p).project(S.cam);
         var vis = _p.z < 1 && _p.x > -1.08 && _p.x < 1.08 && _p.y > -1.08 && _p.y < 1.08 && zoom >= l.min && (!l.max || zoom <= l.max);
         var sx = (_p.x + 1) / 2 * S.vw, sy = (1 - _p.y) / 2 * S.vh;
+        if (vis && !inActiveRegion(l.district)) vis = false;
         if (vis && (sy < 54 || sy > S.vh - 16)) vis = false;
         if (vis) {
           if (!l.w) { l.el.style.display = ''; l.on = true; l.w = l.el.offsetWidth || 44; l.h = l.el.offsetHeight || 16; }
@@ -2692,12 +2671,13 @@
     function selectCell(x, y) {
       S.selX = x; S.selY = y;
       var c = cell(x, y);
-      if (!c || (!c.buildable && !c.npc && !c.owner)) { S.sel.visible = false; S.dirty = true; onSelectParcel(null); return; }
+      if (!c || !inActiveRegion(c.district) || (!c.buildable && !c.npc && !c.owner)) { S.sel.visible = false; S.dirty = true; onSelectParcel(null); return; }
       var bx = pbox(c);
       selShape([bpt(bx, 0, 0), bpt(bx, 1, 0), bpt(bx, 1, 1), bpt(bx, 0, 1)], bx.top + 0.08);
       onSelectParcel(c);
     }
     function selectLm(lm) {
+      if (!inActiveRegion(lm.sector)) return selectCell(-1, -1);
       S.selX = -1; S.selY = -1;
       var bx = lmBox(lm);
       selShape([bpt(bx, 0, 0), bpt(bx, 1, 0), bpt(bx, 1, 1), bpt(bx, 0, 1)], bx.top + 0.12);
@@ -2854,23 +2834,17 @@
       } else if (item.kind === 'landmark') {
         var batch = new Batch();
         var lmCopy = Object.assign({}, item.landmark, { faction: S.viewerFactionId || item.landmark.faction || 'chushui' });
-        var savedPbr = S.pbrReady;
-        S.pbrReady = false;
         buildLandmark(batch, lmCopy);
-        S.pbrReady = savedPbr;
         obj.add(batch.mesh(viewerStdMat));
         obj.userData.ownsGeometry = true;
       } else if (item.kind === 'scene_build') {
         var bBatch = new Batch();
-        var savedReady = S.pbrReady;
-        S.pbrReady = false;
         var pw = item.pw || 2, ph = item.ph || 2;
         var fMock = { x: 0, y: 0.03, z: 0, r: 0, sx: pw * 0.92, sz: ph * 0.92 };
         var cMock = { ax: 10, ay: 10, pw: pw, ph: ph, shop: item.buildId, faction: S.viewerFactionId || 'chushui', owner: true, npc: false, citySite: pw * ph >= 6 };
         box(bBatch, null, 0, 0, 0, pw, 0.03, ph, 0xd9ccb0);
         if (item.buildId === 'shop' && pw >= 2) rowBuilding(bBatch, cMock, fMock, pw, ph);
         else unitBuilding(bBatch, cMock, fMock);
-        S.pbrReady = savedReady;
         obj.add(bBatch.mesh(viewerStdMat));
         obj.userData.ownsGeometry = true;
       } else if (item.kind === 'prop' && PROPS) {
@@ -2910,13 +2884,26 @@
     /* ================================================================
      * 初始化 WebGL 渲染器、太阳/天光与建图流程
      * ================================================================ */
-    var renderer = new T.WebGLRenderer({ canvas: canvas, antialias: true, alpha: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+    await yieldBuild('正在启动地图…');
+    var renderer = new T.WebGLRenderer({ canvas: canvas, antialias: true, alpha: true,
+      preserveDrawingBuffer: !mobile && new URLSearchParams(location.search).get('capture') === '1',
+      powerPreference: 'high-performance' });
+    if (renderer.debug) renderer.debug.checkShaderErrors = false;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = T.PCFSoftShadowMap;
     renderer.shadowMap.autoUpdate = false;
     renderer.outputColorSpace = T.SRGBColorSpace;
     S.renderer = renderer;
+    function failMap(error) {
+      if (S.failed) return;
+      S.failed = true;
+      opts.onError?.(error);
+    }
+    canvas.addEventListener('webglcontextlost', function (event) {
+      event.preventDefault();
+      failMap(new Error('WebGL 上下文已丢失'));
+    });
 
     var scene = new T.Scene();
     scene.fog = new T.Fog(0xdde5dc, 42, 165);
@@ -2945,46 +2932,131 @@
     S.viewerRoot.visible = false;
     scene.add(S.viewerRoot);
 
-    // PMREM 为 PBR 建筑与金属瓦檐提供柔和天光与地面漫反射环境
-    var pmrem = new T.PMREMGenerator(renderer);
-    var envScene = new T.Scene(); envScene.background = new T.Color(0x9eb4c4);
-    var envSky = new T.Mesh(new T.SphereGeometry(20, 12, 8), new T.MeshBasicMaterial({ color: 0xd8e8f2, side: T.BackSide }));
-    var envGround = new T.Mesh(new T.PlaneGeometry(40, 40), new T.MeshBasicMaterial({ color: 0x7d7665 }));
-    envGround.rotation.x = -Math.PI / 2; envGround.position.y = -4;
-    envScene.add(envSky, envGround);
-    scene.environment = pmrem.fromScene(envScene, 0.04).texture;
-    envSky.geometry.dispose(); envSky.material.dispose();
-    envGround.geometry.dispose(); envGround.material.dispose();
-    pmrem.dispose();
+    function initEnvironment() {
+      var pmrem = new T.PMREMGenerator(renderer);
+      var envScene = new T.Scene();
+      envScene.background = new T.Color(0x9eb4c4);
+      var envSky = new T.Mesh(new T.SphereGeometry(20, 12, 8), new T.MeshBasicMaterial({ color: 0xd8e8f2, side: T.BackSide }));
+      var envGround = new T.Mesh(new T.PlaneGeometry(40, 40), new T.MeshBasicMaterial({ color: 0x7d7665 }));
+      envGround.rotation.x = -Math.PI / 2;
+      envGround.position.y = -4;
+      envScene.add(envSky, envGround);
+      try { scene.environment = pmrem.fromScene(envScene, 0.04).texture; }
+      finally {
+        envSky.geometry.dispose(); envSky.material.dispose();
+        envGround.geometry.dispose(); envGround.material.dispose();
+        pmrem.dispose();
+      }
+    }
 
     // 建图核心执行（快速完成路网变形、地面、古建地标、群山、水域、所有地块）
+    await yieldBuild('正在铺设地形…');
     buildWarp();
     S.staticGroup = new T.Group();
     S.mapRoot.add(S.staticGroup);
     S.mapRoot.add(S.landmarkGroup);
     S.mapRoot.add(S.pbrGroup);
 
-    var staticBatch = new Batch();
-    buildStatic(staticBatch, 0, H, 0, W);
-    if (staticBatch.p.length) S.staticGroup.add(spatialMesh(staticBatch.mesh(S.mat), 24));
+    function clearRegionGround() {
+      if (!regionGround) return;
+      S.staticGroup.remove(regionGround);
+      regionGround.traverse(function (node) { if (node.geometry) node.geometry.dispose(); });
+      regionGround = null;
+    }
 
+    function appendRegionGround(bounds, includeRelief) {
+      var batch = new Batch();
+      buildStatic(batch, bounds.minY, bounds.maxY, bounds.minX, bounds.maxX);
+      riverside(batch, bounds);
+      if (batch.p.length) regionGround.add(spatialMesh(batch.mesh(S.mat), 24));
+      if (includeRelief) {
+        var dem = buildTerrain(bounds);
+        if (dem) regionGround.add(dem);
+      }
+    }
+
+    async function buildRegionGround(revision) {
+      var bounds = VIEW_PRESETS[activeRegion];
+      pendingGround = null;
+      clearRegionGround();
+      regionGround = new T.Group();
+      S.staticGroup.add(regionGround);
+
+      var near = activeRegion === 'all' ? bounds : {
+        minX: Math.max(bounds.minX, bounds.x - 16), maxX: Math.min(bounds.maxX, bounds.x + 17),
+        minY: Math.max(bounds.minY, bounds.y - 12), maxY: Math.min(bounds.maxY, bounds.y + 19)
+      };
+      var bands = [];
+      function addBands(minX, maxX, minY, maxY) {
+        if (minX >= maxX) return;
+        for (var y = minY; y < maxY; y += 12) {
+          bands.push({ minX: minX, maxX: maxX, minY: y, maxY: Math.min(y + 12, maxY) });
+        }
+      }
+      addBands(bounds.minX, bounds.maxX, bounds.minY, near.minY);
+      addBands(bounds.minX, near.minX, near.minY, near.maxY);
+      addBands(near.maxX, bounds.maxX, near.minY, near.maxY);
+      addBands(bounds.minX, bounds.maxX, near.maxY, bounds.maxY);
+      bands.sort(function (a, b) {
+        function distance(band) {
+          var dx = Math.max(band.minX - bounds.x, 0, bounds.x - band.maxX);
+          var dy = Math.max(band.minY - bounds.y, 0, bounds.y - band.maxY);
+          return dx * dx + dy * dy;
+        }
+        return distance(a) - distance(b);
+      });
+      if (activeRegion === 'all') {
+        for (var row = 0; row < H; row += 12) {
+          await yieldBuild('正在铺设地形…');
+          if (revision !== regionRevision) return false;
+          appendRegionGround({ minX: 0, maxX: W, minY: row, maxY: Math.min(row + 12, H) }, false);
+        }
+        var dem = buildTerrain(bounds);
+        if (dem) regionGround.add(dem);
+      } else {
+        await yieldBuild('正在铺设地形…');
+        if (revision !== regionRevision) return false;
+        appendRegionGround(near, true);
+      }
+      plotAreas = [near];
+      rebuildLandmarks();
+      S.pbrScatter = null;
+      rebuildPlots(true);
+      syncLotOverlay();
+      renderer.shadowMap.needsUpdate = true;
+      if (bands.length) pendingGround = { bands: bands, scheduled: false };
+      return true;
+    }
+
+    function scheduleRegionDetail() {
+      var pending = pendingGround;
+      if (!pending || pending.scheduled) return;
+      pending.scheduled = true;
+      function buildNextBand() {
+        if (pending !== pendingGround || S.failed) return;
+        try {
+          var band = pending.bands.shift();
+          appendRegionGround(band, true);
+          plotAreas.push(band);
+          rebuildPlots(false, band);
+          renderer.shadowMap.needsUpdate = true;
+          if (pending.bands.length) requestAnimationFrame(buildNextBand);
+          else {
+            pendingGround = null;
+            loadMapPbrAssets();
+          }
+        } catch (error) { failMap(error); }
+      }
+      requestAnimationFrame(buildNextBand);
+    }
+
+    if (!viewer) await buildRegionGround(regionRevision);
     var detailBatch = new Batch();
     buildRoads(detailBatch);
-    riverside(detailBatch);
     if (detailBatch.p.length) S.staticGroup.add(spatialMesh(detailBatch.mesh(S.mat), 24));
-    rebuildLandmarks();
-
     S.water = buildWater();
     S.mapRoot.add(S.water);
 
-    var dem = buildTerrain();
-    if (dem) S.mapRoot.add(dem);
-
-    rebuildPlots(true);
-    syncLotOverlay();
-    if (new URLSearchParams(window.location.search).get('mode') !== 'viewer') {
-      loadMapPbrAssets();
-    }
     S.boats = buildBoats();
     S.boats.forEach(function (b) { S.mapRoot.add(b); });
     S.walkers = buildWalkers();
@@ -2996,63 +3068,156 @@
     /* ================================================================
      * 相机控制、手势拾取、交互与渲染循环
      * ================================================================ */
-    var VIEW_PRESETS = {
-      guzhen: { x: 62, y: 31, dist: 19, yaw: 0.24, pitch: 0.84 },
-      hexi: { x: 33, y: 20, dist: 21, yaw: -0.20, pitch: 0.84 },
-      hedong: { x: 123, y: 123, dist: 21, yaw: 0.30, pitch: 0.84 },
-      all: { x: (W - 1) / 2, y: (H - 1) / 2, yaw: 0, pitch: 1.36 }
-    };
-    var townStart = VIEW_PRESETS.guzhen;
-    var goal = { x: cellX(townStart.x), z: cellZ(townStart.y), dist: townStart.dist, yaw: townStart.yaw, pitch: townStart.pitch };
+    function applyRegionClipping() {
+      var pr = VIEW_PRESETS[activeRegion];
+      renderer.clippingPlanes = S.mode !== 'map' || activeRegion === 'all' ? [] : [
+        new T.Plane(new T.Vector3(1, 0, 0), W / 2 - pr.minX),
+        new T.Plane(new T.Vector3(-1, 0, 0), pr.maxX - W / 2),
+        new T.Plane(new T.Vector3(0, 0, 1), H / 2 - pr.minY),
+        new T.Plane(new T.Vector3(0, 0, -1), pr.maxY - H / 2)
+      ];
+    }
+    applyRegionClipping();
+    var townStart = VIEW_PRESETS[activeRegion];
+    var startAspect = (canvas.clientWidth || window.innerWidth || 1) / (canvas.clientHeight || window.innerHeight || 1);
+    var goal = { x: cellX(townStart.x), z: cellZ(townStart.y), dist: entryDistance(startAspect), yaw: townStart.yaw, pitch: townStart.pitch };
     S.target.set(goal.x, 0, goal.z);
     S.dist = goal.dist; S.yaw = goal.yaw; S.pitch = goal.pitch;
     var viewerCam = { yaw: 0.62, pitch: 0.36, dist: 15.5, autoSpin: true };
 
-    function overviewDistance() {
+    function overviewDistance(aspect = cam.aspect) {
+      var region = VIEW_PRESETS[activeRegion];
       var tan = Math.tan(T.MathUtils.degToRad(cam.fov / 2));
-      return Math.max(H / 2, W / 2 / cam.aspect) / tan + 36;
+      return Math.max((region.maxY - region.minY) / 2, (region.maxX - region.minX) / (2 * aspect)) / tan + 24;
+    }
+
+    function entryDistance(aspect) {
+      if (activeRegion === 'all') return overviewDistance(aspect);
+      var need = aspect < 0.8 ? 17 : 30;
+      return need * 0.62 / (Math.tan(T.MathUtils.degToRad(cam.fov / 2)) * Math.max(0.9, Math.min(1.6, aspect)));
     }
 
     function clampCam() {
-      var bx = W / 2 + 4, bz = H / 2 + 4;
-      goal.x = Math.max(-bx, Math.min(bx, goal.x));
-      goal.z = Math.max(-bz, Math.min(bz, goal.z));
-      goal.dist = Math.max(4.5, Math.min(overviewDistance(), goal.dist));
-      goal.pitch = Math.max(0.42, Math.min(1.36, goal.pitch));
+      // V2 从区内地图中心各放宽一格。瓦片渲染范围独立，避免拖到区外。
+      var preset = VIEW_PRESETS[activeRegion];
+      var bounds = preset.cameraBounds || preset;
+      goal.x = T.MathUtils.clamp(goal.x, bounds.minX - W / 2, bounds.maxX - W / 2);
+      goal.z = T.MathUtils.clamp(goal.z, bounds.minY - H / 2, bounds.maxY - H / 2);
+      goal.dist = Math.max(3.2, Math.min(activeRegion === 'all' ? overviewDistance() : 100, goal.dist));
+      goal.pitch = Math.max(0.45, Math.min(1.35, goal.pitch));
       // 太阳阴影跟着视野中心移动，全图每一寸地都有高清阴影！
       sun.target.position.set(S.target.x, 0, S.target.z);
       sun.target.updateMatrixWorld();
       sun.position.set(S.target.x - 28, 48, S.target.z + 24);
     }
 
-    var drag = { active: false, btn: 0, sx: 0, sy: 0, moved: false };
+    var pointers = new Map(), previous = null, dragged = false, startButton = 0;
+    var motion = [], glide = null, lastTap = null, twist = 0, rotating = false;
     var raycaster = new T.Raycaster(), ndc = new T.Vector2();
+    function setMapCamera() {
+      var cp = Math.cos(S.pitch), sp = Math.sin(S.pitch);
+      cam.position.set(S.target.x + S.dist * cp * Math.sin(S.yaw), S.dist * sp, S.target.z + S.dist * cp * Math.cos(S.yaw));
+      cam.lookAt(S.target);
+      cam.updateMatrixWorld();
+    }
+    function snapMapCamera() {
+      clampCam();
+      S.target.set(goal.x, 0, goal.z);
+      S.dist = goal.dist;
+      S.yaw = goal.yaw;
+      S.pitch = goal.pitch;
+      setMapCamera();
+      S.dirty = true;
+    }
+    function groundAt(x, y) {
+      var rect = canvas.getBoundingClientRect();
+      ndc.set((x - rect.left) / rect.width * 2 - 1, 1 - (y - rect.top) / rect.height * 2);
+      raycaster.setFromCamera(ndc, cam);
+      var origin = raycaster.ray.origin, direction = raycaster.ray.direction;
+      if (direction.y >= -0.0001) return null;
+      var depth = -origin.y / direction.y;
+      return { x: origin.x + direction.x * depth, z: origin.z + direction.z * depth };
+    }
+    function touchPoint() {
+      var points = pointers.values(), a = points.next().value, b = points.next().value;
+      if (!b) return a;
+      return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, distance: Math.max(4, Math.hypot(a.x - b.x, a.y - b.y)), angle: Math.atan2(b.y - a.y, b.x - a.x) };
+    }
+    function moveMapCamera(from, to, scale) {
+      var anchor = groundAt(from.x, from.y);
+      goal.dist *= scale;
+      snapMapCamera();
+      var after = anchor && groundAt(to.x, to.y);
+      if (!after) return;
+      goal.x += anchor.x - after.x;
+      goal.z += anchor.z - after.z;
+      snapMapCamera();
+    }
     canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     canvas.addEventListener('pointerdown', function (e) {
-      drag.active = true; drag.btn = e.button; drag.sx = e.clientX; drag.sy = e.clientY; drag.moved = false;
-      canvas.setPointerCapture(e.pointerId);
+      if (S.failed) return;
+      glide = null;
+      motion = [];
+      twist = 0; rotating = false;
+      if (!pointers.size) {
+        startButton = e.button;
+        dragged = false;
+        if (S.mode === 'map') {
+          goal.x = S.target.x; goal.z = S.target.z; goal.dist = S.dist; goal.yaw = S.yaw; goal.pitch = S.pitch;
+          snapMapCamera();
+        }
+      } else {
+        dragged = true;
+        lastTap = null;
+      }
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      previous = touchPoint();
+      canvas.setPointerCapture?.(e.pointerId);
     });
     canvas.addEventListener('pointermove', function (e) {
-      if (!drag.active) return;
-      var dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
-      if (Math.hypot(dx, dy) > 4) drag.moved = true;
-      drag.sx = e.clientX; drag.sy = e.clientY;
+      if (!pointers.has(e.pointerId) || !previous || S.failed) return;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      var next = touchPoint();
+      var dx = next.x - previous.x, dy = next.y - previous.y;
+      if (!dragged && Math.hypot(dx, dy) < (e.pointerType === 'touch' ? 8 : 4)) return;
+      dragged = true;
+      var scale = next.distance ? previous.distance / next.distance : 1;
       if (S.mode === 'viewer') {
         viewerCam.autoSpin = false;
-        viewerCam.yaw -= dx * 0.01;
-        viewerCam.pitch = Math.max(0.08, Math.min(1.42, viewerCam.pitch + dy * 0.008));
-        return;
-      }
-      if (drag.btn === 2 || e.shiftKey) {
+        if (next.distance) viewerCam.dist = Math.max(6, Math.min(28, viewerCam.dist * scale));
+        else {
+          viewerCam.yaw -= dx * 0.01;
+          viewerCam.pitch = Math.max(0.08, Math.min(1.42, viewerCam.pitch - dy * 0.008));
+        }
+      } else if (!next.distance && (startButton === 2 || e.shiftKey)) {
         goal.yaw -= dx * 0.0065;
-        goal.pitch = Math.max(0.42, Math.min(1.36, goal.pitch + dy * 0.0055));
+        goal.pitch -= dy * 0.0055;
+        snapMapCamera();
       } else {
-        var panSpeed = S.dist * 0.00145;
-        var cosY = Math.cos(S.yaw), sinY = Math.sin(S.yaw);
-        goal.x -= (dx * cosY + dy * sinY) * panSpeed;
-        goal.z -= (-dx * sinY + dy * cosY) * panSpeed;
-        clampCam();
+        var oldX = goal.x, oldZ = goal.z;
+        moveMapCamera(previous, next, scale);
+        if (next.distance) {
+          var angle = next.angle - previous.angle;
+          angle = Math.atan2(Math.sin(angle), Math.cos(angle));
+          twist += angle;
+          if (rotating || Math.abs(twist) > 0.35) {
+            rotating = true;
+            var pivot = groundAt(next.x, next.y);
+            goal.yaw -= angle;
+            snapMapCamera();
+            var after = pivot && groundAt(next.x, next.y);
+            if (after) {
+              goal.x += pivot.x - after.x;
+              goal.z += pivot.z - after.z;
+              snapMapCamera();
+            }
+          }
+        } else {
+          motion.push({ t: performance.now(), x: goal.x - oldX, z: goal.z - oldZ });
+          if (motion.length > 6) motion.shift();
+        }
       }
+      previous = next;
     });
     function pickCellAtScreen(sx, sy) {
       var rect = canvas.getBoundingClientRect();
@@ -3078,10 +3243,39 @@
       }
       return (fx >= 0 && fy >= 0 && fx < W && fy < H) ? { x: fx, y: fy } : null;
     }
-    canvas.addEventListener('pointerup', function (e) {
-      if (!drag.active) return;
-      drag.active = false;
-      if (!drag.moved && S.mode === 'map' && drag.btn === 0) {
+    function releasePointer(e, cancelled) {
+      if (!pointers.delete(e.pointerId)) return;
+      if (cancelled) lastTap = null;
+      previous = touchPoint();
+      if (pointers.size) return;
+      if (dragged && S.mode === 'map') {
+        clampCam();
+        renderer.shadowMap.needsUpdate = true;
+        lastTap = null;
+        if (!cancelled) {
+          var now = performance.now();
+          var recent = motion.filter(function (sample) { return now - sample.t < 150; });
+          var elapsed = recent.length > 1 ? (now - recent[0].t) / 1000 : 0;
+          if (elapsed > 0.008) {
+            var vx = recent.reduce(function (sum, sample) { return sum + sample.x; }, 0) / elapsed;
+            var vz = recent.reduce(function (sum, sample) { return sum + sample.z; }, 0) / elapsed;
+            var speed = Math.hypot(vx, vz);
+            if (speed > S.dist * 0.15) {
+              var scale = Math.min(1, S.dist * 2.2 / speed);
+              glide = { x: vx * scale, z: vz * scale };
+            }
+          }
+        }
+      }
+      if (!cancelled && !dragged && !S.failed && S.mode === 'map' && startButton === 0) {
+        var tapAt = performance.now();
+        if (lastTap && tapAt - lastTap.at < 320 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30) {
+          lastTap = null;
+          var point = { x: e.clientX, y: e.clientY };
+          moveMapCamera(point, point, 0.55);
+          return;
+        }
+        lastTap = { at: tapAt, x: e.clientX, y: e.clientY };
         var hit = pickCellAtScreen(e.clientX, e.clientY);
         if (!hit) { selectCell(-1, -1); return; }
         var c = cell(hit.x, hit.y);
@@ -3094,11 +3288,18 @@
           selectCell(-1, -1);
         }
       }
-    });
+    }
+    canvas.addEventListener('pointerup', function (e) { releasePointer(e, false); });
+    canvas.addEventListener('pointercancel', function (e) { releasePointer(e, true); });
+    canvas.addEventListener('lostpointercapture', function (e) { releasePointer(e, true); });
     canvas.addEventListener('wheel', function (e) {
       e.preventDefault();
+      glide = null;
       if (S.mode === 'viewer') viewerCam.dist = Math.max(6, Math.min(28, viewerCam.dist * (1 + e.deltaY * 0.001)));
-      else { goal.dist *= Math.exp(e.deltaY * 0.0012); clampCam(); }
+      else {
+        var point = { x: e.clientX, y: e.clientY };
+        moveMapCamera(point, point, Math.exp(e.deltaY * 0.0018));
+      }
     }, { passive: false });
 
     function resize() {
@@ -3166,15 +3367,47 @@
     applySky();
 
     var lastTime = performance.now(), walkT = 0;
+    var ready = false;
+    function renderFrame() {
+      renderer.render(scene, cam);
+      if (S.failed) return false;
+      if (!ready) {
+        ready = true;
+        opts.onReady?.();
+        setTimeout(function () {
+          if (S.failed) return;
+          try { initEnvironment(); } catch (error) { console.warn('地图环境光降级', error); }
+          if (S.mode === 'map' && !pendingGround) loadMapPbrAssets();
+        }, 300);
+      }
+      if (S.mode === 'map') scheduleRegionDetail();
+      return true;
+    }
     var riverC = riverPath();
     function animate(now) {
+      if (S.failed) return;
       requestAnimationFrame(animate);
+      if (regionLoading || document.hidden || (mobile && ready && now - lastTime < 32)) return;
+      try { draw(now); } catch (error) { failMap(error); }
+    }
+    function draw(now) {
       var dt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
       if (S.suspended) return;
       var t = now * 0.001;
 
       if (S.mode === 'map') {
+        if (glide) {
+          goal.x += glide.x * dt;
+          goal.z += glide.z * dt;
+          var friction = Math.exp(-6 * dt);
+          glide.x *= friction; glide.z *= friction;
+          snapMapCamera();
+          if (Math.hypot(glide.x, glide.z) < S.dist * 0.02) {
+            glide = null;
+            renderer.shadowMap.needsUpdate = true;
+          }
+        }
         var moved = Math.abs(S.target.x - goal.x) > 0.005 || Math.abs(S.target.z - goal.z) > 0.005 ||
           Math.abs(S.dist - goal.dist) > 0.01 || Math.abs(S.yaw - goal.yaw) > 0.001 || Math.abs(S.pitch - goal.pitch) > 0.001;
         S.target.x += (goal.x - S.target.x) * 0.16;
@@ -3183,9 +3416,7 @@
         S.yaw += (goal.yaw - S.yaw) * 0.16;
         S.pitch += (goal.pitch - S.pitch) * 0.16;
 
-        var cp = Math.cos(S.pitch), sp = Math.sin(S.pitch);
-        cam.position.set(S.target.x + S.dist * cp * Math.sin(S.yaw), S.dist * sp, S.target.z + S.dist * cp * Math.cos(S.yaw));
-        cam.lookAt(S.target);
+        setMapCamera();
         var fogOffset = Math.max(0, S.dist - 48);
         scene.fog.near = weatherSky[3] + fogOffset;
         scene.fog.far = weatherSky[4] + fogOffset;
@@ -3276,8 +3507,7 @@
           item.curve.getPoint(u, item.pin.position);
           item.pin.quaternion.setFromUnitVectors(T.Object3D.DEFAULT_UP, item.curve.getTangent(u));
         });
-        renderer.render(scene, cam);
-        placeLabels();
+        if (renderFrame()) placeLabels();
       } else {
         if (viewerCam.autoSpin) viewerCam.yaw += dt * 0.38;
         var distance = viewerCam.dist / Math.min(1, Math.max(cam.aspect, 0.62));
@@ -3285,7 +3515,7 @@
         var vch = Math.cos(viewerCam.pitch) * distance;
         cam.position.set(Math.sin(viewerCam.yaw) * vch, centerY + Math.sin(viewerCam.pitch) * distance, Math.cos(viewerCam.yaw) * vch);
         cam.lookAt(0, centerY, 0);
-        renderer.render(scene, cam);
+        renderFrame();
       }
     }
     requestAnimationFrame(animate);
@@ -3293,31 +3523,51 @@
     var api = {
       setMode: async function (mode) {
         S.mode = mode;
+        applyRegionClipping();
         S.mapRoot.visible = mode === 'map';
         S.viewerRoot.visible = mode === 'viewer';
         labelLayer.style.display = mode === 'map' ? 'block' : 'none';
         applySky();
         if (mode === 'viewer') return await setViewerAsset(S.viewerAssetId, S.viewerFactionId);
-        loadMapPbrAssets();
+        if (!regionGround) await buildRegionGround(regionRevision);
+        if (!pendingGround) loadMapPbrAssets();
         S.dirty = true;
       },
-      focusView: function (name, instant) {
-        var pr = VIEW_PRESETS[name] || VIEW_PRESETS.guzhen;
-        goal.x = cellX(pr.x); goal.z = cellZ(pr.y); goal.dist = pr.dist || overviewDistance(); goal.yaw = pr.yaw; goal.pitch = pr.pitch;
-        clampCam();
-        if (instant) {
-          S.target.set(goal.x, 0, goal.z); S.dist = goal.dist; S.yaw = goal.yaw; S.pitch = goal.pitch;
-          S.dirty = true;
+      focusView: async function (name, instant) {
+        glide = null; lastTap = null;
+        var nextRegion = D.regionId(name);
+        var changedRegion = activeRegion !== nextRegion;
+        if (changedRegion) {
+          activeRegion = nextRegion;
+          applyRegionClipping();
+          var revision = ++regionRevision;
+          regionLoading = true;
+          try {
+            if (!await buildRegionGround(revision)) return;
+          } finally {
+            if (regionRevision === revision) regionLoading = false;
+          }
+        }
+        var pr = VIEW_PRESETS[activeRegion];
+        goal.x = cellX(pr.x); goal.z = cellZ(pr.y);
+        goal.dist = entryDistance(cam.aspect);
+        goal.yaw = pr.yaw; goal.pitch = pr.pitch;
+        S.dirty = true;
+        if (instant || changedRegion) {
+          snapMapCamera();
+          renderer.shadowMap.needsUpdate = true;
+        } else {
+          clampCam();
         }
       },
       focusAt: function (x, y, dist, pitch, yaw) {
+        glide = null; lastTap = null;
         goal.x = cellX(x); goal.z = cellZ(y);
         if (dist != null) goal.dist = dist;
         if (pitch != null) goal.pitch = pitch;
         if (yaw != null) goal.yaw = yaw;
-        clampCam();
-        S.target.set(goal.x, 0, goal.z); S.dist = goal.dist; S.yaw = goal.yaw; S.pitch = goal.pitch;
-        S.dirty = true;
+        snapMapCamera();
+        renderer.shadowMap.needsUpdate = true;
       },
       selectCell: selectCell,
       selectSite: function (site) {
@@ -3326,7 +3576,7 @@
       },
       setWarSites: setWarSites,
       setSuspended: function (value) { S.suspended = value; },
-      showBuildPlots: function (visible) { lotOverlay.visible = visible; },
+      showBuildPlots: function (visible) { if (lotOverlay) lotOverlay.visible = visible; },
       setPlotBuild: setPlotBuild,
       getCellInfo: cell,
       setViewerAsset: setViewerAsset,

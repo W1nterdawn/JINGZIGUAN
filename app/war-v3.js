@@ -3,35 +3,36 @@
 const { randomInt, randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { battle, UNITS, KINDS, GRID, ENV_TAGS, zero, total, addTo, defRows, defaultSlots, groupSlots } = require('./war-v3-battle');
+const { battle, UNITS, KINDS, GRID, ENV_TAGS, zero, total, addTo, defRows, groupSlots, gridRows, validRow, validCell } = require('./war-v3-battle');
 
 const HOUR = 3600000;
 const WEEK = 168 * HOUR;
 const MONDAY = Date.UTC(1970, 0, 4, 16);
 const CAMP_COST = 220;
 const BUILD = {
-  camp: { name: '营地', gold: CAMP_COST, ore: 20, model: 'camp', minArea: 2 },
-  granary: { name: '粮仓', gold: 180, ore: 15, model: 'granary', minArea: 1 },
-  outpost: { name: '哨塔', gold: 140, ore: 12, model: 'watchtower', minArea: 1 },
-  fort: { name: '要塞', gold: 340, ore: 25, model: 'fort', minArea: 4 },
-  city: { name: '城池', gold: 600, ore: 50, model: 'city', minArea: 6 }
+  camp: { name: '营地', gold: CAMP_COST, model: 'camp', minArea: 2 },
+  granary: { name: '粮仓', gold: 180, model: 'granary', minArea: 1 },
+  outpost: { name: '哨塔', gold: 140, model: 'watchtower', minArea: 1 },
+  fort: { name: '要塞', gold: 340, model: 'fort', minArea: 4 },
+  city: { name: '城池', gold: 600, model: 'city', minArea: 6 }
 };
 const TYPES = {
   camp: { name: '营地', weight: 1, wall: 50, cap: 75, train: 40_000, storage: 1_000 },
   city: { name: '城池', weight: 3, wall: 125, cap: 160, train: 24_000, storage: 1_600 },
   fort: { name: '要塞', weight: 2, wall: 85 },
   pass: { name: '关隘', weight: 2, wall: 105 },
-  mine: { name: '矿场', weight: 1, wall: 20, ore: 16 },
   farm: { name: '农庄', weight: 1, wall: 15, grain: 48 },
   granary: { name: '粮仓', weight: 1, wall: 35, storage: 2_400 },
   outpost: { name: '据点', weight: 1, wall: 30 }
 };
 const SITE_TYPES = {
-  camp: 'camp', village: 'farm', granary: 'granary', workshop: 'mine',
+  camp: 'camp', village: 'farm', granary: 'granary', workshop: 'outpost',
   watchtower: 'outpost', outpost: 'outpost', bastion: 'outpost', waterfort: 'outpost',
   fort: 'fort', muster: 'outpost', relay: 'outpost', hamlet: 'farm', courtyard: 'outpost', shop: 'outpost'
 };
 const foodCost = { spear: 3, cav: 5, arch: 3, siege: 6 };
+const battleModeFor = (type) => ['city', 'pass', 'fort'].includes(type) ? 'siege' : 'camp';
+const defenseRows = (site) => gridRows('d', battleModeFor(site.type));
 const seasonAt = (now) => MONDAY + Math.floor((now - MONDAY) / WEEK) * WEEK;
 const sum = (sites, key) => sites.reduce((n, site) => n + (TYPES[site.type][key] || 0), 0);
 const publicSite = ({ id, name, type, x, y, pid, landmark, district, neighborhood, built, owner, npc, wall, troops, training }) =>
@@ -93,7 +94,7 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
   }
 
   function newSide(chamber) {
-    return { id: 'c-' + chamber.id, name: chamber.name, gold: 0, grain: 0, ore: 0, held: 0, hungry: false, merit: {}, captures: [] };
+    return { id: 'c-' + chamber.id, name: chamber.name, gold: 0, grain: 0, held: 0, hungry: false, merit: {}, captures: [] };
   }
 
   function seedPlaytest(war, now) {
@@ -108,7 +109,6 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
       open.filter((item) => item.district === 'guzhen' && item.area >= 2)[0] || open[0];
     side.gold = 4200;
     side.grain = plot ? 720 : 600;
-    side.ore = 80;
     war.sides[side.id] = side;
     if (plot) {
       const id = 'p-' + plot.pid;
@@ -159,7 +159,7 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
 
   function score(war, at) {
     return Object.values(war.sides).map((side) => {
-      const holding = own(war, side.id).reduce((n, site) => n + (at - site.since) * TYPES[site.type].weight, 0);
+      const holding = own(war, side.id).reduce((n, site) => n + (at - site.since) * TYPES[site.type === 'mine' ? 'outpost' : site.type].weight, 0);
       const merits = Object.values(side.merit).reduce((a, b) => a + b, 0);
       return { id: side.id, name: side.name, points: Math.floor((side.held + holding) / 60_000) + merits,
         holdings: Math.floor((side.held + holding) / 60_000), contribution: merits };
@@ -192,7 +192,6 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
       const capacity = storage(war, side.id);
       const produced = Math.min(sum(sites, 'grain'), Math.max(0, capacity - side.grain));
       side.grain += produced;
-      side.ore = Math.min(20_000, side.ore + sum(sites, 'ore'));
       const groups = sites.concat(Object.values(war.armies).filter((army) => army.side === side.id));
       const demand = Math.ceil(groups.reduce((n, group) => n + total(group.troops), 0) / 12);
       side.hungry = side.grain < demand;
@@ -243,9 +242,20 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
     const start = seasonAt(now);
     const old = db.warV3;
     if (old && old.start === start) {
+      let migrated = false;
+      for (const site of Object.values(old.sites)) {
+        if (site.type !== 'mine') continue;
+        site.type = 'outpost';
+        migrated = true;
+      }
+      for (const side of Object.values(old.sides)) {
+        if (!Object.hasOwn(side, 'ore')) continue;
+        delete side.ore;
+        migrated = true;
+      }
       const mapped = updateLayout(old);
       const progressed = advance(old, now);
-      return seedPlaytest(old, now) || progressed || mapped;
+      return seedPlaytest(old, now) || progressed || mapped || migrated;
     }
     if (old && old.start > start) return false;
     const history = old ? [{ start: old.start, ended: old.ends, ranking: score(old, old.ends) }, ...old.history] : [];
@@ -274,7 +284,7 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
         const item = publicSite(site);
         if (site.owner === side?.id) {
           item.rows = site.rows;
-          item.slots = reconcileSlots(site.slots, site.troops, site.rows);
+          item.slots = reconcileSlots(site.slots, site.troops, site.rows, defenseRows(site));
         } else {
           item.training = null;
         }
@@ -292,7 +302,7 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
       me: me ? { name: me.name, gold: me.gold || 0, chamber: chamber?.name ?? null, leader: chamber?.leader === me.id,
         crops: Object.entries(crops).filter(([id, crop]) => crop.food && me.bag?.[id] > 0)
           .map(([id, crop]) => ({ id, name: crop.name, food: crop.food, quantity: me.bag[id] })),
-        side: side ? { id: side.id, gold: side.gold, grain: side.grain, ore: side.ore,
+        side: side ? { id: side.id, gold: side.gold, grain: side.grain,
           hungry: side.hungry, storage: storage(war, side.id), merit: side.merit[me.id] || 0 } : null } : null
     };
   }
@@ -305,20 +315,20 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
     return total(troops) > 0 && total(troops) <= 180 ? troops : null;
   }
 
-  function formation(input) {
-    return input && KINDS.every((kind) => [0, 1, 2].includes(input[kind]))
+  function formation(input, rowCount = GRID.rows) {
+    return input && KINDS.every((kind) => validRow(input[kind], rowCount))
       ? Object.fromEntries(KINDS.map((kind) => [kind, input[kind]])) : null;
   }
 
-  function validateSlots(input, troops) {
-    if (!Array.isArray(input) || input.length > GRID.rows * GRID.cols) return null;
+  function validateSlots(input, troops, rowCount = GRID.rows) {
+    if (!Array.isArray(input) || input.length > rowCount * GRID.cols) return null;
     const sum = zero();
     const seen = new Set();
     const clean = [];
     for (const item of input) {
       if (!item || typeof item !== 'object' || !KINDS.includes(item.kind)) return null;
       if (!Number.isSafeInteger(item.count) || item.count <= 0) return null;
-      if (![0, 1, 2].includes(item.row) || ![0, 1, 2, 3, 4].includes(item.col)) return null;
+      if (!validCell(item.row, item.col, rowCount)) return null;
       const cellKey = item.row + ':' + item.col;
       if (seen.has(cellKey)) return null;
       seen.add(cellKey);
@@ -341,53 +351,45 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
     return out;
   }
 
-  function reconcileSlots(slots, troops, rows) {
-    if (!Array.isArray(slots) || !slots.length) return groupSlots(troops, { rows });
+  function reconcileSlots(slots, troops, rows, rowCount) {
+    const regroup = () => groupSlots(troops, { rows, rowCount });
+    if (!Array.isArray(slots) || !slots.length) return regroup();
     const valid = slots.filter((s) => s && KINDS.includes(s.kind) && s.count > 0 &&
-      [0, 1, 2].includes(s.row) && [0, 1, 2, 3, 4].includes(s.col));
-    if (!valid.length) return groupSlots(troops, { rows });
+      validCell(s.row, s.col, rowCount));
     const out = [];
-    const used = new Set();
     for (const kind of KINDS) {
-      const target = Math.round(troops[kind] || 0);
-      if (target <= 0) continue;
-      const mine = valid.filter((s) => s.kind === kind && !used.has(s.row + ':' + s.col));
-      if (!mine.length) {
-        const prefRow = [0, 1, 2].includes(rows?.[kind]) ? rows[kind] : UNITS[kind].row;
-        let placed = false;
-        for (const r of [prefRow, 0, 1, 2]) {
-          for (const c of [2, 1, 3, 0, 4]) {
-            if (!used.has(r + ':' + c)) {
-              used.add(r + ':' + c);
-              out.push({ kind, count: target, row: r, col: c });
-              placed = true;
-              break;
-            }
-          }
-          if (placed) break;
-        }
-        continue;
+      const target = troops[kind] || 0;
+      if (!target) continue;
+      const positions = valid.filter((s) => s.kind === kind);
+      if (!positions.length) continue;
+      const oldTotal = positions.reduce((n, s) => n + s.count, 0);
+      let cumulative = 0, assigned = 0;
+      for (const slot of positions) {
+        cumulative += slot.count;
+        const next = Math.round(target * cumulative / oldTotal);
+        if (next > assigned) out.push({ ...slot, count: next - assigned });
+        assigned = next;
       }
-      const oldTotal = mine.reduce((n, s) => n + s.count, 0);
-      let rem = target;
-      mine.forEach((s, idx) => {
-        const cnt = idx === mine.length - 1 ? rem : Math.max(0, Math.round(target * (s.count / Math.max(1, oldTotal))));
-        const finalCnt = Math.min(rem, cnt);
-        rem -= finalCnt;
-        if (finalCnt > 0) {
-          used.add(s.row + ':' + s.col);
-          out.push({ kind, count: finalCnt, row: s.row, col: s.col });
-        }
-      });
     }
-    return out;
+    // 增援兵种先用空格。棋盘已满时重新编组，确保结算不丢兵。
+    const used = new Set(out.map((s) => s.row + ':' + s.col));
+    const free = Array.from({ length: rowCount * GRID.cols }, (_, i) => ({
+      row: Math.floor(i / GRID.cols), col: i % GRID.cols
+    })).filter((s) => !used.has(s.row + ':' + s.col));
+    for (const kind of KINDS) {
+      if (!troops[kind] || out.some((s) => s.kind === kind)) continue;
+      const cell = free.shift();
+      if (!cell) return regroup();
+      out.push({ ...cell, kind, count: troops[kind] });
+    }
+    return validateSlots(out, troops, rowCount) || regroup();
   }
 
   function settleBattle(war, side, army, target, rows, now, me, slots) {
     const defender = war.sides[target.owner];
-    const aSlots = slots || defaultSlots(army.troops, rows);
-    const dSlots = reconcileSlots(target.slots, target.troops, target.rows);
-    const battleMode = ['city', 'pass', 'fort'].includes(target.type) ? 'siege' : 'camp';
+    const aSlots = slots || groupSlots(army.troops, { rows });
+    const dSlots = reconcileSlots(target.slots, target.troops, target.rows, defenseRows(target));
+    const battleMode = battleModeFor(target.type);
     const inputs = {
       a: { troops: army.troops, rows, slots: aSlots, hungry: side.hungry },
       d: { troops: target.troops, rows: target.rows, slots: dSlots, wall: target.wall,
@@ -422,7 +424,7 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
         mark(side, me.id, 10 * TYPES[target.type].weight);
       }
     } else {
-      target.slots = reconcileSlots(dSlots, target.troops, target.rows);
+      target.slots = reconcileSlots(dSlots, target.troops, target.rows, defenseRows(target));
       returnArmy(war, army, target, now);
     }
     war.reports.unshift(report);
@@ -479,22 +481,22 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
         if ((plot.area || 1) < (rule.minArea || 1)) return fail(`${rule.name}需至少 ${rule.minArea} 格空地（当前 ${plot.area || 1} 格）`);
         const buildings = own(war, id);
         if (type !== 'camp' && !buildings.some((site) => TYPES[site.type].cap)) return fail('须先拥有一座营地或城池');
-        const ore = type === 'camp' && !buildings.some((site) => site.type === 'camp') ? 0 : rule.ore;
-        if (side.gold < rule.gold || side.ore < ore) return fail(`建筑需要 ${rule.gold} 金币、${ore} 矿石`);
+        if (side.gold < rule.gold) return fail(`建筑需要 ${rule.gold} 金币`);
         side.gold -= rule.gold;
-        side.ore -= ore;
         war.sites[place] = newSite({ ...plot, id: place, name: chamber.name + rule.name, type, npc: null, built: true }, zero(), id, now);
         break;
       }
       case 'recruit': {
         const troops = counts(body.troops);
-        if (!side || !isMine || !TYPES[target.type].cap || !troops) return fail('请选择己方营地或城池及有效的募兵数量');
+        if (!side || !isMine || !TYPES[target.type].cap) return fail('此据点不可募兵');
+        if (!troops) return fail('请输入有效兵数');
         const rule = TYPES[target.type];
         const gold = KINDS.reduce((n, kind) => n + UNITS[kind].cost * troops[kind], 0);
         const grain = KINDS.reduce((n, kind) => n + foodCost[kind] * troops[kind], 0);
-        if (target.training || total(target.troops) + total(troops) > rule.cap || gold > side.gold || grain > side.grain) {
-          return fail('训练队列未空、募兵容量不足或金币粮草不足');
-        }
+        if (target.training) return fail('已有部队在训练');
+        if (total(target.troops) + total(troops) > rule.cap) return fail('驻军已达容量上限');
+        if (gold > side.gold) return fail('战金不足');
+        if (grain > side.grain) return fail('军粮不足');
         side.gold -= gold;
         side.grain -= grain;
         target.training = { troops, at: now + (demo ? 3000 : rule.train * total(troops)) };
@@ -523,23 +525,22 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
       case 'defend': {
         if (!isMine) return fail('只能调整己方建筑的守备阵型');
         if (body.slots !== undefined) {
-          const validSlots = validateSlots(body.slots, target.troops);
+          const validSlots = validateSlots(body.slots, target.troops, defenseRows(target));
           if (!validSlots) return fail('守备阵位与兵力不符或格位重复');
           target.slots = validSlots;
           target.rows = rowsFromSlots(validSlots, target.rows);
         } else {
-          const rows = formation(body.rows);
+          const rows = formation(body.rows, defenseRows(target));
           if (!rows) return fail('守备阵型无效');
           target.rows = rows;
-          target.slots = defaultSlots(target.troops, rows);
+          target.slots = groupSlots(target.troops, { rows, rowCount: defenseRows(target) });
         }
         break;
       }
       case 'repair': {
-        if (!side || !isMine || target.wall >= TYPES[target.type].wall || side.gold < 40 || side.ore < 10) return fail('修缮需要受损建筑、40 金币和 10 矿石');
+        if (!side || !isMine || target.wall >= TYPES[target.type].wall || side.gold < 40) return fail('修缮需要受损建筑和 40 金币');
         target.wall = Math.min(TYPES[target.type].wall, target.wall + 30);
         side.gold -= 40;
-        side.ore -= 10;
         break;
       }
       case 'fight':

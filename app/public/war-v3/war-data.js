@@ -130,7 +130,19 @@
     });
   }
 
+  var REGIONS = {
+    hexi: { name: '河西区', districts: ['hexi'] },
+    guzhen: { name: '古镇区', districts: ['guzhen'] },
+    hedong: { name: '河东区', districts: ['hedong'] }
+  };
+  function regionId(id) {
+    if (id === 'all' || Object.hasOwn(REGIONS, id)) return id;
+    return id === 'east' ? 'hedong' : 'guzhen';
+  }
+
   var WAR_DATA = {
+    REGIONS: REGIONS,
+    regionId: regionId,
     FACTIONS: FACTIONS,
     BUILD_CATALOG: BUILD_CATALOG,
     BUILD_BY_ID: BUILD_BY_ID,

@@ -1,27 +1,27 @@
 /* 荆紫关 V3 · 斜向（左下↗右上）2.5D 立体战术战场（Three.js 正交等轴沙盘）
  * 1. 斜向纵深构图：左下近景为攻方营阵，右上远景为守方营寨（营地野战）或重檐城关（城池攻防），左上秦岭山石松林，右下丹江碧水河岸。
  * 2. 大格战术棋盘：自然夯土草地内嵌虚线大棋盘格；支持底部选中兵种后按「一组 8 个」点格布阵、收回或拖拽换位。
- * 3. 攻城内外布阵与城池血量：攻城模式下守军可在「城外迎敌 (row 0)」与「城内固守 (row 1-2)」自由布阵；城池具独立耐久血条，须轰塌破城。 */
+ * 3. 攻城内外布阵与城池血量：攻城模式下守军可在「城外迎敌」与「城内固守」自由布阵；城池具独立耐久血条，须轰塌破城。 */
 (function (root) {
   'use strict';
 
-  const ROWS = 3;
-  const COLS = 5;
-  const GROUP_SIZE = 8;
+  const { GRID, SQUAD_SIZE: GROUP_SIZE, gridRows, groupCapacity } = root.WAR_BATTLE;
+  const COLS = GRID.cols;
+  const HIT_TIME = 0.48;
   const UNIT_SHORT = { spear: '枪', cav: '骑', arch: '弓', siege: '车' };
   const UNIT_NAME = { spear: '枪兵', cav: '骑兵', arch: '弓兵', siege: '攻城车' };
-  const ROW_LABEL_ATK = ['前锋', '中军', '后阵'];
-  const ROW_LABEL_DEF_CAMP = ['前锋', '中军', '后阵'];
+  const ROW_LABEL_ATK = ['前锋', '中军', '后阵', '预备'];
+  const ROW_LABEL_DEF_CAMP = ['前锋', '中军', '后阵', '预备'];
   const ROW_LABEL_DEF_SIEGE = ['城外', '城内前排', '城内后阵'];
   const COL_LABEL = ['左翼', '左中', '中路', '右中', '右翼'];
   const SIDE_HEX = { a: 0x2b6cb0, d: 0xc83e2b };
   const EVENT_META = {
-    crit: { text: '⚡ 暴击重创', color: '#d97706' },
-    flank: { text: '🐎 两翼突袭', color: '#e11d48' },
-    brace: { text: '🛡 枪阵格挡', color: '#2563eb' },
-    volley: { text: '🏹 齐射压制', color: '#059669' },
-    rally: { text: '🥁 擂鼓振奋', color: '#b45309' },
-    siege_break: { text: '💥 城门破毁！', color: '#dc2626' }
+    crit: { text: '暴击', color: '#d97706' },
+    flank: { text: '突袭', color: '#e11d48' },
+    brace: { text: '格挡', color: '#2563eb' },
+    volley: { text: '齐射', color: '#059669' },
+    rally: { text: '振奋', color: '#b45309' },
+    siege_break: { text: '破城', color: '#dc2626' }
   };
 
   function cloneSlots(slots) {
@@ -59,6 +59,7 @@
 
     const wrap = document.createElement('div');
     wrap.className = 'wf-wrap';
+    wrap.classList.toggle('is-replay', !opts.editable);
     const canvas = document.createElement('canvas');
     canvas.setAttribute('aria-label', '荆紫关斜向立体战场');
     const overlay = document.createElement('div');
@@ -89,6 +90,9 @@
     let destroyed = false;
     let rafId = 0;
     let viewW = 1, viewH = 1;
+    let playbackRate = 1;
+    let realTime = performance.now();
+    let sceneTime = realTime;
 
     /* ---------------- WebGL 渲染器 / 斜向等轴正交相机 / 暖阳天光 ---------------- */
     const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
@@ -151,7 +155,7 @@
     /* ---------------- 大格棋盘坐标系统（攻守斜向对峙，攻城区分城外/城内） ---------------- */
     const CELL_X = 1.62;
     const CELL_Z = 1.52;
-    const WALL_X = 2.72; // 攻城模式下石城墙与重檐城门楼所在轴线（介于守方 row 0 城外 与 row 1/2 城内 之间）
+    const WALL_X = 1.10 + CELL_X; // 攻城模式下石城墙与重檐城门楼所在轴线（介于守方 row 0 城外 与 row 1/2 城内 之间）
 
     function cellPos(side, row, col) {
       const z = (col - 2) * CELL_Z;
@@ -161,7 +165,7 @@
         }
         // 守方：row 0 在城门外迎敌，row 1 / row 2 在城墙内侧城内台地自由布阵
         if (row === 0) return { x: 1.05, y: 0, z };
-        return { x: WALL_X + 1.55 + (row - 1) * CELL_X, y: 0.14, z };
+        return { x: WALL_X + row * CELL_X, y: 0.14, z };
       }
       // 营地野战：两军直接在开阔谷地面对面对垒
       const halfGap = 1.12;
@@ -174,7 +178,7 @@
       if (col < 0 || col >= COLS) return null;
       let best = null, bestDist = 0.92;
       for (const side of ['a', 'd']) {
-        for (let r = 0; r < ROWS; r++) {
+        for (let r = 0; r < gridRows(side, battleMode); r++) {
           const cp = cellPos(side, r, col);
           const dx = Math.abs(p.x - cp.x) / (CELL_X * 0.52);
           const dz = Math.abs(p.z - cp.z) / (CELL_Z * 0.52);
@@ -495,12 +499,12 @@
       meadow.receiveShadow = true;
 
       // 交战黄土古道与阵地夯土坪（斜向贯穿左下营门至右上敌营/城门）
-      prim(arena, 'box', -3.5, -0.01, 0, 5.4, 0.02, 7.9, 0xd4c49a, 0, false);
+      prim(arena, 'box', -4.3, -0.01, 0, 7.0, 0.02, 7.9, 0xd4c49a, 0, false);
       prim(arena, 'box', 0, -0.008, 0, 9.5, 0.022, 2.5, 0xd8c394, 0.08, false);
       if (battleMode === 'camp') {
-        prim(arena, 'box', 3.5, -0.01, 0, 5.4, 0.02, 7.9, 0xd5c198, 0, false);
+        prim(arena, 'box', 4.3, -0.01, 0, 7.0, 0.02, 7.9, 0xd5c198, 0, false);
       } else {
-        // 攻城：城外迎敌夯土坪 + 城墙后方青石城内校场台地
+        // 守方第 2 排为城墙，城内校场从第 3 排开始。
         prim(arena, 'box', 1.15, -0.008, 0, 2.2, 0.022, 8.2, 0xdac79b, 0, false);
         prim(arena, 'box', WALL_X + 2.45, -0.02, 0, 4.4, 0.16, 8.4, 0xc8c2b4, 0, false);
       }
@@ -529,9 +533,9 @@
         addPine(arena, px, 0, pz, 1.05 + (i % 3) * 0.22);
       });
 
-      // 4. 攻守双方 3×5 大格战术棋盘
+      // 4. 攻守双方 4×5 棋盘，攻城时墙位不可布阵
       for (const side of ['a', 'd']) {
-        for (let r = 0; r < ROWS; r++) {
+        for (let r = 0; r < gridRows(side, battleMode); r++) {
           for (let c = 0; c < COLS; c++) addGroundCell(arena, side, r, c);
           const lblPos = cellPos(side, r, 0);
           const lbl = side === 'a'
@@ -541,9 +545,14 @@
         }
       }
 
+      if (battleMode === 'siege') {
+        prim(arena, 'box', WALL_X, 0, 0, CELL_X, 0.025, COLS * CELL_Z, 0xb9aa8d, 0, false);
+        addZoneLabel('城墙', WALL_X, 0.12, -4.25, 'is-d');
+      }
+
       // 5. 左下近景：我方/攻方中军大营（蓝帐 + 望楼 + 拒马 +「攻」字帅旗）
-      addWarTent(arena, -7.25, 0, 1.95, SIDE_HEX.a, 0);
-      addWatchtower(arena, -7.45, 0, -2.15, SIDE_HEX.a);
+      addWarTent(arena, -8.8, 0, 1.95, SIDE_HEX.a, 0);
+      addWatchtower(arena, -8.9, 0, -2.15, SIDE_HEX.a);
       addStakes(arena, -6.45, 0, 3.35, 1.4, Math.PI / 2);
       addFlag(arena, -6.15, 0, -3.95, SIDE_HEX.a, '攻');
       addFlag(arena, -6.15, 0, 3.95, SIDE_HEX.a, '攻');
@@ -654,6 +663,36 @@
 
     /* ---------------- 兵阵管理与浮标 ---------------- */
     let squads = [];
+    const positions = new Map();
+    const slotKey = (side, slot) => `${side}:${slot.row}:${slot.col}`;
+
+    function nextCombatPosition(q, wall, outerGuard) {
+      const { side, slot, base } = q;
+      const melee = slot.kind === 'spear' || slot.kind === 'cav';
+      const p = { ...q.position };
+      if (!melee) return p;
+      const siege = battleMode === 'siege';
+      const sealed = siege && wall > 0;
+      const rear = slot.row * 0.78;
+      const pace = slot.kind === 'cav' ? 1.6 : 1.25;
+      if (side === 'a') {
+        const line = !siege ? -0.42 : outerGuard ? 0.15 : sealed ? WALL_X - 0.58 : WALL_X + 0.38;
+        const atGate = siege && !outerGuard && base.x < WALL_X;
+        const gateLane = Math.abs(p.z) <= 0.45;
+        const limit = atGate && !gateLane ? Math.min(line - rear, WALL_X - 0.60) : line - rear;
+        p.x = Math.max(p.x, Math.min(limit, p.x + pace));
+        if (atGate) p.z *= sealed ? 0.77 : 0.60;
+      } else {
+        const line = !siege ? 0.42 + rear : slot.row === 0 ? 0.65 : sealed ? base.x : WALL_X + 1.05 + rear * 0.45;
+        p.x = Math.min(p.x, Math.max(line, p.x - pace));
+      }
+      return p;
+    }
+
+    function combatPos(side, slot) {
+      return squads.find((q) => q.side === side && q.slot.row === slot.row && q.slot.col === slot.col)?.destination
+        || cellPos(side, slot.row, slot.col);
+    }
     function clearSquads() {
       squads.forEach((q) => {
         if (arena) arena.remove(q.group);
@@ -665,11 +704,13 @@
     function makeSquad(side, slot, popBounce = false) {
       const group = createSquadGroup(side, slot.kind, slot.count);
       const p = cellPos(side, slot.row, slot.col);
-      group.position.set(p.x, p.y + 0.02, p.z);
+      const position = positions.get(slotKey(side, slot)) || p;
+      group.position.set(position.x, position.y + 0.02, position.z);
       arena.add(group);
 
       const tag = document.createElement('div');
       tag.className = 'wf-tag is-' + side;
+      tag.style.opacity = '0';
       tag.innerHTML = `<b>${UNIT_SHORT[slot.kind]}</b><span>${slot.count}</span><i><em></em></i>`;
       overlay.appendChild(tag);
 
@@ -679,9 +720,10 @@
         group,
         tag,
         base: p,
+        position,
         shown: slot.count,
         next: slot.count,
-        bornAt: popBounce ? performance.now() : 0
+        bornAt: popBounce ? sceneTime : 0
       };
     }
 
@@ -695,6 +737,32 @@
         const b = bounceCell && bounceCell.side === 'd' && bounceCell.row === s.row && bounceCell.col === s.col;
         squads.push(makeSquad('d', s, b));
       });
+    }
+
+    function syncCombatSquads(aSlots, dSlots) {
+      const previous = new Map(squads.map((q) => [slotKey(q.side, q.slot), q]));
+      const next = [];
+      for (const [side, slots] of [['a', aSlots], ['d', dSlots]]) {
+        for (const slot of slots) {
+          const key = slotKey(side, slot);
+          const squad = previous.get(key);
+          if (!squad || squad.slot.kind !== slot.kind) {
+            next.push(makeSquad(side, slot));
+            continue;
+          }
+          previous.delete(key);
+          squad.slot = slot;
+          squad.position = positions.get(key) || squad.base;
+          squad.next = slot.count;
+          squad.shown = slot.count;
+          next.push(squad);
+        }
+      }
+      for (const squad of previous.values()) {
+        arena.remove(squad.group);
+        squad.tag.remove();
+      }
+      squads = next;
     }
 
     /* ---------------- 选中兵种 · 一组 8 个点格布阵 / 收回 / 拖拽换位 ---------------- */
@@ -726,8 +794,7 @@
       return Math.max(0, (totalPool[kind] || 0) - (placed[kind] || 0));
     }
     function unitGroupCap() {
-      const sumAll = Object.values(totalPool).reduce((a, b) => a + (b || 0), 0);
-      return Math.max(GROUP_SIZE, Math.ceil(sumAll / (ROWS * COLS - 2)));
+      return groupCapacity(totalPool, gridRows(editableSide, battleMode) * COLS);
     }
 
     function tipForCell(side, row, col, slot) {
@@ -894,7 +961,7 @@
       renderer.setSize(viewW, viewH, false);
       const aspect = viewW / viewH;
       const baseSpan = battleMode === 'siege' ? 6.25 : 5.65;
-      const halfH = Math.max(baseSpan, (baseSpan * 1.48) / Math.max(0.75, aspect));
+      const halfH = Math.max(baseSpan, (baseSpan * 1.48) / Math.max(0.35, aspect));
       const halfW = halfH * aspect;
       cam.left = -halfW;
       cam.right = halfW;
@@ -936,7 +1003,7 @@
           vx: Math.cos(ang) * spd,
           vy: 2.2 + seeded(i + 31) * 2.6,
           vz: Math.sin(ang) * spd,
-          born: performance.now(),
+          born: sceneTime,
           life: 520 + seeded(i + 41) * 220
         });
       }
@@ -944,7 +1011,7 @@
       const ring = new T.Mesh(GEO.ring, mat);
       ring.position.set(x, y + 0.04, z);
       arena.add(ring);
-      shockRings.push({ mesh: ring, mat, born: performance.now(), life: 440 });
+      shockRings.push({ mesh: ring, mat, born: sceneTime, life: 440 });
     }
 
     function spawnRoundProjectiles(prevA, prevD, wallBefore) {
@@ -954,10 +1021,10 @@
         const list = side === 'a' ? prevA : prevD;
         const enemies = side === 'a' ? prevD : prevA;
         for (const s of list.filter((x) => x.kind === 'arch')) {
-          const src = cellPos(side, s.row, s.col);
+          const src = combatPos(side, s);
           const targetSlot = enemies.find((e) => e.col === s.col) || enemies[0];
           const dst = targetSlot
-            ? cellPos(side === 'a' ? 'd' : 'a', targetSlot.row, targetSlot.col)
+            ? combatPos(side === 'a' ? 'd' : 'a', targetSlot)
             : { x: side === 'a' ? WALL_X : -1.9, y: 0.4, z: src.z };
           const arrowCount = Math.min(8, Math.max(4, Math.ceil(s.count / 2)));
           for (let k = 0; k < arrowCount; k++) {
@@ -981,11 +1048,11 @@
 
       // 2) 攻城车巨石轰击城关或敌阵
       for (const s of prevA.filter((x) => x.kind === 'siege')) {
-        const src = cellPos('a', s.row, s.col);
+        const src = combatPos('a', s);
         const hitWall = battleMode === 'siege' && wallBefore > 0;
         const dst = hitWall
           ? { x: WALL_X - 0.25, y: 0.85, z: Math.max(-1.6, Math.min(1.6, src.z * 0.4)) }
-          : (prevD[0] ? cellPos('d', prevD[0].row, prevD[0].col) : { x: 1.8, y: 0.2, z: src.z });
+          : (prevD[0] ? combatPos('d', prevD[0]) : { x: 1.8, y: 0.2, z: src.z });
         const boulder = prim(arena, 'sphere', src.x, 0.8, src.z, 0.28, 0.26, 0.28, 0x57534e, 0, false);
         projectiles.push({
           kind: 'boulder',
@@ -1012,7 +1079,8 @@
         const el = document.createElement('div');
         el.className = 'wf-pop';
         el.style.setProperty('--c', meta.color);
-        el.textContent = meta.text + (ev.dmg ? ` −${ev.dmg}` : '');
+        el.innerHTML = root.WAR_ICONS.get(ev.tag === 'siege_break' ? 'city' : ev.tag);
+        el.append(meta.text + (ev.dmg ? ` −${ev.dmg}` : ''));
         el.style.opacity = '0';
         overlay.appendChild(el);
         return { el, p: new T.Vector3(p.x, (p.y || 0) + 1.05, p.z) };
@@ -1062,14 +1130,25 @@
       }
     }
 
-    function frame(ts) {
+    function frame(now) {
       if (destroyed) return;
       rafId = requestAnimationFrame(frame);
+      const delta = Math.max(0, now - realTime) * playbackRate;
+      realTime = now;
+      if (!playbackRate) return;
+      sceneTime += delta;
+      const ts = sceneTime;
       const tSec = ts * 0.001;
 
       let progress = 0;
       if (anim) progress = Math.min(1, (ts - anim.start) / Math.max(180, anim.duration));
-      const swing = anim ? Math.sin(Math.PI * Math.min(1, progress * 1.10)) : 0;
+      const approach = Math.min(1, progress / HIT_TIME);
+      const advance = approach * approach * (3 - 2 * approach);
+      if (anim?.onImpact && progress >= HIT_TIME) {
+        const onImpact = anim.onImpact;
+        anim.onImpact = null;
+        onImpact();
+      }
 
       // 1) 水波与旌旗迎风摆动
       if (waterMesh) {
@@ -1093,10 +1172,11 @@
       cam.position.x += Math.sin(ts * 0.11) * shake;
       cam.position.y += Math.cos(ts * 0.14) * shake;
       cam.lookAt(camTarget.x + Math.sin(ts * 0.11) * shake, camTarget.y, camTarget.z);
+      cam.updateMatrixWorld();
 
       // 3) 城墙血量显示与破城门洞开表现
       const curWall = anim
-        ? anim.startWall + (anim.wall - anim.startWall) * Math.min(1, Math.max(0, (progress - 0.36) / 0.28))
+        ? anim.startWall + (anim.wall - anim.startWall) * Math.min(1, Math.max(0, (progress - HIT_TIME) / 0.21))
         : state.wall;
       const maxW = Math.max(1, state.maxWall || 1);
       const wallFrac = Math.max(0, Math.min(1, curWall / maxW));
@@ -1122,9 +1202,12 @@
       paintTiles(ts);
 
       // 4) 两军兵阵冲锋短兵相接 + 按人数动态减员 + 放置弹跳
-      const outerDefendersExist = squads.some((q) => q.side === 'd' && q.slot.row === 0 && q.shown >= 0.5);
       for (const q of squads) {
-        let dx = 0, dz = 0, y = q.base.y + 0.02, shown = q.slot.count, alive = 1;
+        const start = q.position;
+        const end = anim ? q.destination : start;
+        const x = start.x + (end.x - start.x) * advance;
+        const z = start.z + (end.z - start.z) * advance;
+        let y = start.y + 0.02, shown = q.slot.count, alive = 1;
         const isDragged = dragState?.active && q.side === editableSide &&
           q.slot.row === dragState.from.row && q.slot.col === dragState.from.col;
 
@@ -1140,29 +1223,16 @@
           }
 
           if (anim) {
-            const fwd = q.side === 'a' ? 1 : -1;
-            const siegeIntact = battleMode === 'siege' && curWall > 0.5;
             if (q.slot.kind === 'spear' || q.slot.kind === 'cav') {
-              // 营地战两军相向冲杀；攻城战城破前若守军在城内则固守不轻易出城，攻军冲抵城门或迎击城外守军
-              const stayInCity = q.side === 'd' && siegeIntact && q.slot.row >= 1;
-              if (!stayInCity) {
-                const dist = q.slot.kind === 'cav' ? (q.slot.row === 0 ? 1.35 : 0.85) : (q.slot.row === 0 ? 1.05 : 0.62);
-                dx = fwd * swing * dist;
-                if (q.slot.kind === 'cav' && (q.slot.col === 0 || q.slot.col === 4)) {
-                  dz = (q.slot.col === 0 ? 1 : -1) * swing * 0.52;
-                }
-                y += Math.abs(Math.sin(progress * Math.PI * 7)) * 0.06 * swing;
+              const moving = Math.hypot(end.x - start.x, end.z - start.z) > 0.05;
+              if (moving && advance < 1) y += Math.abs(Math.sin(progress * Math.PI * 10)) * 0.07 * (1 - advance);
+              if (progress >= HIT_TIME && !q.clashShown && q.contact) {
+                q.clashShown = true;
+                spawnBurst(x + 0.45, y + 0.16, z, 0xc19b66, 5, 0.055);
               }
-              // 近战碰撞瞬间迸发金铁交鸣火花
-              if (!anim.clashSpawned && progress >= 0.44 && q.side === 'a' && q.slot.row === 0) {
-                anim.clashSpawned = true;
-                const clashX = battleMode === 'siege'
-                  ? (outerDefendersExist ? 0.1 : (siegeIntact ? WALL_X - 0.5 : WALL_X + 0.4))
-                  : 0;
-                spawnBurst(clashX, 0.35, q.base.z, 0xf59e0b, 14, 0.08);
-              }
+              const strike = Math.sin(Math.PI * Math.min(1, Math.max(0, (progress - 0.42) / 0.32)));
+              q.group.rotation.z = (q.side === 'a' ? -1 : 1) * strike * 0.12;
             } else if (q.slot.kind === 'siege') {
-              dx = fwd * swing * 0.35;
               const eng = q.group.userData.figures?.[0];
               if (eng?.userData?.arm) {
                 // 投石臂挥动抛射动作
@@ -1172,8 +1242,8 @@
               }
             }
 
-            if (progress > 0.44) {
-              const fade = Math.min(1, (progress - 0.44) / 0.34);
+            if (progress > HIT_TIME) {
+              const fade = Math.min(1, (progress - HIT_TIME) / 0.34);
               shown = q.slot.count + (q.next - q.slot.count) * fade;
               if (q.next === 0) alive = 1 - fade;
             }
@@ -1181,7 +1251,7 @@
 
           q.shown = shown;
           syncSquadFigureCount(q.group, shown);
-          q.group.position.set(q.base.x + dx, y - (1 - alive) * 0.25, q.base.z + dz);
+          q.group.position.set(x, y - (1 - alive) * 0.25, z);
           q.group.scale.setScalar(bounceScale * (0.45 + 0.55 * Math.max(0, alive)));
         }
 
@@ -1191,9 +1261,9 @@
         const n = Math.max(0, Math.round(shown));
         q.tag.querySelector('span').textContent = n;
         q.tag.querySelector('em').style.width = Math.max(0, Math.min(100, (n / max) * 100)) + '%';
-        q.tag.style.opacity = q.group.visible ? '1' : '0';
+        q.tag.style.opacity = q.group.visible && n > 0 ? '1' : '0';
         q.tag.classList.toggle('is-sel', !!(selectedCell && q.side === editableSide && selectedCell.row === q.slot.row && selectedCell.col === q.slot.col));
-        place(q.tag, q.group.position.clone().setY(q.base.y), 24);
+        place(q.tag, q.group.position, 24);
       }
 
       // 5) 抛射箭雨与投石轨迹 + 命中碎石爆裂
@@ -1218,8 +1288,8 @@
           p.mesh.rotation.y = -Math.atan2(vz, vx);
           p.mesh.rotation.z = Math.atan2(vy, Math.hypot(vx, vz));
         } else {
-          p.mesh.rotation.x += 0.18;
-          p.mesh.rotation.z += 0.14;
+          p.mesh.rotation.x = u * 8;
+          p.mesh.rotation.z = u * 6;
         }
       }
 
@@ -1232,13 +1302,13 @@
           fxParticles.splice(i, 1);
           continue;
         }
-        const dt = 0.016;
+        const dt = Math.min(0.06, delta / 1000);
         fp.mesh.position.x += fp.vx * dt;
         fp.mesh.position.y += fp.vy * dt;
         fp.mesh.position.z += fp.vz * dt;
         fp.vy -= 9.5 * dt;
         if (fp.mesh.position.y < 0.03) { fp.mesh.position.y = 0.03; fp.vy *= -0.3; }
-        fp.mesh.scale.multiplyScalar(0.96);
+        fp.mesh.scale.multiplyScalar(Math.pow(0.96, dt * 60));
       }
       for (let i = shockRings.length - 1; i >= 0; i--) {
         const sr = shockRings[i];
@@ -1256,22 +1326,33 @@
 
       // 7) 战斗事件飘字与列标签投影
       for (const p of pops) {
-        const t = anim ? (progress - 0.30) / 0.70 : 1;
+        const t = anim ? (progress - HIT_TIME) / (1 - HIT_TIME) : 1;
         p.el.style.opacity = t <= 0 || t >= 1 ? '0' : String(Math.min(1, (1 - t) * 2.3));
         place(p.el, p.p, -t * 34);
       }
       staticLabels.forEach((l) => place(l.el, l.p, 0));
 
+      let onComplete;
       if (anim && progress >= 1) {
+        onComplete = anim.onComplete;
         state.aSlots = cloneSlots(anim.nextA);
         state.dSlots = cloneSlots(anim.nextD);
         state.wall = anim.wall;
+        state.round = anim.roundIndex;
+        rememberPositions();
         anim = null;
         clearCombatFX();
-        rebuildSquads(state.aSlots, state.dSlots);
+        syncCombatSquads(state.aSlots, state.dSlots);
       }
 
       renderer.render(scene, cam);
+      onComplete?.();
+    }
+
+    function rememberPositions() {
+      for (const q of squads) {
+        if (q.destination) positions.set(slotKey(q.side, q.slot), q.destination);
+      }
     }
 
     function recordInitial(slots, bag) {
@@ -1282,15 +1363,20 @@
     }
 
     buildArena();
+    for (const tile of tiles) tile.visible = editable;
     resize();
     rafId = requestAnimationFrame(frame);
 
     return {
       setData(next) {
+        if (next.round === 0) positions.clear();
+        else if (anim) rememberPositions();
         anim = null;
         clearCombatFX();
         const nextMode = next.battleMode ? (next.battleMode === 'siege' ? 'siege' : 'camp') : battleMode;
         if (next.editable !== undefined) editable = !!next.editable;
+        wrap.classList.toggle('is-replay', !editable);
+        for (const tile of tiles) tile.visible = editable;
         if (next.editableSide) editableSide = next.editableSide === 'd' ? 'd' : 'a';
         if (next.totalPool) totalPool = { ...totalPool, ...next.totalPool };
         if (next.activeBrush) activeBrush = next.activeBrush;
@@ -1298,6 +1384,7 @@
           battleMode = nextMode;
           buildArena();
           resize();
+          for (const tile of tiles) tile.visible = editable;
         }
         if (next.aSlots) {
           state.aSlots = cloneSlots(next.aSlots);
@@ -1318,28 +1405,45 @@
       getBrush() {
         return activeBrush;
       },
+      setPlaybackRate(rate) {
+        playbackRate = rate;
+        realTime = performance.now();
+      },
       animateRound(round) {
+        if (anim) {
+          rememberPositions();
+          state.wall = anim.wall;
+        }
         const prevA = cloneSlots(round.prevA), prevD = cloneSlots(round.prevD);
         const wallBefore = state.wall;
         anim = {
-          start: performance.now(),
+          start: sceneTime,
+          onImpact: round.onImpact,
+          onComplete: round.onComplete,
+          roundIndex: round.roundIndex,
           startWall: wallBefore,
           wall: round.wall,
           nextA: cloneSlots(round.nextA),
           nextD: cloneSlots(round.nextD),
           duration: round.duration || 920,
-          heavy: (round.events || []).some((e) => e.tag === 'crit' || e.tag === 'siege_break') || round.wall < wallBefore,
-          clashSpawned: false
+          heavy: (round.events || []).some((e) => e.tag === 'crit' || e.tag === 'siege_break') || round.wall < wallBefore
         };
         if (round.maxWall) state.maxWall = round.maxWall;
         selectedCell = null;
-        rebuildSquads(prevA, prevD);
+        syncCombatSquads(prevA, prevD);
+        const outerGuard = prevD.some((slot) => slot.row === 0);
         for (const q of squads) {
+          q.destination = nextCombatPosition(q, wallBefore, outerGuard);
+          q.clashShown = false;
+          const nearWall = battleMode === 'siege' && wallBefore > 0 && !outerGuard;
+          const front = q.side === 'a' ? q.destination.x : -q.destination.x;
+          q.contact = q.side === 'a' && q.slot.row === 0 &&
+            (nearWall ? front > WALL_X - 1 : front > -0.7) && (nearWall || prevD.length > 0);
           const nxt = slotAt(q.side === 'a' ? anim.nextA : anim.nextD, q.slot.row, q.slot.col);
           q.next = nxt ? nxt.count : 0;
         }
         spawnRoundProjectiles(prevA, prevD, wallBefore);
-        spawnPops(round.events);
+        spawnPops((round.events || []).slice(0, 2));
       },
       selectCell(cell) { selectedCell = cell; },
       getSelected() { return selectedCell; },

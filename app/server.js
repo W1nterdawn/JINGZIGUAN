@@ -12,6 +12,27 @@ const WAR_V3_DEMO = !process.env.CF_DEPLOY && process.argv.includes('--war-v3-de
 const WAR_V3_PLAYTEST = !process.env.CF_DEPLOY && process.argv.includes('--war-v3-playtest');
 const WAR_V3_TEST_USER = WAR_V3_PLAYTEST ? 'u-v3-player' : WAR_V3_DEMO ? 'u-v3-demo-1' : null;
 const WAR_V3_LOCAL = WAR_V3_DEMO || WAR_V3_PLAYTEST || (!process.env.CF_DEPLOY && process.argv.includes('--war-v3'));
+// 局域网仅用于带账号登录的本地 V3。试玩角色模式始终只监听回环地址。
+const WAR_V3_LAN_IP = WAR_V3_LOCAL && !WAR_V3_TEST_USER ? process.env.WAR_V3_LAN_IP || '' : '';
+let warLanMask = 0, warLanNetwork = 0;
+function ipv4Number(address) {
+  const octets = String(address || '').replace(/^::ffff:/, '').split('.');
+  if (octets.length !== 4 || !octets.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255)) return null;
+  return octets.reduce((n, part) => n * 256 + Number(part), 0);
+}
+if (WAR_V3_LAN_IP) {
+  const ip = ipv4Number(WAR_V3_LAN_IP);
+  const prefix = Number(process.env.WAR_V3_LAN_PREFIX);
+  const [first, second] = WAR_V3_LAN_IP.split('.').map(Number);
+  const privatePrefix = first === 10 ? 8 : first === 172 && second >= 16 && second <= 31 ? 12
+    : first === 192 && second === 168 ? 16 : 0;
+  if (ip == null || !privatePrefix || !Number.isInteger(prefix) || prefix < privatePrefix || prefix > 30) {
+    throw new Error('WAR_V3_LAN_IP 和 WAR_V3_LAN_PREFIX 须为实际私网网卡的 IPv4 地址和前缀');
+  }
+  warLanMask = -1 << (32 - prefix);
+  warLanNetwork = ip & warLanMask;
+}
+const LISTEN_HOST = WAR_V3_LOCAL ? (WAR_V3_LAN_IP || '127.0.0.1') : '0.0.0.0';
 const PORT = process.env.PORT || (WAR_V3_PLAYTEST ? 3083 : WAR_V3_LOCAL ? 3081 : 3000);
 const ROOT = __dirname;
 const DATA_ROOT = WAR_V3_LOCAL
@@ -446,7 +467,7 @@ function blankDb() {
     townLog: []
   };
   if (WAR_V3_PLAYTEST) {
-    d.users.push({ id: 'u-v3-player', username: 'v3_tester', name: '试玩掌柜',
+    d.users.push({ id: 'u-v3-player', username: 'v3_tester', name: '商会指挥官',
       claimed: true, gold: 15000, bag: { radish: 100, melon: 20, corn: 40 }, chamber: 'v3-playtest' });
     d.chambers = [{ id: 'v3-playtest', name: '荆关商会', leader: 'u-v3-player', members: ['u-v3-player'], fund: 0, at: Date.now() }];
   } else if (WAR_V3_DEMO) {
@@ -1829,7 +1850,7 @@ function api(req, res, url) {
     const host = req.headers.host || '';
     if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/i.test(host) ||
       (req.headers.origin && req.headers.origin !== 'http://' + host) || req.headers['sec-fetch-site'] === 'cross-site') {
-      return json(res, 403, { error: '试玩操作需要从本机战争页面发起' });
+      return json(res, 403, { error: '请从本机商会战争页面发起' });
     }
   }
   const me = localTestWar ? db.users.find((user) => user.id === WAR_V3_TEST_USER) : currentUser(req);
@@ -3528,8 +3549,15 @@ function escHTML(s) {
 // 把入口信息写进页面：走自定义域名时不再下发 sharecode（域名本身就是入口）
 function withShareCode(req, html) {
   if (Buffer.isBuffer(html)) html = html.toString('utf8');
-  if (WAR_V3_LOCAL) html = html.replace('<!-- v3-war-entry -->',
-    '<button type="button" aria-label="商会战争" title="商会战争" onclick="location.assign(\'/war-v3/\')">战</button>');
+  if (WAR_V3_LOCAL) {
+    html = html.replace('class="dock" id="townDock"', 'class="dock local-war" id="townDock"')
+      .replace('<!-- v3-side-entry -->',
+        '<button type="button" data-pane="log" aria-label="动态" title="动态"><span class="ti sm" data-icon="flag"></span></button>' +
+        '<button type="button" data-pane="rank" aria-label="排行" title="排行"><span class="ti sm" data-icon="trophy"></span></button>')
+      .replace(/<!-- local-nav:start -->.*?<!-- local-nav:end -->/,
+        '<button type="button" data-pane="guide"><span class="ti" data-icon="scroll"></span><span>公告</span><em class="badge" id="badge-guide"></em></button>' +
+        '<button type="button" class="dock-war" aria-label="商会战争" onclick="location.assign(&quot;/war-v3/&quot;)"><img src="/war-v3/war-mark.svg" width="26" height="26" alt=""><span>商战</span></button>');
+  }
   const site = isSiteHost(req);
   let tags = '';
   // 对外分享用的站点根地址：无论用户从哪个地址进来，分享出去的都是正式域名
@@ -3706,6 +3734,12 @@ function serveMaintenance(req, res, conf) {
 }
 
 const server = http.createServer((req, res) => {
+  if (WAR_V3_LAN_IP) {
+    const peer = ipv4Number(req.socket?.remoteAddress);
+    if (peer == null || (peer & warLanMask) !== warLanNetwork) {
+      return json(res, 403, { error: 'V3 内测仅对当前局域网开放' });
+    }
+  }
   let url;
   try {
     url = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
@@ -3832,14 +3866,14 @@ if (process.argv.includes('--dry-run')) {
   process.exit(0);
 }
 
-server.listen(PORT, WAR_V3_LOCAL ? '127.0.0.1' : '0.0.0.0', () => {
+server.listen(PORT, LISTEN_HOST, () => {
   const claimed = db.users.filter((u) => u.claimed).length;
   console.log('salon app listening on ' + PORT);
   console.log('users: ' + db.users.length + ' (claimed ' + claimed + '), posts: ' + db.posts.length);
   // 迁移补出来的字段（金币、地块等）马上落盘，免得备份里没有
   save();
   if (WAR_V3_LOCAL) {
-    console.log('V3 商会战争 http://127.0.0.1:' + PORT + '/war-v3/');
+    console.log('V3 商会战争 http://' + LISTEN_HOST + ':' + PORT + '/war-v3/');
     return;
   }
   // 源码自动同步到 GitHub（AUTOSYNC=0 可关）

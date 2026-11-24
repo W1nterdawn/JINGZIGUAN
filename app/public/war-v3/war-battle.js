@@ -2,7 +2,11 @@
 (function (root) {
   'use strict';
 
-  const GRID = { rows: 3, cols: 5 };
+  const GRID = { rows: 4, cols: 5 };
+  // 城墙是守方第 2 排。兵阵坐标沿用旧存档的连续行号，不包含墙位。
+  const gridRows = (side, mode) => GRID.rows - (side === 'd' && mode === 'siege' ? 1 : 0);
+  const validRow = (row, rows = GRID.rows) => Number.isInteger(row) && row >= 0 && row < rows;
+  const validCell = (row, col, rows = GRID.rows) => validRow(row, rows) && validRow(col, GRID.cols);
   const SQUAD_SIZE = 8;
   const RULE = { campRounds: 8, siegeRounds: 10, breakAt: 0.62 };
   const UNITS = {
@@ -19,7 +23,7 @@
     { id: 'flat', name: '平川列阵', tip: '地势平坦 · 常规交锋' },
     { id: 'tailwind', name: '顺风利矢', tip: '风助箭势 · 弓兵伤害 +10%' },
     { id: 'mud', name: '湿土滞骑', tip: '泥泞阻马 · 骑兵 -8% / 枪兵 +6%' },
-    { id: 'highland', name: '险隘固守', tip: '依险据守 · 守方减伤 +8%' },
+    { id: 'highland', name: '险隘固守', tip: '有工事时，攻方命中率下降' },
     { id: 'drum', name: '擂鼓助威', tip: '军鼓震天 · 双方初始士气 +10' }
   ];
 
@@ -38,6 +42,15 @@
     };
   }
 
+  // 独立命中检定。四次检定用平均火力折算，避免整队伤害单次归零。
+  function strikeMultiplier(random, hitChance) {
+    let hits = 0;
+    for (let strike = 0; strike < 4; strike++) {
+      if (random() < hitChance) hits++;
+    }
+    return 0.82 + hits * 0.075;
+  }
+
   function mult(a, t) {
     if (a === 'siege') return 0.5;
     if (t === 'siege') return 1.2;
@@ -48,42 +61,28 @@
   function rowPow(k, r, isSiegeInnerArch) {
     if (r === 0) return 1;
     if (r === 1) return (k === 'siege' || isSiegeInnerArch) ? 1 : 0.62;
-    return k === 'arch' ? 1 : 0.3;
+    return k === 'arch' ? (r === 2 ? 1 : 0.85) : (r === 2 ? 0.3 : 0.2);
   }
 
   function defaultSlots(troops, rows) {
-    const rMap = { ...defRows(), ...rows };
-    const used = new Set();
-    const list = [];
-    for (const kind of KINDS) {
-      const count = Math.round((troops && troops[kind]) || 0);
-      if (count <= 0) continue;
-      const row = [0, 1, 2].includes(rMap[kind]) ? rMap[kind] : UNITS[kind].row;
-      let col = COL_ORDER.find((c) => !used.has(row + ':' + c));
-      if (col == null) {
-        outer: for (let rr = 0; rr < GRID.rows; rr++) {
-          for (const cc of COL_ORDER) {
-            if (!used.has(rr + ':' + cc)) { col = cc; list.push({ kind, count, row: rr, col }); used.add(rr + ':' + cc); break outer; }
-          }
-        }
-        continue;
-      }
-      used.add(row + ':' + col);
-      list.push({ kind, count, row, col });
-    }
-    return list;
+    return groupSlots(troops, { rows, capacity: Infinity });
   }
 
-  /**
-   * 按「一组 8 个」编组自动排入 3×5 棋盘格（超过 15×8 时自动抬升单组容量以保证全军入阵）
-   * opts: { rows?, mode?: 'default'|'inner'|'outer'|'random', seed? }
-   */
+  function groupCapacity(troops, maxCells) {
+    let capacity = Math.max(SQUAD_SIZE, Math.ceil(total(troops) / maxCells));
+    while (KINDS.reduce((count, kind) => count + Math.ceil((troops?.[kind] || 0) / capacity), 0) > maxCells) {
+      capacity++;
+    }
+    return capacity;
+  }
+
   function groupSlots(troops, opts = {}) {
-    const sumAll = total(troops);
-    if (sumAll <= 0) return [];
-    const maxCells = GRID.rows * GRID.cols;
-    const unitCap = Math.max(SQUAD_SIZE, Math.ceil(sumAll / (maxCells - 2)));
+    if (total(troops) <= 0) return [];
     const mode = opts.mode || 'default';
+    const rowCount = opts.rowCount ?? (mode === 'inner' || mode === 'outer' || opts.innerOnly ? 3 : GRID.rows);
+    const availableRows = Array.from({ length: rowCount }, (_, row) => row)
+      .filter((row) => row !== 0 || (mode !== 'inner' && !opts.innerOnly));
+    const unitCap = opts.capacity ?? groupCapacity(troops, availableRows.length * GRID.cols);
     const rMap = {
       ...defRows(),
       ...(mode === 'inner' ? { spear: 1, cav: 1, arch: 2, siege: 1 } : {}),
@@ -107,28 +106,21 @@
 
     if (mode === 'random') {
       const cells = [];
-      const allowedRows = opts.innerOnly ? [1, 2] : [0, 1, 2];
-      for (const r of allowedRows) for (let c = 0; c < GRID.cols; c++) cells.push([r, c]);
+      for (const r of availableRows) for (let c = 0; c < GRID.cols; c++) cells.push([r, c]);
       for (let i = cells.length - 1; i > 0; i--) {
         const j = Math.floor(rng() * (i + 1));
         [cells[i], cells[j]] = [cells[j], cells[i]];
       }
       chunks.forEach((ch, idx) => {
-        if (idx < cells.length) {
-          const [row, col] = cells[idx];
-          out.push({ kind: ch.kind, count: ch.count, row, col });
-        } else {
-          const same = out.find((s) => s.kind === ch.kind) || out[0];
-          if (same) same.count += ch.count;
-        }
+        const [row, col] = cells[idx];
+        out.push({ kind: ch.kind, count: ch.count, row, col });
       });
       return out;
     }
 
     const rowOrderFor = (kind) => {
-      const p = [0, 1, 2].includes(rMap[kind]) ? rMap[kind] : UNITS[kind].row;
-      if (mode === 'inner') return p === 2 ? [2, 1, 0] : [1, 2, 0];
-      return p === 0 ? [0, 1, 2] : p === 2 ? [2, 1, 0] : [1, 0, 2];
+      const preferred = validRow(rMap[kind], rowCount) ? rMap[kind] : UNITS[kind].row;
+      return [...availableRows].sort((a, b) => Math.abs(a - preferred) - Math.abs(b - preferred) || a - b);
     };
 
     for (const ch of chunks) {
@@ -147,25 +139,21 @@
         }
         if (placed) break;
       }
-      if (!placed) {
-        const same = out.find((s) => s.kind === ch.kind) || out[0];
-        if (same) same.count += ch.count;
-      }
     }
     return out;
   }
 
-  function normalizeSlots(side) {
+  function normalizeSlots(side, rowCount = GRID.rows) {
     const troops = addTo(zero(), side && side.troops);
     const rows = { ...defRows(), ...(side && side.rows) };
     if (Array.isArray(side && side.slots) && side.slots.length) {
       const clean = side.slots
         .filter((s) => s && KINDS.includes(s.kind) && Number(s.count) > 0 &&
-          [0, 1, 2].includes(s.row) && [0, 1, 2, 3, 4].includes(s.col))
+          validCell(s.row, s.col, rowCount))
         .map((s) => ({ kind: s.kind, count: Number(s.count), row: s.row, col: s.col }));
       if (clean.length) return clean;
     }
-    return defaultSlots(troops, rows);
+    return groupSlots(troops, { rows, rowCount, capacity: Infinity });
   }
 
   function sumSlotTroops(slots) {
@@ -203,7 +191,7 @@
     const maxRounds = battleMode === 'siege' ? RULE.siegeRounds : RULE.campRounds;
     const moraleBoost = env.id === 'drum' ? 10 : 0;
     const initSlotsA = normalizeSlots(a).map((s) => ({ ...s, t: s.count }));
-    const initSlotsD = normalizeSlots(d).map((s) => ({ ...s, t: s.count }));
+    const initSlotsD = normalizeSlots(d, gridRows('d', battleMode)).map((s) => ({ ...s, t: s.count }));
     const A = { slots: initSlotsA, supply: a.hungry ? 0.7 : 1, morale: (a.hungry ? 78 : 100) + moraleBoost };
     const Dd = { slots: initSlotsD, supply: d.hungry ? 0.7 : 1, morale: (d.hungry ? 78 : 100) + moraleBoost };
     const a0 = total(sumSlotTroops(A.slots));
@@ -240,7 +228,8 @@
         const n = s.t;
         if (n < 0.5) continue;
         const unit = UNITS[s.kind];
-        const variance = 0.82 + 0.2 * R() + 0.2 * R();
+        const highGround = attackingWall && env.id === 'highland' && (d.wall > 0 || def < 1);
+        const variance = strikeMultiplier(R, highGround ? 0.45 : 0.60);
         const envMul = (env.id === 'tailwind' && s.kind === 'arch') ? 1.10
           : (env.id === 'mud' && s.kind === 'cav') ? 0.92
           : (env.id === 'mud' && s.kind === 'spear') ? 1.06 : 1;
@@ -268,7 +257,7 @@
         if (tf < 0) continue;
         // 攻城战中若城外已无守军且城墙未破，近战兵力主要受阻于石墙，仅少量登城杀伤城内，弓兵抛射越墙
         const overWallFactor = wallBlocksMelee
-          ? (s.kind === 'arch' ? 0.52 : s.kind === 'siege' ? 0.35 : 0.22)
+          ? (s.kind === 'arch' ? 0.76 : s.kind === 'siege' ? 0.54 : 0.38)
           : 1;
 
         const nr = nextRow(T, tf);
@@ -321,12 +310,10 @@
     for (let i = 0; i < maxRounds; i++) {
       const ha = hit(A, Dd, 'a', true);
       const hd = hit(Dd, A, 'd', false);
-      const envDef = env.id === 'highland' ? 0.92 : 1;
-
       const curD = sumSlotTroops(Dd.slots);
       const curDTotal = Math.max(1, total(curD));
       const wallArchBonus = (battleMode === 'siege' && wall > 0 && curD.arch >= 0.5)
-        ? 1 + 0.16 * Math.min(1, curD.arch / curDTotal) * 2 : 1;
+        ? 1 + 0.12 * (curD.arch / curDTotal) : 1;
 
       const wallBefore = wall;
       wall = Math.max(0, wall - ha.wallDmg);
@@ -352,12 +339,12 @@
         let slotWallShield = 1;
         if (wallBefore > 0) {
           if (battleMode === 'siege') {
-            slotWallShield = slotD.row === 0 ? 0.68 : 0.30;
+            slotWallShield = slotD.row === 0 ? 0.88 : 0.68;
           } else {
-            slotWallShield = 0.84;
+            slotWallShield = 0.93;
           }
         }
-        slotD.t = Math.max(0, slotD.t - ha.dmg[ti] * slotWallShield * def * envDef);
+        slotD.t = Math.max(0, slotD.t - ha.dmg[ti] * slotWallShield * def);
       }
       for (let ai = 0; ai < A.slots.length; ai++) {
         A.slots[ai].t = Math.max(0, A.slots[ai].t - hd.dmg[ai] * wallArchBonus);
@@ -380,7 +367,7 @@
 
       rounds.push({
         la, ld, a: sumA, d: sumD, troopsA, troopsD,
-        wall: Math.round(wall),
+        wall: Math.ceil(wall),
         moraleA: A.morale, moraleD: Dd.morale,
         slotsA: snapshotSlots(A.slots),
         slotsD: snapshotSlots(Dd.slots),
@@ -393,7 +380,14 @@
       const dBroke = dRem < 0.5 || (d0 > 0 && d0 - dRem > d0 * RULE.breakAt);
       const wallIntact = battleMode === 'siege' && wall > 0;
 
-      if (aBroke) { win = 'd'; break; }
+      if (aBroke) {
+        if (dBroke && !wallIntact && aRem >= 0.5) {
+          // 双方同轮溃退时按剩余兵力裁定。尚有据点工事的完全平局归守方。
+          const margin = aRem - dRem;
+          if (margin > 1e-9 || (Math.abs(margin) <= 1e-9 && !d.wall && R() < 0.5)) win = 'a';
+        }
+        break;
+      }
       if ((d0 === 0 || dBroke) && !wallIntact) { win = 'a'; break; }
     }
 
@@ -404,18 +398,19 @@
     if (!total(leftA)) win = 'd';
     return {
       win,
+      rulesVersion: 2,
       battleMode,
       env,
       rounds,
       lossA: a0 - total(leftA),
       lossD: d0 - total(leftD),
       left: { a: leftA, d: leftD },
-      wallLeft: Math.round(wall)
+      wallLeft: Math.ceil(wall)
     };
   }
 
   const api = {
-    GRID, SQUAD_SIZE, UNITS, KINDS, ENV_TAGS,
+    GRID, gridRows, validRow, validCell, groupCapacity, SQUAD_SIZE, UNITS, KINDS, ENV_TAGS,
     zero, total, addTo, defRows, defaultSlots, groupSlots, normalizeSlots, battle
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

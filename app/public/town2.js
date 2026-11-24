@@ -540,6 +540,8 @@
   function guidePane(d, orig) {
     var pane = $('pane-guide');
     if (!pane) return;
+    var previous = pane.querySelector('.jzg-notices');
+    var opened = previous && new Set(Array.from(previous.querySelectorAll('details[open]'), function (entry) { return entry.dataset.notice; }));
     pane.className = 'town-pane t2-pane';
     var nav = [['notice', '公告'], ['life', '街坊'], ['guide', '玩法']];
     var tab = nav.some(function (item) { return item[0] === cur.guide; }) ? cur.guide : 'notice';
@@ -553,12 +555,19 @@
     if (tab === 'notice') {
       try { localStorage.setItem('jzg-notice-seen', String(Date.now())); } catch (e) {}
       html = list.length ? '<div class="jzg-notices">' + list.map(function (n, i) {
-        return '<details class="jzg-notice"' + (i === 0 ? ' open' : '') + '><summary>'
-          + (n.pinned ? '<i>置顶</i>' : '') + '<b>' + esc(n.title) + '</b><small>' + hm(n.at, true) + '</small></summary>'
-          + (n.body ? '<p>' + esc(n.body) + '</p>' : '') + (isAdmin() ? '<div class="jzg-notice-actions">'
+        var expanded = opened ? opened.has(String(n.id)) : i === 0;
+        var date = new Date(n.at);
+        var published = Number.isFinite(date.getTime()) ? '<time datetime="' + date.toISOString() + '">' + hm(date.getTime(), true) + '</time>' : '';
+        return '<details class="jzg-notice' + (n.pinned ? ' is-pinned' : '') + '" data-notice="' + esc(n.id) + '"' + (expanded ? ' open' : '') + '><summary>'
+          + '<span class="jzg-notice-icon">' + ic(n.pinned ? 'flag' : 'scroll') + '</span>'
+          + '<span class="jzg-notice-meta"><b>' + esc(n.title) + '</b><small>' + (n.pinned ? '<i>置顶</i>' : '')
+          + published + '</small></span>'
+          + '<i class="jzg-notice-chevron" aria-hidden="true"></i></summary>'
+          + (n.body || isAdmin() ? '<div class="jzg-notice-content">' + (n.body ? '<p>' + esc(n.body) + '</p>' : '')
+          + (isAdmin() ? '<div class="jzg-notice-actions">'
           + '<button type="button" class="t2-btn ghost" data-pin="' + esc(n.id) + '">' + (n.pinned ? '取消置顶' : '置顶') + '</button>'
-          + '<button type="button" class="t2-btn ghost" data-del="' + esc(n.id) + '">删除</button></div>' : '') + '</details>';
-      }).join('') + '</div>' : empty('暂无公告');
+          + '<button type="button" class="t2-btn ghost" data-del="' + esc(n.id) + '">删除</button></div>' : '') + '</div>' : '') + '</details>';
+      }).join('') + '</div>' : '<div class="jzg-notice-empty">' + ic('scroll') + '<p>暂无公告</p></div>';
     } else if (tab === 'life') {
       var data = lm();
       html = UI.state() ? '<div class="t2-rows">' + [
@@ -1543,6 +1552,7 @@
   window.Town2 = {
     tile: tile, act: act2, after: after,
     collecting: function () { return !!MP.collecting; },
+    showNotices: function () { setTab('guide', 'notice'); },
     panes: { guide: guidePane, gov: govPane, market: marketPane, mine: minePane,
       rank: withHero('pane-rank', 'trophy', '排行', '金币 + 存款 + 存粮 + 地产'), log: withHero('pane-log', 'guide', '动态', '镇上最近的事') },
     mineExtra: function () { return ''; }, bindMine: function () {},
