@@ -34,6 +34,34 @@ test('最终路面及转角圆盘按水格裁切，路宽不能伸入河道', ()
   }
 });
 
+test('补回的桥面经过道路平滑与裁切后仍覆盖三处断点', () => {
+  const context = { window: {} };
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/war-v3/war-base-map.js'), 'utf8'), context);
+  const base = context.window.WAR_BASE_MAP;
+  const deck = new Set(base.bridgeCells.map(([x, y]) => x + ',' + y));
+  const covered = new Set();
+  Object.assign(context, {
+    BASE: base, W: base.w, H: base.h, S: {},
+    ROADW: { old: 0.50, main: 0.56, vmain: 0.44, lane: 0.32, track: 0.30 },
+    terr: (x, y) => deck.has(x + ',' + y) || base.map[y]?.[x] === 'H' ? 'bridge'
+      : base.map[y]?.[x] === '~' ? 'water' : 'land',
+    roadH: () => 0, wx: (x) => x, wz: (y) => y
+  });
+  vm.runInContext(between('    function quad(', '    function prism(') +
+    between('    function dehairpin(', '    function nearestRoad(') +
+    between('    function isWet(', '    function skirt('), context);
+  const batch = { tri(a, b, c) {
+    const x = Math.floor((a[0] + b[0] + c[0]) / 3), y = Math.floor((a[2] + b[2] + c[2]) / 3);
+    assert.notEqual(context.terr(x, y), 'water');
+    if (deck.has(x + ',' + y)) covered.add(x + ',' + y);
+  } };
+  for (const road of context.prepRoads()) {
+    context.strip(batch, context.resample(road.pts, 0.25), road.w, 0, () => 1, 0);
+  }
+  assert.deepEqual(covered, deck);
+});
+
 test('远景底座跨越两格采样时，也不能覆盖较窄的河道', () => {
   const terrain = { cols: 12, rows: 12, pad: 2, cellM: 1, base: 0, data: new Float32Array(169).fill(2) };
   const context = {

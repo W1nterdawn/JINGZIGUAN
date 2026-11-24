@@ -2,6 +2,9 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
 const createWar = require('../war-v3');
 const createRoads = require('../war-v3-roads');
 const { defRows, zero } = require('../war-v3-battle');
@@ -38,6 +41,34 @@ test('河道拦截道路，只有原地图的桥格允许跨河', () => {
   terrain.map[3] = '.....~.....';
   terrain.roads = [{ pts: [[5.2, 2.2], [5.8, 4.8]] }];
   assert.equal(createRoads(terrain).options(from, to).length, 0);
+});
+
+test('白浪桥两端在原桥位连通，修复格仍保留原始水面', () => {
+  const context = { window: {} };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../public/war-v3/war-base-map.js'), 'utf8'), context);
+  const base = context.window.WAR_BASE_MAP;
+  const snapshot = require('../public/war-v3/town-map.snapshot.json');
+  const repairs = [[20, 11], [77, 93], [79, 95]];
+  assert.equal(JSON.stringify(base.bridgeCells), JSON.stringify(repairs));
+  for (const [x, y] of repairs) {
+    assert.equal(snapshot.map[y][x], '~');
+    assert.equal(base.map[y][x], '~');
+  }
+  const network = createRoads(base);
+  const crossing = network.options({ x: 17, y: 10 }, { x: 21, y: 11 })[0];
+  assert.ok(crossing.path.some(([x, y]) => x === 20 && y === 11));
+  assert.ok(network.options({ x: 77, y: 92 }, { x: 79, y: 98 }).length);
+  for (const road of base.roads) {
+    for (let i = 1; i < road.pts.length; i++) {
+      const [ax, ay] = road.pts[i - 1], [bx, by] = road.pts[i];
+      const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 0.1));
+      for (let j = 0; j <= steps; j++) {
+        const x = Math.floor(ax + (bx - ax) * j / steps);
+        const y = Math.floor(ay + (by - ay) * j / steps);
+        if (base.map[y][x] === '~') assert.ok(repairs.some(([px, py]) => x === px && y === py), x + ',' + y);
+      }
+    }
+  }
 });
 
 function setup() {
@@ -163,6 +194,37 @@ test('多处调兵同时运行，容量按在途预留，出征仍可并行', ()
   advance(Math.max(...orders.armies.map((army) => army.at)));
   assert.equal(db.warV3.sites[store].troops.spear, 23);
   assert.equal(db.warV3.sites[market].troops.spear, 3);
+});
+
+test('同一玩家可并行出征，先夺取目标后友军可以进驻', () => {
+  const { war, db, a, run, ok, advance } = setup();
+  const second = 'p-' + pid(2, 2);
+  const market = 'p-' + pid(25, 2);
+  ok(a, 'build', { pid: pid(2, 2) });
+  db.warV3.sites[from].troops.spear = 30;
+  db.warV3.sites[second].troops.spear = 30;
+  Object.assign(db.warV3.sites[store], { troops: zero(), wall: 0 });
+  function march(source, to, count) {
+    const route = war.routes(a, source, to).routes.find((item) => !item.blocked);
+    return ok(a, 'march', { from: source, site: to, troops: { spear: count }, route: route.id }).armies.at(-1);
+  }
+  const first = march(from, store, 12);
+  const relief = march(from, store, 8);
+  const east = march(second, market, 10);
+  assert.equal(war.state(a).sites.find((site) => site.id === from).space.deployed, 20);
+  assert.equal(db.warV3.sites[from].troops.spear, 10);
+  db.warV3.sites[from].troops.spear = 70; // 旧存档超编驻军仍受累计出征容量限制。
+  assert.match(run(a, 'march', { from, site: market, troops: { spear: 56 } }).error, /可用兵位/);
+  assert.equal(db.warV3.sites[from].troops.spear, 70);
+  db.warV3.sites[from].troops.spear = 10;
+  advance(Math.max(first.at, relief.at, east.at));
+  assert.equal(db.warV3.armies[east.id].status, 'ready');
+  const result = ok(a, 'fight', { army: first.id, rows: defRows() });
+  assert.equal(result.reports[0].win, 'a');
+  assert.match(run(a, 'fight', { army: relief.id, rows: defRows() }).error, /已易主/);
+  ok(a, 'station', { army: relief.id });
+  assert.equal(db.warV3.sites[store].troops.spear, 8);
+  assert.equal(db.warV3.armies[east.id].status, 'ready');
 });
 
 test('调兵途中易主则撤回，兵位已满时保留待安置部队', () => {

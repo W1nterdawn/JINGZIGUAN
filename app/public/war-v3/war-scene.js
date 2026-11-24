@@ -225,6 +225,7 @@
    * ================================================================ */
   var W = BASE.w, H = BASE.h;
   var VZ = 1.0;
+  var bridgeKeys = new Set((BASE.bridgeCells || []).map(function (cell) { return cell[1] * W + cell[0]; }));
 
   var CELLS = new Array(W * H);
   var PARCEL_CELLS = {};
@@ -271,7 +272,7 @@
     if (ch === 'M') return 'mountain';
     if (ch === '.') return frontRoadAt(x, y) ? 'lot' : 'field';
     if ('=+-#G'.indexOf(ch) >= 0) return 'road';
-    if (ch === 'H') return 'bridge';
+    if (ch === 'H' || bridgeKeys.has(y * W + x)) return 'bridge';
     if (ch === '~') return 'water';
     if (ch === ',') return 'bank';
     if (ch === 'D') return 'dock';
@@ -573,7 +574,7 @@
           if (A.kind !== Bq.kind) continue;
           var ea = [A.pts[0], A.pts[A.pts.length - 1]], eb = [Bq.pts[0], Bq.pts[Bq.pts.length - 1]];
           for (var u = 0; u < 2 && !merged; u++) for (var v = 0; v < 2 && !merged; v++) {
-            if (Math.hypot(ea[u][0] - eb[v][0], ea[u][1] - eb[v][1]) > 1.35) continue;
+            if (Math.hypot(ea[u][0] - eb[v][0], ea[u][1] - eb[v][1]) > 1.35 || !dryRoadJoin(ea[u], eb[v])) continue;
             var pa = u === 1 ? A.pts : A.pts.slice().reverse(), pb = v === 0 ? Bq.pts : Bq.pts.slice().reverse();
             var pA1 = pa[pa.length - 2], pA2 = pa[pa.length - 1], pB1 = pb[0], pB2 = pb[1];
             var ux = pA2[0] - pA1[0], uy = pA2[1] - pA1[1], vx = pB2[0] - pB1[0], vy = pB2[1] - pB1[1];

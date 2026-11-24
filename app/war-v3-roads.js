@@ -4,6 +4,8 @@
 module.exports = function createRoads(map) {
   const nodes = new Map();
   const key = (x, y) => y * map.w + x;
+  const bridgeKeys = new Set((map.bridgeCells || []).map(([x, y]) => key(x, y)));
+  const terrain = (x, y) => bridgeKeys.has(key(x, y)) ? 'H' : (map.map?.[y]?.[x] || '');
   const length = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   const directions = [-1, 0, 1];
   const exists = (x, y) => x >= 0 && y >= 0 && x < map.w && y < map.h;
@@ -14,7 +16,7 @@ module.exports = function createRoads(map) {
     b.edges.set(a.id, d);
   };
   const node = (x, y) => {
-    if (!exists(x, y) || /[~M]/.test(map.map?.[y]?.[x] || '')) return null;
+    if (!exists(x, y) || /[~M]/.test(terrain(x, y))) return null;
     const id = key(x, y);
     if (!nodes.has(id)) nodes.set(id, { x, y, id, edges: new Map() });
     return nodes.get(id);
@@ -39,11 +41,11 @@ module.exports = function createRoads(map) {
   }
   // 桥格来自原地图，接入两岸道路；普通水格始终不生成路点。
   for (let y = 0; y < (map.h || 0); y++) for (let x = 0; x < map.w; x++) {
-    if (map.map?.[y]?.[x] === 'H') node(x, y);
+    if (terrain(x, y) === 'H') node(x, y);
   }
   function onLand(a, b) {
     return samples({ x: a.x + 0.5, y: a.y + 0.5 }, { x: b.x + 0.5, y: b.y + 0.5 }, 0.15).every(([x, y]) =>
-      !/[~M]/.test(map.map?.[y]?.[x] || ''));
+      !/[~M]/.test(terrain(x, y)));
   }
   for (const a of nodes.values()) {
     for (const dx of directions) for (const dy of directions) {

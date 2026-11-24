@@ -734,9 +734,9 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
           (friendly ? !isMine : !canAttack(target, id, me.id)) || !troops ||
           KINDS.some((kind) => troops[kind] > from.troops[kind])) return fail('出发地、目的地或兵力无效');
         if (friendly && total(troops) > troopSpace(target, reservations(war)).free) return fail('目的地剩余兵位不足');
-        if (!friendly && total(troops) > TYPES[from.type].cap) return fail('出征兵力超过出发地容量');
-        if (!friendly && Object.values(war.armies).some((army) =>
-          army.side === id && army.uid === me.id && fieldArmy(army))) return fail('已有一支出征部队');
+        if (!friendly && total(troops) + troopSpace(from, reservations(war)).deployed > TYPES[from.type].cap) {
+          return fail('出征兵力超过出发地的可用兵位');
+        }
         const routes = marchRoutes(war, from, target, id);
         const route = body.route === undefined ? routes[0] : routes.find((item) => item.id === body.route);
         if (!route) return fail('两处据点之间没有可通行的道路');

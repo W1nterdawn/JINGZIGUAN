@@ -416,21 +416,25 @@ body.card-open .war-hud {
   left: var(--left);
   right: var(--right);
   bottom: var(--bottom);
-  max-width: 450px;
+  max-width: 512px;
   margin: 0 auto;
   padding: 14px;
   max-height: calc(100dvh - 110px);
   overflow: auto;
 }
 .plot-card.open, .viewer-info.open { display: block; animation: cardUp .16s ease; }
-.plot-card.is-dispatch { max-width: 580px; max-height: calc(100dvh - 76px); padding: 14px 16px; }
+.plot-card.is-dispatch {
+  max-width: 640px;
+  max-height: calc(100dvh - var(--top) - var(--bottom) - 48px);
+  padding: 18px;
+}
 .plot-card.is-dispatch .card-head { display: none; }
 .plot-card.is-picking-source { padding: 7px 10px; }
 .plot-card.is-picking-source > :not(.w-source-picker) { display: none; }
 .w-source-picker { display: flex; align-items: center; gap: 7px; }
 .w-source-picker b { flex: 1; font-size: 13px; }
 .w-source-picker .w-btn,
-.w-src-row .w-source-map-btn { min-height: 38px; padding: 4px 8px; font-size: 12px; white-space: nowrap; }
+.w-src-row .w-source-map-btn { min-height: 44px; padding: 5px 9px; font-size: 12px; white-space: nowrap; }
 .w-src-row .w-source-map-btn .w-ico { width: 18px; height: 18px; }
 @keyframes cardUp { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 
@@ -493,49 +497,51 @@ body.card-open .war-hud {
 .w-bp-btn small { display: block; font-size: 11px; color: var(--muted); margin-top: 1px; }
 
 /* Layer-2 Compact Subhead & Sliders */
-.w-subhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.w-subhead { display: flex; align-items: center; gap: 10px; }
 .w-back-chip {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 4px 10px;
-  border-radius: 9px;
+  justify-content: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border-radius: 11px;
   border: 1px solid var(--edge);
   background: var(--surface-warm);
   color: var(--ink-soft);
-  font-size: 12px;
-  font-weight: 700;
 }
-.w-back-chip .w-ico { width: 14px; height: 14px; }
-.w-subhead-title { font-size: 14px; font-weight: 800; color: var(--ink); flex: 1; }
+.w-back-chip .w-ico { width: 19px; height: 19px; }
+.w-subhead-title { font-size: 16px; font-weight: 800; color: var(--ink); flex: 1; min-width: 0; }
+.w-subhead-right { flex: none; white-space: nowrap; color: var(--muted); }
 .w-subhead-right:empty { display: none; }
 
 /* Layer-2 出征 / 调兵 / 募兵：单列兵种行 */
-.w-march { display: grid; gap: 10px; }
+.w-march { display: grid; gap: 12px; }
 .w-src-row { display: flex; align-items: center; gap: 8px; }
 .w-dispatch-route {
-  display: grid; gap: 6px; padding: 8px;
+  display: grid; gap: 8px; padding: 10px;
   border: 1px solid var(--edge); background: var(--surface-warm); border-radius: 12px;
 }
-.w-dispatch-path { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
-.w-dispatch-path > b { color: var(--green-dark); font-size: 12px; white-space: nowrap; }
-.w-dispatch-path > b:empty { display: none; }
+.w-dispatch-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+.w-dispatch-meta > b, .w-dispatch-meta > small { font-size: 12px; color: var(--muted); }
+.w-dispatch-meta > b { color: var(--green-dark); }
 .w-dispatch-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 6px; }
 .w-dispatch-tools:has(.w-unit-guide[open]) { grid-template-columns: minmax(0, 1fr); }
 .w-dispatch-tools .w-ratio { justify-self: end; }
-.w-dispatch-footer { display: grid; gap: 4px; position: sticky; bottom: 0; background: var(--paper); }
-.w-dispatch-footer small { text-align: center; color: var(--muted); }
+.w-dispatch-footer { position: sticky; bottom: 0; padding: 4px 0; background: var(--paper); }
+.w-dispatch-footer > .w-btn { min-height: 46px; }
 .w-capacity { display: flex; flex-wrap: wrap; gap: 5px 10px; font-size: 12px; color: var(--muted); }
 .w-capacity b { color: var(--green-dark); }
 .w-src {
   flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px;
-  min-height: 36px; padding: 0 10px; border-radius: 11px;
+  min-height: 44px; padding: 0 10px; border-radius: 11px;
   background: var(--surface-warm); border: 1px solid #eadcbc;
   font-size: 12.5px; font-weight: 700; color: var(--ink-soft);
 }
 .w-src .w-ico { width: 18px; height: 18px; }
 .w-src span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#warPlot .w-src select { flex: 1; min-height: 34px; border: 0; background: transparent; padding: 0; font-weight: 700; }
+#warPlot .w-src select { flex: 1; min-width: 0; min-height: 42px; border: 0; background: transparent; padding: 0; font-weight: 700; }
 .w-ratio { display: flex; padding: 3px; gap: 2px; border-radius: 11px; background: #f1ede2; }
 .w-ratio-btn {
   border: 0; background: transparent; border-radius: 8px; padding: 5px 9px;
@@ -544,8 +550,8 @@ body.card-open .war-hud {
 .w-ratio-btn:hover { background: #fff; color: var(--green-dark); }
 .w-urows { display: grid; border: 1px solid #efe3cb; border-radius: 14px; background: #fff; overflow: hidden; }
 .w-urow {
-  display: grid; grid-template-columns: 34px 64px minmax(0, 1fr) 38px;
-  align-items: center; gap: 10px; padding: 9px 12px;
+  display: grid; grid-template-columns: 34px 62px minmax(0, 1fr) 42px;
+  align-items: center; gap: 10px; padding: 13px 12px;
 }
 .w-urow + .w-urow { border-top: 1px solid #f3ead8; }
 .w-urow-ico {
@@ -688,8 +694,8 @@ body[data-mode="viewer"] .war-hud, body[data-mode="viewer"] .war-ledger, body[da
   border: 1px solid var(--edge);
   border-radius: 22px;
   box-shadow: 0 22px 54px rgba(50, 38, 18, 0.28);
-  padding: 16px;
-  width: min(510px, calc(100vw - 20px));
+  padding: 18px;
+  width: min(570px, calc(100vw - 16px));
   max-height: 84dvh;
   margin: auto;
 }
@@ -775,9 +781,10 @@ button.w-row:hover { border-color: #cbbfa3; background: var(--surface-warm); }
 .w-row-meta { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
 .w-row-right { color: var(--green-dark); font-size: 11.5px; font-weight: 700; }
 
-.war-order { background: #fff; border: 1px solid #efe3cb; border-radius: 14px; padding: 10px 12px; display: grid; gap: 7px; }
+.war-order { background: #fff; border: 1px solid #efe3cb; border-radius: 14px; padding: 12px 13px; display: grid; gap: 8px; }
 .war-order-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.war-order-title { display: flex; align-items: center; gap: 6px; font-weight: 800; font-size: 13.5px; }
+.war-order-title { display: flex; align-items: center; gap: 6px; min-width: 0; font-weight: 800; font-size: 13.5px; }
+.war-order-title > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .war-status-tag { font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 99px; background: #f3ead8; color: var(--muted); }
 .war-status-tag.is-ready { background: var(--coral-pale); color: var(--coral); }
 .war-status-tag.is-win { background: var(--green-pale); color: var(--green-dark); }
@@ -1059,12 +1066,16 @@ button.w-row:hover { border-color: #cbbfa3; background: var(--surface-warm); }
   .war-ledger .war-chip .w-ico { width: 15px; height: 15px; }
 }
 @media (max-width: 550px) {
-  .plot-card.is-dispatch { padding: 10px 11px; }
+  .plot-card.is-dispatch {
+    left: max(6px, env(safe-area-inset-left));
+    right: max(6px, env(safe-area-inset-right));
+    padding: 14px 13px;
+  }
   .plot-card.is-dispatch.is-picking-source { padding: 7px 10px; }
   .brand h1 { font-size: 13.5px; }
   #warSeason:not(:empty) + #weather { display: none; }
   .war-chip small { display: none; }
-  .war-office { padding: 12px; }
+  .war-office { padding: 14px; }
   .w-bf-top { gap: 4px; }
   .w-bf-stats { gap: 5px; padding: 6px 7px; }
   .w-bf-side-top { font-size: 11.5px; }
@@ -1075,7 +1086,7 @@ button.w-row:hover { border-color: #cbbfa3; background: var(--surface-warm); }
 }
 
 .w-march-routes { min-height: 34px; color: var(--muted); font-size: 12px; }
-.w-march-routes select { width: 100%; min-height: 36px; }
+.w-march-routes select { width: 100%; min-height: 44px; }
 .is-defense-edit .w-bf-stats { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .is-defense-edit .w-bf-side.is-def { text-align: left; justify-items: start; }
 @media (max-width: 550px) {

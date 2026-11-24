@@ -680,9 +680,20 @@ CLEAN_ROADS.forEach(rd => {
   seenRoads.add(rd.name);
 });
 
-// 水域仍保持原始快照的河道。仅已有桥格 H 可通行，岸边连续段分别输出。
+// V2 原始桥线经过了这三个漏标的水格。只恢复对应桥面的连续路段。
+const bridgeGaps = new Map([
+  ['白寺路', [[20, 11]]], // 白浪桥东端
+  ['荆关大桥', [[77, 93], [79, 95]]]
+]);
+const bridgeCells = Array.from(bridgeGaps.values()).flat();
+for (const [x, y] of bridgeCells) {
+  if (map[y][x] !== '~') throw new Error(`Bridge gap no longer matches the snapshot: ${x},${y}`);
+}
+const bridgeKeys = new Map(Array.from(bridgeGaps, ([name, cells]) =>
+  [name, new Set(cells.map(([x, y]) => y * W + x))]));
 const dryRoads = [];
 for (const road of CLEAN_ROADS) {
+  const bridge = bridgeKeys.get(road.name);
   let segment = [];
   const flush = () => {
     if (segment.length >= 2) dryRoads.push({ ...road, pts: segment });
@@ -704,7 +715,7 @@ for (const road of CLEAN_ROADS) {
       if (right - left < 1e-9) continue;
       const mid = (left + right) / 2;
       const x = Math.floor(a[0] + dx * mid), y = Math.floor(a[1] + dy * mid);
-      if (x < 0 || y < 0 || x >= W || y >= H || map[y][x] === '~') { flush(); continue; }
+      if (x < 0 || y < 0 || x >= W || y >= H || (map[y][x] === '~' && !bridge?.has(y * W + x))) { flush(); continue; }
       const inset = Math.min(0.00001, (right - left) / 4);
       const start = left + inset, end = right - inset;
       segment.push([a[0] + dx * start, a[1] + dy * start], [a[0] + dx * end, a[1] + dy * end]);
@@ -722,6 +733,7 @@ const payload = {
   districts: districts.map(({ id, name, x, y }) => ({ id, name, x, y })),
   places,
   roads: dryRoads,
+  bridgeCells,
   roadLabels: ROAD_LABELS,
   landmarks: LANDMARKS,
   part: part,
