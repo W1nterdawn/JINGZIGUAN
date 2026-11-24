@@ -656,13 +656,19 @@ for (const item of openExtras) {
   });
 }
 
-// 补齐已铺街巷之间的短接线，沿陆地衔接三个原有路段群。
-// 放在地块划分之后，发布时保留现有存档的地块编号。
-CLEAN_ROADS.push(
-  { kind: 'lane', name: '穆营北道', pts: [[16.5, 0.5], [20.5, 0.5]] },
-  { kind: 'lane', name: '史村连道', pts: [[73.5, 79.5], [75.5, 77.5]] },
-  { kind: 'lane', name: '会沟驿路', pts: [[96.5, 122.5], [95.5, 124.5]] }
-);
+// 用同一地块地址组织城门防区、城郊粮站与沿路街坊，已占领地块由服务端保留。
+for (const plot of npcPlots) {
+  const pm = parcelMeta[plot.pid];
+  const x = pm.ax + pm.pw / 2, y = pm.ay + pm.ph / 2;
+  const gate = WAR_LANDMARKS.filter((lm) => lm.kind === 'pass' && lm.sector === plot.district)
+    .find((lm) => Math.hypot(x - lm.x, y - lm.y) <= 5);
+  const city = WAR_LANDMARKS.filter((lm) => lm.kind === 'capital' && lm.sector === plot.district)
+    .find((lm) => Math.hypot(x - lm.x, y - lm.y) <= 6);
+  const road = Math.min(...roadSegments.map(([a, b]) => segDist(x, y, a, b)));
+  if (gate && road <= 2.2) plot.warRole = 'outpost';
+  else if (city && pm.n >= 2 && plot.shop !== 'streetfront') plot.warRole = 'granary';
+  if (plot.warRole) plot.name = (gate?.name || city?.name) + (plot.warRole === 'outpost' ? '前哨' : '粮站');
+}
 
 // 同时收集道路名与水名位置用于清晰标注
 const ROAD_LABELS = [];
@@ -674,6 +680,38 @@ CLEAN_ROADS.forEach(rd => {
   seenRoads.add(rd.name);
 });
 
+// 水域仍保持原始快照的河道。仅已有桥格 H 可通行，岸边连续段分别输出。
+const dryRoads = [];
+for (const road of CLEAN_ROADS) {
+  let segment = [];
+  const flush = () => {
+    if (segment.length >= 2) dryRoads.push({ ...road, pts: segment });
+    segment = [];
+  };
+  for (let i = 1; i < road.pts.length; i++) {
+    const a = road.pts[i - 1], b = road.pts[i];
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    const cuts = [0, 1];
+    for (const [start, end] of [[a[0], b[0]], [a[1], b[1]]]) {
+      if (start === end) continue;
+      for (let edge = Math.floor(Math.min(start, end)) + 1; edge < Math.max(start, end); edge++) {
+        cuts.push((edge - start) / (end - start));
+      }
+    }
+    cuts.sort((a, b) => a - b);
+    for (let j = 1; j < cuts.length; j++) {
+      const left = cuts[j - 1], right = cuts[j];
+      if (right - left < 1e-9) continue;
+      const mid = (left + right) / 2;
+      const x = Math.floor(a[0] + dx * mid), y = Math.floor(a[1] + dy * mid);
+      if (x < 0 || y < 0 || x >= W || y >= H || map[y][x] === '~') { flush(); continue; }
+      const inset = Math.min(0.00001, (right - left) / 4);
+      const start = left + inset, end = right - inset;
+      segment.push([a[0] + dx * start, a[1] + dy * start], [a[0] + dx * end, a[1] + dy * end]);
+    }
+  }
+  flush();
+}
 const CLEAN_MAP = grid.map(arr => arr.join(''));
 const payload = {
   w: W,
@@ -683,7 +721,7 @@ const payload = {
   regions,
   districts: districts.map(({ id, name, x, y }) => ({ id, name, x, y })),
   places,
-  roads: CLEAN_ROADS,
+  roads: dryRoads,
   roadLabels: ROAD_LABELS,
   landmarks: LANDMARKS,
   part: part,

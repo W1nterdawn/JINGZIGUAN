@@ -5,7 +5,7 @@
  * 线上部署也没有 npm install 这一步。这里用十几行 fetch 按同一份接口文档实现，零依赖。
  *
  * 规则（照一人付接入要求）：
- * - API Key 只从服务端环境变量 opcpay_api_key 读；没配就整个功能关闭，前端不显示入口
+ * - API Key 从服务端环境变量读取，也可通过 Cloudflare 内部支付绑定复用原 Worker 的密钥
  * - 用户 ID 只用服务端登录态里的账号 ID，不接受前端传的用户、价格、套餐以外的东西
  * - 购买：先把购买意图（编号、用户、套餐、回跳地址）存盘再调接口；重复点用同一编号和同样参数。
  *   购买链接、跳回页面都不代表付了钱，回来以后查余额
@@ -25,13 +25,15 @@ module.exports = function (D) {
   const MAX_AMOUNT = 99999999;
   const REUSE_MS = 60000;   // 购买入口复用窗口
   const key = () => process.env.opcpay_api_key || '';
-  const enabled = () => !!key();
+  const enabled = () => !!key() || typeof globalThis.__salonPaymentRequest === 'function';
 
   /* ---------------- 接口 ---------------- */
   async function request(path, body) {
     let r, j;
     try {
-      r = await fetch(BASE + path, {
+      r = typeof globalThis.__salonPaymentRequest === 'function'
+        ? await globalThis.__salonPaymentRequest(path, body)
+        : await fetch(BASE + path, {
         // 不跟随跳转：Cloudflare 不支持 redirect:'error'（会直接抛错），用 manual 再把 3xx 当失败
         method: body === undefined ? 'GET' : 'POST', redirect: 'manual',
         headers: { Authorization: 'Bearer ' + key(), 'Content-Type': 'application/json' },

@@ -14,7 +14,7 @@ module.exports = function createRoads(map) {
     b.edges.set(a.id, d);
   };
   const node = (x, y) => {
-    if (!exists(x, y)) return null;
+    if (!exists(x, y) || /[~M]/.test(map.map?.[y]?.[x] || '')) return null;
     const id = key(x, y);
     if (!nodes.has(id)) nodes.set(id, { x, y, id, edges: new Map() });
     return nodes.get(id);
@@ -32,14 +32,18 @@ module.exports = function createRoads(map) {
       const [ax, ay] = road.pts[i - 1], [bx, by] = road.pts[i];
       for (const [x, y] of samples({ x: ax, y: ay }, { x: bx, y: by }, 0.3)) {
         const next = node(x, y);
-        if (next && last) link(last, next);
+        if (next && last && onLand(last, next)) link(last, next);
         last = next;
       }
     }
   }
+  // 桥格来自原地图，接入两岸道路；普通水格始终不生成路点。
+  for (let y = 0; y < (map.h || 0); y++) for (let x = 0; x < map.w; x++) {
+    if (map.map?.[y]?.[x] === 'H') node(x, y);
+  }
   function onLand(a, b) {
-    return samples({ x: a.x + 0.5, y: a.y + 0.5 }, { x: b.x + 0.5, y: b.y + 0.5 }, 0.5).every(([x, y], i, pts) =>
-      i === 0 || i === pts.length - 1 || !/[~M]/.test(map.map?.[y]?.[x] || ''));
+    return samples({ x: a.x + 0.5, y: a.y + 0.5 }, { x: b.x + 0.5, y: b.y + 0.5 }, 0.15).every(([x, y]) =>
+      !/[~M]/.test(map.map?.[y]?.[x] || ''));
   }
   for (const a of nodes.values()) {
     for (const dx of directions) for (const dy of directions) {
@@ -125,6 +129,7 @@ module.exports = function createRoads(map) {
   function options(from, to) {
     const cacheKey = key(from.x, from.y) + ':' + key(to.x, to.y);
     if (saved.has(cacheKey)) return saved.get(cacheKey);
+    if (!nodes.size && Array.isArray(map.roads)) return [];
     const result = [], used = new Set();
     for (let i = 0; i < 3; i++) {
       const road = nodes.size ? shortest(from, to, used) : [];

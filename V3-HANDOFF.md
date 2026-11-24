@@ -22,6 +22,8 @@ npm --prefix app run war:v3:playtest
 
 ## 文件入口
 
+V3 的支付由 PAYMENT 服务绑定调用 jingziguan 的 PaymentGateway 命名入口，复用该 Worker 原有的一人付密钥。入口代码与独立部署配置是 cf/payment-reuse.js 和 cf/payment-reuse.toml。该服务的公网入口关闭，旧 Town 类只保留存储身份并停止结算。部署顺序为先部署支付入口，再部署 V3。游戏账号、购买意图、积分核销与金币账本均由 V3 保存。
+
 | 工作 | 文件 |
 | --- | --- |
 | 服务端启动、路由、存档、默认试玩身份 | [app/server.js](app/server.js) |

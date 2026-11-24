@@ -127,7 +127,7 @@
         '<span class="w-urow-ico">' + ico(k) + '</span>' +
         '<span class="w-urow-name"><strong>' + UNIT_META[k].name + '</strong><small data-war-max="' + k + '">' + sub + '</small></span>' +
         '<input class="w-range" type="range" name="' + k + '" min="0" max="' + m + '" step="1" value="' + val + '" aria-label="' + UNIT_META[k].name + '数量">' +
-        '<b class="w-urow-num" data-step-readout="' + k + '">' + val + '</b>' +
+        '<input class="w-urow-num" type="number" inputmode="numeric" min="0" max="' + m + '" step="1" value="' + val + '" data-step-readout="' + k + '" data-unit-number="' + k + '" aria-label="输入' + UNIT_META[k].name + '数量">' +
       '</div>';
     }).join('') + '</div>';
   }

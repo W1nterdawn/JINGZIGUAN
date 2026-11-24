@@ -1017,3 +1017,26 @@ button.w-row:hover { border-color: #cbbfa3; background: var(--surface-warm); }
   .w-bf-dock:not(.w-transport) .w-btn, .w-bf-dock .w-dock-link { min-height: 35px; padding: 4px 7px; font-size: 12px; }
   .wf-tag { min-width: 22px; padding: 1px 3px; font-size: 10px; }
 }
+
+/* 战场按上栏、棋盘、下栏分配实际高度，镜头按棋盘视口取景。 */
+.war-battle[open] { grid-template-rows: auto minmax(0, 1fr) auto; }
+.w-bf-top { position: relative; top: auto; left: auto; transform: none; width: auto; margin: var(--top) var(--right) 0 var(--left); }
+.war-field-stage { min-height: 0; height: 100%; }
+.war-field-actions { position: relative; left: auto; bottom: auto; transform: none; width: auto; margin: 0 var(--right) var(--bottom) var(--left); }
+.w-bf-hint { bottom: 4px; padding: 2px 8px; font-size: 11px; }
+.w-bf-result { bottom: 8px; }
+.w-bf-dock { border-radius: 12px; padding: 6px 8px; gap: 4px; box-shadow: var(--shadow-sm); }
+.w-dock-left { flex: 1 1 100%; }
+.w-unit-bar { margin-left: auto; }
+.w-dock-right { justify-content: flex-end; width: 100%; }
+.w-urow-num { width: 100%; min-width: 0; min-height: 36px; border: 1px solid transparent; background: transparent; padding: 3px; border-radius: 6px; font: inherit; font-weight: 800; color: var(--green-dark); text-align: right; appearance: textfield; }
+.w-urow-num:focus { background: #fff; border-color: var(--green); outline: 2px solid #2f9e7825; }
+.w-urow-num::-webkit-inner-spin-button, .w-urow-num::-webkit-outer-spin-button { appearance: none; margin: 0; }
+@media (max-width: 550px) {
+  .w-unit-pick { padding: 4px 7px; min-height: 34px; gap: 3px; border-radius: 8px; }
+  .w-unit-pick strong { display: none; }
+  .w-dock-left, .w-dock-right, .w-unit-bar { gap: 3px; }
+  .wf-axis { font-size: 9px; padding: 1px 3px; }
+  .wf-wall-hp { display: none; }
+  .w-bf-side-top { font-size: 11px; }
+}

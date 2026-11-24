@@ -1,0 +1,21 @@
+# 原 Worker 保留原支付 Secret，作为 V3 的内部支付入口。
+name = "jingziguan"
+main = "payment-reuse.js"
+compatibility_date = "2025-09-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+preview_urls = false
+
+[[durable_objects.bindings]]
+name = "TOWN"
+class_name = "Town"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Town"]
+
+[triggers]
+crons = []
+
+[observability]
+enabled = true

@@ -897,7 +897,17 @@
       if (t === 'water') return -0.12;
       var h = roadCellH(Math.floor(cx), Math.floor(cy)); return h == null ? 0 : h;
     }
-    function isWet(cx, cy) { return terr(Math.floor(cx), Math.floor(cy)) === 'bridge'; }
+    function isWet(cx, cy) {
+      var t = terr(Math.floor(cx), Math.floor(cy));
+      return t === 'bridge' || t === 'water';
+    }
+    function dryRoadJoin(a, b) {
+      var n = Math.max(1, Math.ceil(Math.hypot(a[0] - b[0], a[1] - b[1]) / 0.15));
+      for (var i = 0; i <= n; i++) {
+        if (terr(Math.floor(a[0] + (b[0] - a[0]) * i / n), Math.floor(a[1] + (b[1] - a[1]) * i / n)) === 'water') return false;
+      }
+      return true;
+    }
     function resample(pts, step) {
       var out = [];
       for (var i = 0; i < pts.length - 1; i++) {
@@ -970,7 +980,7 @@
           roads.forEach(function (o, oi) {
             if (oi === ri) return;
             var n = nearestOn(o.pts, e[0], e[1]);
-            if (n.d < 1.35 && (!best || n.d < best.d)) best = { d: n.d, p: n.p, o: oi, w: o.w };
+            if (n.d < 1.35 && dryRoadJoin(e, n.p) && (!best || n.d < best.d)) best = { d: n.d, p: n.p, o: oi, w: o.w };
           });
           if (!best) return;
           if (best.d > 0.03) { if (k === 0) rd.pts.unshift(best.p); else rd.pts.push(best.p); }
@@ -2780,9 +2790,10 @@
             }
           } else {
             var preset = presets.get(site.pid);
-            var model = site.built ? (data.rules.build[site.type]?.model || site.type) : defaults.get(site.pid)?.shop;
+            var militarySecondary = site.secondary && ['outpost', 'granary'].includes(site.type);
+            var model = site.built || militarySecondary ? (data.rules.build[site.type]?.model || site.type) : defaults.get(site.pid)?.shop;
             if (!model) return;
-            if (site.secondary && !site.owner) return;
+            if (site.secondary && !site.owner && !militarySecondary) return;
             placeOnParcel(site.pid, model, faction, site.name,
               !!preset || !!site.npc || Boolean(site.secondary), !site.secondary);
             if (site.built) PLAYER_BUILDINGS.set(site.pid, [model, faction]);
@@ -3013,8 +3024,8 @@
     async function buildRegionGround(revision) {
       var preset = VIEW_PRESETS[activeRegion];
       var bounds = activeRegion === 'all' ? preset : {
-        ...preset, minX: Math.max(0, preset.minX - 10), minY: Math.max(0, preset.minY - 10),
-        maxX: Math.min(W, preset.maxX + 10), maxY: Math.min(H, preset.maxY + 10)
+        ...preset, minX: Math.max(0, preset.minX - 4), minY: Math.max(0, preset.minY - 4),
+        maxX: Math.min(W, preset.maxX + 4), maxY: Math.min(H, preset.maxY + 4)
       };
       pendingGround = null;
       clearRegionGround();

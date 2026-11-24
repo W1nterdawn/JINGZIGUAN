@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const createWar = require('../war-v3');
+const createRoads = require('../war-v3-roads');
 const { defRows, zero } = require('../war-v3-battle');
 
 const WIDTH = 32;
@@ -23,6 +24,21 @@ const map = {
 };
 const from = 'p-' + pid(1, 9);
 const store = 'p-' + pid(28, 9);
+
+test('河道拦截道路，只有原地图的桥格允许跨河', () => {
+  const terrain = {
+    w: 11, h: 7,
+    map: Array.from({ length: 7 }, () => '.....~.....'),
+    roads: [{ pts: [[1.5, 3.5], [9.5, 3.5]] }]
+  };
+  const from = { x: 1, y: 3 }, to = { x: 9, y: 3 };
+  assert.equal(createRoads(terrain).options(from, to).length, 0);
+  terrain.map[3] = '.....H.....';
+  assert.ok(createRoads(terrain).options(from, to).length);
+  terrain.map[3] = '.....~.....';
+  terrain.roads = [{ pts: [[5.2, 2.2], [5.8, 4.8]] }];
+  assert.equal(createRoads(terrain).options(from, to).length, 0);
+});
 
 function setup() {
   let now = Date.UTC(2026, 10, 23, 0, 0);

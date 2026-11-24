@@ -77,7 +77,7 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
   const primaryIds = new Set(primarySites.map((site) => site.id));
   const secondarySites = (map.npcPlots || []).map((plot) => ({
     ...parcel(plot), id: 'p-' + plot.pid, name: plot.name,
-    type: plot.shop === 'streetfront' ? 'market' : 'hamlet', npc: plot.faction, secondary: true
+    type: plot.warRole || (plot.shop === 'streetfront' ? 'market' : 'hamlet'), npc: plot.faction, secondary: true
   })).concat(map.landmarks.filter((item) => !primaryIds.has('l-' + item.id)).map((item) => ({
     id: 'l-' + item.id, landmark: item.id, name: item.name, x: item.x, y: item.y,
     district: item.sector, npc: item.faction, secondary: true, type: item.kind === 'market' ? 'market' : 'guild'
@@ -212,11 +212,17 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
   }
 
   function includeSecondarySites(war) {
-    if (war.secondaryLayout === (map.layout || true)) return false;
+    const version = (map.layout || 'default') + ':military-1';
+    if (war.secondaryLayout === version) return false;
     for (const spec of secondarySites) {
-      if (!war.sites[spec.id]) war.sites[spec.id] = initialSite(spec, war.start);
+      const old = war.sites[spec.id];
+      if (!old) war.sites[spec.id] = initialSite(spec, war.start);
+      else if (!old.owner && old.secondary) {
+        Object.assign(old, spec);
+        old.wall = Math.min(old.wall, TYPES[spec.type].wall);
+      }
     }
-    war.secondaryLayout = map.layout || true;
+    war.secondaryLayout = version;
     return true;
   }
 
@@ -355,7 +361,7 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
       history.unshift({ start: old.start, ended: old.ends, ranking });
     }
     db.warV3 = fresh(start, history);
-    db.warV3.secondaryLayout = map.layout || true;
+    db.warV3.secondaryLayout = (map.layout || 'default') + ':military-1';
     db.warV3.nextSupply = start + (Math.floor((now - start) / HOUR) + 1) * HOUR;
     seedPlaytest(db.warV3, now);
     return true;

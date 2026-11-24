@@ -129,6 +129,7 @@
       ring: new T.RingGeometry(0.35, 0.5, 24).rotateX(-Math.PI / 2)
     };
     const matCache = new Map();
+    const placementMaterials = [];
     function solid(hex) {
       if (!matCache.has(hex)) matCache.set(hex, new T.MeshLambertMaterial({ color: hex, flatShading: true }));
       return matCache.get(hex);
@@ -482,6 +483,7 @@
 
     function buildArena() {
       const myToken = ++buildToken;
+      placementMaterials.splice(0).forEach((material) => material.dispose());
       if (arena) scene.remove(arena);
       staticLabels.forEach((l) => l.el.remove());
       staticLabels.length = 0;
@@ -541,7 +543,7 @@
           const lbl = side === 'a'
             ? ROW_LABEL_ATK[r]
             : (battleMode === 'siege' ? ROW_LABEL_DEF_SIEGE[r] : ROW_LABEL_DEF_CAMP[r]);
-          addZoneLabel(lbl, lblPos.x, lblPos.y + 0.08, -4.25, side === 'a' ? 'is-a' : 'is-d');
+          addZoneLabel(lbl, lblPos.x, lblPos.y + 0.08, -3.95, side === 'a' ? 'is-a' : 'is-d');
         }
       }
 
@@ -617,20 +619,33 @@
         overlay.appendChild(wallHpTag);
 
         // 城内后景屋舍点缀（不遮挡 row 1/2 城内布阵格）
-        const backX = WALL_X + 4.35;
+        const backX = WALL_X + 6.4;
         [-2.8, 0, 2.8].forEach((hz, idx) => {
           prim(arena, 'box', backX, 0.14, hz, 1.05, 0.52, 1.35, 0xf3ecdc);
           prim(arena, 'pyramid', backX, 0.66, hz, 0.92, 0.38, 1.15, idx % 2 ? 0x4f5b66 : tileDark);
         });
       } else {
         // 营地野战：右上远景为守方连营辕门、大帐与木栅拒马，两军隔平川直接对决
-        addWarTent(arena, 7.25, 0, -1.85, SIDE_HEX.d, Math.PI);
-        addWarTent(arena, 7.25, 0, 1.85, SIDE_HEX.d, Math.PI);
-        addWatchtower(arena, 7.45, 0, 0, SIDE_HEX.d);
+        addWarTent(arena, 9.25, 0, -1.85, SIDE_HEX.d, Math.PI);
+        addWarTent(arena, 9.25, 0, 1.85, SIDE_HEX.d, Math.PI);
+        addWatchtower(arena, 9.45, 0, 0, SIDE_HEX.d);
         addStakes(arena, 6.45, 0, -3.35, 1.5, Math.PI / 2);
         addStakes(arena, 6.45, 0, 3.35, 1.5, Math.PI / 2);
         addFlag(arena, 6.15, 0, -3.95, SIDE_HEX.d, '守');
         addFlag(arena, 6.15, 0, 3.95, SIDE_HEX.d, '守');
+      }
+
+      // 布阵时城墙低透显示，完整的城墙槽位仍保留，城内格可见可点击。
+      if (editable && wallGroup) {
+        wallGroup.traverse((part) => {
+          if (!part.isMesh) return;
+          part.material = part.material.clone();
+          placementMaterials.push(part.material);
+          part.material.transparent = true;
+          part.material.opacity = 0.28;
+          part.material.depthWrite = false;
+          part.castShadow = false;
+        });
       }
 
       // 异步点缀真实 PBR 松树与山岩资产，保持与大地图材质完全一致
@@ -962,6 +977,8 @@
       viewH = r.height;
       renderer.setSize(viewW, viewH, false);
       const aspect = viewW / viewH;
+      const portrait = aspect < 1;
+      CAM_OFFSET.set(portrait ? -22 : -0.01, 32, portrait ? 0.01 : 22);
       const defenseEdit = editable && editableSide === 'd';
       const sides = defenseEdit ? ['d'] : ['a', 'd'];
       const cells = sides.flatMap((side) => {
@@ -978,7 +995,7 @@
       const offsets = cells.map((p) => new T.Vector3(p.x, p.y + 0.2, p.z).sub(camTarget));
       const spanX = Math.max(...offsets.map((p) => Math.abs(p.dot(right))));
       const spanY = Math.max(...offsets.map((p) => Math.abs(p.dot(up))));
-      const halfH = Math.max((spanY + 1) / (editable ? 0.72 : 0.86), (spanX + (editable ? 1.05 : 1.6)) / aspect);
+      const halfH = Math.max(spanY + 0.85, (spanX + 0.9) / aspect);
       const halfW = halfH * aspect;
       cam.left = -halfW;
       cam.right = halfW;
@@ -1474,6 +1491,7 @@
         canvas.removeEventListener('pointerleave', onPointerLeave);
         tiles.forEach((t) => { t.userData.fillMat.dispose(); t.userData.lineMat.dispose(); });
         matCache.forEach((m) => m.dispose());
+        placementMaterials.splice(0).forEach((material) => material.dispose());
         if (waterMesh) { waterMesh.geometry.dispose(); waterMesh.material.dispose(); }
         Object.values(GEO).forEach((g) => g.dispose());
         renderer.dispose();

@@ -30,6 +30,11 @@ run_worker_first = true
 name = "TOWN"
 class_name = "Town"
 
+[[services]]
+binding = "PAYMENT"
+service = "jingziguan"
+entrypoint = "PaymentGateway"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Town"]

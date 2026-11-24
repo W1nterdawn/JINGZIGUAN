@@ -174,7 +174,9 @@
     }
 
     app?.setWarSites(state);
-    if (selected && (force || !get('warPlot').contains(document.activeElement))) renderPlot();
+    const editingUnits = get('warPlot').querySelector('[data-war-form] [name="spear"], [data-war-form] [name="arch"], [data-war-form] [name="cav"], [data-war-form] [name="siege"]');
+    if (selected && (force || (!editingUnits && !get('warPlot').contains(document.activeElement)))) renderPlot();
+    else if (editingUnits) syncFormSummary(editingUnits.form);
     if (get('warOffice').open && (force || !get('warOfficeBody').contains(document.activeElement))) renderOffice(page);
     if (encounter?.army && !busy && !state.armies.some((army) => army.id === encounter.army.id && army.status === 'ready')) {
       get('warFieldNotice').textContent = '部队状态已变更，请返回地图。';
@@ -357,7 +359,12 @@
       const inp = form.elements[id];
       const n = Math.max(0, Number(inp?.value || 0));
       const readout = form.querySelector(`[data-step-readout="${id}"]`);
-      if (readout) readout.textContent = n;
+      if (readout) {
+        if (readout.matches('input')) {
+          if (document.activeElement !== readout) readout.value = n;
+          readout.max = inp.max;
+        } else readout.textContent = n;
+      }
       sumTroops += n;
       gold += n * state.rules.units[id].cost;
       grain += n * state.rules.foodCost[id];
@@ -522,7 +529,13 @@
               <button type="submit" class="w-btn is-primary is-full">${ico('recruit')}<span>募兵</span></button>
             </form>`;
       const form = area.querySelector('form');
-      if (form) syncFormSummary(form);
+      if (!form) return;
+      const kind = event.target.dataset.unitNumber;
+      if (kind) {
+        const slider = form.elements[kind];
+        slider.value = Math.max(0, Math.min(Number(slider.max), Math.round(Number(event.target.value) || 0)));
+      }
+      syncFormSummary(form);
       countdowns();
       return;
     }
@@ -1279,6 +1292,8 @@
     document.addEventListener('change', (event) => {
       const form = event.target.closest('[data-war-form]');
       if (!form) return;
+      const kind = event.target.dataset.unitNumber;
+      if (kind) event.target.value = form.elements[kind].value;
       if (event.target.name === 'from') { setMax(form); loadRoutes(form); }
       syncFormSummary(form);
     });
