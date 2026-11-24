@@ -95,6 +95,11 @@
 
   <!-- 点击地块 / 地标弹出面板（支持查看地块信息与即时建造营寨等建筑） -->
   <div class="plot-card" id="plotCard">
+    <div class="w-source-picker" id="warSourcePicker" hidden>
+      <span data-icon="pin" aria-hidden="true"></span>
+      <b id="warSourcePrompt" role="status">点选出发据点</b>
+      <button class="w-btn" type="button" data-war-action="cancelMapSource">取消</button>
+    </div>
     <div class="card-head">
       <span class="card-icon" id="pIcon" aria-hidden="true"></span>
       <div>
@@ -377,7 +382,7 @@
         document.getElementById('warRegionLabel').textContent = regionName;
         regionsButton.title = '切换战区 · ' + regionName;
         if (!initialViewer) window.WarPlay.setDistrict(view);
-        if (playable) window.WarPlay.closePlot();
+        if (playable && !window.WarPlay.isPickingSource()) window.WarPlay.closePlot();
         app?.selectCell(-1, -1);
         if (switching && !instant && app) {
           warLoadStatus.textContent = '前往' + regionName + '…';

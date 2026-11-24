@@ -2628,8 +2628,8 @@
     }
 
     /* ---------------- 清晰排布不重叠的地名、路名、据点标签 ---------------- */
-    function addLabel(text, x, y, z, cls, minZoom) {
-      var el = document.createElement('div');
+    function addLabel(text, x, y, z, cls, minZoom, tag) {
+      var el = document.createElement(tag || 'div');
       el.className = 't3-label ' + (cls || '');
       el.textContent = text;
       el.style.display = 'none';
@@ -2637,6 +2637,32 @@
       var l = { el: el, p: new T.Vector3(x, y, z), min: minZoom || 0, on: false };
       S.labels.push(l);
       return l;
+    }
+    function setSourcePins(sites) {
+      S.labels = S.labels.filter(function (label) {
+        if (!label.source) return true;
+        label.el.remove();
+        return false;
+      });
+      sites.forEach(function (site) {
+        var footprint = LM_MAP[site.landmark] || cell(site.x, site.y);
+        var halfWidth = ((footprint?.w || footprint?.pw || 1) - 1) / 2;
+        var halfHeight = ((footprint?.h || footprint?.ph || 1) - 1) / 2;
+        var label = addLabel(site.count + ' 兵', cellX(site.x + halfWidth),
+          groundY(site.x, site.y) + 1.45, cellZ(site.y + halfHeight), 'source-pin', 0, 'button');
+        label.source = true;
+        label.prio = -2;
+        label.district = site.district;
+        var el = label.el;
+        el.type = 'button';
+        el.title = site.name + ' · ' + site.count + ' 兵';
+        el.setAttribute('aria-label', '从' + el.title + '出发');
+        el.dataset.warAction = 'useMapSource';
+        el.dataset.id = site.id;
+        var icon = window.WAR_ICONS?.get('flag');
+        if (icon) el.insertAdjacentHTML('afterbegin', icon);
+      });
+      S.dirty = true;
     }
     function homeLabel(c, X, gy, Z) {
       var mine = ownSitePids.has(c.pid);
@@ -2689,6 +2715,7 @@
       if (!S.dirty || S.mode !== 'map') return;
       S.dirty = false;
       var all = S.labels.concat(S.homeLabels);
+      var picking = S.labels.some(function (label) { return label.source; });
       var selected = cell(S.selX, S.selY);
       all.sort(function (a, b) {
         var aSelected = selected && a.pid != null && a.pid === selected.pid;
@@ -2715,6 +2742,7 @@
         var vis = _p.z < 1 && _p.x > -1.08 && _p.x < 1.08 && _p.y > -1.08 && _p.y < 1.08 && (isSelected || zoom >= l.min) && (!l.max || zoom <= l.max);
         var sx = (_p.x + 1) / 2 * S.vw, sy = (1 - _p.y) / 2 * S.vh;
         if (vis && !inActiveRegion(l.district)) vis = false;
+        if (vis && picking && !l.source && l.pid != null) vis = false;
         if (vis && (sy < top || sy > bottom || (!isSelected && placedCount >= labelLimit))) vis = false;
         if (vis) {
           if (!l.w) { l.el.style.display = ''; l.on = true; l.w = l.el.offsetWidth || 44; l.h = l.el.offsetHeight || 16; }
@@ -3700,6 +3728,7 @@
       },
       setWarSites: setWarSites,
       setMarchPreview: setMarchPreview,
+      setSourcePins: setSourcePins,
       setSuspended: function (value) { S.suspended = value; },
       showBuildPlots: function (visible) {
         showLots = visible;

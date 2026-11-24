@@ -10,10 +10,10 @@
   const SQUAD_SIZE = 8;
   const RULE = { campRounds: 8, siegeRounds: 10, breakAt: 0.62 };
   const UNITS = {
-    spear: { name: '枪兵', cost: 20, atk: 3, hp: 12, wall: 0.42, row: 0 },
-    cav: { name: '骑兵', cost: 40, atk: 4.5, hp: 14, wall: 0.28, row: 0 },
-    arch: { name: '弓兵', cost: 25, atk: 3.5, hp: 8, wall: 0.32, row: 2 },
-    siege: { name: '攻城车', cost: 80, atk: 1.1, hp: 16, wall: 9.5, row: 1 }
+    spear: { name: '枪兵', cost: 20, atk: 3, hp: 12, range: 1, wall: 0.42, row: 0 },
+    cav: { name: '骑兵', cost: 40, atk: 4.5, hp: 14, range: 2, wall: 0.28, row: 0 },
+    arch: { name: '弓兵', cost: 25, atk: 3.5, hp: 8, range: 4, wall: 0.32, row: 2 },
+    siege: { name: '攻城车', cost: 80, atk: 1.1, hp: 16, range: 3, wall: 9.5, row: 1 }
   };
   const KINDS = Object.keys(UNITS);
   const BEATS = { spear: 'cav', cav: 'arch', arch: 'spear' };
@@ -217,9 +217,12 @@
       const dmg = new Array(T.slots.length).fill(0);
       let wallDmg = 0;
       const events = [];
+      const shots = [];
+      const sf = frontRow(S);
       const tf = frontRow(T);
-      const outerDefAlive = attackingWall && battleMode === 'siege' && T.slots.some((e) => e.row === 0 && e.t >= 0.5);
-      const wallBlocksMelee = attackingWall && battleMode === 'siege' && wall > 0 && !outerDefAlive;
+      const intactSiege = battleMode === 'siege' && wall > 0;
+      const outerDefAlive = attackingWall && intactSiege && tf === 0;
+      const wallBlocksMelee = attackingWall && intactSiege && !outerDefAlive;
 
       const moraleMul = 0.92 + ((S.morale - 40) / 80) * 0.16;
       const frontEnemies = tf >= 0 ? T.slots.filter((e) => e.row === tf && e.t >= 0.5) : [];
@@ -228,6 +231,8 @@
         const n = s.t;
         if (n < 0.5) continue;
         const unit = UNITS[s.kind];
+        const ranged = s.kind === 'arch' || s.kind === 'siege';
+        const depth = s.row - sf;
         const highGround = attackingWall && env.id === 'highland' && (d.wall > 0 || def < 1);
         const variance = strikeMultiplier(R, highGround ? 0.45 : 0.60);
         const envMul = (env.id === 'tailwind' && s.kind === 'arch') ? 1.10
@@ -247,18 +252,18 @@
         const rPow = rowPow(s.kind, s.row, isSiegeInnerArch);
         const f = n * unit.atk * rPow * S.supply * variance * envMul * flankMul * critMul * moraleMul;
 
-        if (attackingWall && wall > 0) {
+        const hitsWall = attackingWall && wall > 0 && unit.range >= 1 + depth + Number(outerDefAlive);
+        if (hitsWall) {
           // 城外无敌军阻拦时，近战兵力直抵城门下集中撞击/登城破防；若有城外守军迎战则部分火力受阻
           const focusWall = wallBlocksMelee && s.kind !== 'arch' ? 1.65 : (outerDefAlive && s.kind !== 'siege' ? 0.72 : 1);
           const posWallMul = s.kind === 'siege' ? (s.row <= 1 ? 1 : 0.65) : rPow;
           wallDmg += n * unit.wall * posWallMul * focusWall * S.supply * (0.85 + 0.3 * R()) * (isCrit && s.kind === 'siege' ? 1.25 : 1);
         }
 
+        if (ranged && hitsWall && intactSiege && (s.kind === 'siege' || tf < 0) && shots.length < 5) {
+          shots.push([sideTag, s.row, s.col, -1, s.col]);
+        }
         if (tf < 0) continue;
-        // 攻城战中若城外已无守军且城墙未破，近战兵力主要受阻于石墙，仅少量登城杀伤城内，弓兵抛射越墙
-        const overWallFactor = wallBlocksMelee
-          ? (s.kind === 'arch' ? 0.76 : s.kind === 'siege' ? 0.54 : 0.38)
-          : 1;
 
         const nr = nextRow(T, tf);
         const cavBypass = (!wallBlocksMelee && s.kind === 'cav') ? (isFlank ? 0.4 : 0.3) : 0;
@@ -271,6 +276,9 @@
           for (let ti = 0; ti < T.slots.length; ti++) {
             const e = T.slots[ti];
             if (e.row !== row || e.t < 0.5) continue;
+            const acrossWall = intactSiege && (attackingWall ? e.row > 0 : s.row > 0);
+            // 双方最前一排接战后相距一格，纵深与未破城墙增加射程需求。
+            if ((acrossWall && !ranged) || 1 + depth + e.row - tf + Number(acrossWall) > unit.range) continue;
             const laneWeight = e.t / (1 + Math.abs(e.col - s.col) * 0.65);
             inRowIdx.push({ ti, e, w: laneWeight });
             weightSum += laneWeight;
@@ -278,6 +286,8 @@
           if (!weightSum) continue;
           for (const item of inRowIdx) {
             const e = item.e;
+            const overWallFactor = attackingWall && intactSiege && e.row > 0
+              ? (s.kind === 'arch' ? 0.76 : 0.54) : 1;
             let braceMul = 1;
             const braced = e.kind === 'spear' && e.row === 0 && (s.kind === 'spear' || s.kind === 'cav') && R() < 0.16;
             if (braced) {
@@ -288,6 +298,9 @@
             dmg[item.ti] += deal;
             if (!bestTarget || deal > bestTarget.deal) bestTarget = { e, deal };
           }
+        }
+        if (ranged && bestTarget && !(s.kind === 'siege' && hitsWall && intactSiege) && shots.length < 5) {
+          shots.push([sideTag, s.row, s.col, bestTarget.e.row, bestTarget.e.col]);
         }
         const volley = s.kind === 'arch' && (s.row === 2 || isSiegeInnerArch) && !isCrit && R() < 0.16;
         if ((isCrit || (s.kind === 'cav' && isFlank) || volley) && bestTarget && events.length < 6) {
@@ -303,10 +316,10 @@
           });
         }
       }
-      return { dmg, wallDmg, events };
+      return { dmg, wallDmg, events, shots };
     }
 
-    let win = 'd';
+    let win = 'd', outcome = 'round-limit';
     for (let i = 0; i < maxRounds; i++) {
       const ha = hit(A, Dd, 'a', true);
       const hd = hit(Dd, A, 'd', false);
@@ -371,13 +384,14 @@
         moraleA: A.morale, moraleD: Dd.morale,
         slotsA: snapshotSlots(A.slots),
         slotsD: snapshotSlots(Dd.slots),
-        events: events.slice(0, 4)
+        events: events.slice(0, 4),
+        shots: ha.shots.concat(hd.shots)
       });
 
       const aRem = A.slots.reduce((s, x) => s + x.t, 0);
       const dRem = Dd.slots.reduce((s, x) => s + x.t, 0);
-      const aBroke = aRem < 0.5 || a0 - aRem > a0 * RULE.breakAt;
-      const dBroke = dRem < 0.5 || (d0 > 0 && d0 - dRem > d0 * RULE.breakAt);
+      const aBroke = !sumA || a0 - sumA > a0 * RULE.breakAt;
+      const dBroke = !sumD || d0 - sumD > d0 * RULE.breakAt;
       const wallIntact = battleMode === 'siege' && wall > 0;
 
       if (aBroke) {
@@ -386,19 +400,25 @@
           const margin = aRem - dRem;
           if (margin > 1e-9 || (Math.abs(margin) <= 1e-9 && !d.wall && R() < 0.5)) win = 'a';
         }
+        outcome = win === 'a' ? (sumD ? 'defender-routed' : 'defender-defeated')
+          : sumA ? 'attacker-routed' : 'attacker-defeated';
         break;
       }
-      if ((d0 === 0 || dBroke) && !wallIntact) { win = 'a'; break; }
+      if (dBroke && !wallIntact) {
+        win = 'a';
+        outcome = sumD ? 'defender-routed' : d0 ? 'defender-defeated' : 'unguarded';
+        break;
+      }
     }
 
-    if (d0 === 0 && !(battleMode === 'siege' && wall > 0)) win = 'a';
-    if (battleMode === 'siege' && wall > 0) win = 'd';
+    if (outcome === 'round-limit' && battleMode === 'siege' && wall > 0) outcome = 'wall-held';
     const leftA = sumSlotTroops(A.slots);
     const leftD = sumSlotTroops(Dd.slots);
-    if (!total(leftA)) win = 'd';
+    if (!total(leftA)) { win = 'd'; outcome = 'attacker-defeated'; }
     return {
       win,
-      rulesVersion: 2,
+      outcome,
+      rulesVersion: 3,
       battleMode,
       env,
       rounds,

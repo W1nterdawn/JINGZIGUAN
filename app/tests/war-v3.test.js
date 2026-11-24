@@ -573,3 +573,26 @@ test('双方同时溃退时无工事野战接近均势，工事与攻城兵的�
   assert.ok(breaches >= 320);
   assert.ok(infantryBreaches <= 40);
 });
+
+test('守方有幸存者时战报标明溃退，保留离场人数', () => {
+  const attackers = { troops: { siege: 80 }, slots: groupSlots({ siege: 80 }) };
+  const defenders = { troops: { spear: 2, arch: 1 }, wall: 10, mode: 'camp' };
+  const result = battle(attackers, defenders, 0);
+  assert.equal(result.win, 'a');
+  assert.equal(result.outcome, 'defender-routed');
+  assert.equal(result.left.d.arch, 1);
+  assert.equal(result.lossD, 2);
+});
+
+test('未破城墙增加射程，越墙命中只记录能够射到的编队', () => {
+  const attackers = { troops: { spear: 8, arch: 16 }, slots: [
+    { kind: 'spear', count: 8, row: 0, col: 2 },
+    { kind: 'arch', count: 8, row: 2, col: 0 },
+    { kind: 'arch', count: 8, row: 3, col: 4 }
+  ] };
+  const defenders = { troops: { spear: 8 }, slots: [{ kind: 'spear', count: 8, row: 1, col: 2 }], wall: 120, mode: 'siege' };
+  const firstRound = battle(attackers, defenders, 25).rounds[0];
+  assert.ok(firstRound.wall > 0);
+  assert.equal(firstRound.la, 0);
+  assert.deepEqual(firstRound.shots, [['a', 2, 0, 1, 2]]);
+});

@@ -139,6 +139,17 @@
     }).join('') + '</div>';
   }
 
+  function unitGuide(units) {
+    return '<details class="w-unit-guide"><summary>' + ico('sword') + '兵种属性</summary>' +
+      '<table><thead><tr><th scope="col">兵种</th><th scope="col">攻击</th><th scope="col">生命</th>' +
+      '<th scope="col">射程</th><th scope="col">破防</th></tr></thead><tbody>' +
+      KINDS.map(function (kind) {
+        var unit = units[kind];
+        return '<tr><th scope="row">' + ico(kind) + esc(unit.name) + '</th><td>' + unit.atk + '</td><td>' + unit.hp +
+          '</td><td>' + unit.range + ' 格</td><td>' + unit.wall + '</td></tr>';
+      }).join('') + '</tbody></table><p>射程按阵线纵深计算。未破城墙多占 1 格，近战无法越墙。</p></details>';
+  }
+
   root.WAR_UI = Object.freeze({
     UNIT_META: UNIT_META,
     KINDS: KINDS,
@@ -151,6 +162,7 @@
     listRow: listRow,
     unitStepper: unitStepper,
     unitRows: unitRows,
-    ratioChips: ratioChips
+    ratioChips: ratioChips,
+    unitGuide: unitGuide
   });
 })(typeof window !== 'undefined' ? window : globalThis);

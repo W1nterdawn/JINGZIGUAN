@@ -306,6 +306,14 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 .t3-label.home { color: #fff; font-size: 11px; padding: 3px 8px; border-radius: 10px; border: 1.5px solid #fff; }
 .t3-label.river { color: #3f7d7a; font-family: "Songti SC", SimSun, serif; font-size: 20px; letter-spacing: 5px; writing-mode: vertical-rl; }
 .t3-label.district { background: rgba(255, 251, 242, 0.94); color: var(--ink-soft); border: 1px solid var(--edge-strong); font-size: 13.5px; padding: 5px 11px; }
+.t3-label.source-pin {
+  display: inline-flex; align-items: center; gap: 3px;
+  min-height: 36px; padding: 4px 8px; pointer-events: auto;
+  color: var(--green-dark); background: var(--paper); border: 1.5px solid var(--green);
+  border-radius: 10px; text-shadow: none; box-shadow: var(--shadow-sm);
+}
+.source-pin svg { width: 17px; height: 17px; }
+.source-pin:hover { background: var(--green-pale); }
 
 /* Resource Chips + Ready Banner */
 .war-ledger { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; min-width: 0; max-width: 100%; }
@@ -415,6 +423,13 @@ body.card-open .war-hud {
   overflow: auto;
 }
 .plot-card.open, .viewer-info.open { display: block; animation: cardUp .16s ease; }
+.plot-card.is-picking-source { padding: 7px 10px; }
+.plot-card.is-picking-source > :not(.w-source-picker) { display: none; }
+.w-source-picker { display: flex; align-items: center; gap: 7px; }
+.w-source-picker b { flex: 1; font-size: 13px; }
+.w-source-picker .w-btn,
+.w-src-row .w-source-map-btn { min-height: 38px; padding: 4px 8px; font-size: 12px; white-space: nowrap; }
+.w-src-row .w-source-map-btn .w-ico { width: 18px; height: 18px; }
 @keyframes cardUp { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 
 .card-head {
@@ -496,6 +511,9 @@ body.card-open .war-hud {
 /* Layer-2 出征 / 调兵 / 募兵：单列兵种行 */
 .w-march { display: grid; gap: 10px; }
 .w-src-row { display: flex; align-items: center; gap: 8px; }
+.w-route-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.w-route-row .w-march-routes { flex: 1 1 180px; min-width: 0; }
+.w-route-row .w-ratio { margin-left: auto; }
 .w-src {
   flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px;
   min-height: 36px; padding: 0 10px; border-radius: 11px;
@@ -526,6 +544,16 @@ body.card-open .war-hud {
 .w-urow-name strong { font-size: 13px; color: var(--ink); }
 .w-urow-name small { font-size: 11px; color: var(--faint); }
 .w-urow .w-range { height: 6px; }
+.w-unit-guide { color: var(--ink-soft); }
+.w-unit-guide > summary { display: flex; align-items: center; gap: 5px; width: fit-content; font-weight: 800; }
+.w-unit-guide > summary::-webkit-details-marker { display: none; }
+.w-unit-guide > summary::after { content: "›"; color: var(--green-dark); font-size: 17px; }
+.w-unit-guide[open] > summary::after { transform: rotate(90deg); }
+.w-unit-guide .w-ico { width: 17px; height: 17px; vertical-align: middle; margin-right: 3px; }
+.w-unit-guide table { width: 100%; margin-block: 5px; border-collapse: collapse; font-size: 12px; text-align: center; }
+.w-unit-guide th, .w-unit-guide td { padding: 3px 2px; border-bottom: 1px solid var(--edge); }
+.w-unit-guide th:first-child { text-align: left; }
+.w-unit-guide p { color: var(--muted); font-size: 11px; }
 
 .w-slider-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .w-slider-card {
@@ -891,18 +919,21 @@ button.w-row:hover { border-color: #cbbfa3; background: var(--surface-warm); }
   transform: translate(-50%, -50%);
   z-index: 10;
   width: min(420px, calc(100vw - 24px));
+  max-height: calc(100% - 20px);
+  overflow: auto;
   background: var(--paper);
   border: 1.5px solid var(--edge-strong);
   border-radius: 20px;
   padding: 16px;
   display: grid;
-  gap: 11px;
+  gap: 7px;
   box-shadow: var(--shadow-card);
 }
 .w-result-head { display: flex; align-items: center; justify-content: space-between; }
 .w-result-title { display: flex; align-items: center; gap: 7px; font-size: 17px; font-weight: 800; }
 .w-result-title.is-win { color: var(--green-dark); }
 .w-result-title.is-loss { color: var(--coral); }
+.w-result-reason { color: var(--muted); font-size: 12px; font-weight: 700; }
 
 .w-result-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
 .w-result-metrics > span { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 5px; border-radius: 8px; background: #f2ecdf; }
@@ -1040,7 +1071,6 @@ button.w-row:hover { border-color: #cbbfa3; background: var(--surface-warm); }
 .war-field-stage { min-height: 0; height: 100%; }
 .war-field-actions { position: relative; left: auto; bottom: auto; transform: none; width: auto; margin: 0 var(--right) var(--bottom) var(--left); }
 .w-bf-hint { bottom: 4px; padding: 2px 8px; font-size: 11px; }
-.w-bf-result { bottom: 8px; }
 .w-bf-dock { border-radius: 12px; padding: 6px 8px; gap: 4px; box-shadow: var(--shadow-sm); }
 #warPlot .w-urow-num { width: 100%; min-width: 0; min-height: 36px; border: 1px solid transparent; background: transparent; padding: 3px; border-radius: 6px; font-weight: 800; color: var(--green-dark); text-align: right; appearance: textfield; }
 .w-urow-num:focus { background: #fff; border-color: var(--green); outline: 2px solid #2f9e7825; }

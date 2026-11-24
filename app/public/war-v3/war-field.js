@@ -129,7 +129,6 @@
       ring: new T.RingGeometry(0.35, 0.5, 24).rotateX(-Math.PI / 2)
     };
     const matCache = new Map();
-    const placementMaterials = [];
     function solid(hex) {
       if (!matCache.has(hex)) matCache.set(hex, new T.MeshLambertMaterial({ color: hex, flatShading: true }));
       return matCache.get(hex);
@@ -482,7 +481,6 @@
 
     function buildArena() {
       const myToken = ++buildToken;
-      placementMaterials.splice(0).forEach((material) => material.dispose());
       if (arena) scene.remove(arena);
       staticLabels.forEach((l) => l.el.remove());
       staticLabels.length = 0;
@@ -627,18 +625,8 @@
         addFlag(arena, 6.15, 0, 3.95, SIDE_HEX.d, '守');
       }
 
-      // 布阵时城墙低透显示，完整的城墙槽位仍保留，城内格可见可点击。
-      if (editable && wallGroup) {
-        wallGroup.traverse((part) => {
-          if (!part.isMesh) return;
-          part.material = part.material.clone();
-          placementMaterials.push(part.material);
-          part.material.transparent = true;
-          part.material.opacity = 0.28;
-          part.material.depthWrite = false;
-          part.castShadow = false;
-        });
-      }
+      // 布阵视图使用较低的实心城墙，腾出墙后的可点选空间。
+      if (editable && wallGroup) wallGroup.scale.y = 0.52;
 
       // 异步点缀真实 PBR 松树与山岩资产，保持与大地图材质完全一致
       Promise.all([
@@ -972,8 +960,8 @@
       renderer.setSize(viewW, viewH, false);
       const aspect = viewW / viewH;
       const portrait = aspect < 1;
-      CAM_OFFSET.set(portrait ? -22 : -0.01, 32, portrait ? 0.01 : 22);
       const defenseEdit = editable && editableSide === 'd';
+      CAM_OFFSET.set(portrait ? -22 : -0.01, defenseEdit ? 38 : 32, portrait ? (defenseEdit ? 2 : 0.01) : 22);
       const sides = defenseEdit ? ['d'] : ['a', 'd'];
       const cells = sides.flatMap((side) => {
         const last = gridRows(side, battleMode) - 1;
@@ -989,7 +977,7 @@
       const offsets = cells.map((p) => new T.Vector3(p.x, p.y + 0.2, p.z).sub(camTarget));
       const spanX = Math.max(...offsets.map((p) => Math.abs(p.dot(right))));
       const spanY = Math.max(...offsets.map((p) => Math.abs(p.dot(up))));
-      const halfH = Math.max(spanY + 0.85, (spanX + 0.9) / aspect);
+      const halfH = Math.max(spanY + 1, (spanX + (defenseEdit ? 1.65 : 1.05)) / aspect);
       const halfW = halfH * aspect;
       cam.left = -halfW;
       cam.right = halfW;
@@ -1005,6 +993,7 @@
     const fxParticles = [];
     const shockRings = [];
     let pops = [];
+    let retreat = null;
 
     function clearCombatFX() {
       projectiles.forEach((p) => arena?.remove(p.mesh));
@@ -1041,19 +1030,28 @@
       shockRings.push({ mesh: ring, mat, born: sceneTime, life: 440 });
     }
 
-    function spawnRoundProjectiles(prevA, prevD, wallBefore) {
+    function spawnRoundProjectiles(prevA, prevD, wallBefore, shots) {
       clearCombatFX();
-      // 1) 双方弓兵齐射羽箭
-      for (const side of ['a', 'd']) {
+      // 旧战报缺少命中坐标，按当时的同列目标回放。
+      const traces = shots || ['a', 'd'].flatMap((side) => {
         const list = side === 'a' ? prevA : prevD;
         const enemies = side === 'a' ? prevD : prevA;
-        for (const s of list.filter((x) => x.kind === 'arch')) {
-          const src = combatPos(side, s);
-          const targetSlot = enemies.find((e) => e.col === s.col) || enemies[0];
-          const dst = targetSlot
-            ? combatPos(side === 'a' ? 'd' : 'a', targetSlot)
-            : { x: side === 'a' ? WALL_X : -1.9, y: 0.4, z: src.z };
-          const arrowCount = Math.min(8, Math.max(4, Math.ceil(s.count / 2)));
+        return list.filter((slot) => slot.kind === 'arch' || (side === 'a' && slot.kind === 'siege')).map((slot) => {
+          const target = enemies.find((e) => e.col === slot.col) || enemies[0];
+          const wall = side === 'a' && slot.kind === 'siege' && battleMode === 'siege' && wallBefore > 0;
+          return [side, slot.row, slot.col, wall ? -1 : (target?.row ?? -1), target?.col ?? slot.col];
+        });
+      });
+      for (const [side, row, col, targetRow, targetCol] of traces) {
+        const s = slotAt(side === 'a' ? prevA : prevD, row, col);
+        if (!s) continue;
+        const src = combatPos(side, s);
+        const hitWall = targetRow < 0 && side === 'a' && battleMode === 'siege' && wallBefore > 0;
+        const dst = targetRow < 0
+          ? { x: hitWall ? WALL_X - 0.25 : side === 'a' ? 1.8 : -1.9, y: hitWall ? 0.85 : 0.4, z: src.z }
+          : combatPos(side === 'a' ? 'd' : 'a', { row: targetRow, col: targetCol });
+        if (s.kind === 'arch') {
+          const arrowCount = Math.min(6, Math.max(2, Math.ceil(s.count / 2)));
           for (let k = 0; k < arrowCount; k++) {
             const shaft = new T.Group();
             prim(shaft, 'box', 0, 0, 0, 0.34, 0.026, 0.026, side === 'a' ? 0x1d4ed8 : 0xb91c1c, 0, false);
@@ -1065,33 +1063,17 @@
               src: { x: src.x, y: src.y + 0.42, z: src.z + (seeded(k * 3) - 0.5) * 0.7 },
               dst: { x: dst.x, y: dst.y + 0.25, z: dst.z + (seeded(k * 7 + 1) - 0.5) * 0.7 },
               arc: 1.75 + (k % 3) * 0.25,
-              delay: 0.06 + k * 0.04,
-              span: 0.46,
-              impacted: false
+              delay: 0.07 + k * 0.025,
+              span: 0.39,
+              impacted: false,
+              lead: k === 0
             });
           }
+        } else if (s.kind === 'siege') {
+          const boulder = prim(arena, 'sphere', src.x, 0.8, src.z, 0.28, 0.26, 0.28, 0x57534e, 0, false);
+          projectiles.push({ kind: 'boulder', mesh: boulder, src: { x: src.x, y: src.y + 0.82, z: src.z },
+            dst, arc: 2.45, delay: 0.12, span: 0.36, impacted: false, hitWall });
         }
-      }
-
-      // 2) 攻城车巨石轰击城关或敌阵
-      for (const s of prevA.filter((x) => x.kind === 'siege')) {
-        const src = combatPos('a', s);
-        const hitWall = battleMode === 'siege' && wallBefore > 0;
-        const dst = hitWall
-          ? { x: WALL_X - 0.25, y: 0.85, z: Math.max(-1.6, Math.min(1.6, src.z * 0.4)) }
-          : (prevD[0] ? combatPos('d', prevD[0]) : { x: 1.8, y: 0.2, z: src.z });
-        const boulder = prim(arena, 'sphere', src.x, 0.8, src.z, 0.28, 0.26, 0.28, 0x57534e, 0, false);
-        projectiles.push({
-          kind: 'boulder',
-          mesh: boulder,
-          src: { x: src.x, y: src.y + 0.82, z: src.z },
-          dst,
-          arc: 2.45,
-          delay: 0.12,
-          span: 0.36,
-          impacted: false,
-          hitWall
-        });
       }
     }
 
@@ -1226,7 +1208,8 @@
       for (const q of squads) {
         const start = q.position;
         const end = anim ? q.destination : start;
-        const x = start.x + (end.x - start.x) * advance;
+        const leaving = retreat?.side === q.side ? Math.min(1, (ts - retreat.start) / 670) : 0;
+        const x = start.x + (end.x - start.x) * advance + (q.side === 'a' ? -1 : 1) * leaving * 4;
         const z = start.z + (end.z - start.z) * advance;
         let y = start.y + 0.02, shown = q.slot.count, alive = 1;
         const isDragged = dragState?.active && q.side === editableSide &&
@@ -1249,11 +1232,15 @@
               if (moving && advance < 1) y += Math.abs(Math.sin(progress * Math.PI * 10)) * 0.07 * (1 - advance);
               if (progress >= HIT_TIME && !q.clashShown && q.contact) {
                 q.clashShown = true;
-                spawnBurst(x + 0.45, y + 0.16, z, 0xc19b66, 5, 0.055);
+                const front = q.side === 'a' ? 0.45 : -0.45;
+                spawnBurst(x + front, y + 0.30, z, 0xf0aa4b, 6, 0.052);
               }
               const strike = Math.sin(Math.PI * Math.min(1, Math.max(0, (progress - 0.42) / 0.32)));
-              q.group.rotation.z = (q.side === 'a' ? -1 : 1) * strike * 0.12;
-            } else if (q.slot.kind === 'siege') {
+              q.group.rotation.z = (q.side === 'a' ? -1 : 1) * strike * (q.contact ? 0.19 : 0.045);
+            } else if (q.slot.kind === 'arch' && q.fires) {
+              const draw = Math.sin(Math.PI * Math.min(1, progress / 0.24));
+              q.group.rotation.z = (q.side === 'a' ? 1 : -1) * draw * 0.11;
+            } else if (q.slot.kind === 'siege' && q.fires) {
               const eng = q.group.userData.figures?.[0];
               if (eng?.userData?.arm) {
                 // 投石臂挥动抛射动作
@@ -1272,17 +1259,21 @@
 
           q.shown = shown;
           syncSquadFigureCount(q.group, shown);
+          if (leaving) {
+            y += Math.abs(Math.sin(leaving * Math.PI * 10)) * 0.06;
+            q.group.rotation.y = Math.PI;
+          }
           q.group.position.set(x, y - (1 - alive) * 0.25, z);
           q.group.scale.setScalar(bounceScale * (0.45 + 0.55 * Math.max(0, alive)));
         }
 
-        q.group.visible = alive > 0.03 && shown >= 0.4;
+        q.group.visible = leaving < 1 && alive > 0.03 && shown >= 0.4;
         const key = q.slot.kind + ':' + q.slot.row + ':' + q.slot.col;
         const max = initialMax[q.side][key] || q.slot.count || GROUP_SIZE;
         const n = Math.max(0, Math.round(shown));
         q.tag.querySelector('span').textContent = n;
         q.tag.querySelector('em').style.width = Math.max(0, Math.min(100, (n / max) * 100)) + '%';
-        q.tag.style.opacity = q.group.visible && n > 0 ? '1' : '0';
+        q.tag.style.opacity = q.group.visible && n > 0 ? String(Math.min(1, (1 - leaving) * 1.7)) : '0';
         q.tag.classList.toggle('is-sel', !!(selectedCell && q.side === editableSide && selectedCell.row === q.slot.row && selectedCell.col === q.slot.col));
         place(q.tag, q.group.position, 24);
       }
@@ -1295,6 +1286,8 @@
           p.impacted = true;
           if (p.kind === 'boulder') {
             spawnBurst(p.dst.x, p.dst.y, p.dst.z, p.hitWall ? 0xd97706 : 0xef4444, 16, 0.11);
+          } else if (p.lead) {
+            spawnBurst(p.dst.x, p.dst.y, p.dst.z, 0xc9a46d, 3, 0.044);
           }
         }
         if (!p.mesh.visible) continue;
@@ -1390,6 +1383,7 @@
 
     return {
       setData(next) {
+        retreat = null;
         if (next.round === 0) positions.clear();
         else if (anim) rememberPositions();
         anim = null;
@@ -1430,6 +1424,9 @@
         playbackRate = rate;
         realTime = performance.now();
       },
+      showRetreat(side, skipMotion) {
+        retreat = { side, start: sceneTime - (skipMotion ? 670 : 0) };
+      },
       animateRound(round) {
         if (anim) {
           rememberPositions();
@@ -1453,17 +1450,20 @@
         selectedCell = null;
         syncCombatSquads(prevA, prevD);
         const outerGuard = prevD.some((slot) => slot.row === 0);
+        const nearWall = battleMode === 'siege' && wallBefore > 0 && !outerGuard;
+        const firing = new Set((round.shots || []).map(([side, row, col]) => slotKey(side, { row, col })));
+        for (const q of squads) q.destination = nextCombatPosition(q, wallBefore, outerGuard);
         for (const q of squads) {
-          q.destination = nextCombatPosition(q, wallBefore, outerGuard);
           q.clashShown = false;
-          const nearWall = battleMode === 'siege' && wallBefore > 0 && !outerGuard;
-          const front = q.side === 'a' ? q.destination.x : -q.destination.x;
-          q.contact = q.side === 'a' && q.slot.row === 0 &&
-            (nearWall ? front > WALL_X - 1 : front > -0.7) && (nearWall || prevD.length > 0);
+          q.fires = !round.shots || firing.has(slotKey(q.side, q.slot));
+          q.contact = nearWall ? q.side === 'a' && q.destination.x > WALL_X - 1 :
+            squads.some((other) => other.side !== q.side &&
+              Math.abs(other.destination.x - q.destination.x) < 1.65 &&
+              Math.abs(other.destination.z - q.destination.z) < 1.2);
           const nxt = slotAt(q.side === 'a' ? anim.nextA : anim.nextD, q.slot.row, q.slot.col);
           q.next = nxt ? nxt.count : 0;
         }
-        spawnRoundProjectiles(prevA, prevD, wallBefore);
+        spawnRoundProjectiles(prevA, prevD, wallBefore, round.shots);
         spawnPops((round.events || []).slice(0, 2));
       },
       selectCell(cell) { selectedCell = cell; },
@@ -1479,7 +1479,6 @@
         canvas.removeEventListener('pointerleave', onPointerLeave);
         tiles.forEach((t) => { t.userData.fillMat.dispose(); t.userData.lineMat.dispose(); });
         matCache.forEach((m) => m.dispose());
-        placementMaterials.splice(0).forEach((material) => material.dispose());
         if (waterMesh) { waterMesh.geometry.dispose(); waterMesh.material.dispose(); }
         Object.values(GEO).forEach((g) => g.dispose());
         renderer.dispose();
