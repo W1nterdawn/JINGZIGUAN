@@ -46,6 +46,7 @@
   let selectedCell = null;
   let activeBrush = 'spear';
   let replaySpeed = 1, replayPaused = false, replayIndex = 0, activeReport = null;
+  let reportRequest = 0;
   let transport = 0;
 
   function notice(text) {
@@ -803,7 +804,7 @@
     get('warOfficeTitle').textContent = OFFICE_TITLE[tab];
     get('warOfficeIcon').innerHTML = tab === 'fund'
       ? '<img src="./war-mark.svg" width="30" height="30" alt="">' : ico(OFFICE_ICONS[tab]);
-    get('warOfficeSubtitle').textContent = state.me?.chamber || '';
+    get('warOfficeSubtitle').textContent = tab === 'reports' ? '全局战报' : (state.me?.chamber || '');
     if (tab === 'fund' && !state.me) {
       office.innerHTML = `<div class="w-card"><p class="war-muted">加入商会后即可参战</p>${economyLink}</div>`;
     } else if (tab === 'fund' && !side) {
@@ -847,7 +848,7 @@
       office.innerHTML = state.reports.map((r) => UI.listRow({
         icon: (r.battleMode || battleModeFor(r.type)) === 'siege' ? 'city' : 'camp',
         title: r.target, badge: r.win === 'a' ? '攻方胜' : '守方胜',
-        meta: `${localDate(r.at)} · 攻损 ${r.lossA} · 守损 ${r.lossD}`,
+        meta: `${r.attackerName} → ${r.defenderName} · ${localDate(r.at)} · 战损 ${r.lossA}/${r.lossD}`,
         right: ico('play'), action: 'report', id: r.id,
         tone: r.win === 'a' ? 'win' : 'loss'
       })).join('') || '<p class="war-muted w-empty-section">暂无战报</p>';
@@ -1080,7 +1081,7 @@
   }
 
   function replay(report) {
-    if (!report) return;
+    if (!report?.inputs || !Array.isArray(report.rounds)) return;
     const type = report.type || encounter?.target?.type || state.sites.find((s) => s.name === report.target)?.type || 'camp';
     const bMode = report.battleMode || battleModeFor(type);
     const maxWall = report.inputs?.d?.maxWall || report.inputs?.d?.wall || state?.rules?.types[type]?.wall || 80;
@@ -1091,10 +1092,12 @@
     selectedCell = null;
 
     showField({ battleMode: bMode, editable: false });
+    if (!field) { activeReport = null; return; }
     replaySpeed = 1;
 
     const { a, d } = report.inputs;
-    syncFieldTopStats(a, d, d.wall, 100, 100, { type, battleMode: bMode, maxWall, atkName: '攻方', defName: report.target });
+    syncFieldTopStats(a, d, d.wall, 100, 100, { type, battleMode: bMode, maxWall,
+      atkName: report.attackerName || '攻方', defName: report.defenderName || report.target });
     field.setData({
       aSlots: B.normalizeSlots(a),
       dSlots: B.normalizeSlots(d, B.gridRows('d', bMode)),
@@ -1171,14 +1174,16 @@
       moraleD: round.moraleD ?? 100,
       events: round.events || [],
       shots: round.shots,
-      duration: 1140,
+      contacts: round.contacts,
+      duration: replayIndex === 1 ? 1420 : 1140,
       onImpact: () => syncFieldTopStats(
         { troops: round.troopsA },
         { troops: round.troopsD },
         round.wall,
         round.moraleA ?? 100,
         round.moraleD ?? 100,
-        { type, battleMode: bMode, maxWall, atkName: '攻方', defName: activeReport?.target }
+        { type, battleMode: bMode, maxWall, atkName: activeReport.attackerName || '攻方',
+          defName: activeReport.defenderName || activeReport.target }
       ),
       onComplete: scheduleReplayStep
     });
@@ -1197,7 +1202,7 @@
       report.wallLeft,
       lastRound?.moraleA ?? 100,
       lastRound?.moraleD ?? 100,
-      { type, battleMode: bMode, maxWall, atkName: '攻方', defName: report.target }
+      { type, battleMode: bMode, maxWall, atkName: report.attackerName || '攻方', defName: report.defenderName || report.target }
     );
     field.setData({
       aSlots: lastRound?.slotsA || [],
@@ -1345,7 +1350,7 @@
       sideObj.slots = slots;
       const payload = { site: encounter.target.id, army: armyId, slots };
       const result = await send(isDefend ? 'defend' : 'fight', payload);
-      if (result && !isDefend) replay(result.reports.find((item) => item.id === armyId) || result.reports[0]);
+      if (result && !isDefend) replay(result.reports.find((item) => item.id === armyId));
       if (result && isDefend) get('warBattle').close();
       poll();
       return;
@@ -1384,8 +1389,24 @@
     if (action === 'battle') enterBattle(state.armies.find((a) => a.id === id));
     if (action === 'defense') defend(siteFor(id));
     if (action === 'report') {
-      const report = state.reports.find((item) => item.id === id);
-      if (report) replay(report);
+      const stamp = ++reportRequest;
+      const fromResult = clicked.closest('#warFieldResult');
+      const stillOpen = () => stamp === reportRequest && (fromResult
+        ? clicked.isConnected && get('warBattle').open
+        : page === 'reports' && get('warOffice').open);
+      clicked.disabled = true;
+      try {
+        const { report } = await request(`${endpoint}?report=${encodeURIComponent(id)}`);
+        if (stillOpen()) {
+          notice('');
+          replay(report);
+        }
+      } catch (error) {
+        if (stillOpen()) notice(error.message);
+      } finally {
+        clicked.disabled = false;
+      }
+      return;
     }
     if (['build', 'join', 'repair', 'station', 'withdraw'].includes(action)) {
       const [pid, type] = String(id || '').split('/');

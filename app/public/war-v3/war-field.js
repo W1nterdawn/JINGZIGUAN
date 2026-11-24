@@ -1006,9 +1006,9 @@
       pops = [];
     }
 
-    function spawnBurst(x, y, z, colorHex, count = 12, scale = 0.09) {
-      for (let i = 0; i < count; i++) {
-        const mesh = new T.Mesh(GEO.box, solid(i % 2 === 0 ? colorHex : 0xfff3c4));
+    function spawnBurst(x, y, z, colorHex, count = 12, scale = 0.09, ringEffect = true) {
+      for (let i = 0; i < count && fxParticles.length < 85; i++) {
+        const mesh = new T.Mesh(GEO.box, solid(i % 2 === 0 || !ringEffect ? colorHex : 0xfff3c4));
         mesh.scale.setScalar(scale * (0.7 + seeded(i * 7) * 0.6));
         mesh.position.set(x, y, z);
         arena.add(mesh);
@@ -1017,12 +1017,13 @@
         fxParticles.push({
           mesh,
           vx: Math.cos(ang) * spd,
-          vy: 2.2 + seeded(i + 31) * 2.6,
+          vy: (2.2 + seeded(i + 31) * 2.6) * (ringEffect ? 1 : 0.48),
           vz: Math.sin(ang) * spd,
           born: sceneTime,
           life: 520 + seeded(i + 41) * 220
         });
       }
+      if (!ringEffect) return;
       const mat = new T.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.85, side: T.DoubleSide, depthWrite: false });
       const ring = new T.Mesh(GEO.ring, mat);
       ring.position.set(x, y + 0.04, z);
@@ -1051,7 +1052,7 @@
           ? { x: hitWall ? WALL_X - 0.25 : side === 'a' ? 1.8 : -1.9, y: hitWall ? 0.85 : 0.4, z: src.z }
           : combatPos(side === 'a' ? 'd' : 'a', { row: targetRow, col: targetCol });
         if (s.kind === 'arch') {
-          const arrowCount = Math.min(6, Math.max(2, Math.ceil(s.count / 2)));
+          const arrowCount = Math.min(5, Math.max(1, Math.ceil(s.count / 2)));
           for (let k = 0; k < arrowCount; k++) {
             const shaft = new T.Group();
             prim(shaft, 'box', 0, 0, 0, 0.34, 0.026, 0.026, side === 'a' ? 0x1d4ed8 : 0xb91c1c, 0, false);
@@ -1063,8 +1064,8 @@
               src: { x: src.x, y: src.y + 0.42, z: src.z + (seeded(k * 3) - 0.5) * 0.7 },
               dst: { x: dst.x, y: dst.y + 0.25, z: dst.z + (seeded(k * 7 + 1) - 0.5) * 0.7 },
               arc: 1.75 + (k % 3) * 0.25,
-              delay: 0.07 + k * 0.025,
-              span: 0.39,
+              delay: 0.13 + k * 0.017,
+              span: HIT_TIME - 0.13,
               impacted: false,
               lead: k === 0
             });
@@ -1083,7 +1084,7 @@
         const side = towardEnemy ? (ev.side === 'a' ? 'd' : 'a') : ev.side;
         const p = ev.tag === 'siege_break'
           ? { x: WALL_X, y: 1.9, z: 0 }
-          : cellPos(side, towardEnemy ? ev.targetRow : (ev.row ?? 0), towardEnemy ? ev.targetCol : (ev.col ?? 2));
+          : combatPos(side, { row: towardEnemy ? ev.targetRow : (ev.row ?? 0), col: towardEnemy ? ev.targetCol : (ev.col ?? 2) });
         const meta = EVENT_META[ev.tag] || { text: ev.tag, color: '#b45309' };
         const el = document.createElement('div');
         el.className = 'wf-pop';
@@ -1151,7 +1152,7 @@
 
       let progress = 0;
       if (anim) progress = Math.min(1, (ts - anim.start) / Math.max(180, anim.duration));
-      const approach = Math.min(1, progress / HIT_TIME);
+      const approach = Math.min(1, progress / (HIT_TIME - 0.06));
       const advance = approach * approach * (3 - 2 * approach);
       if (anim?.onImpact && progress >= HIT_TIME) {
         const onImpact = anim.onImpact;
@@ -1209,8 +1210,8 @@
         const start = q.position;
         const end = anim ? q.destination : start;
         const leaving = retreat?.side === q.side ? Math.min(1, (ts - retreat.start) / 670) : 0;
-        const x = start.x + (end.x - start.x) * advance + (q.side === 'a' ? -1 : 1) * leaving * 4;
-        const z = start.z + (end.z - start.z) * advance;
+        let x = start.x + (end.x - start.x) * advance + (q.side === 'a' ? -1 : 1) * leaving * 4;
+        let z = start.z + (end.z - start.z) * advance;
         let y = start.y + 0.02, shown = q.slot.count, alive = 1;
         const isDragged = dragState?.active && q.side === editableSide &&
           q.slot.row === dragState.from.row && q.slot.col === dragState.from.col;
@@ -1227,18 +1228,35 @@
           }
 
           if (anim) {
+            q.group.rotation.z = 0;
             if (q.slot.kind === 'spear' || q.slot.kind === 'cav') {
-              const moving = Math.hypot(end.x - start.x, end.z - start.z) > 0.05;
-              if (moving && advance < 1) y += Math.abs(Math.sin(progress * Math.PI * 10)) * 0.07 * (1 - advance);
-              if (progress >= HIT_TIME && !q.clashShown && q.contact) {
-                q.clashShown = true;
-                const front = q.side === 'a' ? 0.45 : -0.45;
-                spawnBurst(x + front, y + 0.30, z, 0xf0aa4b, 6, 0.052);
+              const cav = q.slot.kind === 'cav';
+              const distance = Math.hypot(end.x - start.x, end.z - start.z);
+              if (distance > 0.05 && advance < 1) {
+                const phase = (cav ? 15 : 11) * progress + q.slot.col * 0.18;
+                y += Math.abs(Math.sin(phase * Math.PI)) * (cav ? 0.11 : 0.065) * (1 - advance);
+                if (!q.dustShown && cav && q.slot.count >= 4 && distance > 0.7 && progress > 0.17) {
+                  q.dustShown = true;
+                  spawnBurst(x - (end.x - start.x) * 0.23, 0.05, z, 0xb09c72, 4, 0.10, false);
+                }
               }
-              const strike = Math.sin(Math.PI * Math.min(1, Math.max(0, (progress - 0.42) / 0.32)));
-              q.group.rotation.z = (q.side === 'a' ? -1 : 1) * strike * (q.contact ? 0.19 : 0.045);
+              if (q.contact) {
+                const { dx, dz, reach, wall } = q.contact;
+                const swing = progress <= HIT_TIME
+                  ? Math.max(0, (progress - 0.31) / (HIT_TIME - 0.31)) ** 2
+                  : Math.max(0, 1 - (progress - HIT_TIME) / 0.24) ** 2;
+                x += dx * swing * reach;
+                z += dz * swing * reach;
+                const facing = q.side === 'a' ? 0 : Math.PI;
+                q.group.rotation.y = facing - Math.atan2(dz * (q.side === 'a' ? 1 : -1), Math.abs(dx)) * Math.min(1, advance * 2);
+                q.group.rotation.z = (q.side === 'a' ? -1 : 1) * swing * (cav ? 0.13 : 0.22);
+                if (progress >= HIT_TIME && !q.clashShown) {
+                  q.clashShown = true;
+                  spawnBurst(x + dx * 0.32, y + 0.27, z + dz * 0.32, wall ? 0xb0a38b : 0xe7b86a, 4, 0.054, false);
+                }
+              }
             } else if (q.slot.kind === 'arch' && q.fires) {
-              const draw = Math.sin(Math.PI * Math.min(1, progress / 0.24));
+              const draw = Math.sin(Math.PI * Math.min(1, progress / 0.26));
               q.group.rotation.z = (q.side === 'a' ? 1 : -1) * draw * 0.11;
             } else if (q.slot.kind === 'siege' && q.fires) {
               const eng = q.group.userData.figures?.[0];
@@ -1253,7 +1271,10 @@
             if (progress > HIT_TIME) {
               const fade = Math.min(1, (progress - HIT_TIME) / 0.34);
               shown = q.slot.count + (q.next - q.slot.count) * fade;
-              if (q.next === 0) alive = 1 - fade;
+              if (q.next === 0) {
+                alive = 1 - fade;
+                q.group.rotation.z += (q.side === 'a' ? 1 : -1) * 0.72 * fade;
+              }
             }
           }
 
@@ -1261,7 +1282,7 @@
           syncSquadFigureCount(q.group, shown);
           if (leaving) {
             y += Math.abs(Math.sin(leaving * Math.PI * 10)) * 0.06;
-            q.group.rotation.y = Math.PI;
+            q.group.rotation.y = q.side === 'a' ? Math.PI : 0;
           }
           q.group.position.set(x, y - (1 - alive) * 0.25, z);
           q.group.scale.setScalar(bounceScale * (0.45 + 0.55 * Math.max(0, alive)));
@@ -1285,9 +1306,9 @@
         if (u >= 1 && !p.impacted) {
           p.impacted = true;
           if (p.kind === 'boulder') {
-            spawnBurst(p.dst.x, p.dst.y, p.dst.z, p.hitWall ? 0xd97706 : 0xef4444, 16, 0.11);
+            spawnBurst(p.dst.x, p.dst.y, p.dst.z, p.hitWall ? 0xbc8950 : 0xc39364, 12, 0.11);
           } else if (p.lead) {
-            spawnBurst(p.dst.x, p.dst.y, p.dst.z, 0xc9a46d, 3, 0.044);
+            spawnBurst(p.dst.x, p.dst.y, p.dst.z, 0xc9a46d, 3, 0.044, false);
           }
         }
         if (!p.mesh.visible) continue;
@@ -1452,19 +1473,52 @@
         const outerGuard = prevD.some((slot) => slot.row === 0);
         const nearWall = battleMode === 'siege' && wallBefore > 0 && !outerGuard;
         const firing = new Set((round.shots || []).map(([side, row, col]) => slotKey(side, { row, col })));
+        const contacts = new Map((round.contacts || []).map(([side, row, col, targetRow, targetCol]) =>
+          [slotKey(side, { row, col }), { row: targetRow, col: targetCol }]));
         for (const q of squads) q.destination = nextCombatPosition(q, wallBefore, outerGuard);
+        const positionsAtContact = new Map(squads.map((q) => [slotKey(q.side, q.slot), { ...q.destination }]));
+        for (const q of squads) {
+          const key = slotKey(q.side, q.slot);
+          const target = contacts.get(key);
+          if (!target || target.row < 0) continue;
+          const aim = positionsAtContact.get(slotKey(q.side === 'a' ? 'd' : 'a', target));
+          const p = q.destination;
+          if (!aim || (battleMode === 'siege' && (p.x < WALL_X) !== (aim.x < WALL_X))) continue;
+          const dx = aim.x - p.x, dz = aim.z - p.z;
+          const gap = Math.hypot(dx, dz);
+          if (gap <= 1.3) continue;
+          const step = Math.min(UNITS[q.slot.kind].speed * 0.85, (gap - 1.25) * 0.45);
+          p.x += dx * step / gap;
+          p.z += dz * step / gap;
+        }
         for (const q of squads) {
           q.clashShown = false;
-          q.fires = !round.shots || firing.has(slotKey(q.side, q.slot));
-          q.contact = nearWall ? q.side === 'a' && q.destination.x > WALL_X - 1 :
-            squads.some((other) => other.side !== q.side &&
-              Math.abs(other.destination.x - q.destination.x) < 1.65 &&
-              Math.abs(other.destination.z - q.destination.z) < 1.2);
+          q.dustShown = false;
+          const key = slotKey(q.side, q.slot);
+          const enemy = q.side === 'a' ? 'd' : 'a';
+          const target = contacts.get(key);
+          q.fires = !round.shots || firing.has(key);
+          q.contact = null;
+          q.group.rotation.y = q.side === 'a' ? 0 : Math.PI;
+          q.group.rotation.z = 0;
+          const wall = target?.row === -1 || (!round.contacts && nearWall && q.side === 'a');
+          const aim = wall ? { x: WALL_X - 0.22, z: q.destination.z }
+            : target ? combatPos(enemy, target)
+              : !round.contacts ? squads.find((other) => other.side === enemy &&
+                Math.abs(other.destination.x - q.destination.x) < 1.65 &&
+                Math.abs(other.destination.z - q.destination.z) < 1.2)?.destination : null;
+          if (aim) {
+            const dx = aim.x - q.destination.x, dz = aim.z - q.destination.z;
+            const distance = Math.hypot(dx, dz);
+            if (distance > 0.02 && distance < 1.8) q.contact = {
+              dx: dx / distance, dz: dz / distance, reach: Math.min(0.39, distance * 0.36), wall
+            };
+          }
           const nxt = slotAt(q.side === 'a' ? anim.nextA : anim.nextD, q.slot.row, q.slot.col);
           q.next = nxt ? nxt.count : 0;
         }
         spawnRoundProjectiles(prevA, prevD, wallBefore, round.shots);
-        spawnPops((round.events || []).slice(0, 2));
+        spawnPops((round.events || []).slice(0, 1));
       },
       selectCell(cell) { selectedCell = cell; },
       getSelected() { return selectedCell; },

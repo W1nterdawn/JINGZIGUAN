@@ -72,7 +72,27 @@ export class Town extends DurableObject {
     // 一人付：还没确认的积分兑换，后台补查
     try { if (globalThis.__salonPayRecover) await globalThis.__salonPayRecover(); } catch (e) { console.log('[pay] ' + e.message); }
     await this.ctx.storage.setAlarm(Date.now() + 5 * 60000);
+    try { await this.developWarNpc(); } catch (e) { console.log('[war-npc] ' + e.message); }
     try { await this.fiscalStock(); } catch (e) { console.log('[stock] ' + e.message); }
+  }
+
+  async developWarNpc() {
+    if (!globalThis.__salonWarNpc) return;
+    const choose = this.env.AI && (async (choices) => {
+      const keys = Object.keys(choices);
+      const result = await this.env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
+        messages: [
+          { role: 'system', content: '为游戏中的三个 NPC 阵营各选一项独立发展行动。优先补充受损城防和缺员守军，防务稳定时建设营地、粮仓或要塞。amount 是实际恢复量或兵数，missing 是缺口，gold 和 grain 是开销。每个阵营返回其候选 pick 整数，空列表返回 -1。只输出 JSON。' },
+          { role: 'user', content: JSON.stringify(Object.fromEntries(keys.map((id) => [id, choices[id].map((option, pick) => ({ pick, ...option }))]))) }
+        ],
+        response_format: { type: 'json_schema', json_schema: { type: 'object', required: keys,
+          properties: Object.fromEntries(keys.map((id) => [id, { type: 'integer', minimum: -1, maximum: 5 }])) } },
+        max_tokens: 96,
+        temperature: 0.2
+      });
+      return typeof result?.response === 'string' ? JSON.parse(result.response) : result?.response;
+    });
+    await globalThis.__salonWarNpc(choose);
   }
 
   async fiscalStock() {

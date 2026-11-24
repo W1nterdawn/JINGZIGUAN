@@ -80,9 +80,62 @@ test('报名没有免费营地，金币与粮草扣除实数，非法重建和�
   assert.equal(run(a, 'recruit', { site: 'p-33', troops: { spear: 1 } }).status, 400);
 });
 
+test('NPC 满员部署及安全迁移，AI 建设、规则补员、重复运行和占地冲突均受服务端限制', async () => {
+  let now = START + 1000;
+  const db = {};
+  const fixture = { ...map, playerPlots: [{ pid: 33, district: 'hexi' }, { pid: 35, district: 'hexi' }] };
+  const create = () => createWar({ getDb: () => db, save() {}, book() {}, crops: {}, map: fixture, clock: () => now });
+  const war = create();
+  const state = war.state(null);
+  for (const site of [...state.sites, ...state.locations]) assert.equal(total(site.troops), state.rules.types[site.type].cap);
+  const old = db.warV3;
+  delete old.npcCapacityRules;
+  old.sites['l-town'].troops = { spear: 15, cav: 6, arch: 9, siege: 0 };
+  old.sites['p-4'].troops = { spear: 2, cav: 0, arch: 1, siege: 0 };
+  old.sites['p-4'].wall--;
+  create().state(null);
+  assert.equal(total(old.sites['l-town'].troops), state.rules.types.city.cap);
+  assert.equal(total(old.sites['p-4'].troops), 3);
+
+  await war.developNpc(async (choices) => {
+    const pick = choices.qinchuan.findIndex((action) => action.type === 'granary');
+    assert.ok(pick >= 0);
+    return { qinchuan: pick };
+  });
+  assert.equal(war.state(null).npcDevelopment.aiPicks, 1);
+  const built = Object.values(old.sites).filter((site) => site.built);
+  assert.equal(built.length, 1);
+  assert.equal(built[0].type, 'granary');
+  assert.equal(built[0].npc, 'qinchuan');
+  assert.equal(await create().developNpc(() => assert.fail('同一周期不应重新推理')), false);
+
+  now += 2 * HOUR;
+  old.sites['l-town'].troops.spear -= 3;
+  await war.developNpc(() => { throw new Error('AI timeout'); });
+  assert.equal(war.state(null).npcDevelopment.aiPicks, 0);
+  assert.equal(total(old.sites['l-town'].training.troops), 3);
+  now = old.sites['l-town'].training.at;
+  assert.equal(total(war.state(null).sites.find((site) => site.id === 'l-town').troops), state.rules.types.city.cap);
+
+  now += 12 * HOUR;
+  await war.developNpc(async (choices) => {
+    const pick = choices.qinchuan.findIndex((action) => action.action === '建造');
+    assert.ok(pick >= 0);
+    const occupied = [33, 35].find((pid) => !old.sites['p-' + pid]);
+    old.sites['p-' + occupied] = { ...built[0], id: 'p-' + occupied, pid: occupied, owner: 'c-player', npc: null };
+    return { qinchuan: pick };
+  });
+  assert.equal(war.state(null).npcDevelopment.aiPicks, 0);
+  assert.equal(Object.values(old.sites).filter((site) => site.built && site.npc === 'qinchuan').length, 1);
+  assert.equal(Object.values(old.sites).filter((site) => site.owner === 'c-player').length, 1);
+});
+
 test('攻占 NPC 城池后守军归零，幸存者手动驻守，城池可再募兵并向营地调兵', () => {
   const { a, b, war, db, run, ok, wait, boot } = game();
   boot(a, 33);
+  const town = db.warV3.sites['l-town'];
+  assert.equal(total(town.troops), war.state(a).rules.types.city.cap);
+  town.troops = { spear: 15, cav: 6, arch: 9, siege: 0 };
   const troops = { spear: 40, arch: 25, siege: 10 };
   ok(a, 'recruit', { site: 'p-33', troops });
   wait(3000);
@@ -111,7 +164,18 @@ test('攻占 NPC 城池后守军归零，幸存者手动驻守，城池可再募
   wait(4500);
   assert.equal(db.warV3.sites['p-33'].troops.spear, 3);
   assert.equal(total(war.state(a).reports[0].left.a), total(report.left.a));
-  assert.equal(war.state(null).reports.length, 0);
+  const globalReport = war.state(null).reports[0];
+  assert.equal(globalReport.id, report.id);
+  assert.equal(globalReport.attackerName, '丹江');
+  assert.equal(globalReport.defenderName, '秦川商会');
+  assert.deepEqual(war.state(b).reports, [globalReport]);
+  assert.equal(globalReport.rounds, undefined);
+  assert.equal(globalReport.inputs, undefined);
+  const detail = war.report(report.id).report;
+  assert.deepEqual(detail.rounds, report.rounds);
+  assert.equal(detail.outcome, report.outcome);
+  assert.equal(detail.seed, undefined);
+  assert.equal(war.report('missing').status, 404);
   assert.equal(war.state(null).sites.find((s) => s.id === 'l-town').rows, undefined);
 });
 
@@ -158,6 +222,7 @@ test('三大战区布局包含分级建设用地，初始阵营据点名称、�
   assert.equal(new Set(state.plots.map((plot) => plot.neighborhood)).size, 21);
   assert.equal(new Set(state.sites.map((site) => site.name)).size, state.sites.length);
   assert.ok(state.sites.every((site) => ['qinchuan', 'chushui', 'shangluo'].includes(site.npc) && !site.name.includes('屯田')));
+  assert.ok([...state.sites, ...state.locations].every((site) => total(site.troops) === state.rules.types[site.type].cap));
   const generated = { window: {} };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../public/war-v3/war-base-map.js'), 'utf8'), generated);
   const baseMap = generated.window.WAR_BASE_MAP;
@@ -213,7 +278,7 @@ test('更新 V3 地图时保留已攻占据点、当前驻军和个人经济资�
   assert.equal(depot.owner, old.owner);
   assert.deepEqual(depot.troops, old.troops);
   assert.equal(state.sites.find((site) => site.id === 'p-33').type, 'camp');
-  assert.equal(total(state.sites.find((site) => site.id === 'p-38').troops), 10);
+  assert.equal(total(state.sites.find((site) => site.id === 'p-38').troops), state.rules.types.outpost.cap);
   assert.deepEqual(a, privateAssets);
 });
 
@@ -600,6 +665,11 @@ test('未破城墙增加射程，越墙命中只记录能够射到的编队', ()
   assert.ok(firstRound.wall > 0);
   assert.equal(firstRound.la, 0);
   assert.deepEqual(firstRound.shots, [['a', 2, 0, 1, 2]]);
+  assert.deepEqual(firstRound.contacts, [['a', 0, 2, -1, 2]]);
+
+  const field = battle({ troops: { spear: 8 }, slots: [{ kind: 'spear', count: 8, row: 0, col: 3 }] },
+    { troops: { spear: 8 }, slots: [{ kind: 'spear', count: 8, row: 0, col: 2 }], wall: 0 }, 25).rounds[0];
+  assert.deepEqual(field.contacts, [['a', 0, 3, 0, 2], ['d', 0, 2, 0, 3]]);
 });
 
 test('大城满耐久至少承受三轮轰击，已有城防维持受损比例', () => {

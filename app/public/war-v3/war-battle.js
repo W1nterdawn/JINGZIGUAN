@@ -222,6 +222,7 @@
       let wallDmg = 0;
       const events = [];
       const shots = [];
+      const contacts = [];
       const sf = frontRow(S);
       const tf = frontRow(T);
       const intactSiege = battleMode === 'siege' && wall > 0;
@@ -267,6 +268,7 @@
         if (ranged && hitsWall && intactSiege && (s.kind === 'siege' || tf < 0) && shots.length < 5) {
           shots.push([sideTag, s.row, s.col, -1, s.col]);
         }
+        if (!ranged && wallBlocksMelee && hitsWall) contacts.push([sideTag, s.row, s.col, -1, s.col]);
         if (tf < 0) continue;
 
         const nr = nextRow(T, tf);
@@ -306,6 +308,7 @@
         if (ranged && bestTarget && !(s.kind === 'siege' && hitsWall && intactSiege) && shots.length < 5) {
           shots.push([sideTag, s.row, s.col, bestTarget.e.row, bestTarget.e.col]);
         }
+        if (!ranged && bestTarget) contacts.push([sideTag, s.row, s.col, bestTarget.e.row, bestTarget.e.col]);
         const volley = s.kind === 'arch' && (s.row === 2 || isSiegeInnerArch) && !isCrit && R() < 0.16;
         if ((isCrit || (s.kind === 'cav' && isFlank) || volley) && bestTarget && events.length < 6) {
           events.push({
@@ -320,7 +323,7 @@
           });
         }
       }
-      return { dmg, wallDmg, events, shots };
+      return { dmg, wallDmg, events, shots, contacts };
     }
 
     let win = 'd', outcome = 'round-limit';
@@ -389,7 +392,8 @@
         slotsA: snapshotSlots(A.slots),
         slotsD: snapshotSlots(Dd.slots),
         events: events.slice(0, 4),
-        shots: ha.shots.concat(hd.shots)
+        shots: ha.shots.concat(hd.shots),
+        contacts: ha.contacts.concat(hd.contacts)
       });
 
       const aRem = A.slots.reduce((s, x) => s + x.t, 0);

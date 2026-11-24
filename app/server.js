@@ -889,7 +889,11 @@ globalThis.__salonTick = function () {
 // 市场随机事件：有 AI（Cloudflare Workers AI）就让它从候选里挑一个、写一句话；平台层调用，这里只出题、收答案
 globalThis.__salonEventAsk = function () { return Econ.eventAsk(); };
 globalThis.__salonEventSet = function (pick, text) { if (Econ.chooseEvent(pick, text, 'ai')) { save(); return true; } return false; };
-if (!process.env.CF_DEPLOY && !process.argv.includes('--dry-run')) setInterval(function () { try { globalThis.__salonTick(); } catch (e) { console.error('[tick]', e); } }, Number(process.env.TICK_MS) || 300000).unref();
+if (WarV3) globalThis.__salonWarNpc = (choose) => WarV3.developNpc(choose);
+if (!process.env.CF_DEPLOY && !process.argv.includes('--dry-run')) setInterval(function () {
+  try { globalThis.__salonTick(); } catch (e) { console.error('[tick]', e); }
+  WarV3?.developNpc().catch((e) => console.error('[war-npc]', e.message));
+}, Number(process.env.TICK_MS) || 300000).unref();
 
 globalThis.__salonReload = function () {
   db = migrate(JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')));
@@ -1949,6 +1953,11 @@ function api(req, res, url) {
   }
   if (WarV3 && p === '/api/war-v3') {
     if (method === 'GET') {
+      const report = url.searchParams.get('report');
+      if (report) {
+        const out = WarV3.report(report);
+        return json(res, out.status || 200, out);
+      }
       const from = url.searchParams.get('from'), to = url.searchParams.get('to');
       return json(res, 200, from && to ? WarV3.routes(me, from, to) : WarV3.state(me));
     }
