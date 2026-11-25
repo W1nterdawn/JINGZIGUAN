@@ -1,0 +1,201 @@
+{
+  "generatedAt": "2026-11-25T09:18:16.470Z",
+  "assets": [
+    {
+      "file": "pbr-assets/SM_JZG_Road_Old_Straight.glb",
+      "kb": 416,
+      "triangles": 276,
+      "materials": 3,
+      "dimsM": [
+        4.96,
+        1.36,
+        4
+      ],
+      "minY": -0.3,
+      "pass": true,
+      "id": "road_old_straight"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Road_Main_Straight.glb",
+      "kb": 730.1,
+      "triangles": 192,
+      "materials": 5,
+      "dimsM": [
+        7.52,
+        1.16,
+        4
+      ],
+      "minY": -0.32,
+      "pass": true,
+      "id": "road_main_straight"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Road_Vmain_Straight.glb",
+      "kb": 806.4,
+      "triangles": 96,
+      "materials": 5,
+      "dimsM": [
+        6.3,
+        0.52,
+        4
+      ],
+      "minY": -0.32,
+      "pass": true,
+      "id": "road_vmain_straight"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Road_Lane_Straight.glb",
+      "kb": 620.9,
+      "triangles": 72,
+      "materials": 3,
+      "dimsM": [
+        3.24,
+        0.46,
+        4
+      ],
+      "minY": -0.28,
+      "pass": true,
+      "id": "road_lane_straight"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Road_Track_Straight.glb",
+      "kb": 806.5,
+      "triangles": 240,
+      "materials": 3,
+      "dimsM": [
+        4.13,
+        0.62,
+        4
+      ],
+      "minY": -0.28,
+      "pass": true,
+      "id": "road_track_straight"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Road_Old_Cross.glb",
+      "kb": 349,
+      "triangles": 288,
+      "materials": 2,
+      "dimsM": [
+        7.22,
+        1.08,
+        7.22
+      ],
+      "minY": -0.3,
+      "pass": true,
+      "id": "road_old_cross"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Road_Main_Cross.glb",
+      "kb": 748.8,
+      "triangles": 660,
+      "materials": 4,
+      "dimsM": [
+        10.4,
+        1.12,
+        10.4
+      ],
+      "minY": -0.32,
+      "pass": true,
+      "id": "road_main_cross"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Road_Main_Tee.glb",
+      "kb": 462.1,
+      "triangles": 276,
+      "materials": 5,
+      "dimsM": [
+        10.4,
+        1.22,
+        10.4
+      ],
+      "minY": -0.32,
+      "pass": true,
+      "id": "road_main_tee"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Road_Main_Curve.glb",
+      "kb": 554.9,
+      "triangles": 996,
+      "materials": 5,
+      "dimsM": [
+        8.86,
+        1.26,
+        8.85
+      ],
+      "minY": -0.32,
+      "pass": true,
+      "id": "road_main_curve"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Road_Mountain_Steps.glb",
+      "kb": 991,
+      "triangles": 492,
+      "materials": 3,
+      "dimsM": [
+        3.46,
+        3.52,
+        6.04
+      ],
+      "minY": -0.35,
+      "pass": true,
+      "id": "road_mountain_steps"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Road_Culvert.glb",
+      "kb": 403.9,
+      "triangles": 192,
+      "materials": 3,
+      "dimsM": [
+        5.5,
+        2.83,
+        5.2
+      ],
+      "minY": -1.35,
+      "pass": true,
+      "id": "road_culvert"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Road_Embankment.glb",
+      "kb": 408.3,
+      "triangles": 216,
+      "materials": 3,
+      "dimsM": [
+        4,
+        3.52,
+        2.35
+      ],
+      "minY": -1.85,
+      "pass": true,
+      "id": "road_embankment"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Road_Signpost.glb",
+      "kb": 738.4,
+      "triangles": 160,
+      "materials": 5,
+      "dimsM": [
+        3.38,
+        4.08,
+        0.95
+      ],
+      "minY": -0.25,
+      "pass": true,
+      "id": "road_signpost"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Road_Guardrail.glb",
+      "kb": 274.8,
+      "triangles": 204,
+      "materials": 4,
+      "dimsM": [
+        4,
+        1.22,
+        0.56
+      ],
+      "minY": -0.22,
+      "pass": true,
+      "id": "road_guardrail"
+    }
+  ]
+}

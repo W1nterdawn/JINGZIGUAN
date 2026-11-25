@@ -38,3 +38,21 @@
   - 将 6 组街巷工事小模型（八角石井、布棚货摊、柴垛、青石矮围、拒马鹿砦、烽火铜盆）全部升级为 PBR GLB（`SM_JZG_Prop_*.glb`），同时完整保留 `settlement-props.js` 原语兼容。
 - 新增 `art-lab/scripts/upgrade-pbr-econ-buildings.js`：将原经济地图 `town3d.js` 中 7 组现代地标、5 组现代/新中式建筑与 12 组玩家经营建筑共 24 组模型全部抽取并进化为 PBR GLB（`SM_JZG_Econ_*.glb`）。
 - 更新 `buildings-manifest.json` 与 `building-assets.js`（version 3，共 81 组 PBR 资产，新增项均标记 `mapPool: false` 不干扰主战场）与 `war-data.js`（共 82 项 100% `kind: 'glb'`），并通过 `verify.cjs`、全量 GLB 结构校验与 `npm --prefix app test`。
+
+## MAP-MODEL-GAPS.md 全量缺口模型补齐（新增 28 组，共 110 项 100% PBR）
+
+- 新增 `art-lab/scripts/upgrade-pbr-map-gaps.js`，按 `MAP-MODEL-GAPS.md` 清单一次性补齐 28 组 PBR GLB（QA 报告保存于 `pbr-assets/gaps-qa-report.json`）：
+  - 5 组缺失经济地标：`wudang`（武当山道观山门）、`quanzhuang`（全庄村委会）、`huigou`（会沟完全小学）、`school4`（第四中心小学）、`fengying`（冯营广场）。
+  - 4 组模块化桥梁部件：`bridge_deck`、`bridge_pier`、`bridge_railing`、`bridge_ramp`（支持任意长度无缝拼接）。
+  - 3 组渡口与河船：`ferry_steps`、`ferry_pier`、`river_boat`（3 节点含独立双桨，支持随波划桨动效）。
+  - 4 组街巷与河岸：`street_archway`、`street_lamp`、`tree_willow`（7 节点风动垂柳）、`tree_broadleaf`。
+  - 10 组农作物生长阶段：`crop_seedling`（共享幼苗）、`crop_sprout`（共享生长期）及白萝卜/番茄/罂粟/浆果/瓜/菊花/玉米/烟草 8 种成熟作物。
+  - 2 组远景轮廓骨骼角色：`actor_pedestrian`（6 节点步行摆臂迈腿动作）、`actor_bird`（3 节点大翼展振翅动作）。
+- 扩展 `war-scene.js` 展台动画分支（`boat` / `willow` / `walk` / `flap`），同步更新 `war-data.js`（110 项全量展台目录）、`buildings-manifest.json` 与 `building-assets.js`（version 4，共 109 组注册 PBR 资产，`mapPool: false`）。
+
+## 主城/会馆/营寨扩容去拥挤 + 14 组多类型路网 PBR 套件（共 124 项 100% PBR）
+
+- 新增第 33 套 PBR 材质 `asphalt_road`（省道深灰沥青柏油细骨料 + 轮迹粗糙度变化），全部 33 套材质通过贴图 QA。
+- 扩容优化 `art-lab/scripts/upgrade-pbr-buildings.js` 中 20 组偏小拥挤的复合建筑尺度与内部间距：三座主城（`白浪城`/`荆紫关城`/`丹阳城`）由 19.6m 扩展至 **32.4m × 32.4m**，`玩家筑城重镇` 扩至 **30.1m**，`帅府城池` 扩至 **29.2m**，三座雄关与桥头关扩至 **21.9m–23.2m**，六大会馆庙宇扩至 **18–21.6m**，军营/要塞/驿站/三进合院同步留足开敞广场与屋檐安全间距。
+- 新增 `art-lab/scripts/upgrade-pbr-roads.js`，对齐地图 5 类真实路网输出 14 组模块化路网 PBR GLB（`SM_JZG_Road_*.glb`，QA 报告 `pbr-assets/roads-qa-report.json`）：5 类直道节段（古街/省道/村镇水泥/古镇里巷/乡野土路）、4 类路口弯道、秦岭盘山阶梯、石拱过水涵洞、沿江青石驳岸、省道指路里程牌、公路波形防撞护栏。
+- 同步更新 `buildings-manifest.json`、`building-assets.js`（version 5，共 123 组注册资产，`mapPool: false`）与 `war-data.js`（124 项全量 PBR 展台目录），未改动任何游戏核心代码。

@@ -4579,7 +4579,7 @@
     townScripts = true;
     var base = (document.querySelector('script[src*="townicons.js"]') || {}).src || '/townicons.js';
     base = base.replace(/townicons\.js.*$/, '');
-    var files = ['vendor/three.min.js', 'terrain.js', 'war-v3/econ-model-data.js', 'war-v3/map-models.js', 'town3d.js'];
+    var files = ['vendor/three.min.js', 'map-lighting.js', 'terrain.js', 'war-v3/econ-model-data.js', 'war-v3/map-models.js', 'town3d.js'];
     var pendingFiles = files.slice();
     var tip = $('townLoadTip'), version = window.__APPV || '', left = files.length, watch;
     function fail(message, detail) {

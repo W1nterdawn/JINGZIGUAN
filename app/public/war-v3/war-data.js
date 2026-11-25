@@ -118,7 +118,7 @@
     { id: 'scene_workshop', buildId: 'workshop', pw: 2, ph: 1, file: 'pbr-assets/SM_JZG_Build_Workshop_01.glb', factionTint: true, name: '兵甲铁坊（地块营建 PBR）', desc: '石砌高炉、炽热炉膛高烟囱与军械锻造长棚' },
     { id: 'scene_shop', buildId: 'shop', pw: 2, ph: 1, file: 'pbr-assets/SM_JZG_Build_ShopRow2_01.glb', factionTint: true, name: '古镇连排商铺（地块营建 PBR）', desc: '高低错落分间铺面、马头山墙、挑廊雨棚与后院老松' },
     { id: 'scene_courtyard', buildId: 'courtyard', pw: 2, ph: 2, file: 'pbr-assets/SM_JZG_Build_Courtyard3_01.glb', factionTint: false, name: '三进中式合院（地块营建 PBR）', desc: '青砖白墙三叠马头墙、歇山门楼、东西厢房与庭院古松' },
-    { id: 'scene_city', buildId: 'city', pw: 3, ph: 3, file: 'pbr-assets/SM_JZG_Build_City_01.glb', factionTint: true, name: '玩家筑城重镇（大型地块 PBR）', desc: '6格以上大型空地可筑四角角楼、石券瓮城门与重檐帅殿' }
+    { id: 'scene_city', buildId: 'city', pw: 3, ph: 3, file: 'pbr-assets/SM_JZG_Build_City_01.glb', factionTint: true, name: '玩家筑城重镇（大型地块 PBR）', desc: '3×3 空地可筑四角角楼、石券瓮城门与重檐帅殿' }
   ].forEach(function (b) {
     ASSET_CATALOG.push({
       id: b.id, buildId: b.buildId, pw: b.pw, ph: b.ph, kind: 'glb', file: b.file, factionTint: b.factionTint,
@@ -215,7 +215,61 @@
     { id: 'econ_depot', file: 'pbr-assets/SM_JZG_Econ_Depot.glb', category: '经济玩家建筑', name: '商贸货栈 (PBR)', desc: '高大青石仓房、双扇厚木大门、堆叠货箱麻袋与运货板车' },
     { id: 'econ_ranch_coop', file: 'pbr-assets/SM_JZG_Econ_Coop.glb', category: '经济玩家建筑', name: '生态养鸡场 (PBR)', desc: '红瓦木鸡舍、竹木围栏鸡场、五只红冠白鸡与鲜蛋篮' },
     { id: 'econ_ranch_pigpen', file: 'pbr-assets/SM_JZG_Econ_Pigpen.glb', category: '经济玩家建筑', name: '生态石砌猪圈 (PBR)', desc: '青石矮墙圈舍、后排瓦棚、粉猪群与木质食槽' },
-    { id: 'econ_ranch_pond', file: 'pbr-assets/SM_JZG_Econ_FishPond.glb', category: '经济玩家建筑', name: '荷塘鱼塘 (PBR)', desc: '青石塘岸、翡翠反光水面、翠绿荷叶粉荷、亲水木栈台与鱼篓' }
+    { id: 'econ_ranch_pond', file: 'pbr-assets/SM_JZG_Econ_FishPond.glb', category: '经济玩家建筑', name: '荷塘鱼塘 (PBR)', desc: '青石塘岸、翡翠反光水面、翠绿荷叶粉荷、亲水木栈台与鱼篓' },
+
+    // MAP-MODEL-GAPS.md 优先补齐的 5 组经济地标
+    { id: 'wudang', file: 'pbr-assets/SM_JZG_Econ_Wudang.glb', category: '经济现代地标', name: '武当山道观山门 (PBR)', desc: '龙泉观村南山头道观山门牌坊、登高石阶、真武重檐正殿、钟鼓亭与苍松' },
+    { id: 'quanzhuang', file: 'pbr-assets/SM_JZG_Econ_Quanzhuang.glb', category: '经济现代地标', name: '全庄村委会 (PBR)', desc: '村级便民办公两层主楼、大红鎏金牌匾、村务宣传栏、升旗台与砖柱院门' },
+    { id: 'huigou', file: 'pbr-assets/SM_JZG_Econ_HuigouSchool.glb', category: '经济现代地标', name: '会沟完全小学 (PBR)', desc: '二层外廊红砖白墙完小教学楼、独立拱门校门与传达室、水泥篮球小操场' },
+    { id: 'school4', file: 'pbr-assets/SM_JZG_Econ_School4.glb', category: '经济现代地标', name: '第四中心小学 (PBR)', desc: 'L形双翼三层中心综合教学楼、气派石柱校门花坛、标准塑胶操场与主席台' },
+    { id: 'fengying', file: 'pbr-assets/SM_JZG_Econ_FengyingPlaza.glb', category: '经济现代地标', name: '冯营广场 (PBR)', desc: '大面积开敞青石铺地、文化入口牌坊与告示栏、中心雕塑碑与北侧文化小戏台' },
+
+    // MAP-MODEL-GAPS.md 桥梁、渡口与河船模块化套件
+    { id: 'bridge_deck', file: 'pbr-assets/SM_JZG_Bridge_Deck_01.glb', category: '桥梁渡口河船', name: '青石桥面节段 (PBR)', desc: '4m 标准无缝拼接石拱桥面节段，含微拱底托、石板路面与两侧望柱石栏' },
+    { id: 'bridge_pier', file: 'pbr-assets/SM_JZG_Bridge_Pier_01.glb', category: '桥梁渡口河船', name: '分水青石桥墩 (PBR)', desc: '深入河床双分水尖收分青石桥墩与外挑帽石，适配不同水深' },
+    { id: 'bridge_railing', file: 'pbr-assets/SM_JZG_Bridge_Railing_01.glb', category: '桥梁渡口河船', name: '石桥雕花栏杆节段 (PBR)', desc: '4m 独立可复用青石雕花栏板、寻杖扶手与莲花宝顶望柱' },
+    { id: 'bridge_ramp', file: 'pbr-assets/SM_JZG_Bridge_Ramp_01.glb', category: '桥梁渡口河船', name: '桥头引道坡道 (PBR)', desc: '缓坡阶梯式桥头引桥、八字外扩青石挡墙与双尊望柱石墩' },
+    { id: 'ferry_steps', file: 'pbr-assets/SM_JZG_Ferry_Steps_01.glb', category: '桥梁渡口河船', name: '渡口靠岸台阶 (PBR)', desc: '7级临江青石踏步码头、斜坡挡岸墙、系缆石桩与渡口石碑' },
+    { id: 'ferry_pier', file: 'pbr-assets/SM_JZG_Ferry_Pier_01.glb', category: '桥梁渡口河船', name: '木构栈桥模块 (PBR)', desc: '可延展圆木桩栈桥、纵横木梁、交错厚木跳板、护绳与码头灯笼' },
+    { id: 'river_boat', file: 'pbr-assets/SM_JZG_RiverBoat_01.glb', category: '桥梁渡口河船', combatFx: 'boat', name: '丹江乌篷木船 (PBR)', desc: '尖首翘尾传统木船、竹编拱形乌篷、货包与独立双桨（支持随波划桨动效）' },
+
+    // MAP-MODEL-GAPS.md 街巷与河岸
+    { id: 'street_archway', file: 'pbr-assets/SM_JZG_Street_Archway_01.glb', category: '街巷与河岸', name: '古街四柱牌楼 (PBR)', desc: '跨街四柱三间三楼木石牌坊、青石夹杆墩、鎏金横匾与飞檐红灯笼' },
+    { id: 'street_lamp', file: 'pbr-assets/SM_JZG_Street_Lamp_01.glb', category: '街巷与河岸', name: '古街仿古灯杆 (PBR)', desc: '八角石座、深色铁木悬臂灯杆与自发光六角红木宫灯' },
+    { id: 'tree_willow', file: 'pbr-assets/SM_JZG_Tree_Willow_01.glb', category: '街巷与河岸', combatFx: 'willow', name: '丹江河岸垂柳 (PBR)', desc: '微倾老柳树干与6组独立垂挂嫩绿柳丝（支持临风轻摆动效）' },
+    { id: 'tree_broadleaf', file: 'pbr-assets/SM_JZG_Tree_Broadleaf_01.glb', category: '街巷与河岸', name: '阔叶行道树 (PBR)', desc: '方形青石树池、挺拔分叉树干与多层蓬松翠绿阔叶树冠' },
+
+    // MAP-MODEL-GAPS.md 农作物生长阶段（共享幼苗 + 共享生长期 + 8 种作物）
+    { id: 'crop_seedling', file: 'pbr-assets/SM_JZG_Crop_Seedling.glb', category: '农作物生长阶段', name: '农作物共享幼苗 (PBR)', desc: '8种农作物通用的翻耕田垄与破土双瓣嫩绿幼苗阶段' },
+    { id: 'crop_sprout', file: 'pbr-assets/SM_JZG_Crop_Sprout.glb', category: '农作物生长阶段', name: '农作物共享生长期 (PBR)', desc: '8种农作物通用的抽枝展叶茂盛绿株阶段' },
+    { id: 'crop_radish', file: 'pbr-assets/SM_JZG_Crop_Radish.glb', category: '农作物生长阶段', name: '白萝卜成熟田 (PBR)', desc: '半露土面的饱满白玉萝卜根与翠绿羽状萝卜缨' },
+    { id: 'crop_tomato', file: 'pbr-assets/SM_JZG_Crop_Tomato.glb', category: '农作物生长阶段', name: '番茄架成熟田 (PBR)', desc: '竹木攀援架、繁茂深绿藤叶与成串通红饱满番茄果' },
+    { id: 'crop_poppy', file: 'pbr-assets/SM_JZG_Crop_Poppy.glb', category: '农作物生长阶段', name: '罂粟花田 (PBR)', desc: '灰绿纤直花茎、艳红四瓣花朵与饱满青绿蒴果' },
+    { id: 'crop_berry', file: 'pbr-assets/SM_JZG_Crop_Berry.glb', category: '农作物生长阶段', name: '浆果灌丛田 (PBR)', desc: '茂密低矮绿叶灌木丛与晶莹绯红浆果簇' },
+    { id: 'crop_melon', file: 'pbr-assets/SM_JZG_Crop_Melon.glb', category: '农作物生长阶段', name: '瓜藤成熟田 (PBR)', desc: '匍匐蜿蜒宽叶瓜藤与圆润深绿大瓜' },
+    { id: 'crop_chrys', file: 'pbr-assets/SM_JZG_Crop_Chrysanthemum.glb', category: '农作物生长阶段', name: '菊花田 (PBR)', desc: '整齐绿茎花垄与金黄暖橙重瓣菊花球簇' },
+    { id: 'crop_corn', file: 'pbr-assets/SM_JZG_Crop_Corn.glb', category: '农作物生长阶段', name: '玉米成熟田 (PBR)', desc: '高挑玉米秸秆、宽长披垂叶、金黄玉米棒与顶部雄穗' },
+    { id: 'crop_tobacco', file: 'pbr-assets/SM_JZG_Crop_Tobacco.glb', category: '农作物生长阶段', name: '烟草成熟田 (PBR)', desc: '粗壮茎干、三层肥厚宽大金绿烟叶与顶生淡粉花苞' },
+
+    // MAP-MODEL-GAPS.md 行人与飞鸟（支持步行与拍翅动作）
+    { id: 'actor_pedestrian', file: 'pbr-assets/SM_JZG_Actor_Pedestrian.glb', category: '行人与飞鸟', combatFx: 'walk', name: '古镇行人（步行动作 PBR）', desc: '远景轮廓鲜明的斗笠青衫行客，6组独立关节（支持展台步行动作）' },
+    { id: 'actor_bird', file: 'pbr-assets/SM_JZG_Actor_Bird.glb', category: '行人与飞鸟', combatFx: 'flap', name: '丹江飞鸟（拍翅动作 PBR）', desc: '远景大翼展丹江白鹭水鸟，独立左右羽翼节点（支持展台振翅飞翔动作）' },
+
+    // 多类型模块化路网与交通基础设施套件（14 组：覆盖古街/省道/村镇主街/里巷/土路、路口弯道、盘山阶梯、涵洞、驳岸、指路牌与护栏）
+    { id: 'road_old_straight', file: 'pbr-assets/SM_JZG_Road_Old_Straight.glb', category: '多类型路网套件', name: '古街青石板直道 (PBR)', desc: '4m 无缝模数错缝青石板古街、两侧青石路缘、排水暗槽铁箅与石拴马桩' },
+    { id: 'road_main_straight', file: 'pbr-assets/SM_JZG_Road_Main_Straight.glb', category: '多类型路网套件', name: '省道沥青双车道直段 (PBR)', desc: '4m 模数 330 省道规格沥青柏油路面、居中双黄线、白边线、路牙与警示柱' },
+    { id: 'road_vmain_straight', file: 'pbr-assets/SM_JZG_Road_Vmain_Straight.glb', category: '多类型路网套件', name: '村镇水泥主街直段 (PBR)', desc: '4m 模数村镇拉毛混凝土主街、沥青伸缩缝、青砖明沟排水槽与路缘石' },
+    { id: 'road_lane_straight', file: 'pbr-assets/SM_JZG_Road_Lane_Straight.glb', category: '多类型路网套件', name: '古镇砖石里巷直段 (PBR)', desc: '4m 模数窄幅青石条板与青砖混铺里巷，适配平浪巷、南关巷等古镇小巷' },
+    { id: 'road_track_straight', file: 'pbr-assets/SM_JZG_Road_Track_Straight.glb', category: '多类型路网套件', name: '乡野夯土车辙道直段 (PBR)', desc: '4m 模数压实黄土双车辙乡野小道，含中央草埂、护坡灰岩与野草簇' },
+    { id: 'road_old_cross', file: 'pbr-assets/SM_JZG_Road_Old_Cross.glb', category: '多类型路网套件', name: '古街青石十字路口 (PBR)', desc: '四向无缝衔接古街路口，中央八角青石拼花与四角防撞石墩' },
+    { id: 'road_main_cross', file: 'pbr-assets/SM_JZG_Road_Main_Cross.glb', category: '多类型路网套件', name: '省道沥青十字路口 (PBR)', desc: '四向省道沥青交叉口，含四面人行横道斑马线、停止线与四角安全岛' },
+    { id: 'road_main_tee', file: 'pbr-assets/SM_JZG_Road_Main_Tee.glb', category: '多类型路网套件', name: '省道沥青丁字路口 (PBR)', desc: '三向省道 T 字岔口，含斑马线、主路黄虚线与北侧防撞护栏' },
+    { id: 'road_main_curve', file: 'pbr-assets/SM_JZG_Road_Main_Curve.glb', category: '多类型路网套件', name: '省道沥青 90° 弯道 (PBR)', desc: '平滑多段圆弧省道沥青 90° 弯道，含随弧黄白标线与外弯防撞栏' },
+    { id: 'road_mountain_steps', file: 'pbr-assets/SM_JZG_Road_Mountain_Steps.glb', category: '多类型路网套件', name: '秦岭盘山青石阶梯 (PBR)', desc: '10 级不规则青石山地踏步、毛石护坡矮坎与原木扶手栏杆' },
+    { id: 'road_culvert', file: 'pbr-assets/SM_JZG_Road_Culvert.glb', category: '多类型路网套件', name: '石拱过水路涵洞 (PBR)', desc: '跨溪沟渠青石拱券涵洞，上方平整行车路面与石护墙，下方过水涵道' },
+    { id: 'road_embankment', file: 'pbr-assets/SM_JZG_Road_Embankment.glb', category: '多类型路网套件', name: '沿江青石护岸驳岸 (PBR)', desc: '4m 模数丹江滨河收分青石挡土驳岸、泄水孔、步道压顶与铁链石栏' },
+    { id: 'road_signpost', file: 'pbr-assets/SM_JZG_Road_Signpost.glb', category: '多类型路网套件', name: '省道指路牌与里程碑 (PBR)', desc: '双立柱镀锌钢架蓝底交通指路大牌与 S330 公路石质里程碑' },
+    { id: 'road_guardrail', file: 'pbr-assets/SM_JZG_Road_Guardrail.glb', category: '多类型路网套件', name: '公路波形防撞护栏 (PBR)', desc: '4m 无缝模数双波钢质公路护栏、立柱防阻块、反光轮廓标与混凝土路缘' }
   ].forEach(function (ec) {
     ASSET_CATALOG.push({
       id: ec.id, kind: 'glb', file: ec.file, combatFx: ec.combatFx || null,

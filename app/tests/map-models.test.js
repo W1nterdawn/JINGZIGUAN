@@ -23,6 +23,21 @@ test('两张地图的模型可解码，营地和攻城场景能部署四个兵种', () => {
   for (const mode of ['econ','war']) {
     load(mode + '-model-data.js');
     load('map-models.js');
+    if (mode === 'econ') {
+      for (const id of ['wudang', 'huigou', 'quanzhuang', 'school4', 'fengying']) {
+        assert.ok(ctx.JZGMapModels.size(ctx.JZGMapModels.landmark(id)), id);
+      }
+    } else {
+      for (const [id, name] of Object.entries({
+        Road_Main_Straight: 'M_asphalt_road', Road_Vmain_Straight: 'M_concrete_modern',
+        Road_Old_Straight: 'M_slate_plaza', Road_Lane_Straight: 'M_slate_plaza',
+        Road_Track_Straight: 'M_rammed_earth', Bridge_Deck_01: 'M_slate_plaza'
+      })) {
+        const material = ctx.JZGMapModels.material(id, name);
+        assert.ok(material?.map && material.normalMap, id);
+        assert.equal(ctx.JZGMapModels.material(id, name), material, id);
+      }
+    }
     for (const id of Object.keys(ctx.JZG_MAP_DATA)) {
       const model = ctx.JZGMapModels.object(id, {x:2,y:0,z:3,r:0,sx:1,sz:2});
       const g = model.geometry;

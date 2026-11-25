@@ -199,7 +199,7 @@
         './asset-pack/settlement-props.js', './asset-pack/building-assets.js', './war-data.js', './war-play.js'
       ]);
       var graphics = loadWarScripts([
-        '../vendor/three.min.js', './town-terrain.js', './glb-loader.js',
+        '../vendor/three.min.js', '../map-lighting.js', './town-terrain.js', './glb-loader.js',
         './war-model-data.js', './map-models.js', './war-models.js', './war-scene.js', './war-field.js'
       ]);
       graphics.catch(function () {});
@@ -225,11 +225,6 @@
         document.querySelector('.brand').classList.add('is-viewer');
       }
       document.getElementById('assetCountTitle').textContent = '资产（' + D.ASSET_CATALOG.length + '）';
-      var source = window.WAR_BASE_MAP.source;
-      var weather = document.getElementById('weather');
-      var capturedAt = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(source.reportedAt));
-      weather.textContent = source.weather.name;
-      weather.title = '北京时间 ' + capturedAt + ' · ' + source.origin + ' · 地图 ' + source.mapVersion;
 
       var toastEl = document.getElementById('toast'), toastTimer = null;
       function showToast(msg) {
@@ -335,6 +330,8 @@
       app = await window.WAR_SCENE.createApp({
         canvas: document.getElementById('stage'),
         labelLayer: document.getElementById('labels'),
+        weather: window.WarPlay.currentWeather(),
+        weatherLabel: document.getElementById('weather'),
         region: qs.get('view') || 'guzhen',
         onSelectParcel: renderParcelCard,
         onSelectLandmark: renderLandmarkCard,

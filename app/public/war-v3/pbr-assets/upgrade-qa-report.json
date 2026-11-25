@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-25T07:32:38.685Z",
+  "generatedAt": "2026-11-25T09:18:15.474Z",
   "pbrTextures": [
     {
       "name": "bluestone",
@@ -230,21 +230,121 @@
       "normalBlue": 254.4,
       "pass": true,
       "issues": []
+    },
+    {
+      "name": "lamellar_armor",
+      "size": "128x128",
+      "albedoLum": 153.5,
+      "roughMean": 0.516,
+      "roughStd": 0.207,
+      "normalBlue": 197.8,
+      "pass": true,
+      "issues": []
+    },
+    {
+      "name": "leather_armor",
+      "size": "128x128",
+      "albedoLum": 74.8,
+      "roughMean": 0.674,
+      "roughStd": 0.072,
+      "normalBlue": 236.8,
+      "pass": true,
+      "issues": []
+    },
+    {
+      "name": "steel_blade",
+      "size": "128x128",
+      "albedoLum": 201.9,
+      "roughMean": 0.356,
+      "roughStd": 0.047,
+      "normalBlue": 252.8,
+      "pass": true,
+      "issues": []
+    },
+    {
+      "name": "horse_coat",
+      "size": "128x128",
+      "albedoLum": 75.8,
+      "roughMean": 0.647,
+      "roughStd": 0.036,
+      "normalBlue": 249.5,
+      "pass": true,
+      "issues": []
+    },
+    {
+      "name": "skin_warm",
+      "size": "128x128",
+      "albedoLum": 165.9,
+      "roughMean": 0.747,
+      "roughStd": 0.046,
+      "normalBlue": 254.9,
+      "pass": true,
+      "issues": []
+    },
+    {
+      "name": "glass_modern",
+      "size": "128x128",
+      "albedoLum": 131.7,
+      "roughMean": 0.248,
+      "roughStd": 0.13,
+      "normalBlue": 242.8,
+      "pass": true,
+      "issues": []
+    },
+    {
+      "name": "concrete_modern",
+      "size": "128x128",
+      "albedoLum": 206.8,
+      "roughMean": 0.768,
+      "roughStd": 0.038,
+      "normalBlue": 246.1,
+      "pass": true,
+      "issues": []
+    },
+    {
+      "name": "corrugated_steel",
+      "size": "128x128",
+      "albedoLum": 159.1,
+      "roughMean": 0.49,
+      "roughStd": 0.08,
+      "normalBlue": 206.3,
+      "pass": true,
+      "issues": []
+    },
+    {
+      "name": "water_jade",
+      "size": "128x128",
+      "albedoLum": 119.9,
+      "roughMean": 0.221,
+      "roughStd": 0.041,
+      "normalBlue": 250.6,
+      "pass": true,
+      "issues": []
+    },
+    {
+      "name": "asphalt_road",
+      "size": "128x128",
+      "albedoLum": 77.1,
+      "roughMean": 0.768,
+      "roughStd": 0.053,
+      "normalBlue": 238,
+      "pass": true,
+      "issues": []
     }
   ],
   "upgradedBuildings": [
     {
       "name": "SM_JZG_Site_Pass",
       "file": "assets/pass.glb",
-      "bytes": 2363664,
-      "kb": 2308.3,
-      "vertices": 9468,
-      "triangles": 3156,
+      "bytes": 2379516,
+      "kb": 2323.7,
+      "vertices": 9828,
+      "triangles": 3276,
       "materials": 10,
       "dimsM": [
-        16.96,
-        10.48,
-        7.6
+        22.54,
+        11.3,
+        9.2
       ],
       "minY": -0.35,
       "pass": true,
@@ -290,15 +390,15 @@
     {
       "name": "SM_JZG_Site_Town",
       "file": "assets/town.glb",
-      "bytes": 2936492,
-      "kb": 2867.7,
-      "vertices": 15204,
-      "triangles": 5068,
+      "bytes": 2872628,
+      "kb": 2805.3,
+      "vertices": 13752,
+      "triangles": 4584,
       "materials": 11,
       "dimsM": [
-        13.75,
-        5.79,
-        12
+        18.6,
+        6.32,
+        16.6
       ],
       "minY": -0.35,
       "pass": true,
@@ -344,15 +444,15 @@
     {
       "name": "SM_JZG_Site_Camp",
       "file": "assets/camp.glb",
-      "bytes": 1548188,
-      "kb": 1511.9,
-      "vertices": 10512,
-      "triangles": 3504,
+      "bytes": 1668628,
+      "kb": 1629.5,
+      "vertices": 13248,
+      "triangles": 4416,
       "materials": 9,
       "dimsM": [
-        13,
-        6.77,
-        13.63
+        18.4,
+        7.4,
+        19.07
       ],
       "minY": -0.35,
       "pass": true,
@@ -362,15 +462,15 @@
     {
       "name": "SM_JZG_Site_Capital",
       "file": "assets/capital.glb",
-      "bytes": 2830852,
-      "kb": 2764.5,
-      "vertices": 19248,
-      "triangles": 6416,
-      "materials": 11,
+      "bytes": 3352876,
+      "kb": 3274.3,
+      "vertices": 22884,
+      "triangles": 7628,
+      "materials": 12,
       "dimsM": [
-        18.42,
-        9.38,
-        18.45
+        29.18,
+        10.88,
+        29.18
       ],
       "minY": -0.35,
       "pass": true,
@@ -488,15 +588,15 @@
     {
       "name": "SM_JZG_Build_Camp_01",
       "file": "pbr-assets/SM_JZG_Build_Camp_01.glb",
-      "bytes": 1673400,
-      "kb": 1634.2,
-      "vertices": 9216,
-      "triangles": 3072,
+      "bytes": 1784292,
+      "kb": 1742.5,
+      "vertices": 11736,
+      "triangles": 3912,
       "materials": 9,
       "dimsM": [
-        11.6,
-        6.11,
-        12.23
+        16.6,
+        6.75,
+        17.28
       ],
       "minY": -0.35,
       "pass": true,
@@ -506,15 +606,15 @@
     {
       "name": "SM_JZG_Build_Fort_01",
       "file": "pbr-assets/SM_JZG_Build_Fort_01.glb",
-      "bytes": 2369272,
-      "kb": 2313.7,
-      "vertices": 8940,
-      "triangles": 2980,
+      "bytes": 2438932,
+      "kb": 2381.8,
+      "vertices": 10524,
+      "triangles": 3508,
       "materials": 11,
       "dimsM": [
-        13.15,
-        6.61,
-        13.47
+        19.25,
+        7.42,
+        19.45
       ],
       "minY": -0.35,
       "pass": true,
@@ -596,15 +696,15 @@
     {
       "name": "SM_JZG_Build_Courtyard3_01",
       "file": "pbr-assets/SM_JZG_Build_Courtyard3_01.glb",
-      "bytes": 2511904,
-      "kb": 2453,
-      "vertices": 8220,
-      "triangles": 2740,
+      "bytes": 2515052,
+      "kb": 2456.1,
+      "vertices": 8292,
+      "triangles": 2764,
       "materials": 9,
       "dimsM": [
-        11.6,
-        5.02,
-        11.83
+        15.8,
+        5.45,
+        16.03
       ],
       "minY": -0.35,
       "pass": true,
@@ -614,15 +714,15 @@
     {
       "name": "SM_JZG_Build_City_01",
       "file": "pbr-assets/SM_JZG_Build_City_01.glb",
-      "bytes": 2961332,
-      "kb": 2891.9,
-      "vertices": 20772,
-      "triangles": 6924,
-      "materials": 12,
+      "bytes": 3502868,
+      "kb": 3420.8,
+      "vertices": 24852,
+      "triangles": 8284,
+      "materials": 13,
       "dimsM": [
-        18.83,
-        9.56,
-        18.85
+        30.13,
+        11.05,
+        30.13
       ],
       "minY": -0.35,
       "pass": true,
@@ -632,15 +732,15 @@
     {
       "name": "SM_JZG_Landmark_Shanshan",
       "file": "pbr-assets/SM_JZG_Landmark_Shanshan.glb",
-      "bytes": 2178576,
+      "bytes": 2178560,
       "kb": 2127.5,
       "vertices": 9960,
       "triangles": 3320,
       "materials": 9,
       "dimsM": [
-        14.8,
-        8.56,
-        15.6
+        20,
+        9.48,
+        21.6
       ],
       "minY": -0.35,
       "pass": true,
@@ -650,15 +750,15 @@
     {
       "name": "SM_JZG_Landmark_Yuwang",
       "file": "pbr-assets/SM_JZG_Landmark_Yuwang.glb",
-      "bytes": 2117132,
+      "bytes": 2117144,
       "kb": 2067.5,
       "vertices": 6264,
       "triangles": 2088,
       "materials": 9,
       "dimsM": [
-        13.4,
-        6.12,
-        14.67
+        18.4,
+        6.7,
+        20.27
       ],
       "minY": -0.35,
       "pass": true,
@@ -668,15 +768,15 @@
     {
       "name": "SM_JZG_Landmark_Wanshou",
       "file": "pbr-assets/SM_JZG_Landmark_Wanshou.glb",
-      "bytes": 2058756,
+      "bytes": 2058768,
       "kb": 2010.5,
       "vertices": 4980,
       "triangles": 1660,
       "materials": 9,
       "dimsM": [
-        13.4,
-        6.12,
-        14.67
+        18.4,
+        6.7,
+        20.27
       ],
       "minY": -0.35,
       "pass": true,
@@ -686,15 +786,15 @@
     {
       "name": "SM_JZG_Landmark_Pinglang",
       "file": "pbr-assets/SM_JZG_Landmark_Pinglang.glb",
-      "bytes": 2030972,
+      "bytes": 2031004,
       "kb": 1983.4,
       "vertices": 6564,
       "triangles": 2188,
       "materials": 9,
       "dimsM": [
-        14.2,
-        8.47,
-        15.47
+        19.2,
+        9.33,
+        21.07
       ],
       "minY": -0.35,
       "pass": true,
@@ -704,15 +804,15 @@
     {
       "name": "SM_JZG_Landmark_Henan",
       "file": "pbr-assets/SM_JZG_Landmark_Henan.glb",
-      "bytes": 2115208,
-      "kb": 2065.6,
+      "bytes": 2115248,
+      "kb": 2065.7,
       "vertices": 6264,
       "triangles": 2088,
       "materials": 9,
       "dimsM": [
-        13.2,
-        6.1,
-        14.47
+        18,
+        6.65,
+        19.88
       ],
       "minY": -0.35,
       "pass": true,
@@ -722,15 +822,15 @@
     {
       "name": "SM_JZG_Landmark_Chenghuang",
       "file": "pbr-assets/SM_JZG_Landmark_Chenghuang.glb",
-      "bytes": 2097452,
+      "bytes": 2097460,
       "kb": 2048.3,
       "vertices": 6396,
       "triangles": 2132,
       "materials": 10,
       "dimsM": [
-        14.4,
-        8.5,
-        15.67
+        19.6,
+        9.39,
+        21.48
       ],
       "minY": -0.35,
       "pass": true,
@@ -776,15 +876,15 @@
     {
       "name": "SM_JZG_Landmark_BailangCity",
       "file": "pbr-assets/SM_JZG_Landmark_BailangCity.glb",
-      "bytes": 2999136,
-      "kb": 2928.8,
-      "vertices": 21684,
-      "triangles": 7228,
-      "materials": 12,
+      "bytes": 3523208,
+      "kb": 3440.6,
+      "vertices": 25368,
+      "triangles": 8456,
+      "materials": 13,
       "dimsM": [
-        19.59,
-        10.25,
-        19.59
+        32.42,
+        11.6,
+        32.42
       ],
       "minY": -0.35,
       "pass": true,
@@ -794,15 +894,15 @@
     {
       "name": "SM_JZG_Landmark_JzgCity",
       "file": "pbr-assets/SM_JZG_Landmark_JzgCity.glb",
-      "bytes": 3001520,
-      "kb": 2931.2,
-      "vertices": 21684,
-      "triangles": 7228,
-      "materials": 12,
+      "bytes": 3525592,
+      "kb": 3443,
+      "vertices": 25368,
+      "triangles": 8456,
+      "materials": 13,
       "dimsM": [
-        19.59,
-        10.25,
-        19.59
+        32.42,
+        11.6,
+        32.42
       ],
       "minY": -0.35,
       "pass": true,
@@ -812,15 +912,15 @@
     {
       "name": "SM_JZG_Landmark_DanyangCity",
       "file": "pbr-assets/SM_JZG_Landmark_DanyangCity.glb",
-      "bytes": 3003288,
-      "kb": 2932.9,
-      "vertices": 21684,
-      "triangles": 7228,
-      "materials": 12,
+      "bytes": 3527360,
+      "kb": 3444.7,
+      "vertices": 25368,
+      "triangles": 8456,
+      "materials": 13,
       "dimsM": [
-        19.59,
-        10.25,
-        19.59
+        32.42,
+        11.6,
+        32.42
       ],
       "minY": -0.35,
       "pass": true,
@@ -830,15 +930,15 @@
     {
       "name": "SM_JZG_Landmark_SanshengPass",
       "file": "pbr-assets/SM_JZG_Landmark_SanshengPass.glb",
-      "bytes": 2261244,
-      "kb": 2208.2,
-      "vertices": 7140,
-      "triangles": 2380,
+      "bytes": 2280268,
+      "kb": 2226.8,
+      "vertices": 7572,
+      "triangles": 2524,
       "materials": 10,
       "dimsM": [
-        15.35,
-        11.09,
-        8.2
+        21.85,
+        11.97,
+        9.8
       ],
       "minY": -0.35,
       "pass": true,
@@ -848,15 +948,15 @@
     {
       "name": "SM_JZG_Landmark_HexiPass",
       "file": "pbr-assets/SM_JZG_Landmark_HexiPass.glb",
-      "bytes": 2370016,
-      "kb": 2314.5,
-      "vertices": 9612,
-      "triangles": 3204,
+      "bytes": 2389040,
+      "kb": 2333,
+      "vertices": 10044,
+      "triangles": 3348,
       "materials": 10,
       "dimsM": [
-        16.47,
-        11.09,
-        8.2
+        23.19,
+        11.97,
+        9.8
       ],
       "minY": -0.35,
       "pass": true,
@@ -866,15 +966,15 @@
     {
       "name": "SM_JZG_Landmark_QiaotouFort",
       "file": "pbr-assets/SM_JZG_Landmark_QiaotouFort.glb",
-      "bytes": 2441520,
-      "kb": 2384.3,
-      "vertices": 9612,
-      "triangles": 3204,
+      "bytes": 2460544,
+      "kb": 2402.9,
+      "vertices": 10044,
+      "triangles": 3348,
       "materials": 11,
       "dimsM": [
-        16.47,
-        11.09,
-        8.2
+        23.19,
+        11.97,
+        9.8
       ],
       "minY": -0.35,
       "pass": true,

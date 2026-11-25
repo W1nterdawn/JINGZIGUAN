@@ -1,17 +1,28 @@
 {
   "name": "荆紫关 V3 可复用 PBR 建筑、兵种与生态资产包",
-  "version": 3,
+  "version": 5,
   "entry": "building-assets.js",
   "basePath": "pbr-assets/",
-  "axes": { "up": "+Y", "front": "+Z", "origin": "ground-center", "units": "meters" },
+  "axes": {
+    "up": "+Y",
+    "front": "+Z",
+    "origin": "ground-center",
+    "units": "meters"
+  },
   "assets": [
     {
       "id": "pbr_camp",
       "name": "军营大寨群",
       "category": "军事营寨",
       "file": "SM_JZG_CampCompound_01.glb",
-      "roles": ["camp"],
-      "dimsM": [12.2, 6.93, 12.72],
+      "roles": [
+        "camp"
+      ],
+      "dimsM": [
+        12.2,
+        6.93,
+        12.72
+      ],
       "minY": -0.35,
       "fitRatio": 0.94,
       "mapPool": true,
@@ -22,8 +33,14 @@
       "name": "木构飞檐哨塔箭楼",
       "category": "军事城防",
       "file": "SM_JZG_Watchtower_01.glb",
-      "roles": ["watchtower"],
-      "dimsM": [6.2, 9.73, 6.2],
+      "roles": [
+        "watchtower"
+      ],
+      "dimsM": [
+        6.2,
+        9.73,
+        6.2
+      ],
       "minY": -0.35,
       "fitRatio": 0.88,
       "mapPool": true,
@@ -34,8 +51,14 @@
       "name": "双气楼屯粮仓",
       "category": "后勤仓廪",
       "file": "SM_JZG_Granary_01.glb",
-      "roles": ["granary"],
-      "dimsM": [11.05, 6.33, 7.8],
+      "roles": [
+        "granary"
+      ],
+      "dimsM": [
+        11.05,
+        6.33,
+        7.8
+      ],
       "minY": -0.35,
       "fitRatio": 0.94,
       "mapPool": true,
@@ -47,8 +70,15 @@
       "category": "城防关隘",
       "file": "SM_JZG_CityGate_01_LOD1.glb",
       "fileLod0": "SM_JZG_CityGate_01_LOD0.glb",
-      "roles": ["pass", "capital_gate"],
-      "dimsM": [14.1, 14.01, 7.7],
+      "roles": [
+        "pass",
+        "capital_gate"
+      ],
+      "dimsM": [
+        14.1,
+        14.01,
+        7.7
+      ],
       "minY": -0.35,
       "fitRatio": 0.96,
       "mapPool": false,
@@ -60,10 +90,17 @@
       "category": "城防关隘",
       "file": "SM_JZG_CityWall_8m_LOD1.glb",
       "fileLod0": "SM_JZG_CityWall_8m_LOD0.glb",
-      "roles": ["capital_wall", "pass_wall"],
-      "dimsM": [8.0, 6.17, 4.6],
+      "roles": [
+        "capital_wall",
+        "pass_wall"
+      ],
+      "dimsM": [
+        8,
+        6.17,
+        4.6
+      ],
       "minY": -0.35,
-      "fitRatio": 1.0,
+      "fitRatio": 1,
       "mapPool": false,
       "desc": "标准 8m 无缝模数收分城墙、穿透箭窗垛口与马道"
     },
@@ -72,8 +109,16 @@
       "name": "古街二层商铺楼",
       "category": "城镇街巷",
       "file": "SM_JZG_ShopRow_01.glb",
-      "roles": ["streetfront", "relay", "shop"],
-      "dimsM": [7.8, 7.98, 5.67],
+      "roles": [
+        "streetfront",
+        "relay",
+        "shop"
+      ],
+      "dimsM": [
+        7.8,
+        7.98,
+        5.67
+      ],
       "minY": -0.35,
       "fitRatio": 0.94,
       "mapPool": true,
@@ -85,8 +130,16 @@
       "category": "城镇民居",
       "file": "SM_JZG_CourtyardHouse_01_LOD1.glb",
       "fileLod0": "SM_JZG_CourtyardHouse_01_LOD0.glb",
-      "roles": ["homestead", "courtyard", "hamlet"],
-      "dimsM": [8.69, 8.03, 8.35],
+      "roles": [
+        "homestead",
+        "courtyard",
+        "hamlet"
+      ],
+      "dimsM": [
+        8.69,
+        8.03,
+        8.35
+      ],
       "minY": -0.35,
       "fitRatio": 0.93,
       "mapPool": true,
@@ -97,8 +150,15 @@
       "name": "秦岭乡野农舍",
       "category": "乡野农舍",
       "file": "SM_JZG_Cottage_01.glb",
-      "roles": ["farmstead", "village"],
-      "dimsM": [7.77, 5.36, 6.47],
+      "roles": [
+        "farmstead",
+        "village"
+      ],
+      "dimsM": [
+        7.77,
+        5.36,
+        6.47
+      ],
       "minY": -0.35,
       "fitRatio": 0.92,
       "mapPool": true,
@@ -109,10 +169,16 @@
       "name": "秦岭老松",
       "category": "自然生态",
       "file": "SM_JZG_QinlingPine.glb",
-      "roles": ["tree_pine"],
-      "dimsM": [4.32, 5.65, 4.3],
+      "roles": [
+        "tree_pine"
+      ],
+      "dimsM": [
+        4.32,
+        5.65,
+        4.3
+      ],
       "minY": -0.25,
-      "fitRatio": 1.0,
+      "fitRatio": 1,
       "mapPool": true,
       "desc": "五层松针冠与微曲老松干，支持 InstancedMesh 批处理"
     },
@@ -121,10 +187,16 @@
       "name": "秦岭天然灰岩",
       "category": "自然生态",
       "file": "SM_JZG_LimestoneRock.glb",
-      "roles": ["rock_limestone"],
-      "dimsM": [3.22, 1.33, 3.22],
+      "roles": [
+        "rock_limestone"
+      ],
+      "dimsM": [
+        3.22,
+        1.33,
+        3.22
+      ],
       "minY": -0.2,
-      "fitRatio": 1.0,
+      "fitRatio": 1,
       "mapPool": true,
       "desc": "多面切角天然灰岩与青苔，用于山坡与河岸点缀"
     },
@@ -133,8 +205,14 @@
       "name": "桥头关隘 (PBR)",
       "category": "战场据点",
       "file": "assets/pass.glb",
-      "roles": ["site_pass"],
-      "dimsM": [16.96, 10.48, 7.6],
+      "roles": [
+        "site_pass"
+      ],
+      "dimsM": [
+        22.54,
+        11.3,
+        9.2
+      ],
       "minY": -0.35,
       "fitRatio": 0.95,
       "mapPool": false,
@@ -145,8 +223,14 @@
       "name": "水寨 (PBR)",
       "category": "战场据点",
       "file": "assets/waterfort.glb",
-      "roles": ["waterfort"],
-      "dimsM": [11.4, 8.93, 10.67],
+      "roles": [
+        "waterfort"
+      ],
+      "dimsM": [
+        11.4,
+        8.93,
+        10.67
+      ],
       "minY": -0.35,
       "fitRatio": 0.94,
       "mapPool": false,
@@ -157,8 +241,14 @@
       "name": "屯粮庄 (PBR)",
       "category": "战场据点",
       "file": "assets/village.glb",
-      "roles": ["site_village"],
-      "dimsM": [12.23, 5.66, 10.6],
+      "roles": [
+        "site_village"
+      ],
+      "dimsM": [
+        12.23,
+        5.66,
+        10.6
+      ],
       "minY": -0.35,
       "fitRatio": 0.94,
       "mapPool": false,
@@ -169,8 +259,14 @@
       "name": "驿站 (PBR)",
       "category": "战场据点",
       "file": "assets/town.glb",
-      "roles": ["town"],
-      "dimsM": [13.75, 5.79, 12.0],
+      "roles": [
+        "town"
+      ],
+      "dimsM": [
+        18.6,
+        6.32,
+        16.6
+      ],
       "minY": -0.35,
       "fitRatio": 0.94,
       "mapPool": false,
@@ -181,8 +277,14 @@
       "name": "村落 (PBR)",
       "category": "战场据点",
       "file": "assets/house_cluster.glb",
-      "roles": ["house_cluster"],
-      "dimsM": [11.74, 4.34, 9.8],
+      "roles": [
+        "house_cluster"
+      ],
+      "dimsM": [
+        11.74,
+        4.34,
+        9.8
+      ],
       "minY": -0.35,
       "fitRatio": 0.93,
       "mapPool": false,
@@ -193,8 +295,14 @@
       "name": "兵甲铁坊 (PBR)",
       "category": "战场据点",
       "file": "assets/mine.glb",
-      "roles": ["mine"],
-      "dimsM": [11.6, 7.2, 9.8],
+      "roles": [
+        "mine"
+      ],
+      "dimsM": [
+        11.6,
+        7.2,
+        9.8
+      ],
       "minY": -0.35,
       "fitRatio": 0.94,
       "mapPool": false,
@@ -205,8 +313,14 @@
       "name": "行军大营 (PBR)",
       "category": "战场据点",
       "file": "assets/camp.glb",
-      "roles": ["site_camp"],
-      "dimsM": [13.0, 6.77, 13.63],
+      "roles": [
+        "site_camp"
+      ],
+      "dimsM": [
+        18.4,
+        7.4,
+        19.07
+      ],
       "minY": -0.35,
       "fitRatio": 0.94,
       "mapPool": false,
@@ -217,8 +331,14 @@
       "name": "帅府城池 (PBR)",
       "category": "战场据点",
       "file": "assets/capital.glb",
-      "roles": ["capital"],
-      "dimsM": [18.42, 9.38, 18.45],
+      "roles": [
+        "capital"
+      ],
+      "dimsM": [
+        29.18,
+        10.88,
+        29.18
+      ],
       "minY": -0.35,
       "fitRatio": 0.96,
       "mapPool": false,
@@ -229,8 +349,14 @@
       "name": "山寨烽燧 (PBR)",
       "category": "战场据点",
       "file": "assets/outpost.glb",
-      "roles": ["outpost"],
-      "dimsM": [12.4, 11.79, 12.4],
+      "roles": [
+        "outpost"
+      ],
+      "dimsM": [
+        12.4,
+        11.79,
+        12.4
+      ],
       "minY": -0.35,
       "fitRatio": 0.93,
       "mapPool": false,
@@ -241,8 +367,14 @@
       "name": "双楼戍寨 (PBR)",
       "category": "战场据点",
       "file": "assets/bastion.glb",
-      "roles": ["bastion"],
-      "dimsM": [12.2, 8.21, 7.8],
+      "roles": [
+        "bastion"
+      ],
+      "dimsM": [
+        12.2,
+        8.21,
+        7.8
+      ],
       "minY": -0.35,
       "fitRatio": 0.94,
       "mapPool": false,
@@ -253,8 +385,14 @@
       "name": "集结校场 (PBR)",
       "category": "战场据点",
       "file": "assets/muster.glb",
-      "roles": ["muster"],
-      "dimsM": [12.4, 6.79, 10.4],
+      "roles": [
+        "muster"
+      ],
+      "dimsM": [
+        12.4,
+        6.79,
+        10.4
+      ],
       "minY": -0.35,
       "fitRatio": 0.94,
       "mapPool": false,
@@ -265,8 +403,14 @@
       "name": "沿街铺面 (PBR)",
       "category": "战场据点",
       "file": "assets/streetfront.glb",
-      "roles": ["site_streetfront"],
-      "dimsM": [9.8, 5.74, 7.2],
+      "roles": [
+        "site_streetfront"
+      ],
+      "dimsM": [
+        9.8,
+        5.74,
+        7.2
+      ],
       "minY": -0.35,
       "fitRatio": 0.94,
       "mapPool": false,
@@ -277,8 +421,14 @@
       "name": "村居合院 (PBR)",
       "category": "战场据点",
       "file": "assets/homestead.glb",
-      "roles": ["site_homestead"],
-      "dimsM": [9.2, 5.04, 8.52],
+      "roles": [
+        "site_homestead"
+      ],
+      "dimsM": [
+        9.2,
+        5.04,
+        8.52
+      ],
       "minY": -0.35,
       "fitRatio": 0.93,
       "mapPool": false,
@@ -289,8 +439,14 @@
       "name": "田边农舍 (PBR)",
       "category": "战场据点",
       "file": "assets/farmstead.glb",
-      "roles": ["site_farmstead"],
-      "dimsM": [8.8, 4.12, 7.8],
+      "roles": [
+        "site_farmstead"
+      ],
+      "dimsM": [
+        8.8,
+        4.12,
+        7.8
+      ],
       "minY": -0.35,
       "fitRatio": 0.92,
       "mapPool": false,
@@ -301,8 +457,14 @@
       "name": "军营寨堡（地块营建 PBR）",
       "category": "营建建筑",
       "file": "SM_JZG_Build_Camp_01.glb",
-      "roles": ["build_camp"],
-      "dimsM": [11.6, 6.11, 12.23],
+      "roles": [
+        "build_camp"
+      ],
+      "dimsM": [
+        16.6,
+        6.75,
+        17.28
+      ],
       "minY": -0.35,
       "fitRatio": 0.94,
       "mapPool": false,
@@ -313,8 +475,14 @@
       "name": "要塞军堡（地块营建 PBR）",
       "category": "营建建筑",
       "file": "SM_JZG_Build_Fort_01.glb",
-      "roles": ["fort"],
-      "dimsM": [13.15, 6.61, 13.47],
+      "roles": [
+        "fort"
+      ],
+      "dimsM": [
+        19.25,
+        7.42,
+        19.45
+      ],
       "minY": -0.35,
       "fitRatio": 0.95,
       "mapPool": false,
@@ -325,10 +493,16 @@
       "name": "箭楼哨塔（地块营建 PBR）",
       "category": "营建建筑",
       "file": "SM_JZG_Build_Watchtower_01.glb",
-      "roles": ["build_watchtower"],
-      "dimsM": [7.18, 8.95, 6.8],
+      "roles": [
+        "build_watchtower"
+      ],
+      "dimsM": [
+        7.18,
+        8.95,
+        6.8
+      ],
       "minY": -0.35,
-      "fitRatio": 0.90,
+      "fitRatio": 0.9,
       "mapPool": false,
       "desc": "青石收分台基配三层木构飞檐箭楼与门前拒马"
     },
@@ -337,8 +511,14 @@
       "name": "屯粮仓廒（地块营建 PBR）",
       "category": "营建建筑",
       "file": "SM_JZG_Build_Granary_01.glb",
-      "roles": ["build_granary"],
-      "dimsM": [11.62, 6.17, 9.6],
+      "roles": [
+        "build_granary"
+      ],
+      "dimsM": [
+        11.62,
+        6.17,
+        9.6
+      ],
       "minY": -0.35,
       "fitRatio": 0.94,
       "mapPool": false,
@@ -349,8 +529,14 @@
       "name": "兵甲铁坊（地块营建 PBR）",
       "category": "营建建筑",
       "file": "SM_JZG_Build_Workshop_01.glb",
-      "roles": ["workshop"],
-      "dimsM": [12.22, 5.85, 6.6],
+      "roles": [
+        "workshop"
+      ],
+      "dimsM": [
+        12.22,
+        5.85,
+        6.6
+      ],
       "minY": -0.35,
       "fitRatio": 0.94,
       "mapPool": false,
@@ -361,8 +547,14 @@
       "name": "古镇连排商铺（地块营建 PBR）",
       "category": "营建建筑",
       "file": "SM_JZG_Build_ShopRow2_01.glb",
-      "roles": ["build_shop"],
-      "dimsM": [12.2, 5.84, 7.6],
+      "roles": [
+        "build_shop"
+      ],
+      "dimsM": [
+        12.2,
+        5.84,
+        7.6
+      ],
       "minY": -0.35,
       "fitRatio": 0.94,
       "mapPool": false,
@@ -373,8 +565,14 @@
       "name": "三进中式合院（地块营建 PBR）",
       "category": "营建建筑",
       "file": "SM_JZG_Build_Courtyard3_01.glb",
-      "roles": ["build_courtyard"],
-      "dimsM": [11.6, 5.02, 11.83],
+      "roles": [
+        "build_courtyard"
+      ],
+      "dimsM": [
+        15.8,
+        5.45,
+        16.03
+      ],
       "minY": -0.35,
       "fitRatio": 0.93,
       "mapPool": false,
@@ -385,8 +583,14 @@
       "name": "玩家筑城重镇（大型地块 PBR）",
       "category": "营建建筑",
       "file": "SM_JZG_Build_City_01.glb",
-      "roles": ["city"],
-      "dimsM": [18.83, 9.56, 18.85],
+      "roles": [
+        "city"
+      ],
+      "dimsM": [
+        30.13,
+        11.05,
+        30.13
+      ],
       "minY": -0.35,
       "fitRatio": 0.96,
       "mapPool": false,
@@ -397,8 +601,14 @@
       "name": "山陕会馆 (PBR)",
       "category": "古镇地标",
       "file": "SM_JZG_Landmark_Shanshan.glb",
-      "roles": ["landmark_shanshan"],
-      "dimsM": [14.8, 8.56, 15.6],
+      "roles": [
+        "landmark_shanshan"
+      ],
+      "dimsM": [
+        20,
+        9.48,
+        21.6
+      ],
       "minY": -0.35,
       "fitRatio": 0.95,
       "mapPool": false,
@@ -409,8 +619,14 @@
       "name": "禹王宫 (PBR)",
       "category": "古镇地标",
       "file": "SM_JZG_Landmark_Yuwang.glb",
-      "roles": ["landmark_yuwang"],
-      "dimsM": [13.4, 6.12, 14.67],
+      "roles": [
+        "landmark_yuwang"
+      ],
+      "dimsM": [
+        18.4,
+        6.7,
+        20.27
+      ],
       "minY": -0.35,
       "fitRatio": 0.95,
       "mapPool": false,
@@ -421,8 +637,14 @@
       "name": "万寿宫 (PBR)",
       "category": "古镇地标",
       "file": "SM_JZG_Landmark_Wanshou.glb",
-      "roles": ["landmark_wanshou"],
-      "dimsM": [13.4, 6.12, 14.67],
+      "roles": [
+        "landmark_wanshou"
+      ],
+      "dimsM": [
+        18.4,
+        6.7,
+        20.27
+      ],
       "minY": -0.35,
       "fitRatio": 0.95,
       "mapPool": false,
@@ -433,8 +655,14 @@
       "name": "平浪宫 (PBR)",
       "category": "古镇地标",
       "file": "SM_JZG_Landmark_Pinglang.glb",
-      "roles": ["landmark_pinglang"],
-      "dimsM": [14.2, 8.47, 15.47],
+      "roles": [
+        "landmark_pinglang"
+      ],
+      "dimsM": [
+        19.2,
+        9.33,
+        21.07
+      ],
       "minY": -0.35,
       "fitRatio": 0.95,
       "mapPool": false,
@@ -445,8 +673,14 @@
       "name": "河南会馆 (PBR)",
       "category": "古镇地标",
       "file": "SM_JZG_Landmark_Henan.glb",
-      "roles": ["landmark_henan"],
-      "dimsM": [13.2, 6.1, 14.47],
+      "roles": [
+        "landmark_henan"
+      ],
+      "dimsM": [
+        18,
+        6.65,
+        19.88
+      ],
       "minY": -0.35,
       "fitRatio": 0.95,
       "mapPool": false,
@@ -457,8 +691,14 @@
       "name": "城隍庙 (PBR)",
       "category": "古镇地标",
       "file": "SM_JZG_Landmark_Chenghuang.glb",
-      "roles": ["landmark_chenghuang"],
-      "dimsM": [14.4, 8.5, 15.67],
+      "roles": [
+        "landmark_chenghuang"
+      ],
+      "dimsM": [
+        19.6,
+        9.39,
+        21.48
+      ],
       "minY": -0.35,
       "fitRatio": 0.95,
       "mapPool": false,
@@ -469,8 +709,14 @@
       "name": "集市 (PBR)",
       "category": "古镇地标",
       "file": "SM_JZG_Landmark_Market.glb",
-      "roles": ["landmark_market"],
-      "dimsM": [14.2, 5.61, 9.6],
+      "roles": [
+        "landmark_market"
+      ],
+      "dimsM": [
+        14.2,
+        5.61,
+        9.6
+      ],
       "minY": -0.35,
       "fitRatio": 0.95,
       "mapPool": false,
@@ -481,8 +727,14 @@
       "name": "一脚踏三省 (PBR)",
       "category": "古镇地标",
       "file": "SM_JZG_Landmark_Sanshengbei.glb",
-      "roles": ["landmark_sanshengbei"],
-      "dimsM": [8.8, 7.15, 8.8],
+      "roles": [
+        "landmark_sanshengbei"
+      ],
+      "dimsM": [
+        8.8,
+        7.15,
+        8.8
+      ],
       "minY": -0.35,
       "fitRatio": 0.92,
       "mapPool": false,
@@ -493,8 +745,14 @@
       "name": "白浪城 (PBR)",
       "category": "主城雄关",
       "file": "SM_JZG_Landmark_BailangCity.glb",
-      "roles": ["landmark_bailang_city"],
-      "dimsM": [19.59, 10.25, 19.59],
+      "roles": [
+        "landmark_bailang_city"
+      ],
+      "dimsM": [
+        32.42,
+        11.6,
+        32.42
+      ],
       "minY": -0.35,
       "fitRatio": 0.96,
       "mapPool": false,
@@ -505,8 +763,14 @@
       "name": "荆紫关城 (PBR)",
       "category": "主城雄关",
       "file": "SM_JZG_Landmark_JzgCity.glb",
-      "roles": ["landmark_jzg_city"],
-      "dimsM": [19.59, 10.25, 19.59],
+      "roles": [
+        "landmark_jzg_city"
+      ],
+      "dimsM": [
+        32.42,
+        11.6,
+        32.42
+      ],
       "minY": -0.35,
       "fitRatio": 0.96,
       "mapPool": false,
@@ -517,8 +781,14 @@
       "name": "丹阳城 (PBR)",
       "category": "主城雄关",
       "file": "SM_JZG_Landmark_DanyangCity.glb",
-      "roles": ["landmark_danyang_city"],
-      "dimsM": [19.59, 10.25, 19.59],
+      "roles": [
+        "landmark_danyang_city"
+      ],
+      "dimsM": [
+        32.42,
+        11.6,
+        32.42
+      ],
       "minY": -0.35,
       "fitRatio": 0.96,
       "mapPool": false,
@@ -529,8 +799,14 @@
       "name": "三省关 (PBR)",
       "category": "主城雄关",
       "file": "SM_JZG_Landmark_SanshengPass.glb",
-      "roles": ["landmark_sansheng_pass"],
-      "dimsM": [15.35, 11.09, 8.2],
+      "roles": [
+        "landmark_sansheng_pass"
+      ],
+      "dimsM": [
+        21.85,
+        11.97,
+        9.8
+      ],
       "minY": -0.35,
       "fitRatio": 0.96,
       "mapPool": false,
@@ -541,8 +817,14 @@
       "name": "丹江西关 (PBR)",
       "category": "主城雄关",
       "file": "SM_JZG_Landmark_HexiPass.glb",
-      "roles": ["landmark_hexi_pass"],
-      "dimsM": [16.47, 11.09, 8.2],
+      "roles": [
+        "landmark_hexi_pass"
+      ],
+      "dimsM": [
+        23.19,
+        11.97,
+        9.8
+      ],
       "minY": -0.35,
       "fitRatio": 0.96,
       "mapPool": false,
@@ -553,8 +835,14 @@
       "name": "荆关桥头关 (PBR)",
       "category": "主城雄关",
       "file": "SM_JZG_Landmark_QiaotouFort.glb",
-      "roles": ["landmark_qiaotou_fort"],
-      "dimsM": [16.47, 11.09, 8.2],
+      "roles": [
+        "landmark_qiaotou_fort"
+      ],
+      "dimsM": [
+        23.19,
+        11.97,
+        9.8
+      ],
       "minY": -0.35,
       "fitRatio": 0.96,
       "mapPool": false,
@@ -565,10 +853,16 @@
       "name": "枪兵方阵 (PBR)",
       "category": "作战兵种",
       "file": "assets/unit_spear.glb",
-      "roles": ["unit_spear"],
-      "dimsM": [3.6, 3.23, 4.23],
+      "roles": [
+        "unit_spear"
+      ],
+      "dimsM": [
+        3.6,
+        3.23,
+        4.23
+      ],
       "minY": -0.14,
-      "fitRatio": 1.0,
+      "fitRatio": 1,
       "mapPool": false,
       "desc": "6人扎甲持盾长枪阵，含红缨长枪与独立骨骼节点（支持齐刺突击动效）"
     },
@@ -577,10 +871,16 @@
       "name": "骑兵突击队 (PBR)",
       "category": "作战兵种",
       "file": "assets/unit_cavalry.glb",
-      "roles": ["unit_cavalry"],
-      "dimsM": [3.6, 2.78, 4.39],
+      "roles": [
+        "unit_cavalry"
+      ],
+      "dimsM": [
+        3.6,
+        2.78,
+        4.39
+      ],
       "minY": -0.14,
-      "fitRatio": 1.0,
+      "fitRatio": 1,
       "mapPool": false,
       "desc": "双重装战马骑兵、披甲马身与长骑枪（支持策马冲锋烟尘动效）"
     },
@@ -589,10 +889,16 @@
       "name": "弓兵射阵 (PBR)",
       "category": "作战兵种",
       "file": "assets/unit_archer.glb",
-      "roles": ["unit_archer"],
-      "dimsM": [3.6, 2.11, 2.95],
+      "roles": [
+        "unit_archer"
+      ],
+      "dimsM": [
+        3.6,
+        2.11,
+        2.95
+      ],
       "minY": -0.14,
-      "fitRatio": 1.0,
+      "fitRatio": 1,
       "mapPool": false,
       "desc": "6人皮甲硬弓手与箭囊军阵（支持齐射抛物箭雨动效）"
     },
@@ -601,10 +907,16 @@
       "name": "攻城冲车 (PBR)",
       "category": "作战兵种",
       "file": "assets/unit_siege.glb",
-      "roles": ["unit_siege"],
-      "dimsM": [3.6, 3.48, 4.8],
+      "roles": [
+        "unit_siege"
+      ],
+      "dimsM": [
+        3.6,
+        3.48,
+        4.8
+      ],
       "minY": -0.14,
-      "fitRatio": 1.0,
+      "fitRatio": 1,
       "mapPool": false,
       "desc": "重木防箭顶棚、铁箍巨型撞木与四轮战车（支持撞木撞击碎屑动效）"
     },
@@ -613,10 +925,16 @@
       "name": "行军军旗 (PBR)",
       "category": "作战兵种",
       "file": "assets/unit_banner.glb",
-      "roles": ["unit_banner"],
-      "dimsM": [3.83, 4.77, 3.3],
+      "roles": [
+        "unit_banner"
+      ],
+      "dimsM": [
+        3.83,
+        4.77,
+        3.3
+      ],
       "minY": -0.14,
-      "fitRatio": 1.0,
+      "fitRatio": 1,
       "mapPool": false,
       "desc": "双人护旗主帅大纛、三段飘扬战旗与佩剑亲卫（支持士气鼓舞光环）"
     },
@@ -625,10 +943,16 @@
       "name": "八角石井 (PBR)",
       "category": "街巷工事组件",
       "file": "SM_JZG_Prop_VillageWell.glb",
-      "roles": ["prop_village_well"],
-      "dimsM": [3.13, 3.36, 2.96],
+      "roles": [
+        "prop_village_well"
+      ],
+      "dimsM": [
+        3.13,
+        3.36,
+        2.96
+      ],
       "minY": -0.18,
-      "fitRatio": 1.0,
+      "fitRatio": 1,
       "mapPool": false,
       "desc": "八角青石井台、木构井架绞车、青瓦雨顶与提水木桶"
     },
@@ -637,10 +961,16 @@
       "name": "布棚货摊 (PBR)",
       "category": "街巷工事组件",
       "file": "SM_JZG_Prop_ClothStall.glb",
-      "roles": ["prop_cloth_stall"],
-      "dimsM": [3.53, 3.14, 2.47],
+      "roles": [
+        "prop_cloth_stall"
+      ],
+      "dimsM": [
+        3.53,
+        3.14,
+        2.47
+      ],
       "minY": -0.15,
-      "fitRatio": 1.0,
+      "fitRatio": 1,
       "mapPool": false,
       "desc": "实木货架、粗布斜棚、釉陶酒罐布匹与红灯笼"
     },
@@ -649,10 +979,16 @@
       "name": "柴垛 (PBR)",
       "category": "街巷工事组件",
       "file": "SM_JZG_Prop_WoodStack.glb",
-      "roles": ["prop_wood_stack"],
-      "dimsM": [4.0, 1.65, 1.75],
+      "roles": [
+        "prop_wood_stack"
+      ],
+      "dimsM": [
+        4,
+        1.65,
+        1.75
+      ],
       "minY": -0.12,
-      "fitRatio": 1.0,
+      "fitRatio": 1,
       "mapPool": false,
       "desc": "青石垫底、分层原木柴垛、树桩与精钢劈柴斧"
     },
@@ -661,10 +997,16 @@
       "name": "青石矮围 (PBR)",
       "category": "街巷工事组件",
       "file": "SM_JZG_Prop_DryStoneEdge.glb",
-      "roles": ["prop_dry_stone_edge"],
-      "dimsM": [4.12, 1.6, 1.12],
+      "roles": [
+        "prop_dry_stone_edge"
+      ],
+      "dimsM": [
+        4.12,
+        1.6,
+        1.12
+      ],
       "minY": -0.14,
-      "fitRatio": 1.0,
+      "fitRatio": 1,
       "mapPool": false,
       "desc": "错缝干砌青石矮围、压顶石板与两端石柱墩"
     },
@@ -673,10 +1015,16 @@
       "name": "拒马鹿砦 (PBR)",
       "category": "街巷工事组件",
       "file": "SM_JZG_Prop_Barricade.glb",
-      "roles": ["prop_tactical_barricade"],
-      "dimsM": [3.4, 2.1, 2.58],
+      "roles": [
+        "prop_tactical_barricade"
+      ],
+      "dimsM": [
+        3.4,
+        2.1,
+        2.58
+      ],
       "minY": -0.12,
-      "fitRatio": 1.0,
+      "fitRatio": 1,
       "mapPool": false,
       "desc": "包铁横梁、交叉削尖木桩与百炼精钢锋刺拒马"
     },
@@ -685,10 +1033,16 @@
       "name": "烽火铜盆 (PBR)",
       "category": "街巷工事组件",
       "file": "SM_JZG_Prop_BeaconBrazier.glb",
-      "roles": ["prop_beacon_brazier"],
-      "dimsM": [2.64, 2.99, 2.64],
+      "roles": [
+        "prop_beacon_brazier"
+      ],
+      "dimsM": [
+        2.64,
+        2.99,
+        2.64
+      ],
       "minY": -0.16,
-      "fitRatio": 1.0,
+      "fitRatio": 1,
       "mapPool": false,
       "desc": "八角青石座、四足青铜烽火大盆与跃动炽焰"
     },
@@ -697,8 +1051,14 @@
       "name": "荆紫关邮局 (PBR)",
       "category": "经济现代地标",
       "file": "SM_JZG_Econ_PostOffice.glb",
-      "roles": ["econ_post"],
-      "dimsM": [10.2, 7.85, 9.6],
+      "roles": [
+        "econ_post"
+      ],
+      "dimsM": [
+        10.2,
+        7.85,
+        9.6
+      ],
       "minY": -0.35,
       "fitRatio": 0.94,
       "mapPool": false,
@@ -709,8 +1069,14 @@
       "name": "古镇三层茶楼 (PBR)",
       "category": "经济现代地标",
       "file": "SM_JZG_Econ_Teahouse.glb",
-      "roles": ["econ_teahouse"],
-      "dimsM": [10.6, 11.75, 10.2],
+      "roles": [
+        "econ_teahouse"
+      ],
+      "dimsM": [
+        10.6,
+        11.75,
+        10.2
+      ],
       "minY": -0.35,
       "fitRatio": 0.94,
       "mapPool": false,
@@ -721,8 +1087,14 @@
       "name": "小马顶点理发店 (PBR)",
       "category": "经济现代地标",
       "file": "SM_JZG_Econ_Barber.glb",
-      "roles": ["econ_barber"],
-      "dimsM": [9.8, 7.62, 9.4],
+      "roles": [
+        "econ_barber"
+      ],
+      "dimsM": [
+        9.8,
+        7.62,
+        9.4
+      ],
       "minY": -0.35,
       "fitRatio": 0.94,
       "mapPool": false,
@@ -733,8 +1105,14 @@
       "name": "荆紫关客车站 (PBR)",
       "category": "经济现代地标",
       "file": "SM_JZG_Econ_Station.glb",
-      "roles": ["econ_station"],
-      "dimsM": [12.6, 4.95, 11.4],
+      "roles": [
+        "econ_station"
+      ],
+      "dimsM": [
+        12.6,
+        4.95,
+        11.4
+      ],
       "minY": -0.35,
       "fitRatio": 0.95,
       "mapPool": false,
@@ -745,8 +1123,14 @@
       "name": "镇政府大楼 (PBR)",
       "category": "经济现代地标",
       "file": "SM_JZG_Econ_TownHall.glb",
-      "roles": ["econ_gov"],
-      "dimsM": [13.4, 9.77, 12.2],
+      "roles": [
+        "econ_gov"
+      ],
+      "dimsM": [
+        13.4,
+        9.77,
+        12.2
+      ],
       "minY": -0.35,
       "fitRatio": 0.95,
       "mapPool": false,
@@ -757,8 +1141,14 @@
       "name": "镇卫生院 (PBR)",
       "category": "经济现代地标",
       "file": "SM_JZG_Econ_Clinic.glb",
-      "roles": ["econ_clinic"],
-      "dimsM": [10.6, 8.9, 9.8],
+      "roles": [
+        "econ_clinic"
+      ],
+      "dimsM": [
+        10.6,
+        8.9,
+        9.8
+      ],
       "minY": -0.35,
       "fitRatio": 0.94,
       "mapPool": false,
@@ -769,8 +1159,14 @@
       "name": "第一小学 (PBR)",
       "category": "经济现代地标",
       "file": "SM_JZG_Econ_School.glb",
-      "roles": ["econ_school"],
-      "dimsM": [14.32, 9.74, 13.6],
+      "roles": [
+        "econ_school"
+      ],
+      "dimsM": [
+        14.32,
+        9.74,
+        13.6
+      ],
       "minY": -0.35,
       "fitRatio": 0.95,
       "mapPool": false,
@@ -781,8 +1177,14 @@
       "name": "现代临街商楼 (PBR)",
       "category": "现代与新中式",
       "file": "SM_JZG_Econ_ModernShop.glb",
-      "roles": ["econ_modern_shop"],
-      "dimsM": [11.6, 10.9, 9.6],
+      "roles": [
+        "econ_modern_shop"
+      ],
+      "dimsM": [
+        11.6,
+        10.9,
+        9.6
+      ],
       "minY": -0.35,
       "fitRatio": 0.94,
       "mapPool": false,
@@ -793,8 +1195,14 @@
       "name": "现代小洋楼住宅 (PBR)",
       "category": "现代与新中式",
       "file": "SM_JZG_Econ_ModernHouse.glb",
-      "roles": ["econ_modern_house"],
-      "dimsM": [10.6, 7.85, 10.6],
+      "roles": [
+        "econ_modern_house"
+      ],
+      "dimsM": [
+        10.6,
+        7.85,
+        10.6
+      ],
       "minY": -0.35,
       "fitRatio": 0.94,
       "mapPool": false,
@@ -805,8 +1213,14 @@
       "name": "现代彩钢厂房 (PBR)",
       "category": "现代与新中式",
       "file": "SM_JZG_Econ_ModernFactory.glb",
-      "roles": ["econ_modern_factory"],
-      "dimsM": [12.6, 9.07, 9.8],
+      "roles": [
+        "econ_modern_factory"
+      ],
+      "dimsM": [
+        12.6,
+        9.07,
+        9.8
+      ],
       "minY": -0.35,
       "fitRatio": 0.95,
       "mapPool": false,
@@ -817,8 +1231,14 @@
       "name": "新中式商业楼 (PBR)",
       "category": "现代与新中式",
       "file": "SM_JZG_Econ_XinzhongShop.glb",
-      "roles": ["econ_xinzhong_shop"],
-      "dimsM": [11.6, 9, 9.6],
+      "roles": [
+        "econ_xinzhong_shop"
+      ],
+      "dimsM": [
+        11.6,
+        9,
+        9.6
+      ],
       "minY": -0.35,
       "fitRatio": 0.94,
       "mapPool": false,
@@ -829,8 +1249,14 @@
       "name": "新中式合院别墅 (PBR)",
       "category": "现代与新中式",
       "file": "SM_JZG_Econ_XinzhongVilla.glb",
-      "roles": ["econ_xinzhong_villa"],
-      "dimsM": [11.4, 8.35, 11.4],
+      "roles": [
+        "econ_xinzhong_villa"
+      ],
+      "dimsM": [
+        11.4,
+        8.35,
+        11.4
+      ],
       "minY": -0.35,
       "fitRatio": 0.94,
       "mapPool": false,
@@ -841,8 +1267,14 @@
       "name": "古镇瓦房民居 (PBR)",
       "category": "经济玩家建筑",
       "file": "SM_JZG_Econ_Home.glb",
-      "roles": ["econ_home"],
-      "dimsM": [9.6, 6.65, 9.6],
+      "roles": [
+        "econ_home"
+      ],
+      "dimsM": [
+        9.6,
+        6.65,
+        9.6
+      ],
       "minY": -0.35,
       "fitRatio": 0.93,
       "mapPool": false,
@@ -853,8 +1285,14 @@
       "name": "古镇四合院民宿 (PBR)",
       "category": "经济玩家建筑",
       "file": "SM_JZG_Econ_Inn.glb",
-      "roles": ["econ_inn"],
-      "dimsM": [11.4, 5.08, 11.4],
+      "roles": [
+        "econ_inn"
+      ],
+      "dimsM": [
+        11.4,
+        5.08,
+        11.4
+      ],
       "minY": -0.35,
       "fitRatio": 0.94,
       "mapPool": false,
@@ -865,8 +1303,14 @@
       "name": "古镇杂货铺 (PBR)",
       "category": "经济玩家建筑",
       "file": "SM_JZG_Econ_Grocery.glb",
-      "roles": ["econ_grocery"],
-      "dimsM": [9.8, 7.92, 9.2],
+      "roles": [
+        "econ_grocery"
+      ],
+      "dimsM": [
+        9.8,
+        7.92,
+        9.2
+      ],
       "minY": -0.35,
       "fitRatio": 0.94,
       "mapPool": false,
@@ -877,8 +1321,14 @@
       "name": "古镇花店 (PBR)",
       "category": "经济玩家建筑",
       "file": "SM_JZG_Econ_FlowerShop.glb",
-      "roles": ["econ_flower"],
-      "dimsM": [9.8, 7.92, 9.2],
+      "roles": [
+        "econ_flower"
+      ],
+      "dimsM": [
+        9.8,
+        7.92,
+        9.2
+      ],
       "minY": -0.35,
       "fitRatio": 0.94,
       "mapPool": false,
@@ -889,8 +1339,14 @@
       "name": "古镇咖啡馆 (PBR)",
       "category": "经济玩家建筑",
       "file": "SM_JZG_Econ_Cafe.glb",
-      "roles": ["econ_cafe"],
-      "dimsM": [9.8, 7.92, 9.2],
+      "roles": [
+        "econ_cafe"
+      ],
+      "dimsM": [
+        9.8,
+        7.92,
+        9.2
+      ],
       "minY": -0.35,
       "fitRatio": 0.94,
       "mapPool": false,
@@ -901,8 +1357,14 @@
       "name": "古镇饭馆酒楼 (PBR)",
       "category": "经济玩家建筑",
       "file": "SM_JZG_Econ_Diner.glb",
-      "roles": ["econ_diner"],
-      "dimsM": [9.8, 8.44, 9.2],
+      "roles": [
+        "econ_diner"
+      ],
+      "dimsM": [
+        9.8,
+        8.44,
+        9.2
+      ],
       "minY": -0.35,
       "fitRatio": 0.94,
       "mapPool": false,
@@ -913,8 +1375,14 @@
       "name": "农产土特产店 (PBR)",
       "category": "经济玩家建筑",
       "file": "SM_JZG_Econ_FarmShop.glb",
-      "roles": ["econ_farmshop"],
-      "dimsM": [9.8, 7.92, 9.2],
+      "roles": [
+        "econ_farmshop"
+      ],
+      "dimsM": [
+        9.8,
+        7.92,
+        9.2
+      ],
       "minY": -0.35,
       "fitRatio": 0.94,
       "mapPool": false,
@@ -925,8 +1393,14 @@
       "name": "手工作坊 (PBR)",
       "category": "经济玩家建筑",
       "file": "SM_JZG_Econ_Workshop.glb",
-      "roles": ["econ_workshop"],
-      "dimsM": [10.6, 8.58, 9.4],
+      "roles": [
+        "econ_workshop"
+      ],
+      "dimsM": [
+        10.6,
+        8.58,
+        9.4
+      ],
       "minY": -0.35,
       "fitRatio": 0.94,
       "mapPool": false,
@@ -937,8 +1411,14 @@
       "name": "商贸货栈 (PBR)",
       "category": "经济玩家建筑",
       "file": "SM_JZG_Econ_Depot.glb",
-      "roles": ["econ_depot"],
-      "dimsM": [10.8, 6.78, 9.8],
+      "roles": [
+        "econ_depot"
+      ],
+      "dimsM": [
+        10.8,
+        6.78,
+        9.8
+      ],
       "minY": -0.35,
       "fitRatio": 0.94,
       "mapPool": false,
@@ -949,8 +1429,14 @@
       "name": "生态养鸡场 (PBR)",
       "category": "经济玩家建筑",
       "file": "SM_JZG_Econ_Coop.glb",
-      "roles": ["econ_ranch_coop"],
-      "dimsM": [9.6, 4.4, 9.6],
+      "roles": [
+        "econ_ranch_coop"
+      ],
+      "dimsM": [
+        9.6,
+        4.4,
+        9.6
+      ],
       "minY": -0.35,
       "fitRatio": 0.93,
       "mapPool": false,
@@ -961,8 +1447,14 @@
       "name": "生态石砌猪圈 (PBR)",
       "category": "经济玩家建筑",
       "file": "SM_JZG_Econ_Pigpen.glb",
-      "roles": ["econ_ranch_pigpen"],
-      "dimsM": [9.6, 3.6, 9.6],
+      "roles": [
+        "econ_ranch_pigpen"
+      ],
+      "dimsM": [
+        9.6,
+        3.6,
+        9.6
+      ],
       "minY": -0.35,
       "fitRatio": 0.93,
       "mapPool": false,
@@ -973,12 +1465,789 @@
       "name": "荷塘鱼塘 (PBR)",
       "category": "经济玩家建筑",
       "file": "SM_JZG_Econ_FishPond.glb",
-      "roles": ["econ_ranch_pond"],
-      "dimsM": [10.2, 1.61, 10.2],
+      "roles": [
+        "econ_ranch_pond"
+      ],
+      "dimsM": [
+        10.2,
+        1.61,
+        10.2
+      ],
       "minY": -0.35,
       "fitRatio": 0.94,
       "mapPool": false,
       "desc": "青石塘岸、翡翠反光水面、翠绿荷叶粉荷、亲水木栈台与鱼篓"
+    },
+    {
+      "id": "wudang",
+      "name": "武当山道观山门 (PBR)",
+      "category": "经济现代地标",
+      "file": "SM_JZG_Econ_Wudang.glb",
+      "roles": [
+        "wudang",
+        "econ_wudang"
+      ],
+      "dimsM": [
+        12.6,
+        8.31,
+        13.4
+      ],
+      "minY": -0.45,
+      "fitRatio": 0.94,
+      "mapPool": false,
+      "desc": "龙泉观村南山头道观山门牌坊、登高石阶、真武重檐正殿、钟鼓亭与苍松"
+    },
+    {
+      "id": "quanzhuang",
+      "name": "全庄村委会 (PBR)",
+      "category": "经济现代地标",
+      "file": "SM_JZG_Econ_Quanzhuang.glb",
+      "roles": [
+        "quanzhuang",
+        "econ_quanzhuang"
+      ],
+      "dimsM": [
+        12.6,
+        7.82,
+        11.8
+      ],
+      "minY": -0.35,
+      "fitRatio": 0.94,
+      "mapPool": false,
+      "desc": "村级便民办公两层主楼、大红鎏金牌匾、村务宣传栏、升旗台与砖柱院门"
+    },
+    {
+      "id": "huigou",
+      "name": "会沟完全小学 (PBR)",
+      "category": "经济现代地标",
+      "file": "SM_JZG_Econ_HuigouSchool.glb",
+      "roles": [
+        "huigou",
+        "econ_huigou"
+      ],
+      "dimsM": [
+        14.2,
+        7.55,
+        13
+      ],
+      "minY": -0.35,
+      "fitRatio": 0.95,
+      "mapPool": false,
+      "desc": "二层外廊红砖白墙完小教学楼、独立拱门校门与传达室、水泥篮球小操场"
+    },
+    {
+      "id": "school4",
+      "name": "第四中心小学 (PBR)",
+      "category": "经济现代地标",
+      "file": "SM_JZG_Econ_School4.glb",
+      "roles": [
+        "school4",
+        "econ_school4"
+      ],
+      "dimsM": [
+        15.6,
+        10.15,
+        14.4
+      ],
+      "minY": -0.35,
+      "fitRatio": 0.95,
+      "mapPool": false,
+      "desc": "L形双翼三层中心综合教学楼、气派石柱校门花坛、标准塑胶操场与主席台"
+    },
+    {
+      "id": "fengying",
+      "name": "冯营广场 (PBR)",
+      "category": "经济现代地标",
+      "file": "SM_JZG_Econ_FengyingPlaza.glb",
+      "roles": [
+        "fengying",
+        "econ_fengying"
+      ],
+      "dimsM": [
+        14.8,
+        5.55,
+        14.8
+      ],
+      "minY": -0.35,
+      "fitRatio": 0.96,
+      "mapPool": false,
+      "desc": "大面积开敞青石铺地、文化入口牌坊与告示栏、中心雕塑碑与北侧文化小戏台"
+    },
+    {
+      "id": "bridge_deck",
+      "name": "青石桥面节段 (PBR)",
+      "category": "桥梁渡口河船",
+      "file": "SM_JZG_Bridge_Deck_01.glb",
+      "roles": [
+        "bridge_deck"
+      ],
+      "dimsM": [
+        4,
+        2.15,
+        3.8
+      ],
+      "minY": -0.82,
+      "fitRatio": 1,
+      "mapPool": false,
+      "desc": "4m 标准无缝拼接石拱桥面节段，含微拱底托、石板路面与两侧望柱石栏"
+    },
+    {
+      "id": "bridge_pier",
+      "name": "分水青石桥墩 (PBR)",
+      "category": "桥梁渡口河船",
+      "file": "SM_JZG_Bridge_Pier_01.glb",
+      "roles": [
+        "bridge_pier"
+      ],
+      "dimsM": [
+        1.75,
+        3.22,
+        5.74
+      ],
+      "minY": -2.2,
+      "fitRatio": 1,
+      "mapPool": false,
+      "desc": "深入河床双分水尖收分青石桥墩与外挑帽石，适配不同水深"
+    },
+    {
+      "id": "bridge_railing",
+      "name": "石桥雕花栏杆节段 (PBR)",
+      "category": "桥梁渡口河船",
+      "file": "SM_JZG_Bridge_Railing_01.glb",
+      "roles": [
+        "bridge_railing"
+      ],
+      "dimsM": [
+        4.06,
+        1.54,
+        0.36
+      ],
+      "minY": -0.15,
+      "fitRatio": 1,
+      "mapPool": false,
+      "desc": "4m 独立可复用青石雕花栏板、寻杖扶手与莲花宝顶望柱"
+    },
+    {
+      "id": "bridge_ramp",
+      "name": "桥头引道坡道 (PBR)",
+      "category": "桥梁渡口河船",
+      "file": "SM_JZG_Bridge_Ramp_01.glb",
+      "roles": [
+        "bridge_ramp"
+      ],
+      "dimsM": [
+        5.08,
+        2.11,
+        4.88
+      ],
+      "minY": -0.35,
+      "fitRatio": 1,
+      "mapPool": false,
+      "desc": "缓坡阶梯式桥头引桥、八字外扩青石挡墙与双尊望柱石墩"
+    },
+    {
+      "id": "ferry_steps",
+      "name": "渡口靠岸台阶 (PBR)",
+      "category": "桥梁渡口河船",
+      "file": "SM_JZG_Ferry_Steps_01.glb",
+      "roles": [
+        "ferry_steps"
+      ],
+      "dimsM": [
+        5.22,
+        3.36,
+        5.47
+      ],
+      "minY": -0.75,
+      "fitRatio": 1,
+      "mapPool": false,
+      "desc": "7级临江青石踏步码头、斜坡挡岸墙、系缆石桩与渡口石碑"
+    },
+    {
+      "id": "ferry_pier",
+      "name": "木构栈桥模块 (PBR)",
+      "category": "桥梁渡口河船",
+      "file": "SM_JZG_Ferry_Pier_01.glb",
+      "roles": [
+        "ferry_pier"
+      ],
+      "dimsM": [
+        2.85,
+        4.55,
+        5.4
+      ],
+      "minY": -1.65,
+      "fitRatio": 1,
+      "mapPool": false,
+      "desc": "可延展圆木桩栈桥、纵横木梁、交错厚木跳板、护绳与码头灯笼"
+    },
+    {
+      "id": "river_boat",
+      "name": "丹江乌篷木船 (PBR)",
+      "category": "桥梁渡口河船",
+      "file": "SM_JZG_RiverBoat_01.glb",
+      "roles": [
+        "river_boat"
+      ],
+      "dimsM": [
+        5.14,
+        1.74,
+        6.59
+      ],
+      "minY": -0.26,
+      "fitRatio": 1,
+      "mapPool": false,
+      "desc": "尖首翘尾传统木船、竹编拱形乌篷、货包与独立双桨（支持随波划桨动效）"
+    },
+    {
+      "id": "street_archway",
+      "name": "古街四柱牌楼 (PBR)",
+      "category": "街巷与河岸",
+      "file": "SM_JZG_Street_Archway_01.glb",
+      "roles": [
+        "street_archway"
+      ],
+      "dimsM": [
+        9,
+        7.47,
+        2.15
+      ],
+      "minY": -0.35,
+      "fitRatio": 1,
+      "mapPool": false,
+      "desc": "跨街四柱三间三楼木石牌坊、青石夹杆墩、鎏金横匾与飞檐红灯笼"
+    },
+    {
+      "id": "street_lamp",
+      "name": "古街仿古灯杆 (PBR)",
+      "category": "街巷与河岸",
+      "file": "SM_JZG_Street_Lamp_01.glb",
+      "roles": [
+        "street_lamp"
+      ],
+      "dimsM": [
+        1.56,
+        4.49,
+        0.84
+      ],
+      "minY": -0.25,
+      "fitRatio": 1,
+      "mapPool": false,
+      "desc": "八角石座、深色铁木悬臂灯杆与自发光六角红木宫灯"
+    },
+    {
+      "id": "tree_willow",
+      "name": "丹江河岸垂柳 (PBR)",
+      "category": "街巷与河岸",
+      "file": "SM_JZG_Tree_Willow_01.glb",
+      "roles": [
+        "tree_willow"
+      ],
+      "dimsM": [
+        4.63,
+        5.65,
+        3.41
+      ],
+      "minY": -0.35,
+      "fitRatio": 1,
+      "mapPool": false,
+      "desc": "微倾老柳树干与6组独立垂挂嫩绿柳丝（支持临风轻摆动效）"
+    },
+    {
+      "id": "tree_broadleaf",
+      "name": "阔叶行道树 (PBR)",
+      "category": "街巷与河岸",
+      "file": "SM_JZG_Tree_Broadleaf_01.glb",
+      "roles": [
+        "tree_broadleaf"
+      ],
+      "dimsM": [
+        4.36,
+        5.95,
+        4.04
+      ],
+      "minY": -0.25,
+      "fitRatio": 1,
+      "mapPool": false,
+      "desc": "方形青石树池、挺拔分叉树干与多层蓬松翠绿阔叶树冠"
+    },
+    {
+      "id": "crop_seedling",
+      "name": "农作物共享幼苗 (PBR)",
+      "category": "农作物生长阶段",
+      "file": "SM_JZG_Crop_Seedling.glb",
+      "roles": [
+        "crop_seedling"
+      ],
+      "dimsM": [
+        3.4,
+        0.61,
+        3.4
+      ],
+      "minY": -0.18,
+      "fitRatio": 1,
+      "mapPool": false,
+      "desc": "8种农作物通用的翻耕田垄与破土双瓣嫩绿幼苗阶段"
+    },
+    {
+      "id": "crop_sprout",
+      "name": "农作物共享生长期 (PBR)",
+      "category": "农作物生长阶段",
+      "file": "SM_JZG_Crop_Sprout.glb",
+      "roles": [
+        "crop_sprout"
+      ],
+      "dimsM": [
+        3.4,
+        0.82,
+        3.4
+      ],
+      "minY": -0.18,
+      "fitRatio": 1,
+      "mapPool": false,
+      "desc": "8种农作物通用的抽枝展叶茂盛绿株阶段"
+    },
+    {
+      "id": "crop_radish",
+      "name": "白萝卜成熟田 (PBR)",
+      "category": "农作物生长阶段",
+      "file": "SM_JZG_Crop_Radish.glb",
+      "roles": [
+        "crop_radish"
+      ],
+      "dimsM": [
+        3.4,
+        0.75,
+        3.4
+      ],
+      "minY": -0.18,
+      "fitRatio": 1,
+      "mapPool": false,
+      "desc": "半露土面的饱满白玉萝卜根与翠绿羽状萝卜缨"
+    },
+    {
+      "id": "crop_tomato",
+      "name": "番茄架成熟田 (PBR)",
+      "category": "农作物生长阶段",
+      "file": "SM_JZG_Crop_Tomato.glb",
+      "roles": [
+        "crop_tomato"
+      ],
+      "dimsM": [
+        3.4,
+        1.72,
+        3.4
+      ],
+      "minY": -0.18,
+      "fitRatio": 1,
+      "mapPool": false,
+      "desc": "竹木攀援架、繁茂深绿藤叶与成串通红饱满番茄果"
+    },
+    {
+      "id": "crop_poppy",
+      "name": "罂粟花田 (PBR)",
+      "category": "农作物生长阶段",
+      "file": "SM_JZG_Crop_Poppy.glb",
+      "roles": [
+        "crop_poppy"
+      ],
+      "dimsM": [
+        3.4,
+        1.56,
+        3.4
+      ],
+      "minY": -0.18,
+      "fitRatio": 1,
+      "mapPool": false,
+      "desc": "灰绿纤直花茎、艳红四瓣花朵与饱满青绿蒴果"
+    },
+    {
+      "id": "crop_berry",
+      "name": "浆果灌丛田 (PBR)",
+      "category": "农作物生长阶段",
+      "file": "SM_JZG_Crop_Berry.glb",
+      "roles": [
+        "crop_berry"
+      ],
+      "dimsM": [
+        3.4,
+        1,
+        3.4
+      ],
+      "minY": -0.18,
+      "fitRatio": 1,
+      "mapPool": false,
+      "desc": "茂密低矮绿叶灌木丛与晶莹绯红浆果簇"
+    },
+    {
+      "id": "crop_melon",
+      "name": "瓜藤成熟田 (PBR)",
+      "category": "农作物生长阶段",
+      "file": "SM_JZG_Crop_Melon.glb",
+      "roles": [
+        "crop_melon"
+      ],
+      "dimsM": [
+        3.4,
+        0.79,
+        3.4
+      ],
+      "minY": -0.18,
+      "fitRatio": 1,
+      "mapPool": false,
+      "desc": "匍匐蜿蜒宽叶瓜藤与圆润深绿大瓜"
+    },
+    {
+      "id": "crop_chrys",
+      "name": "菊花田 (PBR)",
+      "category": "农作物生长阶段",
+      "file": "SM_JZG_Crop_Chrysanthemum.glb",
+      "roles": [
+        "crop_chrys",
+        "crop_chrysanthemum"
+      ],
+      "dimsM": [
+        3.4,
+        1.08,
+        3.4
+      ],
+      "minY": -0.18,
+      "fitRatio": 1,
+      "mapPool": false,
+      "desc": "整齐绿茎花垄与金黄暖橙重瓣菊花球簇"
+    },
+    {
+      "id": "crop_corn",
+      "name": "玉米成熟田 (PBR)",
+      "category": "农作物生长阶段",
+      "file": "SM_JZG_Crop_Corn.glb",
+      "roles": [
+        "crop_corn"
+      ],
+      "dimsM": [
+        3.4,
+        2.46,
+        3.4
+      ],
+      "minY": -0.18,
+      "fitRatio": 1,
+      "mapPool": false,
+      "desc": "高挑玉米秸秆、宽长披垂叶、金黄玉米棒与顶部雄穗"
+    },
+    {
+      "id": "crop_tobacco",
+      "name": "烟草成熟田 (PBR)",
+      "category": "农作物生长阶段",
+      "file": "SM_JZG_Crop_Tobacco.glb",
+      "roles": [
+        "crop_tobacco"
+      ],
+      "dimsM": [
+        3.4,
+        1.74,
+        3.4
+      ],
+      "minY": -0.18,
+      "fitRatio": 1,
+      "mapPool": false,
+      "desc": "粗壮茎干、三层肥厚宽大金绿烟叶与顶生淡粉花苞"
+    },
+    {
+      "id": "actor_pedestrian",
+      "name": "古镇行人（步行动作 PBR）",
+      "category": "行人与飞鸟",
+      "file": "SM_JZG_Actor_Pedestrian.glb",
+      "roles": [
+        "actor_pedestrian",
+        "walker"
+      ],
+      "dimsM": [
+        0.84,
+        1.9,
+        0.8
+      ],
+      "minY": 0,
+      "fitRatio": 1,
+      "mapPool": false,
+      "desc": "远景轮廓鲜明的斗笠青衫行客，6组独立关节（支持展台步行动作）"
+    },
+    {
+      "id": "actor_bird",
+      "name": "丹江飞鸟（拍翅动作 PBR）",
+      "category": "行人与飞鸟",
+      "file": "SM_JZG_Actor_Bird.glb",
+      "roles": [
+        "actor_bird",
+        "bird"
+      ],
+      "dimsM": [
+        4.08,
+        0.52,
+        2.44
+      ],
+      "minY": 0.82,
+      "fitRatio": 1,
+      "mapPool": false,
+      "desc": "远景大翼展丹江白鹭水鸟，独立左右羽翼节点（支持展台振翅飞翔动作）"
+    },
+    {
+      "id": "road_old_straight",
+      "name": "古街青石板直道 (PBR)",
+      "category": "多类型路网套件",
+      "file": "SM_JZG_Road_Old_Straight.glb",
+      "roles": [
+        "road_old",
+        "road_old_straight"
+      ],
+      "dimsM": [
+        4.96,
+        1.36,
+        4
+      ],
+      "minY": -0.3,
+      "fitRatio": 1,
+      "mapPool": false,
+      "desc": "4m 无缝模数错缝青石板古街、两侧青石路缘、排水暗槽铁箅与石拴马桩"
+    },
+    {
+      "id": "road_main_straight",
+      "name": "省道沥青双车道直段 (PBR)",
+      "category": "多类型路网套件",
+      "file": "SM_JZG_Road_Main_Straight.glb",
+      "roles": [
+        "road_main",
+        "road_main_straight"
+      ],
+      "dimsM": [
+        7.52,
+        1.16,
+        4
+      ],
+      "minY": -0.32,
+      "fitRatio": 1,
+      "mapPool": false,
+      "desc": "4m 模数 330 省道规格沥青柏油路面、居中双黄线、白边线、路牙与警示柱"
+    },
+    {
+      "id": "road_vmain_straight",
+      "name": "村镇水泥主街直段 (PBR)",
+      "category": "多类型路网套件",
+      "file": "SM_JZG_Road_Vmain_Straight.glb",
+      "roles": [
+        "road_vmain",
+        "road_vmain_straight"
+      ],
+      "dimsM": [
+        6.3,
+        0.52,
+        4
+      ],
+      "minY": -0.32,
+      "fitRatio": 1,
+      "mapPool": false,
+      "desc": "4m 模数村镇拉毛混凝土主街、沥青伸缩缝、青砖明沟排水槽与路缘石"
+    },
+    {
+      "id": "road_lane_straight",
+      "name": "古镇砖石里巷直段 (PBR)",
+      "category": "多类型路网套件",
+      "file": "SM_JZG_Road_Lane_Straight.glb",
+      "roles": [
+        "road_lane",
+        "road_lane_straight"
+      ],
+      "dimsM": [
+        3.24,
+        0.46,
+        4
+      ],
+      "minY": -0.28,
+      "fitRatio": 1,
+      "mapPool": false,
+      "desc": "4m 模数窄幅青石条板与青砖混铺里巷，适配平浪巷、南关巷等古镇小巷"
+    },
+    {
+      "id": "road_track_straight",
+      "name": "乡野夯土车辙道直段 (PBR)",
+      "category": "多类型路网套件",
+      "file": "SM_JZG_Road_Track_Straight.glb",
+      "roles": [
+        "road_track",
+        "road_track_straight"
+      ],
+      "dimsM": [
+        4.13,
+        0.62,
+        4
+      ],
+      "minY": -0.28,
+      "fitRatio": 1,
+      "mapPool": false,
+      "desc": "4m 模数压实黄土双车辙乡野小道，含中央草埂、护坡灰岩与野草簇"
+    },
+    {
+      "id": "road_old_cross",
+      "name": "古街青石十字路口 (PBR)",
+      "category": "多类型路网套件",
+      "file": "SM_JZG_Road_Old_Cross.glb",
+      "roles": [
+        "road_old_cross"
+      ],
+      "dimsM": [
+        7.22,
+        1.08,
+        7.22
+      ],
+      "minY": -0.3,
+      "fitRatio": 1,
+      "mapPool": false,
+      "desc": "四向无缝衔接古街路口，中央八角青石拼花与四角防撞石墩"
+    },
+    {
+      "id": "road_main_cross",
+      "name": "省道沥青十字路口 (PBR)",
+      "category": "多类型路网套件",
+      "file": "SM_JZG_Road_Main_Cross.glb",
+      "roles": [
+        "road_main_cross"
+      ],
+      "dimsM": [
+        10.4,
+        1.12,
+        10.4
+      ],
+      "minY": -0.32,
+      "fitRatio": 1,
+      "mapPool": false,
+      "desc": "四向省道沥青交叉口，含四面人行横道斑马线、停止线与四角安全岛"
+    },
+    {
+      "id": "road_main_tee",
+      "name": "省道沥青丁字路口 (PBR)",
+      "category": "多类型路网套件",
+      "file": "SM_JZG_Road_Main_Tee.glb",
+      "roles": [
+        "road_main_tee"
+      ],
+      "dimsM": [
+        10.4,
+        1.22,
+        10.4
+      ],
+      "minY": -0.32,
+      "fitRatio": 1,
+      "mapPool": false,
+      "desc": "三向省道 T 字岔口，含斑马线、主路黄虚线与北侧防撞护栏"
+    },
+    {
+      "id": "road_main_curve",
+      "name": "省道沥青 90° 弯道 (PBR)",
+      "category": "多类型路网套件",
+      "file": "SM_JZG_Road_Main_Curve.glb",
+      "roles": [
+        "road_main_curve"
+      ],
+      "dimsM": [
+        8.86,
+        1.26,
+        8.85
+      ],
+      "minY": -0.32,
+      "fitRatio": 1,
+      "mapPool": false,
+      "desc": "平滑多段圆弧省道沥青 90° 弯道，含随弧黄白标线与外弯防撞栏"
+    },
+    {
+      "id": "road_mountain_steps",
+      "name": "秦岭盘山青石阶梯 (PBR)",
+      "category": "多类型路网套件",
+      "file": "SM_JZG_Road_Mountain_Steps.glb",
+      "roles": [
+        "road_mountain_steps",
+        "road_stairs"
+      ],
+      "dimsM": [
+        3.46,
+        3.52,
+        6.04
+      ],
+      "minY": -0.35,
+      "fitRatio": 1,
+      "mapPool": false,
+      "desc": "10 级不规则青石山地踏步、毛石护坡矮坎与原木扶手栏杆"
+    },
+    {
+      "id": "road_culvert",
+      "name": "石拱过水路涵洞 (PBR)",
+      "category": "多类型路网套件",
+      "file": "SM_JZG_Road_Culvert.glb",
+      "roles": [
+        "road_culvert"
+      ],
+      "dimsM": [
+        5.5,
+        2.83,
+        5.2
+      ],
+      "minY": -1.35,
+      "fitRatio": 1,
+      "mapPool": false,
+      "desc": "跨溪沟渠青石拱券涵洞，上方平整行车路面与石护墙，下方过水涵道"
+    },
+    {
+      "id": "road_embankment",
+      "name": "沿江青石护岸驳岸 (PBR)",
+      "category": "多类型路网套件",
+      "file": "SM_JZG_Road_Embankment.glb",
+      "roles": [
+        "road_embankment",
+        "river_wall"
+      ],
+      "dimsM": [
+        4,
+        3.52,
+        2.35
+      ],
+      "minY": -1.85,
+      "fitRatio": 1,
+      "mapPool": false,
+      "desc": "4m 模数丹江滨河收分青石挡土驳岸、泄水孔、步道压顶与铁链石栏"
+    },
+    {
+      "id": "road_signpost",
+      "name": "省道指路牌与里程碑 (PBR)",
+      "category": "多类型路网套件",
+      "file": "SM_JZG_Road_Signpost.glb",
+      "roles": [
+        "road_signpost"
+      ],
+      "dimsM": [
+        3.38,
+        4.08,
+        0.95
+      ],
+      "minY": -0.25,
+      "fitRatio": 1,
+      "mapPool": false,
+      "desc": "双立柱镀锌钢架蓝底交通指路大牌与 S330 公路石质里程碑"
+    },
+    {
+      "id": "road_guardrail",
+      "name": "公路波形防撞护栏 (PBR)",
+      "category": "多类型路网套件",
+      "file": "SM_JZG_Road_Guardrail.glb",
+      "roles": [
+        "road_guardrail"
+      ],
+      "dimsM": [
+        4,
+        1.22,
+        0.56
+      ],
+      "minY": -0.22,
+      "fitRatio": 1,
+      "mapPool": false,
+      "desc": "4m 无缝模数双波钢质公路护栏、立柱防阻块、反光轮廓标与混凝土路缘"
     }
   ]
 }

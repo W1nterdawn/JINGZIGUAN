@@ -11,7 +11,8 @@ const os = require('os');
 const PORT = Number(process.argv[2] || process.env.WAR_PORT || 3080);
 const ROOT = path.resolve(__dirname, '..', 'public');
 const PREVIEW_ROOT = path.join(ROOT, 'war-v3');
-const SHARED_ASSETS = new Set(['vendor/three.min.js', 'townicons.js', 'assets/jzg-mark.png'].map((name) => path.join(ROOT, name)));
+const SHARED_ASSETS = new Set(['vendor/three.min.js', 'map-lighting.js', 'townicons.js', 'assets/jzg-mark.png']
+  .map((name) => path.join(ROOT, name)));
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',

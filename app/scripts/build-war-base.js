@@ -93,7 +93,7 @@ roads.forEach(r => {
 });
 
 /* ================================================================
- * 2. 清理 MAP 并布置贴合路网的三大主城 (3×3) 与桥头关隘 (2×2) 地标
+ * 2. 清理 MAP 并布置贴合路网的三大主城 (4×4) 与桥头关隘 (2×2) 地标
  * ================================================================ */
 // 保留古街核心历史文化地标 S Y W P N C J B G；清空现代理发店/客车站/小学等（K T Z Q X U E A F L O R -> '.'）
 const KEEP_CHARS = new Set(['.', '^', 'M', '~', ',', 'D', 'H', '=', '+', '-', '#', 'e', 'S', 'Y', 'W', 'P', 'N', 'C', 'J', 'B', 'G']);
@@ -127,10 +127,10 @@ CLEAN_ROADS.forEach(rd => {
 
 // 战场核心主城 & 关隘地标（全部选在平整且紧邻干道的干地格子，严格归属河西秦川/古镇楚水/河东商洛三大阵营）
 const WAR_LANDMARKS = [
-  // 三大战区主城（3×3 临街帅府城池，按街道边线自动对齐朝向）
-  { ch: '1', id: 'bailang_city', name: '白浪城', kind: 'capital', sector: 'hexi', faction: 'qinchuan', x: 33, y: 16, w: 3, h: 3, desc: '秦川商会河西主城，正对白寺路，三进帅府与青砖城垣周全' },
-  { ch: '2', id: 'jzg_city', name: '荆紫关城', kind: 'capital', sector: 'guzhen', faction: 'chushui', x: 64, y: 28, w: 3, h: 3, desc: '楚水商会古镇重城，面西临 330 省道与丹江，气势恢宏' },
-  { ch: '3', id: 'danyang_city', name: '丹阳城', kind: 'capital', sector: 'hedong', faction: 'shangluo', x: 124, y: 123, w: 3, h: 3, desc: '商洛盟河东主城，扼守 001 乡道东南平川，营垒森严' },
+  // 三大战区主城（4×4 临街帅府城池，按街道边线自动对齐朝向）
+  { ch: '1', id: 'bailang_city', name: '白浪城', kind: 'capital', sector: 'hexi', faction: 'qinchuan', x: 32, y: 16, w: 4, h: 4, desc: '秦川商会河西主城，正对白寺路，三进帅府与青砖城垣周全' },
+  { ch: '2', id: 'jzg_city', name: '荆紫关城', kind: 'capital', sector: 'guzhen', faction: 'chushui', x: 64, y: 28, w: 4, h: 4, desc: '楚水商会古镇重城，面西临 330 省道与丹江，气势恢宏' },
+  { ch: '3', id: 'danyang_city', name: '丹阳城', kind: 'capital', sector: 'hedong', faction: 'shangluo', x: 124, y: 122, w: 4, h: 4, desc: '商洛盟河东主城，扼守 001 乡道东南平川，营垒森严' },
   // 三大跨江/出秦桥头关隘（2×2 雄关要塞，按所属战区归属对应阵营）
   { ch: '4', id: 'sansheng_pass', name: '三省关', kind: 'pass', sector: 'hexi', faction: 'qinchuan', x: 15, y: 8, w: 2, h: 2, desc: '白浪桥畔三省交界雄关，秦川商会扼守西北咽喉' },
   { ch: '5', id: 'hexi_pass', name: '丹江西关', kind: 'pass', sector: 'hexi', faction: 'qinchuan', x: 46, y: 46, w: 2, h: 2, desc: '卡住丹江大桥西端桥头的石砌雄关，秦川河西东出重地' },
@@ -275,39 +275,59 @@ if (Array.isArray(amapData.villages)) {
 }
 
 
+// Place the outer gate across the road. Its direction and position also govern passage.
+for (const lm of LANDMARKS.filter(l => l.kind === 'pass')) {
+  const cx = lm.x + lm.w / 2, cy = lm.y + lm.h / 2;
+  let best = Infinity;
+  for (const road of CLEAN_ROADS.filter(r => r.name)) for (let i = 1; i < road.pts.length; i++) {
+    const [ax, ay] = road.pts[i - 1], [bx, by] = road.pts[i];
+    const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy);
+    if (len < 0.001) continue;
+    const t = Math.max(0, Math.min(1, ((cx-ax)*dx + (cy-ay)*dy)/(len*len)));
+    const x = ax+t*dx, y = ay+t*dy, d = Math.hypot(x-cx, y-cy);
+    if (d >= best || /[~H]/.test(grid[Math.floor(y)][Math.floor(x)])) continue;
+    best = d;
+    lm.checkpoint = { x, y, angle: Math.atan2(dx, dy), road: road.name };
+  }
+  if (best > 3) throw new Error('No road for ' + lm.name);
+}
 /* ================================================================
- * 3. 基于修复后的 MAP 计算全图地块划分（与 V2 world.js 完全同构）
+ * 3. 战场地块。沿街先留路肩，再按同一路段、同一侧划成连贯的前排。
  * ================================================================ */
-function charAt(x, y) {
-  if (x < 0 || y < 0 || x >= W || y >= H) return '';
-  return grid[y][x];
-}
-function isRoadChar(c) { return c === '=' || c === '#' || c === '+' || c === '-' || c === 'G'; }
-function frontChar(x, y) {
-  let best = '';
-  [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(d => {
-    const c = charAt(x + d[0], y + d[1]);
-    if (isRoadChar(c)) {
-      const rate = c === '=' || c === 'G' ? 3 : (c === '+' ? 2 : 1);
-      const bestR = best === '=' || best === 'G' ? 3 : (best === '+' ? 2 : (best ? 1 : 0));
-      if (rate > bestR) best = c;
+const ROAD_WIDTH = { old: 0.55, main: 0.62, vmain: 0.48, lane: 0.30, track: 0.23 };
+const roadSegments = CLEAN_ROADS.flatMap(rd => rd.pts.slice(1).map((b, i) => [rd.pts[i], b, rd.kind]));
+const frontage = new Array(W * H);
+const roadMargins = new Uint8Array(W * H);
+for (const [roadId, road] of CLEAN_ROADS.entries()) {
+  const margin = (ROAD_WIDTH[road.kind] || 0.44) / 2 + 0.14;
+  for (let i = 1; i < road.pts.length; i++) {
+    const [ax, ay] = road.pts[i - 1], [bx, by] = road.pts[i];
+    const dx = bx - ax, dy = by - ay, length = Math.hypot(dx, dy);
+    if (length < 1e-6) continue;
+    const left = Math.max(0, Math.floor(Math.min(ax, bx) - 2)), right = Math.min(W - 1, Math.floor(Math.max(ax, bx) + 2));
+    const top = Math.max(0, Math.floor(Math.min(ay, by) - 2)), bottom = Math.min(H - 1, Math.floor(Math.max(ay, by) + 2));
+    for (let y = top; y <= bottom; y++) for (let x = left; x <= right; x++) {
+      const key = y * W + x, vx = x + 0.5 - ax, vy = y + 0.5 - ay;
+      const u = Math.max(0, Math.min(1, (vx * dx + vy * dy) / length ** 2));
+      const sx = vx - u * dx, sy = vy - u * dy, distance = Math.hypot(sx, sy);
+      // Leave a consistent verge even when the road skirts a cell corner.
+      if (distance < margin + (Math.abs(dx) + Math.abs(dy)) / length * 0.35) roadMargins[key] = 1;
+      if (!'.^'.includes(grid[y][x]) || distance > 1.85 || distance >= (frontage[key]?.distance ?? Infinity)) continue;
+      const side = dx * vy - dy * vx >= 0 ? 1 : -1;
+      const face = Math.abs(sx) > Math.abs(sy) ? (sx > 0 ? 3 : 1) : (sy > 0 ? 0 : 2);
+      frontage[key] = { distance, key: roadId * 2 + (side > 0 ? 1 : 0), face };
     }
-  });
-  return best;
+  }
 }
-function terrainAt(x, y) {
-  const c = charAt(x, y);
-  if (c === '^') return 'hill';
-  if (c === 'M') return 'mountain';
-  if (c === '.') return frontChar(x, y) ? 'lot' : 'field';
-  if (isRoadChar(c)) return 'road';
-  if (c === 'H') return 'bridge';
-  if (c === '~') return 'water';
-  if (c === ',') return 'bank';
-  if (c === 'D') return 'dock';
-  if (c === 'e') return 'far';
-  if (LM_CHAR_MAP[c]) return 'landmark';
-  return 'far';
+const checkpointCells = new Set();
+for (const { checkpoint } of LANDMARKS.filter(lm => lm.checkpoint)) {
+  const { x, y, angle } = checkpoint;
+  // Reserve the ground along both wall wings and the depth of the gate house.
+  for (let cy = Math.floor(y) - 3; cy <= Math.floor(y) + 3; cy++) for (let cx = Math.floor(x) - 3; cx <= Math.floor(x) + 3; cx++) {
+    const dx = cx + 0.5 - x, dy = cy + 0.5 - y;
+    if (Math.abs(dx * Math.cos(angle) - dy * Math.sin(angle)) < 2.65 &&
+        Math.abs(dx * Math.sin(angle) + dy * Math.cos(angle)) < 0.95) checkpointCells.add(cy * W + cx);
+  }
 }
 
 function cellHash(x, y) {
@@ -315,49 +335,41 @@ function cellHash(x, y) {
   return h - Math.floor(h);
 }
 
-// 仅给在三大战区范围内的可建用地（lot / field / hill）划块，方便玩家点击建房与布防营寨
 function buyClass(x, y) {
-  if (!opened(x, y)) return null;
-  const t = terrainAt(x, y);
-  return (t === 'lot' || t === 'field' || t === 'hill') ? t : null;
+  const key = y * W + x;
+  if (!opened(x, y) || roadMargins[key] || checkpointCells.has(key)) return null;
+  const c = grid[y]?.[x];
+  if (c === '.') return frontage[key] ? 'lot' : 'field';
+  return c === '^' ? 'hill' : null;
 }
 
 const part = new Array(W * H).fill(-1);
-function freeCell(x, y, cls) {
-  return x >= 0 && y >= 0 && x < W && y < H && part[y * W + x] < 0 && buyClass(x, y) === cls;
+function allocate(x, y, cls, shapes, front) {
+  for (const [width, height] of shapes) {
+    const pid = y * W + x, members = [];
+    for (let dy = 0; dy < height; dy++) for (let dx = 0; dx < width; dx++) {
+      const gx = x + dx, gy = y + dy;
+      if (gx >= W || gy >= H || buyClass(gx, gy) !== cls) continue;
+      const key = gy * W + gx, other = frontage[key];
+      if (part[key] === -1 && (!front || (other.key === front.key && other.face === front.face))) members.push(key);
+    }
+    if (members.length !== width * height) continue;
+    for (const key of members) part[key] = pid;
+    return;
+  }
 }
 
-for (let y = 0; y < H; y++) {
-  for (let x = 0; x < W; x++) {
-    const i = y * W + x;
-    if (part[i] >= 0) continue;
-    const cls = buyClass(x, y);
-    if (!cls) continue;
-    const r = cellHash(x, y);
-    let shapes;
-    if (cls === 'lot') {
-      shapes = r < 0.38 ? [[2, 2], [2, 1], [1, 2]] : (r < 0.85 ? (r < 0.60 ? [[2, 1], [1, 2]] : [[1, 2], [2, 1]]) : []);
-    } else {
-      shapes = r < 0.25 ? [[4, 3], [3, 4], [3, 3], [3, 2], [2, 3], [2, 2]]
-        : r < 0.62 ? [[3, 3], [3, 2], [2, 3], [2, 2], [2, 1], [1, 2]]
-          : [[2, 2], [2, 1], [1, 2]];
-    }
-    let pick = [1, 1];
-    for (const sh of shapes) {
-      let ok = true;
-      for (let dy = 0; dy < sh[1] && ok; dy++) {
-        for (let dx = 0; dx < sh[0] && ok; dx++) {
-          if (!freeCell(x + dx, y + dy, cls)) ok = false;
-        }
-      }
-      if (ok) { pick = sh; break; }
-    }
-    for (let dy = 0; dy < pick[1]; dy++) {
-      for (let dx = 0; dx < pick[0]; dx++) {
-        part[(y + dy) * W + (x + dx)] = i;
-      }
-    }
-  }
+// Most street parcels share two- or three-cell fronts. Leftover cells create breathing space.
+for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+  const key = y * W + x, front = frontage[key];
+  if (!front || part[key] >= 0 || buyClass(x, y) !== 'lot') continue;
+  const streetShapes = [[3, 1], [2, 1], [1, 1]];
+  allocate(x, y, 'lot', front.face % 2 ? streetShapes.map(([w, h]) => [h, w]) : streetShapes, front);
+}
+for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+  const key = y * W + x, cls = buyClass(x, y);
+  if (part[key] >= 0 || (cls !== 'field' && cls !== 'hill')) continue;
+  allocate(x, y, cls, [[3, 3], [3, 2], [2, 3], [2, 2], [2, 1], [1, 2], [1, 1]]);
 }
 
 // 收集地块外框索引，用于在要道旁自动挑选少量优质地块预置示范营寨/哨塔/粮仓/铁坊
@@ -419,7 +431,6 @@ const PRESET_SPECS = [
 
 const usedPids = new Set();
 const PRESET_PLOTS = [];
-const roadSegments = CLEAN_ROADS.flatMap(rd => rd.pts.slice(1).map((b, i) => [rd.pts[i], b, rd.kind]));
 const water = map.flatMap((row, y) => Array.from(row).flatMap((ch, x) => ch === '~' ? [[x + 0.5, y + 0.5]] : []));
 function demRelief(pm) {
   const heights = [];
@@ -534,14 +545,14 @@ for (const area of neighborhoods) {
       pw: pm.pw,
       ph: pm.ph,
       area: pm.n,
-      city: pm.n >= 6,
+      city: pm.n >= 9,
       district: area.district,
       neighborhood: area.name,
       architecture: area.architecture
     });
   };
   if (area.develop) {
-    const outer = available.filter(pm => !assignedPids.has(pm.pid) && pm.distance > 0.35 && pm.cls !== 'hill' && pm.road <= 4.8 && demRelief(pm) < 62);
+    const outer = available.filter(pm => !assignedPids.has(pm.pid) && pm.n >= 2 && pm.distance > 0.35 && pm.cls !== 'hill' && pm.road <= 4.8 && demRelief(pm) < 62);
     const anchor = outer.find(pm => pm.n >= 6) || outer.find(pm => pm.n >= 4) || outer.find(pm => pm.cls === 'field') || outer[0];
     if (anchor) {
       expansionAnchor = anchor;
@@ -554,14 +565,14 @@ for (const area of neighborhoods) {
   for (const [suffix, shop] of clusterBuildings[area.role]) {
     const spacious = ['camp', 'granary', 'village', 'workshop', 'bastion'].includes(shop);
     const suitable = available.filter(pm => !assignedPids.has(pm.pid) && pm.cls !== 'hill' &&
-      pm.road < (spacious ? 3.8 : 2.6) && demRelief(pm) < 65);
-    const chosen = spacious ? (suitable.find(pm => pm.n >= 2 && pm.pw <= 3 && pm.ph <= 3) || suitable[0]) : suitable[0];
+      pm.road < (spacious ? 4.2 : 2.6) && demRelief(pm) < 65);
+    const chosen = spacious ? suitable.find(pm => pm.pw >= 2 && pm.ph >= 2) : suitable[0];
     if (!chosen) continue;
     assignedPids.add(chosen.pid);
     PRESET_PLOTS.push({ pid: chosen.pid, ax: chosen.ax, ay: chosen.ay, pw: chosen.pw, ph: chosen.ph,
       name: area.name + suffix, neighborhood: area.name, district: area.district, shop, faction: area.faction });
   }
-  const expansion = available.filter(pm => !assignedPids.has(pm.pid) && pm.distance >= 0.22 && pm.cls !== 'hill' &&
+  const expansion = available.filter(pm => !assignedPids.has(pm.pid) && pm.n >= 2 && pm.distance >= 0.22 && pm.cls !== 'hill' &&
     pm.road <= 5.2 && demRelief(pm) < 62);
   expansionAnchor ||= expansion.find(pm => pm.n >= 4) || expansion.find(pm => pm.cls === 'field') || expansion[0];
   if (expansionAnchor) {
@@ -573,7 +584,7 @@ for (const area of neighborhoods) {
   }
   const frontage = available.filter(pm => !assignedPids.has(pm.pid) && pm.cls === 'lot' && pm.road < 3.5);
   const outskirts = available.filter(pm => !assignedPids.has(pm.pid) && (pm.cls === 'field' || pm.cls === 'hill') && pm.road < 3.9);
-  const lots = frontage.slice(0, Math.round(area.radius * 4.2)).concat(outskirts.slice(0, area.role === 'street' ? 22 : 16));
+  const lots = frontage.slice(0, Math.round(area.radius * 2.2)).concat(outskirts.slice(0, area.role === 'street' ? 14 : 12));
   for (const pm of lots) {
     assignedPids.add(pm.pid);
     const variety = cellHash(pm.ax + 17, pm.ay - 31);
@@ -625,11 +636,11 @@ const openExtras = Object.values(parcelMeta)
 
 const districtPlotCounts = { hexi: 0, guzhen: 0, hedong: 0 };
 playerPlots.forEach(p => { districtPlotCounts[p.district] = (districtPlotCounts[p.district] || 0) + 1; });
-const districtCaps = { hexi: 190, guzhen: 215, hedong: 195 };
+const districtCaps = { hexi: 215, guzhen: 230, hedong: 215 };
 const extraCenters = [];
 
 for (const item of openExtras) {
-  if (playerPlots.length >= 580) break;
+  if (playerPlots.length >= 660) break;
   const { pm, x, y, nearest } = item;
   if ((districtPlotCounts[nearest.district] || 0) >= (districtCaps[nearest.district] || 200)) continue;
   // 留白防拥挤：已有相邻增划地块超过 2 块则跳过
@@ -650,7 +661,7 @@ for (const item of openExtras) {
     pw: pm.pw,
     ph: pm.ph,
     area: pm.n,
-    city: pm.n >= 6,
+    city: pm.n >= 9,
     district: nearest.district,
     neighborhood: nearest.name,
     architecture: nearest.architecture
@@ -668,7 +679,7 @@ for (const plot of npcPlots) {
   const road = Math.min(...roadSegments.map(([a, b]) => segDist(x, y, a, b)));
   if (gate && road <= 2.2) plot.warRole = 'outpost';
   else if (city && pm.n >= 2 && plot.shop !== 'streetfront') plot.warRole = 'granary';
-  if (plot.warRole) plot.name = (gate?.name || city?.name) + (plot.warRole === 'outpost' ? '前哨' : '粮站');
+  if (plot.warRole) plot.name = (plot.warRole === 'outpost' ? gate.name : city.name) + (plot.warRole === 'outpost' ? '前哨' : '粮站');
 }
 
 // Set back ordinary homes around strongpoints. Keep established street frontage continuous
@@ -769,75 +780,12 @@ for (const road of CLEAN_ROADS) {
   }
   flush();
 }
-// Keep all existing lot addresses and allocate a second row of buildable frontage.
-const addedByDistrict = { hexi: 0, guzhen: 0, hedong: 0 };
-const frontageSegments = CLEAN_ROADS.flatMap(rd => rd.pts.slice(1).map((b, i) => [rd.pts[i], b]));
-const frontageCandidates = openExtras.filter(({pm}) => !assignedPids.has(pm.pid) &&
-  pm.cls !== 'hill' && pm.n === pm.pw*pm.ph && demRelief(pm) <= 42);
-function frontageGap(pm) {
-  // Distance between the parcel rectangle and the road segment (zero for an intersection).
-  const left = pm.ax, right = pm.ax+pm.pw, top = pm.ay, bottom = pm.ay+pm.ph;
-  let best = Infinity;
-  for (const [a,b] of frontageSegments) {
-    if (Math.max(a[0], b[0]) < left-4 || Math.min(a[0], b[0]) > right+4 ||
-        Math.max(a[1], b[1]) < top-4 || Math.min(a[1], b[1]) > bottom+4) continue;
-    let enter = 0, leave = 1;
-    for (const [k,lo,hi] of [[0,left,right],[1,top,bottom]]) {
-      const d = b[k]-a[k];
-      if (!d) { if (a[k]<lo || a[k]>hi) enter = Infinity; continue; }
-      const u = (lo-a[k])/d, v = (hi-a[k])/d;
-      enter = Math.max(enter, Math.min(u,v)); leave = Math.min(leave, Math.max(u,v));
-    }
-    if (enter <= leave) return 0;
-    for (const [x,y] of [a,b]) best = Math.min(best, Math.hypot(Math.max(left-x,0,x-right), Math.max(top-y,0,y-bottom)));
-    for (const x of [left,right]) for (const y of [top,bottom]) best = Math.min(best, segDist(x,y,a,b));
-  }
-  return best;
-}
-for (const {pm, nearest, gap} of frontageCandidates.map(item => ({...item, gap:frontageGap(item.pm)}))
-  .filter(item => item.gap >= 0.36 && item.gap <= 3.5)
-  .sort((a,b) => a.gap-b.gap || b.pm.n-a.pm.n || a.pm.pid-b.pm.pid)) {
-  if (addedByDistrict[nearest.district] >= 60) continue;
-  playerPlots.push({pid:pm.pid, ax:pm.ax, ay:pm.ay, pw:pm.pw, ph:pm.ph, area:pm.n, city:pm.n>=6,
-    district:nearest.district, neighborhood:nearest.name, architecture:nearest.architecture});
-  addedByDistrict[nearest.district]++;
-}
-// Reuse whole economic parcels wherever military allocations and roads leave them intact.
-const reserved = new Set([...PRESET_PLOTS, ...playerPlots, ...settlementPlots].map(p => p.pid));
-const economic = town.buildParcels({ plots: town.blankPlots() });
-const excluded = new Set();
-economic.forEach((id, i) => {
-  if (part[i] < 0 || reserved.has(part[i])) excluded.add(id);
-});
-const replaced = new Set();
-economic.forEach((id, i) => {
-  if (id >= 0 && !excluded.has(id)) replaced.add(part[i]);
-});
-const sharedPart = economic.map((id, i) => id >= 0 && !excluded.has(id) ? id :
-  replaced.has(part[i]) ? i : part[i]);
-
-// Place the outer gate across the road. Its direction and position also govern passage.
-for (const lm of LANDMARKS.filter(l => l.kind === 'pass')) {
-  const cx = lm.x + lm.w / 2, cy = lm.y + lm.h / 2;
-  let best = Infinity;
-  for (const road of dryRoads.filter(r => r.name)) for (let i = 1; i < road.pts.length; i++) {
-    const [ax, ay] = road.pts[i - 1], [bx, by] = road.pts[i];
-    const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy);
-    if (len < 0.001) continue;
-    const t = Math.max(0, Math.min(1, ((cx-ax)*dx + (cy-ay)*dy)/(len*len)));
-    const x = ax+t*dx, y = ay+t*dy, d = Math.hypot(x-cx, y-cy);
-    if (d >= best || /[~H]/.test(grid[Math.floor(y)][Math.floor(x)])) continue;
-    best = d;
-    lm.checkpoint = { x, y, angle: Math.atan2(dx, dy), road: road.name };
-  }
-  if (best > 3) throw new Error('No road for ' + lm.name);
-}
 const CLEAN_MAP = grid.map(arr => arr.join(''));
 const payload = {
   w: W,
   h: H,
   source: source.source,
-  layout: 'districts-6',
+  layout: 'districts-7',
   regions,
   districts: districts.map(({ id, name, x, y }) => ({ id, name, x, y })),
   places,
@@ -845,7 +793,8 @@ const payload = {
   bridgeCells,
   roadLabels: ROAD_LABELS,
   landmarks: LANDMARKS,
-  part: sharedPart,
+  part: part.map(pid => occupied.has(pid) ? pid : -1),
+  fronts: Object.fromEntries([...occupied].filter(pid => parcelMeta[pid].cls === 'lot').map(pid => [pid, frontage[pid].face])),
   presetPlots: PRESET_PLOTS,
   playerPlots,
   npcPlots: settlementPlots,

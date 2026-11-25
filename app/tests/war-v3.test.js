@@ -325,8 +325,8 @@ test('三大战区布局包含分级建设用地，初始阵营据点名称、�
   const db = {};
   const state = createWar({ getDb: () => db, save() {}, book() {}, crops: {}, clock: () => START + 1000 }).state(null);
   assert.deepEqual(state.districts.map((area) => area.name), ['河西区', '古镇区', '河东区']);
-  assert.equal(state.sites.length, 97);
-  assert.equal(state.plots.length, 760);
+  assert.equal(state.sites.length, 91);
+  assert.equal(state.plots.length, 635);
   assert.equal(new Set(state.plots.map((plot) => plot.neighborhood)).size, 21);
   assert.equal(new Set(state.sites.map((site) => site.name)).size, state.sites.length);
   assert.ok(state.sites.every((site) => ['qinchuan', 'chushui', 'shangluo'].includes(site.npc) && !site.name.includes('屯田')));
@@ -338,11 +338,22 @@ test('三大战区布局包含分级建设用地，初始阵营据点名称、�
   assert.equal(baseMap.h, 146);
   assert.ok(baseMap.landmarks.filter((lm) => lm.faction).every((lm) => lm.faction !== 'neutral'));
   const decorations = baseMap.npcPlots;
-  assert.equal(decorations.length, 374);
+  assert.equal(decorations.length, 289);
   const usedPlots = state.sites.filter((site) => site.pid != null)
     .concat(Array.from(decorations), state.plots).map((record) => record.pid);
   assert.equal(new Set(usedPlots).size, usedPlots.length);
-  const buildableByArea = { hexi: 230, guzhen: 275, hedong: 255 };
+  const cellCounts = new Map();
+  for (const pid of baseMap.part) if (pid >= 0) cellCounts.set(pid, (cellCounts.get(pid) || 0) + 1);
+  assert.equal(cellCounts.size, usedPlots.length);
+  for (const plot of state.plots) {
+    assert.equal(cellCounts.get(plot.pid), plot.pw * plot.ph);
+    assert.equal(plot.city, plot.area >= 9);
+    for (let y = plot.y; y < plot.y + plot.ph; y++) for (let x = plot.x; x < plot.x + plot.pw; x++) {
+      assert.equal(baseMap.part[y * baseMap.w + x], plot.pid);
+      assert.match(baseMap.map[y][x], /^[.^]$/);
+    }
+  }
+  const buildableByArea = { hexi: 190, guzhen: 230, hedong: 215 };
   for (const district of state.districts) {
     const plots = state.plots.filter((plot) => plot.district === district.id);
     assert.ok(state.sites.filter((site) => site.district === district.id).length >= 20);
@@ -355,12 +366,11 @@ test('三大战区布局包含分级建设用地，初始阵营据点名称、�
   }
   const pins = state.sites.filter((site) => site.landmark).map(({ id, x, y }) => [id, x, y]);
   assert.deepEqual(pins, [
-    ['l-bailang_city', 33, 16], ['l-jzg_city', 64, 28], ['l-danyang_city', 124, 123],
+    ['l-bailang_city', 32, 16], ['l-jzg_city', 64, 28], ['l-danyang_city', 124, 122],
     ['l-sansheng_pass', 15, 8], ['l-hexi_pass', 46, 46], ['l-qiaotou_fort', 76, 85]
   ]);
-  for (const id of ['p-3179', 'p-1857', 'p-18427']) {
-    assert.ok(state.sites.some((site) => site.id === id));
-  }
+  assert.ok(baseMap.landmarks.filter(lm => lm.kind === 'capital').every(lm => lm.w === 4 && lm.h === 4));
+  for (const name of ['白浪老街商栈', '北街望楼', '吴村太仓']) assert.ok(state.sites.some(site => site.name === name));
 });
 
 test('更新 V3 地图时保留已攻占据点、当前驻军和个人经济资源', () => {
@@ -388,6 +398,30 @@ test('更新 V3 地图时保留已攻占据点、当前驻军和个人经济资�
   assert.equal(state.sites.find((site) => site.id === 'p-33').type, 'camp');
   assert.equal(total(state.sites.find((site) => site.id === 'p-38').troops), state.rules.types.outpost.cap);
   assert.deepEqual(a, privateAssets);
+});
+
+test('战场地块重新划分后，玩家营地和占领据点迁到新址并更新驻军引用', () => {
+  const { war, a, db, boot, ok, wait } = game();
+  boot(a, 33);
+  ok(a, 'recruit', { site: 'p-33', troops: { spear: 20, arch: 15, siege: 4 } });
+  wait(3000);
+  const order = ok(a, 'march', { from: 'p-33', site: 'p-4', troops: { spear: 20, arch: 15, siege: 4 } }).armies[0];
+  wait(4500);
+  assert.equal(ok(a, 'fight', { army: order.id, rows: defRows() }).reports[0].win, 'a');
+  const before = war.state(a), camp = before.sites.find(site => site.id === 'p-33'), farm = before.sites.find(site => site.id === 'p-4');
+  const updated = {
+    ...map,
+    layout: 'districts-7', part: [], fronts: {},
+    playerPlots: [{ pid: 37, area: 3 }],
+    presetPlots: [{ ...map.presetPlots[0], pid: 5 }, ...map.presetPlots.slice(1)]
+  };
+  const state = createWar({ getDb: () => db, save() {}, book() {}, crops: {}, demo: true, map: updated, clock: () => before.now }).state(a);
+  assert.equal(state.sites.find(site => site.id === 'p-37').owner, camp.owner);
+  assert.deepEqual(state.sites.find(site => site.id === 'p-37').troops, camp.troops);
+  assert.equal(state.sites.find(site => site.id === 'p-5').owner, farm.owner);
+  assert.deepEqual(state.armies.map(army => [army.home, army.from, army.to, army.anchor]), [['p-37', 'p-37', 'p-5', [5, 0]]]);
+  assert.equal(state.me.side.grain, before.me.side.grain);
+  assert.equal(state.me.side.personalGold, before.me.side.personalGold);
 });
 
 test('本地试玩角色带初始营地，正常扣费和计时，重启后继续原存档', () => {
@@ -618,7 +652,8 @@ test('分级建造面积限制、营地野战与城池攻防差异、试玩即�
       { pid: 10, pw: 1, ph: 1, area: 1, district: 'guzhen' },
       { pid: 11, pw: 2, ph: 1, area: 2, district: 'guzhen' },
       { pid: 12, pw: 2, ph: 2, area: 4, district: 'guzhen' },
-      { pid: 13, pw: 3, ph: 2, area: 6, city: true, district: 'guzhen' }
+      { pid: 13, pw: 3, ph: 3, area: 9, city: true, district: 'guzhen' },
+      { pid: 16, pw: 3, ph: 2, area: 6, district: 'guzhen' }
     ],
     npcPlots: [],
     presetPlots: [{ pid: 4, name: '关外营地', shop: 'camp', faction: 'qinchuan', district: 'hexi' }],
@@ -644,6 +679,7 @@ test('分级建造面积限制、营地野战与城池攻防差异、试玩即�
   ok('build', { pid: 11, type: 'camp' });
   assert.equal(failStatus('build', { pid: 11, type: 'fort' }), 400);
   assert.equal(failStatus('build', { pid: 12, type: 'city' }), 400);
+  assert.equal(failStatus('build', { pid: 16, type: 'city' }), 400);
   ok('build', { pid: 10, type: 'outpost' });
   const fortBuilt = ok('build', { pid: 12, type: 'fort' });
   assert.equal(fortBuilt.sites.find((s) => s.id === 'p-12').wall, 145);

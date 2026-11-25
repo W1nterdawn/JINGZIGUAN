@@ -225,12 +225,6 @@
   };
 
   function cellX(x) { return x - S.W / 2 + 0.5; }
-  // 丹江最西那一列（取地图中段那一行）
-  function riverX() {
-    var y = Math.floor(S.H / 2);
-    for (var x = 0; x < S.W; x++) if (terr(x, y) === 'water') return x;
-    return 0;
-  }
   function cellZ(y) { return y - S.H / 2 + 0.5; }
   function cell(x, y) {
     if (!S.data || x < 0 || y < 0 || x >= S.W || y >= S.H) return null;
@@ -1053,12 +1047,17 @@
       for (var k = 0; k < P2.length; k++) {
         var q = P2[k];
         if (!q.wet) continue;
-        for (var sd = -1; sd <= 1; sd += 2) {
-          var px = wx(q.x + q.nx * sd * (w / 2 - 0.02)), pz = wz(q.y + q.ny * sd * (w / 2 - 0.02));
-          box(B, null, px, q.h + 0.03, pz, 0.05, k % 2 ? 0.1 : 0.16, 0.05, P.stoneDark);
+        var prev = P2[k - 1];
+        if (prev) for (var sd = -1; sd <= 1; sd += 2) {
+          var edge = sd * (w / 2 - 0.02);
+          var ax = prev.x + prev.nx * edge, ay = prev.y + prev.ny * edge;
+          var bx = q.x + q.nx * edge, by = q.y + q.ny * edge;
+          var span = Math.hypot(bx - ax, by - ay);
+          if (span > 0.04) models.place(B, 'Bridge_Railing_01', {
+            x: wx((ax + bx) / 2), y: Math.max(prev.h, q.h) + lift, z: wz((ay + by) / 2),
+            r: Math.atan2(ay - by, bx - ax), sx: span, sz: 0.09
+          });
         }
-        if (k % 2) strip(B, P2.slice(k - 1, k + 1), 0.04, 0.12, function () { return P.stone; }, -(w / 2 - 0.02));
-        if (k % 2) strip(B, P2.slice(k - 1, k + 1), 0.04, 0.12, function () { return P.stone; }, w / 2 - 0.02);
         if (k % 6 === 0) box(B, null, wx(q.x), -0.6, wz(q.y), 0.16, q.h + 0.6, w * 0.8, P.stoneDark);
       }
       strip(B, P2, w + 0.04, 0.0, function (i, a) { return a.wet ? P.stoneDark : null; }, 0);
@@ -1091,6 +1090,10 @@
   }
 
   function lantern(B, x, y, z) {
+    if (models.place(B, 'Street_Lamp_01', { x: x, y: y, z: z, r: 0, sx: 0.23, sz: 0.13 })) {
+      (S.lamps || (S.lamps = [])).push([x + 0.064, y + 0.49, z]);
+      return;
+    }
     cyl(B, null, x, y, z, 0.025, 0.55, P.wood, 5);
     box(B, null, x, y + 0.5, z, 0.12, 0.03, 0.03, P.wood);
     ball(B, null, x + 0.05, y + 0.43, z, 0.055, P.red, 1.25);
@@ -1100,6 +1103,9 @@
   // 码头：木栈桥朝江那边伸出去，dir=-1 往西
   function dock(B, X, Z, dir) {
     dir = dir || 1;
+    if (models.place(B, 'Ferry_Pier_01', {
+      x: X + dir * 0.56, y: -0.46, z: Z, r: dir * Math.PI / 2, sx: 0.56, sz: 1.18
+    })) return;
     for (var i = 0; i < 5; i++) box(B, null, X + dir * (0.1 + i * 0.3), -0.06, Z, 0.27, 0.05, 0.5, i % 2 ? P.woodLight : 0xa47b52);
     for (i = 0; i < 4; i++) {
       cyl(B, null, X + dir * (0.25 + i * 0.4), -0.35, Z - 0.26, 0.035, 0.36, P.wood, 5);
@@ -1490,6 +1496,7 @@
       if (!c || c.terrain !== 'road' || !c.gate) continue;
       var ns = isRoad(x, y - 1) || isRoad(x, y + 1);
       var f = { x: cellX(x), y: groundY(x, y), z: cellZ(y), r: ns ? 0 : Math.PI / 2 };
+      if (models.place(B, 'Street_Archway_01', Object.assign({ sx: 1.1, sz: 0.5 }, f))) continue;
       box(B, f, -0.42, 0, 0, 0.26, 0.5, 0.44, P.stone);
       box(B, f, 0.42, 0, 0, 0.26, 0.5, 0.44, P.stone);
       box(B, f, 0, 0.38, 0, 1.1, 0.16, 0.44, P.stone);
@@ -1546,16 +1553,17 @@
 
   function landmark(B, lm) {
     var frame = lmFrame(lm);
+    var modelId = models.landmark(lm.id);
+    frame.sx = frame.sx || lm.w;
+    frame.sz = frame.sz || lm.h;
+    if (models.place(B, modelId, frame)) return;
     if (lm.look === 'plaza') {
       box(B, frame, 0, 0, 0, 0.94, 0.045, 0.94, P.stone);
       box(B, frame, 0, 0.045, -0.32, 0.52, 0.20, 0.045, P.wood);
       return;
     }
     var role = ({school:'school', gov:'gov', temple:'chenghuang'})[lm.look];
-    var modelId = models.landmark(lm.id);
-    frame.sx = frame.sx || lm.w;
-    frame.sz = frame.sz || lm.h;
-    if (models.place(B, modelId, frame) || (role && models.place(B, models.landmark(role), frame))) return;
+    if (role && models.place(B, models.landmark(role), frame)) return;
     if (lm.id === 'market') market(B, lm);
     else if (lm.id === 'sanshengbei') stele(B, lm);
     else if (MODERN[lm.id]) MODERN[lm.id](B, lmFrame(lm), lm);
@@ -1769,17 +1777,16 @@
   // 江上的船：沿江的中线慢慢顺水漂
   function buildBoats() {
     var list = [];
-    var x0 = riverX();
+    var size = models.size('RiverBoat_01'), depth = 0.84;
+    var halfWidth = size[0] * depth / size[2] / 2;
     for (var i = 0; i < 3; i++) {
-      var B = new Batch();
-      box(B, null, 0, 0, 0, 0.26, 0.08, 0.8, P.wood);
-      box(B, null, 0, 0.08, 0, 0.18, 0.02, 0.6, P.woodLight);
-      box(B, null, 0, 0.08, 0.05, 0.2, 0.14, 0.26, 0xd8c7a0);
-      if (i === 1) { cyl(B, null, 0, 0.1, -0.15, 0.015, 0.7, P.wood, 4); box(B, null, 0.12, 0.25, -0.15, 0.22, 0.44, 0.01, 0xeee4cc); }
-      var m = B.mesh(S.mat);
-      m.castShadow = false;   // 船一直在动：不投影子，阴影图就不用每帧重算
-      m.userData = { speed: 0.35 + i * 0.12, s0: 2 + i * 8, lane: (i - 1) * 0.28 };
-      list.push(m);
+      var boat = new T.Group();
+      var hull = models.object('RiverBoat_01', { x: 0, y: -0.025, z: 0, r: 0, sx: halfWidth * 2, sz: depth });
+      hull.castShadow = false;   // 船一直在动，避免每帧重算阴影图
+      boat.add(hull);
+      boat.userData = { speed: 0.35 + i * 0.12, s0: 2 + i * 8, lane: (i - 1) * 0.28,
+        halfWidth: halfWidth, halfDepth: depth / 2 };
+      list.push(boat);
     }
     return list;
   }
@@ -3114,90 +3121,33 @@
   /* ---------------- 时辰：光照跟着北京时间走 ----------------
    * 清晨偏粉、白天暖白、傍晚橙、夜里蓝，夜里古街灯笼亮起来。每分钟看一次时间，慢慢过渡。
    */
-  var SKY = [
-    // 时刻, 太阳色, 太阳强度, 天光强度, 雾色, 天空上, 天空下, 灯笼亮度
-    // 时刻, 太阳色, 太阳强度, 天光强度, 雾色, 天空上, 天空下, 灯笼亮度, 天光色, 地面反光色
-    [0, 0x8fa3e0, 0.36, 0.66, 0x27334f, '#161f38', '#333f5c', 1, 0x7f93cc, 0x343a50],
-    [5, 0xb7a6d8, 0.48, 0.7, 0x6f7898, '#5f6e98', '#c0a8ac', 0.75, 0x9a9fc8, 0x4a4652],
-    [6.5, 0xffc9a0, 0.95, 0.9, 0xe9d6c6, '#f3d9c4', '#efe4cf', 0.1, 0xffe8d0, 0x9a8c74],
-    [9, 0xfff0d6, 1.35, 1.1, 0xdde5dc, '#dfe8e4', '#e9e2cc', 0, 0xfff6e2, 0xa89c7e],
-    [16, 0xfff0d6, 1.3, 1.05, 0xdde5dc, '#dfe8e4', '#e9e2cc', 0, 0xfff6e2, 0xa89c7e],
-    [18, 0xffa868, 1.05, 0.8, 0xe8c4a0, '#f0b98e', '#e8d2b2', 0.35, 0xffd2a8, 0x8a6c50],
-    [19.5, 0xa88ac0, 0.48, 0.68, 0x5a5878, '#4d5078', '#9a8290', 0.9, 0x9a96c8, 0x443e50],
-    [21, 0x8fa3e0, 0.36, 0.66, 0x27334f, '#161f38', '#333f5c', 1, 0x7f93cc, 0x343a50],
-    [24, 0x8fa3e0, 0.36, 0.66, 0x27334f, '#161f38', '#333f5c', 1, 0x7f93cc, 0x343a50]
-  ];
   var _c1 = new T.Color(), _c2 = new T.Color();
   function lerpHex(a, b, u) { return _c1.setHex(a).lerp(_c2.setHex(b), u).getHex(); }
-  function lerpCss(a, b, u) { return '#' + new T.Color(a).lerp(new T.Color(b), u).getHexString(); }
-  // PBR metal reflects its surroundings. Use the same sky and ground light as the town.
-  function updateReflections() {
-    var sky = S.hemi.color.clone().multiplyScalar(Math.min(1, S.hemi.intensity));
-    var ground = S.hemi.groundColor.clone().multiplyScalar(Math.min(0.7, S.hemi.intensity * 0.6));
-    var key = sky.getHex() + ':' + ground.getHex();
-    if (S.reflectionKey === key) return;
-    var width = 128, height = 64, pixels = new Uint8Array(width * height * 4);
-    var sample = new T.Color();
-    for (var y = 0; y < height; y++) {
-      var blend = Math.max(0, Math.min(1, (y / (height - 1) - 0.42) * 6));
-      sample.copy(ground).lerp(sky, blend);
-      var row = [Math.round(sample.r*255), Math.round(sample.g*255), Math.round(sample.b*255), 255];
-      for (var x = 0; x < width; x++) pixels.set(row, (y*width+x)*4);
-    }
-    var texture = new T.DataTexture(pixels, width, height);
-    texture.mapping = T.EquirectangularReflectionMapping;
-    texture.needsUpdate = true;
-    if (S.scene.environment) S.scene.environment.dispose();
-    S.scene.environment = texture;
-    S.reflectionKey = key;
-  }
   function daylight() {
-    var now = new Date(Date.now() + 8 * 3600000);
-    var h = now.getUTCHours() + now.getUTCMinutes() / 60;
-    if (S.forceHour != null) h = S.forceHour;
-    var i = 0;
-    while (i < SKY.length - 2 && SKY[i + 1][0] <= h) i++;
-    var a = SKY[i], b = SKY[i + 1], u = (h - a[0]) / (b[0] - a[0]);
-    S.sun.color.setHex(lerpHex(a[1], b[1], u));
-    S.sun.intensity = a[2] + (b[2] - a[2]) * u;
-    S.hemi.intensity = a[3] + (b[3] - a[3]) * u;
-    S.hemi.color.setHex(lerpHex(a[8], b[8], u));
-    S.hemi.groundColor.setHex(lerpHex(a[9], b[9], u));
-    if (S.water) S.water.material.color.setHex(lerpHex(0x6fb0b0, 0x2f4f6a, Math.min(1, (a[7] + (b[7] - a[7]) * u))));
-    S.scene.fog.color.setHex(lerpHex(a[4], b[4], u));
-    S.el.style.setProperty('--sky-top', lerpCss(a[5], b[5], u));
-    S.el.style.setProperty('--sky-bot', lerpCss(a[6], b[6], u));
-    var glow = a[7] + (b[7] - a[7]) * u;
+    var lighting = window.JZGMapLighting;
+    var hour = S.forceHour ?? lighting.hourAt(Date.now());
+    var sky = lighting.sample(hour, S.wx);
+    S.sun.color.copy(sky.sun);
+    S.sun.intensity = sky.sunPower;
+    S.hemi.color.copy(sky.hemi);
+    S.hemi.intensity = sky.hemiPower;
+    S.hemi.groundColor.copy(sky.ground);
+    var glow = sky.glow;
+    if (S.water) S.water.material.color.setHex(lerpHex(0x6fb0b0, 0x2f4f6a, glow));
+    S.scene.fog.color.copy(sky.fog);
+    S.scene.fog.near = sky.near; S.scene.fog.far = sky.far;
+    S.el.style.setProperty('--sky-top', sky.top);
+    S.el.style.setProperty('--sky-bot', sky.bottom);
     if (S.glow) { S.glow.material.opacity = glow; S.glow.visible = glow > 0.02; }
     if (S.winGlow) { S.winGlow.material.opacity = glow * 0.9; S.winGlow.visible = glow > 0.02; }
-    // 炊烟：白天灰白，夜里压暗变淡，不再是一颗颗亮点
     if (S.smoke) { S.smoke.material.opacity = 0.7 - glow * 0.5; S.smoke.material.color.setScalar(1 - glow * 0.6); }
     S.smokeGlow = glow;
     S.el.classList.toggle('night', glow > 0.6);
     if (S.birds) S.birds.visible = glow < 0.3 && (S.wx === 'sun' || S.wx === 'cloud');
-    // 天气叠在时辰上：阴天、雨天太阳弱、天发灰，雪天偏冷白，雾近一些
-    var W = WXL[S.wx] || WXL.sun;
-    S.sun.intensity *= W.sun; S.hemi.intensity *= W.hemi;
-    if (W.grey) {
-      var gc = W.tint;
-      S.scene.fog.color.lerp(_c2.setHex(gc), W.grey);
-      S.hemi.color.lerp(_c2.setHex(gc), W.grey * 0.5);
-      if (W.ground) S.hemi.groundColor.lerp(_c2.setHex(W.ground), 0.45);
-      var sk = getComputedStyle(S.el);
-      S.el.style.setProperty('--sky-top', lerpCss(sk.getPropertyValue('--sky-top').trim() || '#dfe8e4', '#' + new T.Color(gc).getHexString(), W.grey));
-      S.el.style.setProperty('--sky-bot', lerpCss(sk.getPropertyValue('--sky-bot').trim() || '#e9e2cc', '#' + new T.Color(gc).getHexString(), W.grey * 0.8));
-    }
-    S.scene.fog.near = W.near; S.scene.fog.far = W.far;
-    updateReflections();
+    lighting.updateReflections(S.scene, S.hemi);
     S.el.setAttribute('data-wx', S.wx || 'sun');
     S.dirty = true;
   }
-  var WXL = {
-    sun: { sun: 1, hemi: 1, grey: 0, near: 40, far: 120 },
-    cloud: { sun: 0.6, hemi: 0.96, grey: 0.28, tint: 0xc9cfd3, near: 38, far: 115 },
-    rain: { sun: 0.32, hemi: 0.84, grey: 0.5, tint: 0x9aa6ae, near: 26, far: 95 },
-    snow: { sun: 0.5, hemi: 1.02, grey: 0.42, tint: 0xe6ecf2, ground: 0xe8ebee, near: 30, far: 100 }
-  };
 
   /* ---------------- 天气粒子：雨丝、雪花，跟着镜头走 ----------------
    * 只在镜头周围一块范围里下（离镜头远的看不见也不画），雨 600 条、雪 500 片，手机也跑得动 */
@@ -3331,7 +3281,7 @@
         // 中线第 i 个点在第 i 行的正中（fy = i + 0.5）
         var r = riverAt(S.river, fy - 0.5), r2 = riverAt(S.river, Math.min(S.H - 0.51, fy - 0.2));
         var x = r.x + d.lane * Math.max(0, r.w - 1) * 0.5;
-        x = Math.max(r.lo + 0.22, Math.min(r.hi - 0.22, x));
+        x = Math.max(r.lo + d.halfWidth, Math.min(r.hi - d.halfWidth, x));
         var ang = Math.atan2(r2.x - r.x, 0.3);
         b.position.set(x - S.W / 2, -0.08 + Math.sin(t * 2 + i) * 0.01, fy - S.H / 2);
         b.rotation.y = ang;
@@ -3339,9 +3289,10 @@
         var e = Math.min(fy - 0.3, S.H - 0.3 - fy);
         // 船身四个角都得在水面上，压到岸、码头就慢慢隐去
         var sa = Math.sin(ang), ca = Math.cos(ang), ok = true;
-        [[-0.13, -0.4], [0.13, -0.4], [-0.13, 0.4], [0.13, 0.4]].forEach(function (c) {
-          if (!wetAt(x + c[0] * ca + c[1] * sa, fy - c[0] * sa + c[1] * ca)) ok = false;
-        });
+        for (var u = -1; u <= 1; u += 2) for (var v = -1; v <= 1; v += 2) {
+          var ox = u * d.halfWidth, oz = v * d.halfDepth;
+          if (!wetAt(x + ox * ca + oz * sa, fy - ox * sa + oz * ca)) ok = false;
+        }
         d.vis = Math.max(0, Math.min(1, (d.vis == null ? 1 : d.vis) + (ok ? 0.08 : -0.25)));
         b.scale.setScalar(Math.max(0.01, Math.min(1, e / 1.2) * d.vis));
       });
@@ -3659,6 +3610,7 @@
             progress('地面建模');
             var batch = new Batch(), end = Math.min(S.H, row + 8);
             buildStatic(batch, row, end, column, Math.min(S.W, column + 16));
+            models.attach(S.staticGroup, batch);
             if (batch.p.length) S.staticGroup.add(batch.mesh(S.mat));
             column += 16;
             if (column >= S.W) { column = 0; row = end; }

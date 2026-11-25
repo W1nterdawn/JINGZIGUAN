@@ -25,7 +25,7 @@ const BUILD = {
   granary: { name: '粮仓', gold: 180, model: 'granary', minArea: 1 },
   outpost: { name: '哨塔', gold: 140, model: 'watchtower', minArea: 1 },
   fort: { name: '要塞', gold: 340, model: 'fort', minArea: 4 },
-  city: { name: '城池', gold: 600, model: 'city', minArea: 6 }
+  city: { name: '城池', gold: 600, model: 'city', minArea: 9 }
 };
 const TYPES = {
   camp: { name: '营地', weight: 1, wall: 50, cap: 75, train: 4000, control: 7, storage: 1_000 },
@@ -115,7 +115,7 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
       x: plot.ax ?? plot.pid % map.w,
       y: plot.ay ?? Math.floor(plot.pid / map.w),
       pw, ph, area,
-      city: plot.city != null ? !!plot.city : area >= 6,
+      city: plot.city != null ? !!plot.city : area >= BUILD.city.minArea,
       district: plot.district,
       neighborhood: plot.neighborhood
     };
@@ -285,8 +285,86 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
     return true;
   }
 
-  function updateLayout(war) {
+  function relocateBattlefield(war, now) {
+    const previous = war.sites;
+    const activeSites = new Set(Object.values(war.armies).flatMap(army => [army.from, army.to, army.home]));
+    const moved = new Map();
+    const displaced = [];
+    war.sites = {};
+    const prior = Object.values(previous);
+    const nearby = (a, b, from) => Number(b.district === from.district) - Number(a.district === from.district) ||
+      Math.hypot(a.x - from.x, a.y - from.y) - Math.hypot(b.x - from.x, b.y - from.y);
+    for (const site of prior.filter(site => site.built).sort((a, b) =>
+      Number(Boolean(b.owner)) - Number(Boolean(a.owner)) || (BUILD[b.type]?.minArea || 1) - (BUILD[a.type]?.minArea || 1))) {
+      const available = [...plots.values()].filter(plot => !war.sites['p-' + plot.pid]);
+      const minArea = BUILD[site.type]?.minArea || 1;
+      const suitable = available.filter(plot => plot.area >= minArea);
+      const next = suitable.find(plot => plot.pid === site.pid) || suitable.sort((a, b) => nearby(a, b, site))[0];
+      const replacement = next || (site.type === 'city' && available.filter(plot => plot.area >= 6)
+        .sort((a, b) => nearby(a, b, site))[0]);
+      if (!replacement) { displaced.push(site); continue; }
+      const id = 'p-' + replacement.pid;
+      war.sites[id] = { ...site, ...replacement, id };
+      moved.set(site.id, id);
+    }
+    const pending = new Set(npcSites);
+    // Match named forts and landmarks before using nearby equivalent sites.
+    const established = prior.filter(site => !site.built).sort((a, b) => Number(Boolean(b.owner)) - Number(Boolean(a.owner)));
+    for (const matchName of [true, false]) for (const site of established) {
+      if (moved.has(site.id) || (!matchName && !site.owner && !activeSites.has(site.id))) continue;
+      const next = [...pending].filter(spec => site.type === spec.type && (matchName
+        ? (site.landmark ? site.landmark === spec.landmark : site.name === spec.name && !spec.landmark)
+        : site.secondary === spec.secondary && !spec.landmark)).sort((a, b) => nearby(a, b, site))[0];
+      if (!next) continue;
+      pending.delete(next);
+      const { npc, ...details } = next;
+      war.sites[next.id] = { ...site, ...details, npc: site.owner ? null : npc };
+      moved.set(site.id, next.id);
+    }
+    for (const spec of pending) war.sites[spec.id] = initialSite(spec, war.start);
+    for (const site of established) if (site.owner && !moved.has(site.id)) displaced.push(site);
+    for (const side of Object.values(war.sides)) side.captures = (side.captures || []).flatMap(id => moved.has(id) ? [moved.get(id)] : []);
+    for (const army of Object.values(war.armies)) {
+      const oldTarget = previous[army.to];
+      for (const key of ['from', 'to', 'home']) {
+        if (previous[army[key]]) army[key] = moved.get(army[key]);
+      }
+      const target = siteAt(war, army.to);
+      if (!oldTarget || (target && oldTarget.x === target.x && oldTarget.y === target.y)) continue;
+      const path = army.path || [];
+      const progress = Math.max(0, Math.min(1, (now - army.departed) / Math.max(1, army.at - army.departed)));
+      const [x, y] = path[Math.round((path.length - 1) * progress)] || army.anchor || [oldTarget.x, oldTarget.y];
+      const origin = { id: army.from, x, y };
+      if (!target) { returnArmy(war, army, origin, now); continue; }
+      if (army.status === 'ready' || army.status === 'victory' || army.status === 'reserve') {
+        army.anchor = [target.x, target.y];
+        continue;
+      }
+      const route = marchRoutes(war, origin, target, army.side).find(candidate => !candidate.blocked);
+      if (!route) { returnArmy(war, army, origin, now); continue; }
+      Object.assign(army, { anchor: [x, y], path: route.path, distance: route.distance, departed: now,
+        at: now + travelTime(route, army.troops) });
+    }
+    for (const site of displaced) {
+      const side = war.sides[site.owner];
+      if (!side) continue;
+      const uid = controllerOf(site);
+      if (site.built && uid && BUILD[site.type]) changeGold(side, uid, BUILD[site.type].gold);
+      const troops = addTo({ ...site.troops }, site.reserve);
+      if (site.training) addTo(troops, site.training.troops);
+      for (const job of site.trainingQueue || []) addTo(troops, job.troops);
+      const home = own(war, side.id).sort((a, b) => nearby(a, b, site))[0];
+      parkArmy(war, { id: randomUUID(), side: side.id, uid, home: home?.id, troops }, home || { x: site.x, y: site.y }, now);
+    }
+  }
+
+  function updateLayout(war, now) {
     if (!map.layout || war.layout === map.layout) return false;
+    if (map.fronts && Array.isArray(map.part)) {
+      relocateBattlefield(war, now);
+      war.layout = map.layout;
+      return true;
+    }
     const npcIds = new Set(npcSites.map((s) => s.id));
     const activeSites = new Set(Object.values(war.armies || {}).flatMap(army => [army.from, army.to, army.home]));
     const validAnchor = (pid) => !Array.isArray(map.part) || map.part[pid] === pid;
@@ -521,7 +599,7 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
         delete side.ore;
         migrated = true;
       }
-      const mapped = updateLayout(old);
+      const mapped = updateLayout(old, now);
       const populated = includeSecondarySites(old);
       if (old.npcCapacityRules !== 1) {
         for (const spec of npcSites) {

@@ -94,3 +94,28 @@ test('关门可在绘制路网前读取路面高度', () => {
   vm.runInContext(between('    /* ---------------- 共用路面高度场', '    function baseH('), context);
   assert.ok(Math.abs(context.roadH(47.54, 48.74) - 0.3) < 1e-9);
 });
+
+test('关门两侧的城墙沿同一轴线衔接并留出道路', () => {
+  const placed = [];
+  const sizes = { CityGate_01_LOD1: [14.1,14.01,7.7], CityWall_8m_LOD1: [8,6.17,4.6] };
+  const context = {
+    window: { JZGMapModels: { size: (id) => sizes[id], place: (_, id, frame) => placed.push({id, ...frame}) } },
+    nearestRoad: () => ({ p: [10, 12], t: [1, 0], rd: { w: 0.62, name: '省道' }, d: 0.09 }),
+    roadH: () => 0.3, groundY: () => 0.3, P: { stoneDark: 0x777777 }, box() {}, terr: () => 'road',
+    wx: (x) => x, wz: (z) => z
+  };
+  vm.createContext(context);
+  vm.runInContext(between('    function buildCheckpoint(', '    function buildLandmark('), context);
+  context.buildCheckpoint({}, { x: 10, y: 12.09, angle: Math.PI / 2, road: '省道' });
+  const [gate, left, right] = placed;
+  assert.equal(placed.length, 3);
+  assert.equal(gate.id, 'CityGate_01_LOD1');
+  assert.equal(left.id, 'CityWall_8m_LOD1');
+  assert.equal(right.id, left.id);
+  assert.equal(gate.r, Math.PI / 2);
+  assert.equal(left.r, gate.r);
+  assert.equal(right.r, gate.r);
+  assert.ok(Math.abs(left.z + right.z - 2 * gate.z) < 1e-9);
+  assert.ok(Math.abs(left.z - gate.z) > gate.sx / 2);
+  assert.ok(Math.abs(left.z - gate.z) < (gate.sx + left.sx) / 2);
+});

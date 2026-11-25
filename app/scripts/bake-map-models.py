@@ -118,10 +118,16 @@ def bake(path, selected=None):
 
 def main():
     models = {}
+    common_props = ("Bridge_Railing_01", "Ferry_Pier_01", "RiverBoat_01", "Street_Lamp_01")
+    economy_props = ("Street_Archway_01",)
+    war_props = ("Bridge_Deck_01", "Bridge_Pier_01", "Road_Old_Straight", "Road_Main_Straight",
+                 "Road_Vmain_Straight", "Road_Lane_Straight", "Road_Track_Straight", "Road_Signpost")
     for pattern in ["SM_JZG_Econ_*", "SM_JZG_Landmark_*", "SM_JZG_Build_*", "SM_JZG_Prop_Barricade",
                     "SM_JZG_CityGate_01_LOD1", "SM_JZG_CityWall_8m_LOD1"]:
         for path in sorted((ROOT / "pbr-assets").glob(pattern + ".glb")):
             models[path.stem.removeprefix("SM_JZG_")] = bake(path)
+    for model_id in common_props + economy_props + war_props:
+        models[model_id] = bake(ROOT / "pbr-assets" / ("SM_JZG_" + model_id + ".glb"))
     for path in sorted((ROOT / "assets").glob("*.glb")):
         if not path.stem.startswith("unit_"):
             models[path.stem] = bake(path)
@@ -133,12 +139,13 @@ def main():
         models["unit_" + key] = bake(path, [body])
         models["weapon_" + key] = bake(path, [weapon])
     models["unit_siege"] = bake(ROOT / "assets/unit_siege.glb")
-    shared = {"streetfront", "farmstead", "Build_Courtyard3_01"}
+    shared = {"streetfront", "farmstead", "Build_Courtyard3_01", *common_props}
     historic = {"Landmark_" + name for name in ["Shanshan", "Wanshou", "Yuwang", "Henan",
                                                  "Chenghuang", "Pinglang", "Sanshengbei", "Market"]}
     for name, subset in [
-        ("econ", {k: v for k, v in models.items() if k.startswith("Econ_") or k in shared | historic}),
-        ("war", {k: v for k, v in models.items() if not k.startswith("Econ_")})
+        ("econ", {k: v for k, v in models.items()
+                  if k.startswith("Econ_") or k in shared | historic or k in economy_props}),
+        ("war", {k: v for k, v in models.items() if not k.startswith("Econ_") and k not in economy_props})
     ]:
         target = ROOT / (name + "-model-data.js")
         # Multiple landmarks share geometry streams. Emit each identical stream once,

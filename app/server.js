@@ -1959,7 +1959,8 @@ function api(req, res, url) {
         return json(res, out.status || 200, out);
       }
       const from = url.searchParams.get('from'), to = url.searchParams.get('to');
-      return json(res, 200, from && to ? WarV3.routes(me, from, to) : WarV3.state(me));
+      if (from && to) return json(res, 200, WarV3.routes(me, from, to));
+      return json(res, 200, { ...WarV3.state(me), weather: Weather.at() });
     }
     if (method !== 'POST') return json(res, 405, { error: '不支持的战争请求' });
     if (!me) return json(res, 401, { error: '请先在经济地图进入居民身份' });

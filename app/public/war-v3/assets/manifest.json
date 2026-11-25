@@ -97,14 +97,14 @@
     "pbr": true,
     "materials": 10,
     "dimsM": [
-      16.96,
-      10.48,
-      7.6
+      22.54,
+      11.3,
+      9.2
     ],
     "minY": -0.35,
-    "bytes": 2363664,
-    "vertices": 9468,
-    "triangles": 3156
+    "bytes": 2379516,
+    "vertices": 9828,
+    "triangles": 3276
   },
   {
     "id": "waterfort",
@@ -148,14 +148,14 @@
     "pbr": true,
     "materials": 11,
     "dimsM": [
-      13.75,
-      5.79,
-      12
+      18.6,
+      6.32,
+      16.6
     ],
     "minY": -0.35,
-    "bytes": 2936492,
-    "vertices": 15204,
-    "triangles": 5068
+    "bytes": 2872628,
+    "vertices": 13752,
+    "triangles": 4584
   },
   {
     "id": "house_cluster",
@@ -199,14 +199,14 @@
     "pbr": true,
     "materials": 9,
     "dimsM": [
-      13,
-      6.77,
-      13.63
+      18.4,
+      7.4,
+      19.07
     ],
     "minY": -0.35,
-    "bytes": 1548188,
-    "vertices": 10512,
-    "triangles": 3504
+    "bytes": 1668628,
+    "vertices": 13248,
+    "triangles": 4416
   },
   {
     "id": "capital",
@@ -214,16 +214,16 @@
     "category": "战场建筑 (PBR)",
     "file": "assets/capital.glb",
     "pbr": true,
-    "materials": 11,
+    "materials": 12,
     "dimsM": [
-      18.42,
-      9.38,
-      18.45
+      29.18,
+      10.88,
+      29.18
     ],
     "minY": -0.35,
-    "bytes": 2830852,
-    "vertices": 19248,
-    "triangles": 6416
+    "bytes": 3352876,
+    "vertices": 22884,
+    "triangles": 7628
   },
   {
     "id": "outpost",

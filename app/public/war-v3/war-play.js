@@ -164,7 +164,7 @@
   const defenseLabel = (mode) => mode === 'siege' ? '城防' : '工事';
 
   function update(data, force) {
-    state = { ...data, sites: [...data.sites, ...(data.locations || [])] };
+    state = { ...data, weather: data.weather || state?.weather, sites: [...data.sites, ...(data.locations || [])] };
     const side = state.me?.side;
     const chip = (key, label, value, warn = false) =>
       `<span class="war-chip${warn ? ' warn' : ''}" title="${label}">${ico(key)}<small>${label}</small><b>${html(value)}</b></span>`;
@@ -1692,6 +1692,7 @@
 
   window.WarPlay = {
     ready: start(),
+    currentWeather() { return state?.weather; },
     attach(scene, switchRegion) { app = scene; switchMapRegion = switchRegion; if (state) app.setWarSites(state); },
     detach() { closeMapPicker(); app = null; switchMapRegion = null; },
     openDirectory() { if (state) openOffice('territory'); },

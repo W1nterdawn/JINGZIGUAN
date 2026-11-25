@@ -1,0 +1,425 @@
+{
+  "generatedAt": "2026-11-25T09:06:59.620Z",
+  "assets": [
+    {
+      "file": "pbr-assets/SM_JZG_Econ_Wudang.glb",
+      "kb": 2277.3,
+      "triangles": 2260,
+      "materials": 12,
+      "nodes": 1,
+      "dimsM": [
+        12.6,
+        8.31,
+        13.4
+      ],
+      "minY": -0.45,
+      "pass": true,
+      "id": "wudang"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Econ_Quanzhuang.glb",
+      "kb": 2255,
+      "triangles": 828,
+      "materials": 13,
+      "nodes": 1,
+      "dimsM": [
+        12.6,
+        7.82,
+        11.8
+      ],
+      "minY": -0.35,
+      "pass": true,
+      "id": "quanzhuang"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Econ_HuigouSchool.glb",
+      "kb": 2522.6,
+      "triangles": 1032,
+      "materials": 14,
+      "nodes": 1,
+      "dimsM": [
+        14.2,
+        7.55,
+        13
+      ],
+      "minY": -0.35,
+      "pass": true,
+      "id": "huigou"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Econ_School4.glb",
+      "kb": 1897.4,
+      "triangles": 1122,
+      "materials": 12,
+      "nodes": 1,
+      "dimsM": [
+        15.6,
+        10.15,
+        14.4
+      ],
+      "minY": -0.35,
+      "pass": true,
+      "id": "school4"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Econ_FengyingPlaza.glb",
+      "kb": 2197.1,
+      "triangles": 1980,
+      "materials": 10,
+      "nodes": 1,
+      "dimsM": [
+        14.8,
+        5.55,
+        14.8
+      ],
+      "minY": -0.35,
+      "pass": true,
+      "id": "fengying"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Bridge_Deck_01.glb",
+      "kb": 366.1,
+      "triangles": 420,
+      "materials": 2,
+      "nodes": 1,
+      "dimsM": [
+        4,
+        2.15,
+        3.8
+      ],
+      "minY": -0.82,
+      "pass": true,
+      "id": "bridge_deck"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Bridge_Pier_01.glb",
+      "kb": 326.4,
+      "triangles": 112,
+      "materials": 2,
+      "nodes": 1,
+      "dimsM": [
+        1.75,
+        3.22,
+        5.74
+      ],
+      "minY": -2.2,
+      "pass": true,
+      "id": "bridge_pier"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Bridge_Railing_01.glb",
+      "kb": 345.2,
+      "triangles": 258,
+      "materials": 2,
+      "nodes": 1,
+      "dimsM": [
+        4.06,
+        1.54,
+        0.36
+      ],
+      "minY": -0.15,
+      "pass": true,
+      "id": "bridge_railing"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Bridge_Ramp_01.glb",
+      "kb": 369.7,
+      "triangles": 448,
+      "materials": 2,
+      "nodes": 1,
+      "dimsM": [
+        5.08,
+        2.11,
+        4.88
+      ],
+      "minY": -0.35,
+      "pass": true,
+      "id": "bridge_ramp"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Ferry_Steps_01.glb",
+      "kb": 390.3,
+      "triangles": 284,
+      "materials": 3,
+      "nodes": 1,
+      "dimsM": [
+        5.22,
+        3.36,
+        5.47
+      ],
+      "minY": -0.75,
+      "pass": true,
+      "id": "ferry_steps"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Ferry_Pier_01.glb",
+      "kb": 891.9,
+      "triangles": 850,
+      "materials": 4,
+      "nodes": 1,
+      "dimsM": [
+        2.85,
+        4.55,
+        5.4
+      ],
+      "minY": -1.65,
+      "pass": true,
+      "id": "ferry_pier"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_RiverBoat_01.glb",
+      "kb": 1067.1,
+      "triangles": 366,
+      "materials": 5,
+      "nodes": 3,
+      "dimsM": [
+        5.14,
+        1.74,
+        6.59
+      ],
+      "minY": -0.26,
+      "pass": true,
+      "id": "river_boat"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Street_Archway_01.glb",
+      "kb": 1387.6,
+      "triangles": 836,
+      "materials": 6,
+      "nodes": 1,
+      "dimsM": [
+        9,
+        7.47,
+        2.15
+      ],
+      "minY": -0.35,
+      "pass": true,
+      "id": "street_archway"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Street_Lamp_01.glb",
+      "kb": 850.2,
+      "triangles": 336,
+      "materials": 5,
+      "nodes": 1,
+      "dimsM": [
+        1.56,
+        4.49,
+        0.84
+      ],
+      "minY": -0.25,
+      "pass": true,
+      "id": "street_lamp"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Tree_Willow_01.glb",
+      "kb": 792.6,
+      "triangles": 712,
+      "materials": 2,
+      "nodes": 7,
+      "dimsM": [
+        4.63,
+        5.65,
+        3.41
+      ],
+      "minY": -0.35,
+      "pass": true,
+      "id": "tree_willow"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Tree_Broadleaf_01.glb",
+      "kb": 1106.3,
+      "triangles": 544,
+      "materials": 4,
+      "nodes": 1,
+      "dimsM": [
+        4.36,
+        5.95,
+        4.04
+      ],
+      "minY": -0.25,
+      "pass": true,
+      "id": "tree_broadleaf"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Crop_Seedling.glb",
+      "kb": 499.6,
+      "triangles": 444,
+      "materials": 2,
+      "nodes": 1,
+      "dimsM": [
+        3.4,
+        0.61,
+        3.4
+      ],
+      "minY": -0.18,
+      "pass": true,
+      "id": "crop_seedling"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Crop_Sprout.glb",
+      "kb": 541.3,
+      "triangles": 768,
+      "materials": 2,
+      "nodes": 1,
+      "dimsM": [
+        3.4,
+        0.82,
+        3.4
+      ],
+      "minY": -0.18,
+      "pass": true,
+      "id": "crop_sprout"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Crop_Radish.glb",
+      "kb": 765.2,
+      "triangles": 1290,
+      "materials": 3,
+      "nodes": 1,
+      "dimsM": [
+        3.4,
+        0.75,
+        3.4
+      ],
+      "minY": -0.18,
+      "pass": true,
+      "id": "crop_radish"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Crop_Tomato.glb",
+      "kb": 1424.6,
+      "triangles": 2226,
+      "materials": 4,
+      "nodes": 1,
+      "dimsM": [
+        3.4,
+        1.72,
+        3.4
+      ],
+      "minY": -0.18,
+      "pass": true,
+      "id": "crop_tomato"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Crop_Poppy.glb",
+      "kb": 1070.8,
+      "triangles": 2136,
+      "materials": 3,
+      "nodes": 1,
+      "dimsM": [
+        3.4,
+        1.56,
+        3.4
+      ],
+      "minY": -0.18,
+      "pass": true,
+      "id": "crop_poppy"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Crop_Berry.glb",
+      "kb": 1031.4,
+      "triangles": 1830,
+      "materials": 3,
+      "nodes": 1,
+      "dimsM": [
+        3.4,
+        1,
+        3.4
+      ],
+      "minY": -0.18,
+      "pass": true,
+      "id": "crop_berry"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Crop_Melon.glb",
+      "kb": 593.3,
+      "triangles": 644,
+      "materials": 3,
+      "nodes": 1,
+      "dimsM": [
+        3.4,
+        0.79,
+        3.4
+      ],
+      "minY": -0.18,
+      "pass": true,
+      "id": "crop_melon"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Crop_Chrysanthemum.glb",
+      "kb": 808.1,
+      "triangles": 2514,
+      "materials": 3,
+      "nodes": 1,
+      "dimsM": [
+        3.4,
+        1.08,
+        3.4
+      ],
+      "minY": -0.18,
+      "pass": true,
+      "id": "crop_chrys"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Crop_Corn.glb",
+      "kb": 725.5,
+      "triangles": 1524,
+      "materials": 4,
+      "nodes": 1,
+      "dimsM": [
+        3.4,
+        2.46,
+        3.4
+      ],
+      "minY": -0.18,
+      "pass": true,
+      "id": "crop_corn"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Crop_Tobacco.glb",
+      "kb": 841.8,
+      "triangles": 1884,
+      "materials": 3,
+      "nodes": 1,
+      "dimsM": [
+        3.4,
+        1.74,
+        3.4
+      ],
+      "minY": -0.18,
+      "pass": true,
+      "id": "crop_tobacco"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Actor_Pedestrian.glb",
+      "kb": 369.2,
+      "triangles": 452,
+      "materials": 5,
+      "nodes": 6,
+      "dimsM": [
+        0.84,
+        1.9,
+        0.8
+      ],
+      "minY": 0,
+      "pass": true,
+      "id": "actor_pedestrian"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Actor_Bird.glb",
+      "kb": 232.1,
+      "triangles": 246,
+      "materials": 2,
+      "nodes": 3,
+      "dimsM": [
+        4.08,
+        0.52,
+        2.44
+      ],
+      "minY": 0.82,
+      "pass": true,
+      "id": "actor_bird"
+    }
+  ]
+}

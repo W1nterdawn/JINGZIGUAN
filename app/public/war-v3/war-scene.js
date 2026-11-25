@@ -3,7 +3,7 @@
  *   - prepRoads() + buildWarp()：网格顶点自动贴合最近路边，地块/田野/道路严丝合缝
  *   - buildRoads()：共用路面高度场 roadH、防折角 offsetLine、路口自动裁切、断头/丁字路圆滑补缝
  *   - buildTerrain() + buildWater() + buildBoats() + buildWalkers() + updateSmoke()
- *   - 贴合地块的战场建筑：三大战区 3×3 三进帅府主城 (commandCitadel)、2×2 桥头雄关 (passGate)
+ *   - 贴合地块的战场建筑：三大战区 4×4 三进帅府主城 (commandCitadel)、2×2 桥头雄关 (passGate)
  *   - 全图 4,600+ 可选可建地块：点击任意地块高亮四边形边界，支持实时建造/升级/拆除 军营寨堡、哨塔、要塞、粮仓、铁坊、商铺、合院、良田
  */
 (function () {
@@ -19,7 +19,6 @@
   var DECORATIVE_LOTS = new Set(BASE.npcPlots.map(function (plot) { return plot.pid; }));
   var STREET_PROPS = ['cloth_stall', 'dry_stone_edge', 'village_well'];
   var VILLAGE_PROPS = ['village_well', 'wood_stack', 'dry_stone_edge'];
-  var sceneWeather = BASE.source.weather.k;
   var BUILDING_LOTS = new Map(BASE.playerPlots.map(function (plot) { return [plot.pid, plot]; }));
   var PARCEL_DISTRICTS = new Map(BASE.playerPlots.concat(BASE.npcPlots, BASE.presetPlots).map(function (plot) {
     return [plot.pid, plot.district];
@@ -283,7 +282,7 @@
     var ch = BASE.map[y][x];
     if (ch === '^') return 'hill';
     if (ch === 'M') return 'mountain';
-    if (ch === '.') return frontRoadAt(x, y) ? 'lot' : 'field';
+    if (ch === '.') return Object.hasOwn(BASE.fronts || {}, BASE.part[y * W + x]) ? 'lot' : 'field';
     if ('=+-#G'.indexOf(ch) >= 0) return 'road';
     if (ch === 'H' || bridgeKeys.has(y * W + x)) return 'bridge';
     if (ch === '~') return 'water';
@@ -359,7 +358,7 @@
           area: boxInfo ? boxInfo.n : 1,
           district: PARCEL_DISTRICTS.get(pid),
           buildable: BUILDING_LOTS.has(pid),
-          citySite: !!(BUILDING_LOTS.get(pid)?.city || (boxInfo && boxInfo.n >= 6 && BUILDING_LOTS.has(pid))),
+          citySite: !!BUILDING_LOTS.get(pid)?.city,
           neighborhood: BUILDING_LOTS.get(pid)?.neighborhood || '',
           npc: false,
           owner: null,
@@ -775,6 +774,9 @@
     }
     function dock(B, X, Z, dir) {
       dir = dir || 1;
+      if (window.JZGMapModels.place(B, 'Ferry_Pier_01', {
+        x: X + dir * 0.67, y: -0.4, z: Z, r: dir * Math.PI / 2, sx: 0.78, sz: 1.54
+      })) return;
       for (var i = 0; i < 5; i++) box(B, null, X + dir * (0.1 + i * 0.3), -0.06, Z, 0.27, 0.05, 0.5, i % 2 ? P.woodLight : 0xa47b52);
       for (i = 0; i < 4; i++) {
         cyl(B, null, X + dir * (0.25 + i * 0.4), -0.35, Z - 0.26, 0.035, 0.36, P.wood, 5);
@@ -782,9 +784,14 @@
       }
     }
     function lantern(B, x, y, z) {
-      cyl(B, null, x, y, z, 0.025, 0.55, P.wood, 5);
-      box(B, null, x, y + 0.5, z, 0.12, 0.03, 0.03, P.wood);
-      ball(B, null, x + 0.05, y + 0.43, z, 0.055, P.red, 1.25);
+      var modeled = window.JZGMapModels.place(B, 'Street_Lamp_01', {
+        x: x, y: y, z: z, r: 0, sx: 0.2, sz: 0.13
+      });
+      if (!modeled) {
+        cyl(B, null, x, y, z, 0.025, 0.55, P.wood, 5);
+        box(B, null, x, y + 0.5, z, 0.12, 0.03, 0.03, P.wood);
+        ball(B, null, x + 0.05, y + 0.43, z, 0.055, P.red, 1.25);
+      }
       S.lamps.push([x + 0.05, y + 0.43, z]);
     }
     function groundEdgeVisible(x, y, height) {
@@ -839,7 +846,6 @@
         }
       });
     }
-    var fieldTones = [0xc3cf8e, 0xd9c983, 0xaebf7a, 0xcbd59c, 0xb9c48a];
     function buildStatic(B, from, to, left, right) {
       var rightEnd = right == null ? W : right, x, y, t, c, X, Z, gy;
       left = left || 0;
@@ -855,8 +861,7 @@
           : t === 'far' ? P.grassDeep
             : (t === 'bank' || t === 'dock') ? P.sand
               : t === 'road' ? (/^(北|中|南)街$/.test((c || {}).road || '') ? 0xcfc6b0 : P.verge) : P.loess;
-        if (c.pid >= 0 && t === 'field') col = fieldTones[Math.floor(hash(c.ax * 1.7, c.ay * 2.3) * fieldTones.length)];
-        if (c.pid >= 0 && t === 'lot') col = 0xdfd2a6;
+        if (t === 'lot') col = 0xc3bd91;
         var sides = 0;
         if (groundEdgeVisible(x, y - 1, gy)) sides |= 1;
         if (groundEdgeVisible(x + 1, y, gy)) sides |= 2;
@@ -874,9 +879,13 @@
       }
       for (y = from; y < to; y++) for (x = left; x < rightEnd; x++) {
         c = cell(x, y); t = c.terrain; X = cellX(x); Z = cellZ(y); gy = groundY(x, y);
-        if (c.pid >= 0 && c.anchor && (t === 'field' || t === 'lot')) {
-          var parcel = pbox(c);
-          fenceRing(B, parcel, t === 'field' ? 0x998863 : 0xc2ad84, 0, parcel.top - 0.012, -1, true);
+        if (c.anchor && c.buildable) {
+          var yard = parcelYard(c);
+          prism(B, yard.q, yard.bottom, yard.top, c.citySite ? 0xc9b78d : 0xcbbb97, 0xa48e67);
+          // Low stone boundary posts remain visible without competing with the buildings.
+          yard.q.forEach(function (corner) {
+            box(B, null, wx(corner[0]), yard.top - 0.01, wz(corner[1]), 0.075, 0.06, 0.075, 0xb3a385);
+          });
         }
         if (drawSettlementProp(B, c, gy)) continue;
         if (t === 'dock') dock(B, X, Z, terr(x - 1, y) === 'water' ? -1 : 1);
@@ -1024,6 +1033,32 @@
       }
     }
     function buildRoads(B) {
+      var assets = window.JZGMapModels;
+      var styles = {
+        old: ['Road_Old_Straight', 'M_slate_plaza', 2.9],
+        main: ['Road_Main_Straight', 'M_asphalt_road', 1.6],
+        vmain: ['Road_Vmain_Straight', 'M_concrete_modern', 2.1],
+        lane: ['Road_Lane_Straight', 'M_slate_plaza', 2.9],
+        track: ['Road_Track_Straight', 'M_rammed_earth', 2.3],
+        bridge: ['Bridge_Deck_01', 'M_slate_plaza', 2.9]
+      };
+      var surfaces = {};
+      Object.keys(styles).forEach(function (kind) {
+        var [id, name, repeats] = styles[kind];
+        var material = assets.material(id, name);
+        if (material) surfaces[kind] = { material: material, batch: new Batch(), repeats: repeats };
+      });
+      // Trace the existing road geometry and bridge mask. A rigid straight module
+      // would cut across bends and leave gaps on slopes.
+      function paving(kind) {
+        return { tri: function (a, b, c, color) {
+          var x = Math.floor((a[0] + b[0] + c[0]) / 3 + W / 2);
+          var y = Math.floor((a[2] + b[2] + c[2]) / 3 + H / 2);
+          var surface = surfaces[terr(x, y) === 'bridge' ? 'bridge' : kind];
+          if (surface) surface.batch.tri(a, b, c, 0xffffff);
+          else B.tri(a, b, c, color);
+        } };
+      }
       var roads = prepRoads().map(function (r) { return { kind: r.kind, w: r.w, pts: r.pts.slice(), bounds: r.bounds }; });
       var joins = [];
       roads.forEach(function (rd, ri) {
@@ -1055,7 +1090,7 @@
         return null;
       }
       function drawRoad(B, rd, ri) {
-        var old = rd.kind === 'old', P2 = rd.P2, w = rd.w;
+        var old = rd.kind === 'old', P2 = rd.P2, w = rd.w, surfaceBatch = paving(rd.kind);
         var lane = rd.kind === 'lane', track = rd.kind === 'track';
         var lift = old ? 0.036 : (lane || track ? 0.026 - (track ? 0.002 : 0) : 0.03 + ri * 0.0004);
         var inJ = P2.map(function (p) { return !!onOther(ri, p.x, p.y, 0.02); });
@@ -1065,19 +1100,18 @@
         };
         skirt(B, P2, w, lift, old ? P.stoneDark : (track ? 0xa8936a : P.loessSide), edgeIn);
         if (track) {
-          strip(B, P2, w, lift, function (i) { return i % 7 < 4 ? 0xc9b48a : 0xc2ac80; }, 0);
+          strip(surfaceBatch, P2, w, lift, function (i) { return i % 7 < 4 ? 0xc9b48a : 0xc2ac80; }, 0);
           strip(B, P2, 0.05, lift + 0.003, function () { return 0xb39a6c; }, -0.09);
           strip(B, P2, 0.05, lift + 0.003, function () { return 0xb39a6c; }, 0.09);
           strip(B, P2, 0.05, lift + 0.004, function (i) { return edgeIn(i, -w / 2) ? null : 0x9fae6a; }, -w / 2);
           strip(B, P2, 0.05, lift + 0.004, function (i) { return edgeIn(i, w / 2) ? null : 0x9fae6a; }, w / 2);
         } else if (lane) {
-          strip(B, P2, w, lift, function (i) { return [P.slab2, P.slab3, P.slab][(i * 5 + 1) % 3]; }, 0);
+          strip(surfaceBatch, P2, w, lift, function (i) { return [P.slab2, P.slab3, P.slab][(i * 5 + 1) % 3]; }, 0);
           strip(B, P2, 0.04, lift + 0.01, function (i) { return edgeIn(i, -w / 2) ? null : P.curb; }, -w / 2);
           strip(B, P2, 0.04, lift + 0.01, function (i) { return edgeIn(i, w / 2) ? null : P.curb; }, w / 2);
         } else if (old) {
           var cut = function (i) { return inJ[i] && inJ[i + 1]; };
-          strip(B, P2, w, lift, function (i) { return cut(i) ? null : [P.slab, P.slab2, P.slab3][(i * 7 + 3) % 3]; }, 0);
-          strip(B, P2, 0.012, lift + 0.006, function (i) { return i % 2 && !inJ[i] ? P.slab2 : null; }, 0);
+          strip(surfaceBatch, P2, w, lift, function (i) { return cut(i) ? null : [P.slab, P.slab2, P.slab3][(i * 7 + 3) % 3]; }, 0);
           strip(B, P2, 0.06, lift + 0.014, function (i) { return edgeIn(i, -w / 2) ? null : P.curb; }, -w / 2);
           strip(B, P2, 0.06, lift + 0.014, function (i) { return edgeIn(i, w / 2) ? null : P.curb; }, w / 2);
           for (var i = 4; i < P2.length; i += 8) {
@@ -1091,7 +1125,7 @@
         } else {
           var surface = rd.kind === 'main' ? P.slab3 : P.postRoad;
           var worn = rd.kind === 'main' ? P.slab : P.postRoadDark;
-          strip(B, P2, w, lift, function (i, a) { return a.wet ? P.stone : (i % 7 < 5 ? surface : worn); }, 0);
+          strip(surfaceBatch, P2, w, lift, function (i, a) { return a.wet ? P.stone : (i % 7 < 5 ? surface : worn); }, 0);
           [-1, 1].forEach(function (side) {
             var edge = side * (w / 2 - 0.025), rut = side * w * 0.18;
             strip(B, P2, 0.045, lift + 0.008, function (i) { return edgeIn(i, edge) ? null : P.stoneDark; }, edge);
@@ -1101,14 +1135,20 @@
           });
         }
         for (var k = 0; k < P2.length; k++) {
-          var q = P2[k];
+          var q = P2[k], next = P2[k + 1];
           if (terr(Math.floor(q.x), Math.floor(q.y)) !== 'bridge') continue;
-          for (var sd = -1; sd <= 1; sd += 2) {
-            var px = wx(q.x + q.nx * sd * (w / 2 - 0.02)), pz = wz(q.y + q.ny * sd * (w / 2 - 0.02));
-            box(B, null, px, q.h + 0.03, pz, 0.05, k % 2 ? 0.1 : 0.16, 0.05, P.stoneDark);
+          if (next && terr(Math.floor(next.x), Math.floor(next.y)) === 'bridge') {
+            var dx = next.x - q.x, dz = next.y - q.y, length = Math.hypot(dx, dz);
+            for (var side of [-1, 1]) {
+              var edge = side * (w / 2 - 0.025);
+              var x = (q.x + next.x + (q.nx + next.nx) * edge) / 2;
+              var z = (q.y + next.y + (q.ny + next.ny) * edge) / 2;
+              if (length > 0.01) assets.place(B, 'Bridge_Railing_01', {
+                x: wx(x), y: (q.h + next.h) / 2 + lift - 0.017, z: wz(z),
+                r: Math.atan2(-dz, dx), sx: length * 1.02, sz: 0.08
+              });
+            }
           }
-          if (k % 2) strip(B, P2.slice(k - 1, k + 1), 0.04, 0.12, function () { return P.stone; }, -(w / 2 - 0.02));
-          if (k % 2) strip(B, P2.slice(k - 1, k + 1), 0.04, 0.12, function () { return P.stone; }, w / 2 - 0.02);
           if (k % 6 === 0) box(B, null, wx(q.x), -0.6, wz(q.y), 0.16, q.h + 0.6, w * 0.8, P.stoneDark);
         }
         strip(B, P2, w + 0.04, 0.0, function (i, a) { return a.wet ? P.stoneDark : null; }, 0);
@@ -1119,7 +1159,7 @@
             if (e[0] < 0.3 || e[1] < 0.3 || e[0] > W - 0.3 || e[1] > H - 0.3) return;
             if (onOther(ri, e[0], e[1], 0.1)) return;
             var k = rd.kind, col = k === 'old' ? P.slab : (k === 'track' ? 0xc9b48a : (k === 'vmain' ? P.postRoad : P.slab3));
-            pad(B, e[0], e[1], rd.w / 2, k === 'old' ? 0.036 : (k === 'main' || k === 'vmain' ? 0.03 : 0.024), col);
+            pad(paving(k), e[0], e[1], rd.w / 2, k === 'old' ? 0.036 : (k === 'main' || k === 'vmain' ? 0.03 : 0.024), col);
           });
         });
         joins.forEach(function (j) {
@@ -1129,12 +1169,26 @@
           var col = k === 'old' ? P.slab : (k === 'track' ? 0xc9b48a : (k === 'vmain' ? P.postRoad : P.slab3));
           var lf = k === 'old' ? 0.0355 : (k === 'main' || k === 'vmain' ? 0.0295 : 0.0225);
           var jw = Math.max(thru.w, j.w || thru.w);
-          pad(B, j.x, j.y, jw / 2 - 0.01, lf, col);
+          pad(paving(k), j.x, j.y, jw / 2 - 0.01, lf, col);
         });
       }
       roads.forEach(function (rd, ri) { drawRoad(B, rd, ri); });
       finishRoads(B);
-      return B;
+      Object.values(surfaces).forEach(function (surface) {
+        if (!surface.batch.p.length) return;
+        var mesh = surface.batch.mesh(surface.material);
+        var pos = mesh.geometry.attributes.position;
+        var uv = new Float32Array(pos.count * 2);
+        for (var i = 0; i < pos.count; i++) {
+          uv[i * 2] = pos.getX(i) * surface.repeats;
+          uv[i * 2 + 1] = pos.getZ(i) * surface.repeats;
+        }
+        var attribute = new T.BufferAttribute(uv, 2);
+        mesh.geometry.setAttribute('uv', attribute);
+        mesh.geometry.setAttribute('uv2', attribute);
+        mesh.castShadow = false;
+        S.staticGroup.add(spatialMesh(mesh, 24));
+      });
     }
 
     /* ================================================================
@@ -1148,7 +1202,16 @@
       var q = [wc(ax, ay), wc(ax + pw, ay), wc(ax + pw, ay + ph), wc(ax, ay + ph)];
       var ctr = wp(ax + pw / 2, ay + ph / 2);
       var ux = (q[1][0] - q[0][0]) + (q[2][0] - q[3][0]), uy = (q[1][1] - q[0][1]) + (q[2][1] - q[3][1]);
-      return { ax: ax, ay: ay, pw: pw, ph: ph, X: ctr[0] - W / 2, Z: ctr[1] - H / 2, top: top, q: q, ang: Math.atan2(uy, ux) };
+      return { ax: ax, ay: ay, pw: pw, ph: ph, X: ctr[0] - W / 2, Z: ctr[1] - H / 2,
+        top: top, q: q, ang: Math.atan2(uy, ux), frontage: BASE.fronts?.[c.pid] };
+    }
+    function parcelYard(c, bx) {
+      bx = bx || pbox(c);
+      var bottom = bx.top;
+      for (var dy = 0; dy < bx.ph; dy++) for (var dx = 0; dx < bx.pw; dx++) {
+        bottom = Math.min(bottom, groundY(bx.ax + dx, bx.ay + dy));
+      }
+      return { q: insetQ(bx.q, [true, true, true, true], 0.10), bottom: bottom - 0.01, top: bx.top + 0.03 };
     }
     function bpt(bx, u, v, ins) {
       var q = bx.q, a = q[0], b = q[1], c = q[2], d = q[3];
@@ -1178,6 +1241,7 @@
     }
     var KRANK = { old: 5, main: 4, vmain: 3, lane: 2, track: 1 };
     function frontEdge(bx, avoidOld) {
+      if (bx.frontage != null) return { k: bx.frontage };
       var best = null;
       for (var k = 0; k < 4; k++) {
         var n = k % 2 ? bx.ph : bx.pw, cnt = 0;
@@ -1378,7 +1442,7 @@
     function frameFor(bx, fe, setback, opt) { return (!fe.inner && stripFrame(bx, fe, opt)) || streetFrame(bx, fe, setback); }
     function streetApron(B, bx, sf) {
       if (!sf || !sf.apron) return;
-      var y = bx.top + 0.024, A = sf.apron;
+      var y = bx.top + 0.036, A = sf.apron;
       var P3 = function (p, dy) { return [p[0], y + (dy || 0), p[1]]; };
       quad(B, P3(A[0]), P3(A[1]), P3(A[2]), P3(A[3]), 0xc9c0ab);
       var n = Math.max(2, Math.round(sf.len / 0.16));
@@ -1416,7 +1480,7 @@
     /* ================================================================
      * 核心地标与贴合地块的战场建筑：
      *   1. 保留历史文化古建（会馆 / 庙 / 集市 / 界碑 / 关门）
-     *   2. 三大战区 3×3 三进帅府主城 (commandCitadel) —— 完全贴合地块外框与街道
+     *   2. 三大战区 4×4 三进帅府主城 (commandCitadel) —— 完全贴合地块外框与街道
      *   3. 三大 2×2 桥头关隘要塞 (passGate)
      * ================================================================ */
     function lmBox(lm) {
@@ -1443,7 +1507,7 @@
       ball(B, f, x, h + 0.015, z, 0.022, P.gold);
     }
 
-    /* 三大战区主城：3×3 临街「三进帅府衙城」（严密沿地块边界与街道边线建造，废除“方盒套俩民房”） */
+    /* 三大战区主城：4×4 临街「三进帅府衙城」。 */
     function commandCitadel(B, lm) {
       var L = lmStreet(lm);
       var bx = L.bx, f = L.f, w = L.w, d = L.d;
@@ -1716,17 +1780,53 @@
         roof(B, f, 0, 0.88, 0, 1.12, 0.58, 0.24, P.tileDark, 0.11);
       }
     }
+    function buildCheckpoint(B, gate) {
+      var assets = window.JZGMapModels;
+      var gateId = 'CityGate_01_LOD1', wallId = 'CityWall_8m_LOD1';
+      var gateSize = assets.size(gateId), wallSize = assets.size(wallId);
+      var nearby = nearestRoad(gate.x, gate.y);
+      var road = nearby && nearby.d < 0.36 && nearby.rd.name === gate.road ? nearby : null;
+      var [x, z] = road ? road.p : [gate.x, gate.y];
+      var angle = gate.angle;
+      if (road) {
+        var candidate = Math.atan2(road.t[0], road.t[1]);
+        angle = Math.cos(angle - candidate) < 0 ? candidate + Math.PI : candidate;
+      }
+      var gateWidth = Math.max(1.46, (road ? road.rd.w : 0.54) * 2.8);
+      var scale = gateWidth / gateSize[0], top = roadH(x, z) + 0.043;
+      var place = function (id, cx, cz, width, depth) {
+        assets.place(B, id, { x: wx(cx), z: wz(cz), y: top, r: angle, sx: width * scale, sz: depth * scale });
+      };
+      place(gateId, x, z, gateSize[0], gateSize[2]);
+      var wallWidth = wallSize[0] * scale;
+      var offset = (gateWidth + wallWidth) / 2 - 0.075;
+      for (var side of [-1, 1]) {
+        var dx = Math.cos(angle) * side, dz = -Math.sin(angle) * side;
+        var cx = x + dx * offset, cz = z + dz * offset;
+        if (terr(Math.floor(cx), Math.floor(cz)) === 'water') continue;
+        place(wallId, cx, cz, wallSize[0], wallSize[2]);
+        var gy = groundY(Math.floor(cx), Math.floor(cz));
+        if (top - gy <= 0.025) continue;
+        box(B, { x: wx(cx), y: gy, z: wz(cz), r: angle }, 0, 0, 0,
+          wallWidth, top - gy, wallSize[2] * scale * 0.83, P.stoneDark);
+      }
+    }
     function buildLandmark(B, lm) {
-        if (lm.checkpoint) {
-          var gate = lm.checkpoint;
-          window.JZGMapModels.place(B, 'CityGate_01_LOD1', {
-            x: wx(gate.x), z: wz(gate.y), y: roadH(gate.x, gate.y) + 0.05,
-            r: gate.angle, sx: 1.35, sz: 1.1
-          });
+        if (lm.checkpoint) buildCheckpoint(B, lm.checkpoint);
+        var street = lmStreet(lm), assets = window.JZGMapModels, model = assets.landmark(lm.id);
+        var frame = Object.assign({}, street.f, { sx: street.w * 0.94, sz: street.d * 0.94 });
+        if (assets.place(B, model, frame)) {
+          if (lm.kind === 'capital' || lm.kind === 'pass') {
+            var lowest = frame.y;
+            for (var dy = 0; dy < lm.h; dy++) for (var dx = 0; dx < lm.w; dx++) {
+              lowest = Math.min(lowest, groundY(lm.x + dx, lm.y + dy));
+            }
+            var size = assets.size(model), scale = Math.min(frame.sx / size[0], frame.sz / size[2]);
+            if (frame.y - lowest > 0.025) box(B, frame, 0, lowest - frame.y - 0.016, 0,
+              size[0] * scale * 0.94, frame.y - lowest + 0.016, size[2] * scale * 0.94, P.stoneDark);
+          }
+          return;
         }
-        var street = lmStreet(lm);
-        if (window.JZGMapModels.place(B, window.JZGMapModels.landmark(lm.id),
-          Object.assign({}, street.f, {sx: street.w * 0.94, sz: street.d * 0.94}))) return;
         if (lm.kind === 'capital') commandCitadel(B, lm);
         else if (lm.kind === 'pass') passGate(B, lm);
         else if (lm.id === 'market') market(B, lm);
@@ -2055,17 +2155,17 @@
       var f, nw, nd, street = false;
       var fi = !sf && towardRoad(bx), si = fi && streetFrame(bx, fi, 0.06);
       if (si) {
-        f = { x: si.x, y: bx.top + 0.02, z: si.z, r: si.r, sx: si.w, sz: si.d };
+        f = { x: si.x, y: bx.top + 0.05, z: si.z, r: si.r, sx: si.w, sz: si.d };
         nw = Math.max(1, Math.round(si.w)); nd = Math.max(1, Math.round(si.d));
       } else if (sf) {
-        f = { x: sf.x, y: bx.top + 0.02, z: sf.z, r: sf.r, sx: sf.w, sz: sf.d };
+        f = { x: sf.x, y: bx.top + 0.05, z: sf.z, r: sf.r, sx: sf.w, sz: sf.d };
         nw = Math.max(1, Math.round(sf.w)); nd = Math.max(1, Math.round(sf.d));
         street = true;
       } else {
         var r = faceOf(bx.ax, bx.ay, bx.pw, bx.ph);
         var side = Math.abs(Math.sin(r)) > 0.5;
         var fit = fitOf(bx);
-        f = { x: bx.X, y: bx.top + 0.02, z: bx.Z, r: r - (bx.ang || 0), sx: side ? bx.ph * fit.ky : bx.pw * fit.kx, sz: side ? bx.pw * fit.kx : bx.ph * fit.ky };
+        f = { x: bx.X, y: bx.top + 0.05, z: bx.Z, r: r - (bx.ang || 0), sx: side ? bx.ph * fit.ky : bx.pw * fit.kx, sz: side ? bx.pw * fit.kx : bx.ph * fit.ky };
         nw = Math.max(1, Math.round(side ? bx.ph : bx.pw)); nd = Math.max(1, Math.round(side ? bx.pw : bx.ph));
       }
       return { f: f, nw: nw, nd: nd, sf: sf, fe: fe, street: street };
@@ -2114,13 +2214,6 @@
       unitBuilding(B, c, f);
     }
 
-    function plate(B, c, x, y, gy, color, h) {
-      var o1 = cell(x, y - 1), o2 = cell(x + 1, y), o3 = cell(x, y + 1), o4 = cell(x - 1, y);
-      var edges = [!(o1 && c.pid >= 0 && o1.pid === c.pid), !(o2 && c.pid >= 0 && o2.pid === c.pid), !(o3 && c.pid >= 0 && o3.pid === c.pid), !(o4 && c.pid >= 0 && o4.pid === c.pid)];
-      var adjStreet = c.owner && c.terrain === 'lot' && [o1, o2, o3, o4].some(function (o) { return o && o.owner && o.pid !== c.pid && o.terrain === 'lot'; });
-      prism(B, insetQ(cellQ(x, y), edges, adjStreet ? 0.012 : 0.04), gy - 0.01, gy + (h || 0.02), color, lerpHex(color, 0x5a4630, 0.25));
-    }
-
     var activeRegion = D.regionId(opts.region || 'guzhen');
     var regionRevision = 0;
     var regionLoading = false;
@@ -2167,16 +2260,13 @@
       var batch = new Batch();
       var outline = [];
       available.forEach(function (lot) {
-        var lotCol = lot.city ? 0xe8b948 : (lot.area >= 4 ? 0x45b887 : 0x76b2c2);
-        (PARCEL_CELLS[lot.pid] || []).forEach(function (index) {
-          var c = CELLS[index];
-          var top = groundY(c.x, c.y) + 0.075;
-          var corners = cellQ(c.x, c.y).map(function (p) { return [p[0] - W / 2, top, p[1] - H / 2]; });
-          quad(batch, corners[0], corners[1], corners[2], corners[3], lotCol);
-          [[0, -1], [1, 0], [0, 1], [-1, 0]].forEach(function (offset, edge) {
-            var neighbor = cell(c.x + offset[0], c.y + offset[1]);
-            if (neighbor?.pid !== lot.pid) outline.push(...corners[edge], ...corners[(edge + 1) % 4]);
-          });
+        var c = CELLS[lot.pid];
+        if (!c?.buildable) return;
+        var yard = parcelYard(c);
+        var corners = yard.q.map(function (p) { return [wx(p[0]), yard.top + 0.012, wz(p[1])]; });
+        quad(batch, corners[0], corners[1], corners[2], corners[3], lot.city ? 0xe8b948 : 0xd9e3b8);
+        corners.forEach(function (corner, edge) {
+          outline.push(...corner, ...corners[(edge + 1) % 4]);
         });
       });
       var group = new T.Group();
@@ -2204,13 +2294,14 @@
         if (!c) continue;
         var t = c.terrain;
         if (t !== 'lot' && t !== 'field' && t !== 'hill') continue;
-        var gy = groundY(x, y);
         // 相邻战区的建筑保留为接边远景。在自己的战区方可选择据点。
         if (!inActiveRegion(c.district) && !c.npc) continue;
-        if (!c.owner) continue;
-        plate(B, c, x, y, gy, 0xd9ccb0, 0.025);
-        if (c.anchor === false) continue;
+        if (!c.owner || !c.anchor) continue;
         var bx = pbox(c);
+        if (!c.buildable) {
+          var yard = parcelYard(c, bx);
+          prism(B, yard.q, yard.bottom, yard.top, 0xc7ba9c, 0xa48e67);
+        }
         building(B, c, bx);
         if (c.buildLabel) homeLabel(c, bx.X, bx.top, bx.Z);
       }
@@ -2812,8 +2903,8 @@
       S.selX = x; S.selY = y;
       var c = cell(x, y);
       if (!c || !inActiveRegion(c.district) || (!c.buildable && !c.npc && !c.owner)) { S.sel.visible = false; S.dirty = true; onSelectParcel(null); return; }
-      var bx = pbox(c);
-      selShape([bpt(bx, 0, 0), bpt(bx, 1, 0), bpt(bx, 1, 1), bpt(bx, 0, 1)], bx.top + 0.08);
+      var yard = parcelYard(c);
+      selShape(yard.q.map(function (p) { return [wx(p[0]), wz(p[1])]; }), yard.top + 0.025);
       onSelectParcel(c);
     }
     function selectLm(lm) {
@@ -2885,6 +2976,7 @@
     }
 
     function setWarSites(data) {
+      if (data.weather) setWeather(data.weather);
       var factions = ['chushui', 'qinchuan', 'shangluo'];
       var colors = new Map(data.sides.map(function (s, i) { return [s.id, factions[i % factions.length]]; }));
       var owners = new Map(data.sides.map(function (s) { return [s.id, s.name]; }));
@@ -3245,6 +3337,62 @@
         });
       } else if (st.kind === 'barber') {
         if (nodes.barber_pole) nodes.barber_pole.rotation.y = t * 2.4;
+      } else if (st.kind === 'boat') {
+        var bob = Math.sin(t * 2.2) * 0.08;
+        var roll = Math.sin(t * 1.65) * 0.055;
+        if (nodes.boat_hull) {
+          nodes.boat_hull.position.y = nodes.boat_hull.userData._bp.y + bob;
+          nodes.boat_hull.rotation.z = roll;
+          nodes.boat_hull.rotation.x = Math.cos(t * 1.9) * 0.03;
+        }
+        var rowAng = Math.sin(t * 3.1) * 0.34, rowDip = Math.cos(t * 3.1) * 0.16;
+        if (nodes.oar_l) {
+          nodes.oar_l.position.y = nodes.oar_l.userData._bp.y + bob;
+          nodes.oar_l.rotation.y = rowAng;
+          nodes.oar_l.rotation.z = rowDip;
+        }
+        if (nodes.oar_r) {
+          nodes.oar_r.position.y = nodes.oar_r.userData._bp.y + bob;
+          nodes.oar_r.rotation.y = -rowAng;
+          nodes.oar_r.rotation.z = -rowDip;
+        }
+      } else if (st.kind === 'willow') {
+        for (var wf = 0; wf < 6; wf++) {
+          var fnw = nodes['frond_' + wf];
+          if (fnw) {
+            fnw.rotation.z = Math.sin(t * 2.1 + wf * 0.85) * 0.12 + 0.04;
+            fnw.rotation.x = Math.cos(t * 1.7 + wf * 1.1) * 0.08;
+          }
+        }
+      } else if (st.kind === 'walk') {
+        var stride = Math.sin(t * 6.2), strideB = Math.abs(Math.cos(t * 6.2)) * 0.06;
+        if (nodes.ped_body) {
+          nodes.ped_body.position.y = nodes.ped_body.userData._bp.y + strideB;
+          nodes.ped_body.rotation.y = stride * 0.08;
+        }
+        if (nodes.ped_head) {
+          nodes.ped_head.position.y = nodes.ped_head.userData._bp.y + strideB;
+          nodes.ped_head.rotation.y = -stride * 0.06;
+        }
+        if (nodes.leg_l) nodes.leg_l.rotation.x = stride * 0.56;
+        if (nodes.leg_r) nodes.leg_r.rotation.x = -stride * 0.56;
+        if (nodes.arm_l) nodes.arm_l.rotation.x = -stride * 0.48;
+        if (nodes.arm_r) nodes.arm_r.rotation.x = stride * 0.48;
+      } else if (st.kind === 'flap') {
+        var flap = Math.sin(t * 8.5);
+        var hover = Math.sin(t * 8.5 - 0.6) * 0.16;
+        if (nodes.bird_body) {
+          nodes.bird_body.position.y = nodes.bird_body.userData._bp.y + hover;
+          nodes.bird_body.rotation.x = Math.cos(t * 8.5) * 0.08;
+        }
+        if (nodes.wing_l) {
+          nodes.wing_l.position.y = nodes.wing_l.userData._bp.y + hover;
+          nodes.wing_l.rotation.z = -flap * 0.52;
+        }
+        if (nodes.wing_r) {
+          nodes.wing_r.position.y = nodes.wing_r.userData._bp.y + hover;
+          nodes.wing_r.rotation.z = flap * 0.52;
+        }
       }
     }
 
@@ -3388,23 +3536,6 @@
     S.viewerRoot.visible = false;
     scene.add(S.viewerRoot);
 
-    function initEnvironment() {
-      var pmrem = new T.PMREMGenerator(renderer);
-      var envScene = new T.Scene();
-      envScene.background = new T.Color(0x9eb4c4);
-      var envSky = new T.Mesh(new T.SphereGeometry(20, 12, 8), new T.MeshBasicMaterial({ color: 0xd8e8f2, side: T.BackSide }));
-      var envGround = new T.Mesh(new T.PlaneGeometry(40, 40), new T.MeshBasicMaterial({ color: 0x7d7665 }));
-      envGround.rotation.x = -Math.PI / 2;
-      envGround.position.y = -4;
-      envScene.add(envSky, envGround);
-      try { scene.environment = pmrem.fromScene(envScene, 0.04).texture; }
-      finally {
-        envSky.geometry.dispose(); envSky.material.dispose();
-        envGround.geometry.dispose(); envGround.material.dispose();
-        pmrem.dispose();
-      }
-    }
-
     // 建图核心执行（快速完成路网变形、地面、古建地标、群山、水域、所有地块）
     await yieldBuild('正在铺设地形…');
     buildWarp();
@@ -3416,7 +3547,10 @@
     function clearRegionGround() {
       if (!regionGround) return;
       S.staticGroup.remove(regionGround);
-      regionGround.traverse(function (node) { if (node.geometry) node.geometry.dispose(); });
+      regionGround.traverse(function (node) {
+        if (node.isInstancedMesh) node.dispose();
+        else if (node.geometry) node.geometry.dispose();
+      });
       regionGround = null;
     }
 
@@ -3424,6 +3558,7 @@
       var batch = new Batch();
       buildStatic(batch, bounds.minY, bounds.maxY, bounds.minX, bounds.maxX);
       riverside(batch, bounds);
+      window.JZGMapModels.attach(regionGround, batch);
       if (batch.p.length) regionGround.add(spatialMesh(batch.mesh(S.mat), 24));
       if (includeRelief) {
         var dem = buildTerrain(bounds);
@@ -3510,6 +3645,7 @@
     var detailBatch = new Batch();
     buildRoads(detailBatch);
     if (detailBatch.p.length) S.staticGroup.add(spatialMesh(detailBatch.mesh(S.mat), 24));
+    window.JZGMapModels.attach(S.staticGroup, detailBatch);
     S.water = buildWater();
     S.mapRoot.add(S.water);
 
@@ -3684,12 +3820,16 @@
         pt = { x: o.x + d.x * t, z: o.z + d.z * t };
       }
       var px = pt.x + W / 2, py = pt.z + H / 2, fx = Math.floor(px), fy = Math.floor(py);
+      var fallback = null;
       for (var dy = -1; dy <= 1; dy++) for (var dx = -1; dx <= 1; dx++) {
         var gx = fx + dx, gy = fy + dy;
-        if (gx < 0 || gy < 0 || gx >= W || gy >= H) continue;
-        if (inQuad(px, py, cellQ(gx, gy))) return { x: gx, y: gy };
+        var c = cell(gx, gy);
+        if (!c) continue;
+        if (c.buildable && !c.owner) {
+          if (inQuad(px, py, parcelYard(c).q)) return { x: c.ax, y: c.ay };
+        } else if (!fallback && inQuad(px, py, cellQ(gx, gy))) fallback = { x: gx, y: gy };
       }
-      return (fx >= 0 && fy >= 0 && fx < W && fy < H) ? { x: fx, y: fy } : null;
+      return fallback;
     }
     function releasePointer(e, cancelled) {
       if (!pointers.delete(e.pointerId)) return;
@@ -3761,15 +3901,19 @@
     window.addEventListener('resize', resize);
     resize();
 
-    var weatherSky = {
-      sun: ['#dfe8e4', '#e9e2cc', 0xdde5dc, 42, 165, 1.35],
-      cloud: ['#ced7d9', '#e2e0d1', 0xd2dbd8, 38, 150, 0.98],
-      rain: ['#9aafb9', '#b4c3ba', 0xa3b6b9, 27, 112, 0.65],
-      snow: ['#dce4eb', '#ecede8', 0xe4eaf0, 30, 130, 0.88]
-    }[sceneWeather];
-    // Reuse the town's camera-local rain and snow approach with a smaller particle budget.
-    var precipitation = null, flakes = [], rainy = sceneWeather === 'rain';
-    if (rainy || sceneWeather === 'snow') {
+    var lighting = window.JZGMapLighting;
+    var currentWeather = opts.weather || { k: 'sun' };
+    var precipitation = null, flakes = [], rainy, mapSky, lightingMinute;
+    function rebuildPrecipitation(kind) {
+      if (precipitation) {
+        S.mapRoot.remove(precipitation);
+        precipitation.geometry.dispose();
+        precipitation.material.dispose();
+        precipitation = null;
+      }
+      flakes = [];
+      rainy = kind === 'rain';
+      if (!rainy && kind !== 'snow') return;
       var count = rainy ? 520 : 350;
       var weatherGeometry = new T.BufferGeometry();
       weatherGeometry.setAttribute('position', new T.BufferAttribute(new Float32Array(count * (rainy ? 6 : 3)), 3).setUsage(T.DynamicDrawUsage));
@@ -3799,20 +3943,48 @@
       positions.needsUpdate = true;
     }
 
-    function applySky() {
+    function applySky(now) {
+      lightingMinute = Math.floor(now / 60000);
+      if (opts.weatherLabel) opts.weatherLabel.hidden = S.mode === 'viewer';
       if (S.mode === 'viewer') {
         document.body.style.background = 'radial-gradient(circle at 50% 25%, #2a3444, #141a24)';
         scene.fog = null;
+        sun.color.setHex(0xfff0d6);
         sun.intensity = 1.9;
-        return;
+        hemi.color.setHex(0xfff6e2);
+        hemi.groundColor.setHex(0xa89c7e);
+        hemi.intensity = 1.1;
+      } else {
+        var hour = lighting.hourAt(now);
+        mapSky = lighting.sample(hour, currentWeather.k);
+        document.body.style.background = 'linear-gradient(180deg, ' + mapSky.top + ', ' + mapSky.bottom + ')';
+        scene.fog ||= new T.Fog(mapSky.fog, mapSky.near, mapSky.far);
+        scene.fog.color.copy(mapSky.fog);
+        sun.color.copy(mapSky.sun);
+        sun.intensity = mapSky.sunPower;
+        hemi.color.copy(mapSky.hemi);
+        hemi.groundColor.copy(mapSky.ground);
+        hemi.intensity = mapSky.hemiPower;
+        S.water.material.color.setHex(lerpHex(0x6fb0b0, 0x2f4f6a, mapSky.glow));
+        if (opts.weatherLabel) {
+          var period = hour < 5 || hour >= 20 ? '夜间' : hour < 9 ? '清晨' : hour < 17 ? '白天' : '傍晚';
+          opts.weatherLabel.textContent = [period, currentWeather.name].filter(Boolean).join(' · ');
+          opts.weatherLabel.title = '游戏时间（北京时间）';
+        }
       }
-      var sky = weatherSky;
-      document.body.style.background = 'linear-gradient(180deg, ' + sky[0] + ', ' + sky[1] + ')';
-      scene.fog = new T.Fog(sky[2], sky[3], sky[4]);
-      sun.intensity = sky[5];
+      if (ready) lighting.updateReflections(scene, hemi);
       renderer.shadowMap.needsUpdate = true;
     }
-    applySky();
+
+    function setWeather(weather) {
+      if (weather.k === currentWeather.k && weather.name === currentWeather.name) return;
+      if (weather.k !== currentWeather.k) rebuildPrecipitation(weather.k);
+      currentWeather = weather;
+      applySky(Date.now());
+    }
+
+    rebuildPrecipitation(currentWeather.k);
+    applySky(Date.now());
 
     var lastTime = performance.now(), walkT = 0;
     var ready = false;
@@ -3825,7 +3997,7 @@
         opts.onReady?.();
         setTimeout(function () {
           if (S.failed) return;
-          try { initEnvironment(); } catch (error) { console.warn('地图环境光降级', error); }
+          try { lighting.updateReflections(scene, hemi); } catch (error) { console.warn('地图环境光降级', error); }
           if (S.mode === 'map' && !pendingGround) loadMapPbrAssets();
         }, 300);
       }
@@ -3858,6 +4030,8 @@
       var t = now * 0.001;
 
       if (S.mode === 'map') {
+        var clock = Date.now();
+        if (Math.floor(clock / 60000) !== lightingMinute) applySky(clock);
         if (glide) {
           goal.x += glide.x * dt;
           goal.z += glide.z * dt;
@@ -3879,8 +4053,8 @@
 
         setMapCamera();
         var fogOffset = Math.max(0, S.dist - 48);
-        scene.fog.near = weatherSky[3] + fogOffset;
-        scene.fog.far = weatherSky[4] + fogOffset;
+        scene.fog.near = mapSky.near + fogOffset;
+        scene.fog.far = mapSky.far + fogOffset;
         updatePrecipitation(t);
         if (moved) { S.dirty = true; clampCam(); }
 
@@ -3988,7 +4162,7 @@
         S.mapRoot.visible = mode === 'map';
         S.viewerRoot.visible = mode === 'viewer';
         labelLayer.style.display = mode === 'map' ? 'block' : 'none';
-        applySky();
+        applySky(Date.now());
         if (mode === 'viewer') return await setViewerAsset(S.viewerAssetId, S.viewerFactionId);
         if (!regionGround) await buildRegionGround(regionRevision);
         if (!pendingGround) loadMapPbrAssets();
