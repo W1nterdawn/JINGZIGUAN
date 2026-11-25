@@ -79,13 +79,29 @@ def bake(path, selected=None):
     rgb = np.rint(np.clip(np.concatenate(colors), 0, 1) * 255).astype("u1")
     # Preserve hard surface edges by including the face normal in the vertex key.
     ix = np.concatenate(indices).reshape(-1, 3)
-    if path.stem in {"streetfront", "farmstead", "homestead"}:
-        # Weld subpixel ornaments on the frequently repeated settlement buildings.
-        cell = max(span) / 20
-        p = np.clip(np.rint((p - lo) / cell) * cell + lo, lo, hi)
-        xyz = np.rint((p - lo) / span * 32767).astype("<i2")
     face = np.cross(p[ix[:, 1]] - p[ix[:, 0]], p[ix[:, 2]] - p[ix[:, 0]])
     good = np.linalg.norm(face, axis=1) > 1e-8
+    if path.stem in {"streetfront", "farmstead", "homestead"}:
+        # These static map miniatures are viewed from above. Horizontal undersides
+        # are back-facing throughout the map camera range.
+        good &= face[:, 1] >= -0.99999 * np.linalg.norm(face, axis=1)
+        # Omit whole subpixel battens and pins, keeping the original positions of
+        # every surviving surface, including thin but wide roof and wall panels.
+        _, welded = np.unique(xyz, axis=0, return_inverse=True)
+        roots = list(range(len(p)))
+        def root(v):
+            while roots[v] != v:
+                roots[v] = roots[roots[v]]
+                v = roots[v]
+            return v
+        for a, b, c in welded[ix]:
+            roots[root(b)] = root(a)
+            roots[root(c)] = root(a)
+        labels = np.array([root(v) for v in welded])
+        for group in np.unique(labels):
+            dims = np.sort(np.ptp(p[labels == group], axis=0))
+            if dims[1] < max(span) * 0.045:
+                good &= labels[ix[:, 0]] != group
     material_ids = np.array(face_materials)[good]
     order = np.argsort(material_ids, kind="stable")
     ix = ix[good][order].ravel()

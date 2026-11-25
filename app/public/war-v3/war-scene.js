@@ -891,7 +891,7 @@
     }
 
     /* ---------------- 共用路面高度场 & 防折叠道路绘制 ---------------- */
-    var RC = null;
+    const RC = Object.create(null);
     function roadCellH(x, y) {
       var t = terr(x, y);
       if (!t) return null;
@@ -1024,7 +1024,6 @@
       }
     }
     function buildRoads(B) {
-      RC = {};
       var roads = prepRoads().map(function (r) { return { kind: r.kind, w: r.w, pts: r.pts.slice(), bounds: r.bounds }; });
       var joins = [];
       roads.forEach(function (rd, ri) {

@@ -87,3 +87,10 @@ test('远景底座跨越两格采样时，也不能覆盖较窄的河道', () =>
   mesh.geometry.dispose();
   context.S.mat.dispose();
 });
+
+test('关门可在绘制路网前读取路面高度', () => {
+  const context = { terr: () => 'road', groundY: () => 0.3 };
+  vm.createContext(context);
+  vm.runInContext(between('    /* ---------------- 共用路面高度场', '    function baseH('), context);
+  assert.ok(Math.abs(context.roadH(47.54, 48.74) - 0.3) < 1e-9);
+});
