@@ -1,12 +1,12 @@
-"""Bake the production GLBs into indexed, vertex-coloured geometry for the mobile maps."""
+"""Bake the production GLBs into indexed PBR geometry for the mobile maps."""
 import base64
-import io
+import hashlib
 import json
 import struct
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+
 
 ROOT = Path(__file__).resolve().parents[1] / "public" / "war-v3"
 DTYPES = {5126: "<f4", 5125: "<u4", 5123: "<u2", 5121: "u1"}
@@ -15,6 +15,10 @@ WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
 
 def encode(array):
     return base64.b64encode(array.tobytes()).decode("ascii")
+
+
+TEXTURES = {hashlib.sha256(path.read_bytes()).digest(): path.name
+            for path in (ROOT / "pbr-textures").glob("*.png")}
 
 
 def bake(path, selected=None):
@@ -34,7 +38,22 @@ def bake(path, selected=None):
         return np.frombuffer(view(entry["bufferView"]), DTYPES[entry["componentType"]],
                              entry["count"] * width, entry.get("byteOffset", 0)).reshape(-1, width)
 
-    positions, colors, indices = [], [], []
+    def texture(info):
+        image = spec["images"][spec["textures"][info["index"]]["source"]]
+        return TEXTURES[hashlib.sha256(view(image["bufferView"])).digest()]
+
+    materials = []
+    for material in spec["materials"]:
+        pbr = material["pbrMetallicRoughness"]
+        materials.append(dict(name=material["name"], base=texture(pbr["baseColorTexture"]),
+                              normal=texture(material["normalTexture"]), orm=texture(pbr["metallicRoughnessTexture"]),
+                              ao=texture(material["occlusionTexture"]),
+                              strength=material["occlusionTexture"].get("strength", 1),
+                              scale=material["normalTexture"].get("scale", 1),
+                              metallic=pbr.get("metallicFactor", 1), rough=pbr.get("roughnessFactor", 1),
+                              color=pbr.get("baseColorFactor", [1, 1, 1, 1])[:3],
+                              emissive=material.get("emissiveFactor", [0, 0, 0])))
+    positions, colors, indices, normals, uvs, face_materials = [], [], [], [], [], []
     count = 0
     for node in spec["nodes"]:
         if selected and node["name"] not in selected:
@@ -44,19 +63,13 @@ def bake(path, selected=None):
             a = prim["attributes"]
             p = attr(a["POSITION"]) + np.array(node.get("translation", [0, 0, 0]))
             c = attr(a["COLOR_0"])[:, :3].copy()
-            mat = spec["materials"][prim["material"]]["pbrMetallicRoughness"]
-            c *= np.array(mat.get("baseColorFactor", [1, 1, 1, 1])[:3])
-            if "baseColorTexture" in mat:
-                img = spec["textures"][mat["baseColorTexture"]["index"]]["source"]
-                with Image.open(io.BytesIO(view(spec["images"][img]["bufferView"]))) as pic:
-                    tex = np.asarray(pic.convert("RGB").resize((16, 16), Image.Resampling.BOX)) / 255
-                uv = ((attr(a["TEXCOORD_0"]) % 1) * 16).astype(int)
-                srgb = tex[uv[:, 1], uv[:, 0]]
-                c *= np.where(srgb <= .04045, srgb / 12.92, ((srgb + .055) / 1.055) ** 2.4)
+            normals.append(attr(a["NORMAL"]))
+            uvs.append(attr(a["TEXCOORD_0"]))
             ix = attr(prim["indices"]).ravel() if "indices" in prim else np.arange(len(p))
             positions.append(p)
             colors.append(c)
             indices.append(ix.astype(int) + count)
+            face_materials.extend([prim["material"]] * (len(ix) // 3))
             count += len(p)
     p = np.concatenate(positions)
     lo, hi = p.min(axis=0), p.max(axis=0)
@@ -72,14 +85,19 @@ def bake(path, selected=None):
         p = np.clip(np.rint((p - lo) / cell) * cell + lo, lo, hi)
         xyz = np.rint((p - lo) / span * 32767).astype("<i2")
     face = np.cross(p[ix[:, 1]] - p[ix[:, 0]], p[ix[:, 2]] - p[ix[:, 0]])
-    length = np.linalg.norm(face, axis=1)
-    good = length > 1e-8
-    normal = np.rint(face[good] / length[good, None] * 127).astype("i1")
-    verts = np.column_stack((xyz[ix[good].ravel()], rgb[ix[good].ravel()], normal.repeat(3, axis=0)))
-    verts, remap = np.unique(verts, axis=0, return_inverse=True)
+    good = np.linalg.norm(face, axis=1) > 1e-8
+    material_ids = np.array(face_materials)[good]
+    order = np.argsort(material_ids, kind="stable")
+    ix = ix[good][order].ravel()
+    normal = np.rint(np.clip(np.concatenate(normals), -1, 1) * 127)
+    uv = np.concatenate(uvs)
+    verts, remap = np.unique(np.column_stack((xyz, rgb, normal, uv))[ix], axis=0, return_inverse=True)
     assert len(verts) < 65536
+    groups = [[int(idx), int(n * 3)] for idx, n in zip(*np.unique(material_ids, return_counts=True))]
     return [span.round(5).tolist(), encode(verts[:, :3].astype("<i2")), encode(verts[:, 3:6].astype("u1")),
-            encode(verts[:, 6:].astype("i1")), encode(remap.astype("<u2")), [float((lo[0]+hi[0])/2), float(lo[1]), float((lo[2]+hi[2])/2)]]
+            encode(verts[:, 6:9].astype("i1")), encode(remap.astype("<u2")),
+            [float((lo[0]+hi[0])/2), float(lo[1]), float((lo[2]+hi[2])/2)],
+            encode(verts[:, 9:].astype("<f4")), groups, materials]
 
 
 def main():

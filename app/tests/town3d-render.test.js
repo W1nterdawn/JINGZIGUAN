@@ -43,7 +43,7 @@ for (const mobile of [true,false]) test(mobile ? '3D 手机：分组剔除、更
       });
     }
   }
-  const ctx = { console, THREE: { ...three, WebGLRenderer }, navigator: { userAgent: mobile ? 'iPhone' : 'Desktop' }, location: { search: '' },
+  const ctx = { console, THREE: { ...three, TextureLoader: class { load() { return new three.Texture(); } }, WebGLRenderer }, navigator: { userAgent: mobile ? 'iPhone' : 'Desktop' }, location: { search: '' },
     localStorage: { getItem: () => '1', setItem: noop }, matchMedia: () => ({ matches: mobile }),
     document: { createElement: () => node(0,0), querySelector: () => null }, window: null,
     setTimeout: fn => timers.push(fn), setInterval: noop, requestAnimationFrame: fn => { raf.push(fn); return raf.length; }, cancelAnimationFrame: noop, performance };

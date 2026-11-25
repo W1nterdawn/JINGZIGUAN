@@ -1,9 +1,42 @@
-/* Indexed map meshes baked from the same GLBs used by the asset viewer. */
+/* Map geometry and material groups share the original GLB textures across instances. */
 (function (root) {
   'use strict';
   const T = root.THREE, records = root.JZG_MAP_DATA;
   const geometries = new Map();
-  const material = new T.MeshLambertMaterial({ vertexColors: true });
+  const textures = new Map(), materials = new Map(), palettes = new Map();
+  const loader = new T.TextureLoader();
+  function texture(name, srgb = false) {
+    const key = name + (srgb ? ':srgb' : ':linear');
+    if (!textures.has(key)) {
+      const map = loader.load('/war-v3/pbr-textures/' + name);
+      map.flipY = false;
+      map.wrapS = map.wrapT = T.RepeatWrapping;
+      map.colorSpace = srgb ? T.SRGBColorSpace : T.NoColorSpace;
+      map.anisotropy = 8;
+      textures.set(key, map);
+    }
+    return textures.get(key);
+  }
+  function palette(id) {
+    if (palettes.has(id)) return palettes.get(id);
+    const list = records[id][7].map(([index]) => {
+      const spec = records[id][8][index];
+      const key = JSON.stringify(spec);
+      if (!materials.has(key)) {
+        materials.set(key, new T.MeshStandardMaterial({
+          name: spec.name, vertexColors: true, color: new T.Color(...spec.color),
+          emissive: new T.Color(...spec.emissive), map: texture(spec.base, true),
+          normalMap: texture(spec.normal), normalScale: new T.Vector2(spec.scale, spec.scale),
+          roughnessMap: texture(spec.orm), metalnessMap: texture(spec.orm),
+          metalness: spec.metallic, roughness: spec.rough,
+          aoMap: texture(spec.ao), aoMapIntensity: spec.strength
+        }));
+      }
+      return materials.get(key);
+    });
+    palettes.set(id, list);
+    return list;
+  }
   function decode(Type, encoded) {
     const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
     return new Type(bytes.buffer);
@@ -21,6 +54,12 @@
     g.setAttribute('normal', new T.BufferAttribute(decode(Int8Array, normals), 3, true));
     g.setAttribute('color', new T.BufferAttribute(decode(Uint8Array, colors), 3, true));
     g.setIndex(new T.BufferAttribute(decode(Uint16Array, index), 1));
+    g.setAttribute('uv', new T.BufferAttribute(decode(Float32Array, records[id][6]), 2));
+    let start = 0;
+    records[id][7].forEach(([, count], slot) => {
+      g.addGroup(start, count, slot);
+      start += count;
+    });
     g.computeBoundingSphere();
     geometries.set(id, g);
     return g;
@@ -41,7 +80,7 @@
   }
   function attach(parent, batch) {
     if (batch.models) batch.models.forEach((poses, id) => {
-      const mesh = new T.InstancedMesh(geometry(id), material, poses.length);
+      const mesh = new T.InstancedMesh(geometry(id), palette(id), poses.length);
       poses.forEach((m, i) => mesh.setMatrixAt(i, m));
       mesh.computeBoundingSphere();
       mesh.castShadow = mesh.receiveShadow = true;
@@ -50,7 +89,7 @@
     return parent;
   }
   function object(id, frame) {
-    const mesh = new T.Mesh(geometry(id), material);
+    const mesh = new T.Mesh(geometry(id), palette(id));
     mesh.applyMatrix4(pose(id, frame));
     mesh.receiveShadow = mesh.castShadow = true;
     return mesh;
