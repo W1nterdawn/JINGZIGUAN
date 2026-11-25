@@ -326,7 +326,7 @@ test('三大战区布局包含分级建设用地，初始阵营据点名称、�
   const state = createWar({ getDb: () => db, save() {}, book() {}, crops: {}, clock: () => START + 1000 }).state(null);
   assert.deepEqual(state.districts.map((area) => area.name), ['河西区', '古镇区', '河东区']);
   assert.equal(state.sites.length, 97);
-  assert.equal(state.plots.length, 580);
+  assert.equal(state.plots.length, 760);
   assert.equal(new Set(state.plots.map((plot) => plot.neighborhood)).size, 21);
   assert.equal(new Set(state.sites.map((site) => site.name)).size, state.sites.length);
   assert.ok(state.sites.every((site) => ['qinchuan', 'chushui', 'shangluo'].includes(site.npc) && !site.name.includes('屯田')));
@@ -342,7 +342,7 @@ test('三大战区布局包含分级建设用地，初始阵营据点名称、�
   const usedPlots = state.sites.filter((site) => site.pid != null)
     .concat(Array.from(decorations), state.plots).map((record) => record.pid);
   assert.equal(new Set(usedPlots).size, usedPlots.length);
-  const buildableByArea = { hexi: 170, guzhen: 215, hedong: 195 };
+  const buildableByArea = { hexi: 230, guzhen: 275, hedong: 255 };
   for (const district of state.districts) {
     const plots = state.plots.filter((plot) => plot.district === district.id);
     assert.ok(state.sites.filter((site) => site.district === district.id).length >= 20);

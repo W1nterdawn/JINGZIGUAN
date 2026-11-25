@@ -142,13 +142,24 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
   const marchBase = (distance) => demo ? 4500 : Math.round(12_000 + 1400 * distance);
   const marchExtra = (distance) => demo ? 0 : 1050 * Math.max(0, distance - SHORT_MARCH) ** 1.2;
   const travelTime = (route, troops) => route.baseTime + Math.round(route.extraTime / marchPace(troops));
+  const checkpoints = new Map(landmarks.filter(l => l.checkpoint).map(l => ['l-' + l.id, l.checkpoint]));
   function blockade(war, from, to, side, path) {
     const hostile = Object.values(war.sites).filter((site) =>
       ['city', 'pass'].includes(site.type) && site.id !== from.id && site.id !== to.id && site.owner !== side);
-    for (const [x, y] of path) {
-      const gate = hostile.find((site) =>
-        Math.hypot(x - (site.x + ((site.pw || 1) - 1) / 2), y - (site.y + ((site.ph || 1) - 1) / 2)) <=
-        2 + Math.max(site.pw || 1, site.ph || 1) / 2);
+    for (let i = 0; i < path.length; i++) {
+      const [x, y] = path[i], [ax, ay] = path[Math.max(0, i - 1)];
+      const gate = hostile.find((site) => {
+        const checkpoint = checkpoints.get(site.id);
+        if (checkpoint) {
+          // March paths use cell indices. The rendered gate uses cell-edge coordinates.
+          const gx = checkpoint.x - 0.5, gy = checkpoint.y - 0.5;
+          const dx = x - ax, dy = y - ay;
+          const t = Math.max(0, Math.min(1, ((gx-ax)*dx + (gy-ay)*dy)/(dx*dx + dy*dy || 1)));
+          return Math.hypot(ax + dx*t - gx, ay + dy*t - gy) <= 1.05;
+        }
+        return Math.hypot(x - (site.x + ((site.pw || 1) - 1) / 2), y - (site.y + ((site.ph || 1) - 1) / 2)) <=
+        2 + Math.max(site.pw || 1, site.ph || 1) / 2;
+      });
       if (gate) return gate;
     }
     return null;

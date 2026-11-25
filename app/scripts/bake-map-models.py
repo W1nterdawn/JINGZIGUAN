@@ -125,7 +125,20 @@ def main():
         ("war", {k: v for k, v in models.items() if not k.startswith("Econ_")})
     ]:
         target = ROOT / (name + "-model-data.js")
-        target.write_text("window.JZG_MAP_DATA=" + json.dumps(subset, separators=(",", ":")) + ";\n", encoding="ascii")
+        # Multiple landmarks share geometry streams. Emit each identical stream once,
+        # preserving each model's independent material groups and original PBR data.
+        streams = {}
+        rows = {}
+        for model_id, record in subset.items():
+            row = record.copy()
+            for i in (1, 2, 3, 4, 6):
+                row[i] = streams.setdefault(row[i], len(streams))
+            rows[model_id] = row
+        compact = lambda obj: json.dumps(obj, separators=(",", ":"))
+        target.write_text(
+            "window.JZG_MAP_DATA=(function(streams,rows){for(const row of Object.values(rows))"
+            "for(const i of [1,2,3,4,6])row[i]=streams[row[i]];return rows;})("
+            + compact(list(streams)) + "," + compact(rows) + ");\n", encoding="ascii")
         print(f"{name}: {len(subset)} models, {target.stat().st_size:,} bytes")
 
 

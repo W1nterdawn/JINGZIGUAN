@@ -370,7 +370,7 @@
     display:flex;align-items:center;gap:8px;max-width:calc(100vw - 90px);padding:5px 10px 5px 5px;
     border:1px solid #e3d3b4;border-radius:10px;background:#fcf5e5;color:#413327;font:inherit;cursor:pointer;text-align:left}
   .hud-fair[hidden]{display:none}
-  .hud-fair img{width:29px;height:29px;border-radius:6px;flex:none}
+  .hud-fair .ti{width:29px;height:29px;flex:none}
   .hud-fair b,.hud-fair small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .hud-fair b{font-size:13px;font-weight:800}.hud-fair small{font-size:10px;color:#6e5f4b}
   .hud-fair.on{border-color:#bc7845}.hud-fair.on small{color:#8a3e2e}
@@ -2523,7 +2523,7 @@
               <div class="chip food" id="hudFood" title="饱食度"><span class="ti sm" data-icon="bowl"></span><i class="fbar"><i id="hudFoodBar"></i></i><b id="hudFoodNum">100</b></div>
             </div>
           </div>
-          <button type="button" class="hud-fair" id="hudFair" hidden><img src="/assets/jzg-mark.png" alt="" width="29" height="29"><span><b id="hudFairT">集市节日</b><small id="hudFairS"></small></span></button>
+          <button type="button" class="hud-fair" id="hudFair" hidden><span class="ti" data-icon="market" aria-hidden="true"></span><span><b id="hudFairT">集市节日</b><small id="hudFairS"></small></span></button>
           <div class="map-tools" id="townMapTools">
             <button id="mtHome" aria-label="回到我的地"><span class="ti sm" data-icon="pin"></span></button>
             <button id="mtGo" aria-label="去哪儿"><span class="ti sm" data-icon="compass"></span></button>

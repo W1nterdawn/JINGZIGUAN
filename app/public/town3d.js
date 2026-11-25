@@ -831,7 +831,7 @@
           var nx = n.p[0] + dx * td, ny = n.p[1] + dy * td;
           var o = nearestRoad(nx, ny, n.k);
           if (!o || o.d > o.rd.w / 2 + 0.05) { x = nx; y = ny; }
-        } else if ((n && n.d < 2.3) || nearFeature(i, j)) {
+        } else if ((!n || n.d > 2.3) && nearFeature(i, j)) {
           // 路边第二排、山脚、建筑旁边：随地势歪一点；大片田里保持方正
           x = i + (hash(i * 1.3, j * 0.7) - 0.5) * 0.3;
           y = j + (hash(i * 0.9, j * 1.7) - 0.5) * 0.3;
@@ -1546,9 +1546,16 @@
 
   function landmark(B, lm) {
     var frame = lmFrame(lm);
+    if (lm.look === 'plaza') {
+      box(B, frame, 0, 0, 0, 0.94, 0.045, 0.94, P.stone);
+      box(B, frame, 0, 0.045, -0.32, 0.52, 0.20, 0.045, P.wood);
+      return;
+    }
+    var role = ({school:'school', gov:'gov', temple:'chenghuang'})[lm.look];
+    var modelId = models.landmark(lm.id);
     frame.sx = frame.sx || lm.w;
     frame.sz = frame.sz || lm.h;
-    if (models.place(B, models.landmark(lm.id), frame)) return;
+    if (models.place(B, modelId, frame) || (role && models.place(B, models.landmark(role), frame))) return;
     if (lm.id === 'market') market(B, lm);
     else if (lm.id === 'sanshengbei') stele(B, lm);
     else if (MODERN[lm.id]) MODERN[lm.id](B, lmFrame(lm), lm);
@@ -1564,7 +1571,7 @@
   }
   // 现代建筑朝公路开门（泰安街、省道），没有公路才朝古街
   function lmFrame(lm) {
-    var L = lmStreet(lm, true);
+    var L = lmStreet(lm, Boolean(MODERN[lm.id] || lm.look === 'school' || lm.look === 'gov'));
     if (L) return { x: L.x, y: groundY(lm.x, lm.y), z: L.z, r: L.r, sx: L.w, sz: L.d };
     var r = null, dirs = [[1, 0, Math.PI / 2], [-1, 0, -Math.PI / 2], [0, 1, 0], [0, -1, Math.PI]];
     dirs.forEach(function (d) {
@@ -3123,6 +3130,27 @@
   var _c1 = new T.Color(), _c2 = new T.Color();
   function lerpHex(a, b, u) { return _c1.setHex(a).lerp(_c2.setHex(b), u).getHex(); }
   function lerpCss(a, b, u) { return '#' + new T.Color(a).lerp(new T.Color(b), u).getHexString(); }
+  // PBR metal reflects its surroundings. Use the same sky and ground light as the town.
+  function updateReflections() {
+    var sky = S.hemi.color.clone().multiplyScalar(Math.min(1, S.hemi.intensity));
+    var ground = S.hemi.groundColor.clone().multiplyScalar(Math.min(0.7, S.hemi.intensity * 0.6));
+    var key = sky.getHex() + ':' + ground.getHex();
+    if (S.reflectionKey === key) return;
+    var width = 128, height = 64, pixels = new Uint8Array(width * height * 4);
+    var sample = new T.Color();
+    for (var y = 0; y < height; y++) {
+      var blend = Math.max(0, Math.min(1, (y / (height - 1) - 0.42) * 6));
+      sample.copy(ground).lerp(sky, blend);
+      var row = [Math.round(sample.r*255), Math.round(sample.g*255), Math.round(sample.b*255), 255];
+      for (var x = 0; x < width; x++) pixels.set(row, (y*width+x)*4);
+    }
+    var texture = new T.DataTexture(pixels, width, height);
+    texture.mapping = T.EquirectangularReflectionMapping;
+    texture.needsUpdate = true;
+    if (S.scene.environment) S.scene.environment.dispose();
+    S.scene.environment = texture;
+    S.reflectionKey = key;
+  }
   function daylight() {
     var now = new Date(Date.now() + 8 * 3600000);
     var h = now.getUTCHours() + now.getUTCMinutes() / 60;
@@ -3160,6 +3188,7 @@
       S.el.style.setProperty('--sky-bot', lerpCss(sk.getPropertyValue('--sky-bot').trim() || '#e9e2cc', '#' + new T.Color(gc).getHexString(), W.grey * 0.8));
     }
     S.scene.fog.near = W.near; S.scene.fog.far = W.far;
+    updateReflections();
     S.el.setAttribute('data-wx', S.wx || 'sun');
     S.dirty = true;
   }
@@ -3801,9 +3830,11 @@
       if (S.dayTimer) clearInterval(S.dayTimer);
       if (S.ro) S.ro.disconnect();
       try {
+        if (S.scene?.environment) S.scene.environment.dispose();
         if (S.scene) S.scene.traverse(function (o) {
           if (o.shadow && o.shadow.map) { o.shadow.map.dispose(); o.shadow.map = null; }   // 太阳的阴影贴图
-          if (o.geometry) o.geometry.dispose();
+          if (o.isInstancedMesh) o.dispose();
+          if (o.geometry && !(keep && o.geometry.userData.mapModel)) o.geometry.dispose();
           // 渲染器留给下一个 3D 时材质不放：放了 three 会把着色器程序也删掉，新的 3D 又得从头编译（手机上要好几百毫秒）
           var m = o.material; if (m && !keep) (Array.isArray(m) ? m : [m]).forEach(function (x) { if (x.map) x.map.dispose(); x.dispose(); });
         });

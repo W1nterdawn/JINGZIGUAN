@@ -239,20 +239,33 @@
     LM_BY_CH[ch] = lm;
   });
 
+  // Road labels only query cell centres within 2.6 cells of a named segment.
+  const roadNames = new Array(W * H);
+  const nameDistances = new Float64Array(W * H).fill(2.6 ** 2);
+  for (const road of BASE.roads) {
+    if (!road.name) continue;
+    for (let i = 1; i < road.pts.length; i++) {
+      const [ax, ay] = road.pts[i - 1], [bx, by] = road.pts[i];
+      const dx = bx - ax, dy = by - ay, length2 = dx*dx + dy*dy || 1;
+      const left = Math.max(0, Math.ceil(Math.min(ax, bx) - 3.1));
+      const right = Math.min(W - 1, Math.floor(Math.max(ax, bx) + 2.1));
+      const top = Math.max(0, Math.ceil(Math.min(ay, by) - 3.1));
+      const bottom = Math.min(H - 1, Math.floor(Math.max(ay, by) + 2.1));
+      for (let y = top; y <= bottom; y++) for (let x = left; x <= right; x++) {
+        const vx = x + 0.5 - ax, vy = y + 0.5 - ay;
+        const u = Math.max(0, Math.min(1, (vx*dx + vy*dy) / length2));
+        const distance = (vx-u*dx)**2 + (vy-u*dy)**2, key = y*W+x;
+        if (distance < nameDistances[key]) {
+          nameDistances[key] = distance;
+          roadNames[key] = road.name;
+        }
+      }
+    }
+  }
   function nearRoadNameAt(x, y) {
     var ch = BASE.map[y][x];
     if (ch === '=' || ch === 'G') return y <= 22 ? '北街' : (y <= 36 ? '中街' : '南街');
-    var best = '', bd = 2.6;
-    BASE.roads.forEach(function (rd) {
-      if (!rd.name) return;
-      for (var i = 1; i < rd.pts.length; i++) {
-        var a = rd.pts[i - 1], b = rd.pts[i], dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy || 1;
-        var u = Math.max(0, Math.min(1, ((x + 0.5 - a[0]) * dx + (y + 0.5 - a[1]) * dy) / L));
-        var d = Math.hypot(x + 0.5 - a[0] - dx * u, y + 0.5 - a[1] - dy * u);
-        if (d < bd) { bd = d; best = rd.name; }
-      }
-    });
-    return best || (ch === 'H' ? '石桥' : (ch === '+' ? '官道' : (ch === '-' ? '乡道' : '')));
+    return roadNames[y*W+x] || (ch === 'H' ? '石桥' : (ch === '+' ? '官道' : (ch === '-' ? '乡道' : '')));
   }
 
   function frontRoadAt(x, y) {
@@ -643,11 +656,11 @@
         if (!cornerFixed(i, j)) {
           var n = nearestRoad(i, j);
           if (n && n.d < 0.95 && n.d > 1e-3) {
-            var td = n.rd.w / 2 + 0.07, dx = (i - n.p[0]) / n.d, dy = (j - n.p[1]) / n.d;
+            var td = n.rd.w / 2 + 0.09, dx = (i - n.p[0]) / n.d, dy = (j - n.p[1]) / n.d;
             var nx = n.p[0] + dx * td, ny = n.p[1] + dy * td;
             var o = nearestRoad(nx, ny, n.k);
             if (!o || o.d > o.rd.w / 2 + 0.05) { x = nx; y = ny; }
-          } else if ((n && n.d < 2.3) || nearFeature(i, j)) {
+          } else if ((!n || n.d > 2.3) && nearFeature(i, j)) {
             x = i + (hash(i * 1.3, j * 0.7) - 0.5) * 0.3;
             y = j + (hash(i * 0.9, j * 1.7) - 0.5) * 0.3;
           }
@@ -826,6 +839,7 @@
         }
       });
     }
+    var fieldTones = [0xc3cf8e, 0xd9c983, 0xaebf7a, 0xcbd59c, 0xb9c48a];
     function buildStatic(B, from, to, left, right) {
       var rightEnd = right == null ? W : right, x, y, t, c, X, Z, gy;
       left = left || 0;
@@ -841,6 +855,8 @@
           : t === 'far' ? P.grassDeep
             : (t === 'bank' || t === 'dock') ? P.sand
               : t === 'road' ? (/^(北|中|南)街$/.test((c || {}).road || '') ? 0xcfc6b0 : P.verge) : P.loess;
+        if (c.pid >= 0 && t === 'field') col = fieldTones[Math.floor(hash(c.ax * 1.7, c.ay * 2.3) * fieldTones.length)];
+        if (c.pid >= 0 && t === 'lot') col = 0xdfd2a6;
         var sides = 0;
         if (groundEdgeVisible(x, y - 1, gy)) sides |= 1;
         if (groundEdgeVisible(x + 1, y, gy)) sides |= 2;
@@ -858,6 +874,10 @@
       }
       for (y = from; y < to; y++) for (x = left; x < rightEnd; x++) {
         c = cell(x, y); t = c.terrain; X = cellX(x); Z = cellZ(y); gy = groundY(x, y);
+        if (c.pid >= 0 && c.anchor && (t === 'field' || t === 'lot')) {
+          var parcel = pbox(c);
+          fenceRing(B, parcel, t === 'field' ? 0x998863 : 0xc2ad84, 0, parcel.top - 0.012, -1, true);
+        }
         if (drawSettlementProp(B, c, gy)) continue;
         if (t === 'dock') dock(B, X, Z, terr(x - 1, y) === 'water' ? -1 : 1);
         else if (t === 'far') { if (hash(x, y) > 0.3) tree(B, X + (hash(y, x) - 0.5) * 0.5, 0.03, Z, 0.9 + hash(x, y + 3) * 0.4, 'pine'); }
@@ -1229,7 +1249,7 @@
       var EA = [A.p[0] + nA[0] * (rd.w / 2 + 0.005), A.p[1] + nA[1] * (rd.w / 2 + 0.005)];
       var EB = [Bp.p[0] + nB[0] * (rd.w / 2 + 0.005), Bp.p[1] + nB[1] * (rd.w / 2 + 0.005)];
       var X = [PB[0] - PA[0], PB[1] - PA[1]], len = Math.hypot(X[0], X[1]);
-      if (len < 0.35) return null;
+      if (len < 0.35 || A.t[0] * Bp.t[0] + A.t[1] * Bp.t[1] < 0.94) return null;
       X = [X[0] / len, X[1] / len];
       var F = [-X[1], X[0]], O = [(PA[0] + PB[0]) / 2, (PA[1] + PB[1]) / 2];
       if ((EA[0] + EB[0]) / 2 * F[0] + (EA[1] + EB[1]) / 2 * F[1] < O[0] * F[0] + O[1] * F[1]) F = [-F[0], -F[1]];
@@ -1247,7 +1267,7 @@
         }
         return lo;
       };
-      var hw = len / 2, gap = opt.gap != null ? opt.gap : 0.012, xs = [-hw * 0.35, 0, hw * 0.35], avail = 1e9;
+      var hw = len / 2, gap = opt.gap != null ? opt.gap : 0.012, xs = [-hw + gap, -hw * 0.5, 0, hw * 0.5, hw - gap], avail = 1e9;
       xs.forEach(function (x) { var z = zBack(x); if (z < 1e8) avail = Math.min(avail, -z); });
       if (avail > 1e8) return null;
       avail -= 0.04;
@@ -1273,9 +1293,14 @@
       if ((cx - O[0]) * nx + (cy - O[1]) * ny > 0) { nx = -nx; ny = -ny; }
       var nr = nearestRoad(O[0], O[1]);
       if (nr && nr.t && nr.d < 3.2) {
-        var rx = -nr.t[1], ry = nr.t[0];
+        // Average the road direction over a shopfront to avoid following tiny polyline kinks.
+        var along = projS(nr.rd, O).s, cum = roadLen(nr.rd);
+        var before = atS(nr.rd, Math.max(0, along - 0.8)).p;
+        var after = atS(nr.rd, Math.min(cum[cum.length - 1], along + 0.8)).p;
+        var dx = after[0] - before[0], dy = after[1] - before[1], length = Math.hypot(dx, dy);
+        var rx = length ? -dy / length : -nr.t[1], ry = length ? dx / length : nr.t[0];
         if (rx * nx + ry * ny < 0) { rx = -rx; ry = -ry; }
-        if (rx * nx + ry * ny > Math.cos(40 * Math.PI / 180)) { nx = rx; ny = ry; }
+        if (rx * nx + ry * ny > 0.25) { nx = rx; ny = ry; }
       }
       var r = Math.atan2(nx, ny), X = [Math.cos(r), -Math.sin(r)], F = [nx, ny];
       var L = q.map(function (p) { var dx = p[0] - O[0], dy = p[1] - O[1]; return [dx * X[0] + dy * X[1], dx * F[0] + dy * F[1]]; });
@@ -1693,6 +1718,13 @@
       }
     }
     function buildLandmark(B, lm) {
+        if (lm.checkpoint) {
+          var gate = lm.checkpoint;
+          window.JZGMapModels.place(B, 'CityGate_01_LOD1', {
+            x: wx(gate.x), z: wz(gate.y), y: roadH(gate.x, gate.y) + 0.05,
+            r: gate.angle, sx: 1.35, sz: 1.1
+          });
+        }
         var street = lmStreet(lm);
         if (window.JZGMapModels.place(B, window.JZGMapModels.landmark(lm.id),
           Object.assign({}, street.f, {sx: street.w * 0.94, sz: street.d * 0.94}))) return;
@@ -2052,7 +2084,15 @@
         workshop:'Workshop', courtyard:'Courtyard3', shop:'ShopRow2'};
       var id = built[c.shop] ? 'Build_' + built[c.shop] + '_01' : D.SITE_MODELS[c.shop]?.model || c.shop;
       var setback = /^(streetfront|relay)$/.test(c.shop) ? 0.93 : /^(farmstead|homestead)$/.test(c.shop) ? 0.75 : 0.87;
-      if (window.JZGMapModels.place(B, id, Object.assign({}, f, {sx:f.sx * setback, sz:f.sz * setback}))) {
+      var modelFrame = Object.assign({}, f, {sx:f.sx * setback, sz:f.sz * setback});
+      if (info.street && /^(streetfront|relay|shop|courtyard)$/.test(c.shop)) {
+        var size = window.JZGMapModels.size(id);
+        var depth = size[2] * Math.min(modelFrame.sx / size[0], modelFrame.sz / size[2]);
+        var shift = Math.max(0, (f.sz - depth) / 2 - 0.06);
+        modelFrame.x += Math.sin(f.r) * shift;
+        modelFrame.z += Math.cos(f.r) * shift;
+      }
+      if (window.JZGMapModels.place(B, id, modelFrame)) {
         var padColor = c.npc ? 0xd4c7a9 : lerpHex(0xd4c7a9, (D.FACTIONS[c.faction] || D.FACTIONS.neutral).color, 0.16);
         box(B, { x: f.x, y: f.y - 0.02, z: f.z, r: f.r }, 0, 0, 0, Math.max(0.4, f.sx * 0.94), 0.025, Math.max(0.4, f.sz * 0.94), padColor);
         if (!/^(streetfront|homestead|farmstead)$/.test(c.shop)) {

@@ -38,7 +38,13 @@
     return list;
   }
   function decode(Type, encoded) {
-    const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+    let bytes;
+    if (Uint8Array.fromBase64) bytes = Uint8Array.fromBase64(encoded);
+    else {
+      const raw = atob(encoded);
+      bytes = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    }
     return new Type(bytes.buffer);
   }
   function geometry(id) {
@@ -60,6 +66,7 @@
       g.addGroup(start, count, slot);
       start += count;
     });
+    g.userData.mapModel = true;
     g.computeBoundingSphere();
     geometries.set(id, g);
     return g;

@@ -71,7 +71,7 @@ test('白浪桥两端在原桥位连通，修复格仍保留原始水面', () =>
   }
 });
 
-function setup() {
+function setup(base = map) {
   let now = Date.UTC(2026, 10, 23, 0, 0);
   const a = { id: 'a', claimed: true, chamber: 'alpha', gold: 30_000, bag: { chrys: 50 } };
   const b = { id: 'b', claimed: true, chamber: 'alpha', gold: 20_000 };
@@ -79,7 +79,7 @@ function setup() {
   const alpha = { id: 'alpha', name: '丹江', leader: 'a', members: ['a', 'b'], fund: 0 };
   const beta = { id: 'beta', name: '河东', leader: 'c', members: ['c'], fund: 0 };
   const db = { chambers: [alpha, beta] };
-  const war = createWar({ getDb: () => db, save() {}, book() {}, map, makeSeed: () => 5,
+  const war = createWar({ getDb: () => db, save() {}, book() {}, map: base, makeSeed: () => 5,
     crops: { chrys: { name: '菊花', food: 0, sell: 110 } }, clock: () => now });
   const run = (user, action, options) => war.command(user, { season: war.state(user).start, action, ...options });
   const ok = (...args) => {
@@ -94,6 +94,16 @@ function setup() {
   ok(a, 'grain', { crop: 'chrys', amount: 10 });
   return { war, db, a, b, c, alpha, run, ok, advance };
 }
+
+test('关隘按路上外门封锁，旁路与占领方可通行', () => {
+  const gate = { ...map.landmarks[0], kind: 'pass', y: 2, checkpoint: { x: 15.5, y: 9.5 } };
+  const { war, db, a } = setup({ ...map, landmarks: [gate] });
+  const routes = () => war.routes(a, from, store).routes;
+  assert.equal(routes()[0].blocked.id, 'l-gate');
+  assert.ok(routes().some(route => !route.blocked));
+  db.warV3.sites['l-gate'].owner = 'c-alpha';
+  assert.equal(routes()[0].blocked, null);
+});
 
 test('服务器提供绕行路线，封锁路线发兵不会扣部队', () => {
   const { war, db, a, run, ok } = setup();

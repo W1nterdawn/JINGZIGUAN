@@ -10,7 +10,8 @@ const preview = path.join(__dirname, '../public/war-v3');
 const source = require('../public/war-v3/town-map.snapshot.json');
 const amapData = require('./amap-data.json');
 const { w: W, h: H, roads, regions, places, landmarks, map } = source;
-const originalRoads = require('../world.js').ROADS;
+const town = require('../world.js');
+const originalRoads = town.ROADS;
 const terrainWindow = {};
 const terrainFile = fs.readFileSync(path.join(preview, 'town-terrain.js'), 'utf8');
 if (createHash('sha256').update(terrainFile).digest('hex') !== source.source.terrainSha256) {
@@ -768,6 +769,69 @@ for (const road of CLEAN_ROADS) {
   }
   flush();
 }
+// Keep all existing lot addresses and allocate a second row of buildable frontage.
+const addedByDistrict = { hexi: 0, guzhen: 0, hedong: 0 };
+const frontageSegments = CLEAN_ROADS.flatMap(rd => rd.pts.slice(1).map((b, i) => [rd.pts[i], b]));
+const frontageCandidates = openExtras.filter(({pm}) => !assignedPids.has(pm.pid) &&
+  pm.cls !== 'hill' && pm.n === pm.pw*pm.ph && demRelief(pm) <= 42);
+function frontageGap(pm) {
+  // Distance between the parcel rectangle and the road segment (zero for an intersection).
+  const left = pm.ax, right = pm.ax+pm.pw, top = pm.ay, bottom = pm.ay+pm.ph;
+  let best = Infinity;
+  for (const [a,b] of frontageSegments) {
+    if (Math.max(a[0], b[0]) < left-4 || Math.min(a[0], b[0]) > right+4 ||
+        Math.max(a[1], b[1]) < top-4 || Math.min(a[1], b[1]) > bottom+4) continue;
+    let enter = 0, leave = 1;
+    for (const [k,lo,hi] of [[0,left,right],[1,top,bottom]]) {
+      const d = b[k]-a[k];
+      if (!d) { if (a[k]<lo || a[k]>hi) enter = Infinity; continue; }
+      const u = (lo-a[k])/d, v = (hi-a[k])/d;
+      enter = Math.max(enter, Math.min(u,v)); leave = Math.min(leave, Math.max(u,v));
+    }
+    if (enter <= leave) return 0;
+    for (const [x,y] of [a,b]) best = Math.min(best, Math.hypot(Math.max(left-x,0,x-right), Math.max(top-y,0,y-bottom)));
+    for (const x of [left,right]) for (const y of [top,bottom]) best = Math.min(best, segDist(x,y,a,b));
+  }
+  return best;
+}
+for (const {pm, nearest, gap} of frontageCandidates.map(item => ({...item, gap:frontageGap(item.pm)}))
+  .filter(item => item.gap >= 0.36 && item.gap <= 3.5)
+  .sort((a,b) => a.gap-b.gap || b.pm.n-a.pm.n || a.pm.pid-b.pm.pid)) {
+  if (addedByDistrict[nearest.district] >= 60) continue;
+  playerPlots.push({pid:pm.pid, ax:pm.ax, ay:pm.ay, pw:pm.pw, ph:pm.ph, area:pm.n, city:pm.n>=6,
+    district:nearest.district, neighborhood:nearest.name, architecture:nearest.architecture});
+  addedByDistrict[nearest.district]++;
+}
+// Reuse whole economic parcels wherever military allocations and roads leave them intact.
+const reserved = new Set([...PRESET_PLOTS, ...playerPlots, ...settlementPlots].map(p => p.pid));
+const economic = town.buildParcels({ plots: town.blankPlots() });
+const excluded = new Set();
+economic.forEach((id, i) => {
+  if (part[i] < 0 || reserved.has(part[i])) excluded.add(id);
+});
+const replaced = new Set();
+economic.forEach((id, i) => {
+  if (id >= 0 && !excluded.has(id)) replaced.add(part[i]);
+});
+const sharedPart = economic.map((id, i) => id >= 0 && !excluded.has(id) ? id :
+  replaced.has(part[i]) ? i : part[i]);
+
+// Place the outer gate across the road. Its direction and position also govern passage.
+for (const lm of LANDMARKS.filter(l => l.kind === 'pass')) {
+  const cx = lm.x + lm.w / 2, cy = lm.y + lm.h / 2;
+  let best = Infinity;
+  for (const road of dryRoads.filter(r => r.name)) for (let i = 1; i < road.pts.length; i++) {
+    const [ax, ay] = road.pts[i - 1], [bx, by] = road.pts[i];
+    const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy);
+    if (len < 0.001) continue;
+    const t = Math.max(0, Math.min(1, ((cx-ax)*dx + (cy-ay)*dy)/(len*len)));
+    const x = ax+t*dx, y = ay+t*dy, d = Math.hypot(x-cx, y-cy);
+    if (d >= best || /[~H]/.test(grid[Math.floor(y)][Math.floor(x)])) continue;
+    best = d;
+    lm.checkpoint = { x, y, angle: Math.atan2(dx, dy), road: road.name };
+  }
+  if (best > 3) throw new Error('No road for ' + lm.name);
+}
 const CLEAN_MAP = grid.map(arr => arr.join(''));
 const payload = {
   w: W,
@@ -781,7 +845,7 @@ const payload = {
   bridgeCells,
   roadLabels: ROAD_LABELS,
   landmarks: LANDMARKS,
-  part: part,
+  part: sharedPart,
   presetPlots: PRESET_PLOTS,
   playerPlots,
   npcPlots: settlementPlots,
