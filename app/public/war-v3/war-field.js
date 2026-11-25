@@ -7,7 +7,9 @@
 
   const { GRID, SQUAD_SIZE: GROUP_SIZE, UNITS, gridRows, groupCapacity } = root.WAR_BATTLE;
   const COLS = GRID.cols;
-  const HIT_TIME = 0.48;
+  const RELEASE_TIME = 0.36;
+  const HIT_TIME = 0.62;
+  const RETREAT_TIME = 780;
   const UNIT_SHORT = { spear: '枪', cav: '骑', arch: '弓', siege: '车' };
   const UNIT_NAME = { spear: '枪兵', cav: '骑兵', arch: '弓兵', siege: '攻城车' };
   const ROW_LABEL_ATK = ['前锋', '中军', '后阵', '预备'];
@@ -213,6 +215,7 @@
       prim(spear, 'cone', 0, 0.56, 0, 0.028, 0.06, 0.028, 0xd63b2f);
       prim(spear, 'cone', 0, 0.61, 0, 0.022, 0.11, 0.022, 0xcbd5e1);
       g.add(spear);
+      g.userData.weapon = spear;
       return g;
     }
 
@@ -234,6 +237,7 @@
       u2.rotation.z = 0.28;
       prim(bow, 'box', 0.04, -0.01, 0, 0.22, 0.014, 0.014, 0xdbe4ee);
       g.add(bow);
+      g.userData.weapon = bow;
       return g;
     }
 
@@ -262,6 +266,7 @@
       prim(lance, 'cone', 0, 0.55, 0, 0.026, 0.06, 0.026, 0xd63b2f);
       prim(lance, 'cone', 0, 0.60, 0, 0.02, 0.10, 0.02, 0xe2e8f0);
       g.add(lance);
+      g.userData.weapon = lance;
       return g;
     }
 
@@ -333,6 +338,8 @@
             const jitterZ = (seeded(idx * 5 + 2) - 0.5) * 0.04;
             fig.position.set(ranks[r] + jitterX, 0, files[f] + jitterZ);
             if (kind === 'cav') fig.scale.setScalar(0.88);
+            fig.userData.restX = fig.position.x;
+            fig.userData.weaponRest = fig.userData.weapon.rotation.z;
             rootGrp.add(fig);
             figures.push(fig);
             idx++;
@@ -663,27 +670,22 @@
     const positions = new Map();
     const slotKey = (side, slot) => `${side}:${slot.row}:${slot.col}`;
 
-    function nextCombatPosition(q, wall, outerGuard) {
+    function nextCombatPosition(q, depth, wall, outerGuard) {
       const { side, slot, base } = q;
-      const melee = slot.kind === 'spear' || slot.kind === 'cav';
-      const p = { ...q.position };
-      if (!melee) return p;
-      const siege = battleMode === 'siege';
-      const sealed = siege && wall > 0;
-      const rear = slot.row * 0.78;
-      const pace = UNITS[slot.kind].speed * 1.25;
-      if (side === 'a') {
-        const line = !siege ? -0.42 : outerGuard ? 0.15 : sealed ? WALL_X - 0.58 : WALL_X + 0.38;
-        const atGate = siege && !outerGuard && base.x < WALL_X;
-        const gateLane = Math.abs(p.z) <= 0.45;
-        const limit = atGate && !gateLane ? Math.min(line - rear, WALL_X - 0.60) : line - rear;
-        p.x = Math.max(p.x, Math.min(limit, p.x + pace));
-        if (atGate) p.z *= sealed ? 0.77 : 0.60;
-      } else {
-        const line = !siege ? 0.42 + rear : slot.row === 0 ? 0.65 : sealed ? base.x : WALL_X + 1.05 + rear * 0.45;
-        p.x = Math.min(p.x, Math.max(line, p.x - pace));
+      const attack = side === 'a', direction = attack ? 1 : -1;
+      const standoff = slot.kind === 'arch' ? 0.9 : slot.kind === 'siege' ? 1.35 : 0;
+      const rear = Math.max(0, depth) * 0.97 + standoff;
+      if (battleMode !== 'siege') return { x: -direction * (0.65 + rear), y: base.y, z: base.z };
+      if (!attack && wall > 0 && slot.row > 0) return { ...base };
+
+      const pushThroughGate = !outerGuard && wall <= 0;
+      if (!attack) {
+        const line = pushThroughGate ? WALL_X + 1.8 : WALL_X - 1.35;
+        return { x: line + rear, y: pushThroughGate ? 0.14 : 0, z: base.z };
       }
-      return p;
+      const line = outerGuard ? WALL_X - 2.65 : wall > 0 ? WALL_X - 0.8 : WALL_X + 0.68;
+      const x = line - rear;
+      return { x, y: x > WALL_X ? 0.14 : 0, z: pushThroughGate && x > WALL_X - 0.5 ? base.z * 0.22 : base.z };
     }
 
     function combatPos(side, slot) {
@@ -1052,20 +1054,21 @@
           ? { x: hitWall ? WALL_X - 0.25 : side === 'a' ? 1.8 : -1.9, y: hitWall ? 0.85 : 0.4, z: src.z }
           : combatPos(side === 'a' ? 'd' : 'a', { row: targetRow, col: targetCol });
         if (s.kind === 'arch') {
-          const arrowCount = Math.min(5, Math.max(1, Math.ceil(s.count / 2)));
+          const arrowCount = Math.min(3, Math.max(1, Math.ceil(s.count / 5)));
           for (let k = 0; k < arrowCount; k++) {
             const shaft = new T.Group();
             prim(shaft, 'box', 0, 0, 0, 0.34, 0.026, 0.026, side === 'a' ? 0x1d4ed8 : 0xb91c1c, 0, false);
             prim(shaft, 'box', -0.15, 0, 0, 0.08, 0.045, 0.045, 0xfef3c7, 0, false);
             arena.add(shaft);
+            const delay = RELEASE_TIME + k * 0.018;
             projectiles.push({
               kind: 'arrow',
               mesh: shaft,
               src: { x: src.x, y: src.y + 0.42, z: src.z + (seeded(k * 3) - 0.5) * 0.7 },
               dst: { x: dst.x, y: dst.y + 0.25, z: dst.z + (seeded(k * 7 + 1) - 0.5) * 0.7 },
-              arc: 1.75 + (k % 3) * 0.25,
-              delay: 0.13 + k * 0.017,
-              span: HIT_TIME - 0.13,
+              arc: (battleMode === 'siege' ? 1.9 : 1.1) + k * 0.11,
+              delay,
+              span: HIT_TIME - delay + k * 0.014,
               impacted: false,
               lead: k === 0
             });
@@ -1073,7 +1076,7 @@
         } else if (s.kind === 'siege') {
           const boulder = prim(arena, 'sphere', src.x, 0.8, src.z, 0.28, 0.26, 0.28, 0x57534e, 0, false);
           projectiles.push({ kind: 'boulder', mesh: boulder, src: { x: src.x, y: src.y + 0.82, z: src.z },
-            dst, arc: 2.45, delay: 0.12, span: 0.36, impacted: false, hitWall });
+            dst, arc: 2.45, delay: RELEASE_TIME, span: HIT_TIME - RELEASE_TIME, impacted: false, hitWall });
         }
       }
     }
@@ -1143,17 +1146,21 @@
     function frame(now) {
       if (destroyed) return;
       rafId = requestAnimationFrame(frame);
-      const delta = Math.max(0, now - realTime) * playbackRate;
+      const delta = Math.min(80, Math.max(0, now - realTime)) * playbackRate;
       realTime = now;
-      if (!playbackRate) return;
+      if (!playbackRate || document.hidden) return;
       sceneTime += delta;
       const ts = sceneTime;
       const tSec = ts * 0.001;
 
       let progress = 0;
       if (anim) progress = Math.min(1, (ts - anim.start) / Math.max(180, anim.duration));
-      const approach = Math.min(1, progress / (HIT_TIME - 0.06));
+      const approach = Math.min(1, progress / RELEASE_TIME);
       const advance = approach * approach * (3 - 2 * approach);
+      const strike = progress <= HIT_TIME
+        ? Math.max(0, (progress - RELEASE_TIME) / (HIT_TIME - RELEASE_TIME)) ** 2
+        : Math.max(0, 1 - (progress - HIT_TIME) / 0.23) ** 2;
+      const drawBow = Math.sin(Math.PI * Math.min(1, progress / (RELEASE_TIME + 0.06)));
       if (anim?.onImpact && progress >= HIT_TIME) {
         const onImpact = anim.onImpact;
         anim.onImpact = null;
@@ -1175,8 +1182,8 @@
 
       // 2) 相机微震（投石撞城或重击瞬间）
       let shake = 0;
-      if (anim && anim.heavy && progress > 0.36 && progress < 0.65) {
-        shake = (1 - (progress - 0.36) / 0.29) * 0.09;
+      if (anim && anim.heavy && progress > HIT_TIME && progress < HIT_TIME + 0.24) {
+        shake = (1 - (progress - HIT_TIME) / 0.24) * 0.09;
       }
       cam.position.copy(camTarget).add(CAM_OFFSET);
       cam.position.x += Math.sin(ts * 0.11) * shake;
@@ -1209,10 +1216,21 @@
       for (const q of squads) {
         const start = q.position;
         const end = anim ? q.destination : start;
-        const leaving = retreat?.side === q.side ? Math.min(1, (ts - retreat.start) / 670) : 0;
+        const leaving = retreat?.side === q.side ? Math.min(1, (ts - retreat.start) / RETREAT_TIME) : 0;
         let x = start.x + (end.x - start.x) * advance + (q.side === 'a' ? -1 : 1) * leaving * 4;
         let z = start.z + (end.z - start.z) * advance;
-        let y = start.y + 0.02, shown = q.slot.count, alive = 1;
+        let y = start.y + (end.y - start.y) * advance + 0.02, shown = q.slot.count, alive = 1;
+        if (anim && q.throughGate) {
+          const gateX = WALL_X - Math.sign(end.x - start.x) * 0.48;
+          if (advance < 0.55) {
+            x = start.x + (gateX - start.x) * advance / 0.55;
+            z = start.z * (1 - advance / 0.55);
+          } else {
+            const pass = (advance - 0.55) / 0.45;
+            x = gateX + (end.x - gateX) * pass;
+            z = end.z * Math.max(0, (pass - 0.72) / 0.28);
+          }
+        }
         const isDragged = dragState?.active && q.side === editableSide &&
           q.slot.row === dragState.from.row && q.slot.col === dragState.from.col;
 
@@ -1241,30 +1259,33 @@
                 }
               }
               if (q.contact) {
-                const { dx, dz, reach, wall } = q.contact;
-                const swing = progress <= HIT_TIME
-                  ? Math.max(0, (progress - 0.31) / (HIT_TIME - 0.31)) ** 2
-                  : Math.max(0, 1 - (progress - HIT_TIME) / 0.24) ** 2;
-                x += dx * swing * reach;
-                z += dz * swing * reach;
-                const facing = q.side === 'a' ? 0 : Math.PI;
-                q.group.rotation.y = facing - Math.atan2(dz * (q.side === 'a' ? 1 : -1), Math.abs(dx)) * Math.min(1, advance * 2);
-                q.group.rotation.z = (q.side === 'a' ? -1 : 1) * swing * (cav ? 0.13 : 0.22);
+                const { dx, dz, reach, wall, aim } = q.contact;
+                x += dx * strike * reach;
+                z += dz * strike * reach;
+                q.group.rotation.y = Math.atan2(-dz, dx);
+                q.group.rotation.z = (q.side === 'a' ? -1 : 1) * strike * 0.12;
+                for (const fig of q.group.userData.figures) {
+                  fig.position.x = fig.userData.restX + strike * 0.17;
+                  fig.userData.weapon.rotation.z = fig.userData.weaponRest - strike * (cav ? 0.30 : 0.66);
+                }
                 if (progress >= HIT_TIME && !q.clashShown) {
                   q.clashShown = true;
-                  spawnBurst(x + dx * 0.32, y + 0.27, z + dz * 0.32, wall ? 0xb0a38b : 0xe7b86a, 4, 0.054, false);
+                  spawnBurst(wall ? aim.x : (x + aim.x) * 0.5, y + 0.34, (z + aim.z) * 0.5,
+                    wall ? 0xb0a38b : 0xe7b86a, 4, 0.064, false);
                 }
               }
             } else if (q.slot.kind === 'arch' && q.fires) {
-              const draw = Math.sin(Math.PI * Math.min(1, progress / 0.26));
-              q.group.rotation.z = (q.side === 'a' ? 1 : -1) * draw * 0.11;
+              for (const fig of q.group.userData.figures) {
+                fig.userData.weapon.rotation.z = fig.userData.weaponRest + drawBow * 0.28;
+                fig.userData.weapon.position.x = 0.11 - drawBow * 0.085;
+              }
             } else if (q.slot.kind === 'siege' && q.fires) {
               const eng = q.group.userData.figures?.[0];
               if (eng?.userData?.arm) {
                 // 投石臂挥动抛射动作
-                const whip = progress < 0.16 ? (progress / 0.16) : Math.max(0, 1 - (progress - 0.16) / 0.35);
+                const whip = progress < RELEASE_TIME ? (progress / RELEASE_TIME) : Math.max(0, 1 - (progress - RELEASE_TIME) / 0.25);
                 eng.userData.arm.rotation.z = 0.42 - whip * 1.35;
-                if (eng.userData.rock) eng.userData.rock.visible = progress < 0.14;
+                if (eng.userData.rock) eng.userData.rock.visible = progress < RELEASE_TIME;
               }
             }
 
@@ -1379,6 +1400,10 @@
         clearCombatFX();
         syncCombatSquads(state.aSlots, state.dSlots);
       }
+      if (retreat?.onComplete && ts - retreat.start >= RETREAT_TIME) {
+        onComplete = retreat.onComplete;
+        retreat.onComplete = null;
+      }
 
       renderer.render(scene, cam);
       onComplete?.();
@@ -1445,8 +1470,8 @@
         playbackRate = rate;
         realTime = performance.now();
       },
-      showRetreat(side, skipMotion) {
-        retreat = { side, start: sceneTime - (skipMotion ? 670 : 0) };
+      showRetreat(side, skipMotion, onComplete) {
+        retreat = { side, start: sceneTime - (skipMotion ? RETREAT_TIME : 0), onComplete };
       },
       animateRound(round) {
         if (anim) {
@@ -1475,7 +1500,13 @@
         const firing = new Set((round.shots || []).map(([side, row, col]) => slotKey(side, { row, col })));
         const contacts = new Map((round.contacts || []).map(([side, row, col, targetRow, targetCol]) =>
           [slotKey(side, { row, col }), { row: targetRow, col: targetCol }]));
-        for (const q of squads) q.destination = nextCombatPosition(q, wallBefore, outerGuard);
+        const ranks = new Map((round.ranks || []).map(([side, row, col, line]) => [slotKey(side, { row, col }), line]));
+        const front = { a: GRID.rows, d: GRID.rows };
+        for (const q of squads) {
+          q.line = ranks.get(slotKey(q.side, q.slot)) ?? q.slot.row;
+          front[q.side] = Math.min(front[q.side], q.line);
+        }
+        for (const q of squads) q.destination = nextCombatPosition(q, q.line - front[q.side], wallBefore, outerGuard);
         const positionsAtContact = new Map(squads.map((q) => [slotKey(q.side, q.slot), { ...q.destination }]));
         for (const q of squads) {
           const key = slotKey(q.side, q.slot);
@@ -1483,11 +1514,11 @@
           if (!target || target.row < 0) continue;
           const aim = positionsAtContact.get(slotKey(q.side === 'a' ? 'd' : 'a', target));
           const p = q.destination;
-          if (!aim || (battleMode === 'siege' && (p.x < WALL_X) !== (aim.x < WALL_X))) continue;
+          if (!aim || (battleMode === 'siege' && wallBefore > 0 && (p.x < WALL_X) !== (aim.x < WALL_X))) continue;
           const dx = aim.x - p.x, dz = aim.z - p.z;
           const gap = Math.hypot(dx, dz);
-          if (gap <= 1.3) continue;
-          const step = Math.min(UNITS[q.slot.kind].speed * 0.85, (gap - 1.25) * 0.45);
+          if (gap <= 1.22) continue;
+          const step = (gap - 1.22) * (contacts.has(slotKey(q.side === 'a' ? 'd' : 'a', target)) ? 0.48 : 0.85);
           p.x += dx * step / gap;
           p.z += dz * step / gap;
         }
@@ -1499,6 +1530,8 @@
           const target = contacts.get(key);
           q.fires = !round.shots || firing.has(key);
           q.contact = null;
+          q.throughGate = battleMode === 'siege' && wallBefore <= 0 &&
+            (q.position.x < WALL_X) !== (q.destination.x < WALL_X);
           q.group.rotation.y = q.side === 'a' ? 0 : Math.PI;
           q.group.rotation.z = 0;
           const wall = target?.row === -1 || (!round.contacts && nearWall && q.side === 'a');
@@ -1507,11 +1540,11 @@
               : !round.contacts ? squads.find((other) => other.side === enemy &&
                 Math.abs(other.destination.x - q.destination.x) < 1.65 &&
                 Math.abs(other.destination.z - q.destination.z) < 1.2)?.destination : null;
-          if (aim) {
+          if (aim && (q.slot.kind === 'spear' || q.slot.kind === 'cav')) {
             const dx = aim.x - q.destination.x, dz = aim.z - q.destination.z;
             const distance = Math.hypot(dx, dz);
-            if (distance > 0.02 && distance < 1.8) q.contact = {
-              dx: dx / distance, dz: dz / distance, reach: Math.min(0.39, distance * 0.36), wall
+            if (distance > 0.02) q.contact = {
+              dx: dx / distance, dz: dz / distance, reach: Math.min(0.42, distance * 0.37), wall, aim
             };
           }
           const nxt = slotAt(q.side === 'a' ? anim.nextA : anim.nextD, q.slot.row, q.slot.col);

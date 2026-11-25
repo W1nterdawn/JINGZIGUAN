@@ -18,7 +18,7 @@ node app/public/war-v3/asset-pack/verify.cjs
 npm --prefix app run war:v3:playtest
 ```
 
-试玩入口是 `http://127.0.0.1:3083/war-v3/`。模型入口是 `http://127.0.0.1:3083/war-v3/?mode=viewer`。地图生成只读仓库里的快照。可在「据点」查看各区建筑与建设空地，或从「商会」查看预置军需。试玩存档位于 `app/.local/war-v3-playtest/data.json`，其中的进度和测试角色都属于本机。开发其他测试场景时请用虚构内存 fixture 或单独的本地环境。
+试玩入口是 `http://127.0.0.1:3083/war-v3/`。模型入口是 `http://127.0.0.1:3083/war-v3/?mode=viewer`。地图生成只读仓库里的快照。通过「驻军」管理守军及可调部队，点地图右侧「空地」选址，在「战资」查看军需。试玩存档位于 `app/.local/war-v3-playtest/data.json`，其中的进度和测试角色都属于本机。开发其他测试场景时请用虚构内存 fixture 或单独的本地环境。
 
 ## 文件入口
 

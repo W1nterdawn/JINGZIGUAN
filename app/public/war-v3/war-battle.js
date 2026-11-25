@@ -194,8 +194,9 @@
     const battleMode = d.mode || ((d.wall || 0) >= 80 ? 'siege' : 'camp');
     const maxRounds = battleMode === 'siege' ? RULE.siegeRounds : RULE.campRounds;
     const moraleBoost = env.id === 'drum' ? 10 : 0;
-    const initSlotsA = normalizeSlots(a).map((s) => ({ ...s, t: s.count }));
-    const initSlotsD = normalizeSlots(d, gridRows('d', battleMode)).map((s) => ({ ...s, t: s.count }));
+    const deploy = (slots) => slots.map((s) => ({ ...s, line: s.row, t: s.count, engaged: false }));
+    const initSlotsA = deploy(normalizeSlots(a));
+    const initSlotsD = deploy(normalizeSlots(d, gridRows('d', battleMode)));
     const A = { slots: initSlotsA, supply: a.hungry ? 0.7 : 1, morale: (a.hungry ? 78 : 100) + moraleBoost };
     const Dd = { slots: initSlotsD, supply: d.hungry ? 0.7 : 1, morale: (d.hungry ? 78 : 100) + moraleBoost };
     const a0 = total(sumSlotTroops(A.slots));
@@ -206,16 +207,49 @@
 
     const frontRow = (S) => {
       for (let r = 0; r < GRID.rows; r++) {
-        if (S.slots.some((s) => s.row === r && s.t >= 0.5)) return r;
+        if (S.slots.some((s) => s.line === r && s.t >= 0.5)) return r;
       }
       return -1;
     };
     const nextRow = (S, r) => {
       for (let q = r + 1; q < GRID.rows; q++) {
-        if (S.slots.some((s) => s.row === q && s.t >= 0.5)) return q;
+        if (S.slots.some((s) => s.line === q && s.t >= 0.5)) return q;
       }
       return -1;
     };
+
+    const rangedUnit = (s) => s.kind === 'arch' || s.kind === 'siege';
+    function inRange(s, target, sf, tf, crossingWall) {
+      return (!crossingWall || rangedUnit(s)) &&
+        1 + s.line - sf + target.line - tf + Number(crossingWall) <= UNITS[s.kind].range;
+    }
+
+    function reinforce(S, front) {
+      if (front < 0) return;
+      const living = S.slots.filter((s) => s.t >= 0.5);
+      const occupied = new Set(living.filter((s) => s.line === front).map((s) => s.col));
+      const reserves = living.filter((s) => s.line > front && !rangedUnit(s)).sort((a, b) => a.line - b.line);
+      for (const s of reserves) {
+        if (occupied.has(s.col)) continue;
+        s.line = front;
+        occupied.add(s.col);
+      }
+    }
+
+    function shouldRout(S, T, count, initial, attacking, moreRounds, wallIntact) {
+      if (!count) return true;
+      if (initial - count <= initial * RULE.breakAt) return false;
+      if (moreRounds && !S.counterattackUsed) {
+        const sf = frontRow(S), tf = frontRow(T);
+        const canCounter = tf >= 0 && S.slots.some((s) => s.t >= 0.5 && s.row > 0 && !s.engaged && T.slots.some((target) =>
+          target.t >= 0.5 && target.line === tf && inRange(s, target, sf, tf, wallIntact && (attacking ? target.row > 0 : s.row > 0))));
+        if (canCounter) {
+          S.counterattackUsed = true;
+          return false;
+        }
+      }
+      return true;
+    }
 
     function hit(S, T, sideTag, attackingWall) {
       const dmg = new Array(T.slots.length).fill(0);
@@ -230,14 +264,14 @@
       const wallBlocksMelee = attackingWall && intactSiege && !outerDefAlive;
 
       const moraleMul = 0.92 + ((S.morale - 40) / 80) * 0.16;
-      const frontEnemies = tf >= 0 ? T.slots.filter((e) => e.row === tf && e.t >= 0.5) : [];
+      const frontEnemies = tf >= 0 ? T.slots.filter((e) => e.line === tf && e.t >= 0.5) : [];
 
       for (const s of S.slots) {
         const n = s.t;
         if (n < 0.5) continue;
         const unit = UNITS[s.kind];
-        const ranged = s.kind === 'arch' || s.kind === 'siege';
-        const depth = s.row - sf;
+        const ranged = rangedUnit(s);
+        const depth = s.line - sf;
         const highGround = attackingWall && env.id === 'highland' && (d.wall > 0 || def < 1);
         const variance = strikeMultiplier(R, highGround ? 0.45 : 0.60);
         const envMul = (env.id === 'tailwind' && s.kind === 'arch') ? 1.10
@@ -265,13 +299,7 @@
           wallDmg += n * unit.wall * posWallMul * focusWall * S.supply * (0.85 + 0.3 * R()) * (isCrit && s.kind === 'siege' ? 1.25 : 1);
         }
 
-        if (ranged && hitsWall && intactSiege && (s.kind === 'siege' || tf < 0) && shots.length < 5) {
-          shots.push([sideTag, s.row, s.col, -1, s.col]);
-        }
-        if (!ranged && wallBlocksMelee && hitsWall) contacts.push([sideTag, s.row, s.col, -1, s.col]);
-        if (tf < 0) continue;
-
-        const nr = nextRow(T, tf);
+        const nr = tf < 0 ? -1 : nextRow(T, tf);
         const cavBypass = (!wallBlocksMelee && s.kind === 'cav') ? (isFlank ? 0.4 : 0.3) : 0;
         const split = cavBypass > 0 && nr >= 0 ? [[tf, 1 - cavBypass], [nr, cavBypass]] : [[tf, 1]];
 
@@ -281,10 +309,10 @@
           let weightSum = 0;
           for (let ti = 0; ti < T.slots.length; ti++) {
             const e = T.slots[ti];
-            if (e.row !== row || e.t < 0.5) continue;
+            if (e.line !== row || e.t < 0.5) continue;
             const acrossWall = intactSiege && (attackingWall ? e.row > 0 : s.row > 0);
             // 双方最前一排接战后相距一格，纵深与未破城墙增加射程需求。
-            if ((acrossWall && !ranged) || 1 + depth + e.row - tf + Number(acrossWall) > unit.range) continue;
+            if (!inRange(s, e, sf, tf, acrossWall)) continue;
             const laneWeight = e.t / (1 + Math.abs(e.col - s.col) * 0.65);
             inRowIdx.push({ ti, e, w: laneWeight });
             weightSum += laneWeight;
@@ -305,11 +333,13 @@
             if (!bestTarget || deal > bestTarget.deal) bestTarget = { e, deal };
           }
         }
-        if (ranged && bestTarget && !(s.kind === 'siege' && hitsWall && intactSiege) && shots.length < 5) {
-          shots.push([sideTag, s.row, s.col, bestTarget.e.row, bestTarget.e.col]);
+        if (bestTarget || hitsWall) s.engaged = true;
+        if (hitsWall && intactSiege && (s.kind === 'siege' || !bestTarget) && (ranged || wallBlocksMelee)) {
+          (ranged ? shots : contacts).push([sideTag, s.row, s.col, -1, s.col]);
+        } else if (bestTarget) {
+          (ranged ? shots : contacts).push([sideTag, s.row, s.col, bestTarget.e.row, bestTarget.e.col]);
         }
-        if (!ranged && bestTarget) contacts.push([sideTag, s.row, s.col, bestTarget.e.row, bestTarget.e.col]);
-        const volley = s.kind === 'arch' && (s.row === 2 || isSiegeInnerArch) && !isCrit && R() < 0.16;
+        const volley = tf >= 0 && s.kind === 'arch' && (s.row === 2 || isSiegeInnerArch) && !isCrit && R() < 0.16;
         if ((isCrit || (s.kind === 'cav' && isFlank) || volley) && bestTarget && events.length < 6) {
           events.push({
             side: sideTag,
@@ -328,6 +358,9 @@
 
     let win = 'd', outcome = 'round-limit';
     for (let i = 0; i < maxRounds; i++) {
+      const frontA = frontRow(A), frontD = frontRow(Dd);
+      const ranks = [['a', A], ['d', Dd]].flatMap(([side, S]) => S.slots
+        .filter((s) => s.t >= 0.5 && s.line !== s.row).map((s) => [side, s.row, s.col, s.line]));
       const ha = hit(A, Dd, 'a', true);
       const hd = hit(Dd, A, 'd', false);
       const curD = sumSlotTroops(Dd.slots);
@@ -393,17 +426,21 @@
         slotsD: snapshotSlots(Dd.slots),
         events: events.slice(0, 4),
         shots: ha.shots.concat(hd.shots),
-        contacts: ha.contacts.concat(hd.contacts)
+        contacts: ha.contacts.concat(hd.contacts),
+        ranks
       });
 
       const aRem = A.slots.reduce((s, x) => s + x.t, 0);
       const dRem = Dd.slots.reduce((s, x) => s + x.t, 0);
-      const aBroke = !sumA || a0 - sumA > a0 * RULE.breakAt;
-      const dBroke = !sumD || d0 - sumD > d0 * RULE.breakAt;
       const wallIntact = battleMode === 'siege' && wall > 0;
+      reinforce(A, frontA);
+      if (!wallIntact) reinforce(Dd, frontD);
+      const moreRounds = i + 1 < maxRounds;
+      const aBroke = shouldRout(A, Dd, sumA, a0, true, moreRounds, wallIntact);
+      const dBroke = !wallIntact && shouldRout(Dd, A, sumD, d0, false, moreRounds, false);
 
       if (aBroke) {
-        if (dBroke && !wallIntact && aRem >= 0.5) {
+        if (dBroke && aRem >= 0.5) {
           // 双方同轮溃退时按剩余兵力裁定。尚有据点工事的完全平局归守方。
           const margin = aRem - dRem;
           if (margin > 1e-9 || (Math.abs(margin) <= 1e-9 && !d.wall && R() < 0.5)) win = 'a';
@@ -412,7 +449,7 @@
           : sumA ? 'attacker-routed' : 'attacker-defeated';
         break;
       }
-      if (dBroke && !wallIntact) {
+      if (dBroke) {
         win = 'a';
         outcome = sumD ? 'defender-routed' : d0 ? 'defender-defeated' : 'unguarded';
         break;
@@ -426,7 +463,7 @@
     return {
       win,
       outcome,
-      rulesVersion: 4,
+      rulesVersion: 5,
       battleMode,
       env,
       rounds,

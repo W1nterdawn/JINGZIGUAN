@@ -13,7 +13,7 @@
 
   const TITLES = { spear: '枪兵', cav: '骑兵', arch: '弓兵', siege: '攻城车' };
   const ROWS_DEFAULT = B.defRows();
-  const STATUSES = { marching: '行军', transferring: '调兵', returning: '撤回', reserve: '待分驻', ready: '待战', victory: '待驻' };
+  const STATUSES = { marching: '行军', transferring: '调兵', returning: '撤回', reserve: '待安置', ready: '待战', victory: '待驻' };
   const routeRequests = new WeakMap();
   const SITE_ICONS = {
     city: 'city', camp: 'camp', pass: 'pass', fort: 'fort',
@@ -22,8 +22,10 @@
     waterfort: 'pass', bastion: 'fort', muster: 'camp', relay: 'shop', market: 'shop', guild: 'guild',
     village: 'farm', hamlet: 'hall', workshop: 'workshop', courtyard: 'hall', shop: 'shop'
   };
-  const OFFICE_TITLE = { fund: '商会战资', territory: '我的据点', orders: '军令', reports: '战报', ranking: '赛季排行' };
-  const OFFICE_ICONS = { fund: 'hall', territory: 'compass', orders: 'flag', reports: 'scroll', ranking: 'trophy' };
+  const OFFICE_TITLE = { fund: '商会战资', territory: '驻军', orders: '军令', reports: '战报', ranking: '赛季排行',
+    garrison: '驻军', recruit: '募兵', transfer: '调兵', march: '出征' };
+  const OFFICE_ICONS = { fund: 'hall', territory: 'shield', orders: 'flag', reports: 'scroll', ranking: 'trophy',
+    garrison: 'shield', recruit: 'recruit', transfer: 'march', march: 'sword' };
   const OUTCOME_TEXT = {
     'defender-routed': '守军溃退', 'defender-defeated': '守军全灭', unguarded: '据点无驻军',
     'attacker-routed': '攻军溃退', 'attacker-defeated': '攻军全灭',
@@ -40,16 +42,15 @@
   const NPC_META = new Map((BASE.npcPlots || []).map((p) => [p.pid, p]));
   const PRESET_META = new Map((BASE.presetPlots || []).map((p) => [p.pid, p]));
 
-  let state, app, selected, page = 'fund', plotView = 'overview', field, encounter, busy = false, timer;
+  let state, app, selected, page = 'fund', officeSiteId, field, encounter, busy = false, timer;
   let district = 'guzhen', switchMapRegion;
-  let sourcePicker = null;
   let selectedCell = null;
   let activeBrush = 'spear';
   let replaySpeed = 1, replayPaused = false, replayIndex = 0, activeReport = null;
   let reportRequest = 0;
   let transport = 0;
 
-  function notice(text) {
+  function notice(text, tone = '') {
     if (get('warBattle').open) {
       const hint = get('warFieldHint');
       if (hint && text) { hint.hidden = false; hint.textContent = text; }
@@ -58,7 +59,10 @@
     const targetId = get('warOffice').open ? 'warOfficeNotice'
       : get('plotCard').classList.contains('open') ? 'warPlotNotice' : 'warNotice';
     const el = get(targetId);
-    if (el) el.textContent = text || '';
+    if (el) {
+      el.textContent = text || '';
+      el.dataset.tone = tone;
+    }
   }
 
   function cloneSlots(slots) {
@@ -142,6 +146,8 @@
   };
   const timeLeft = (time) => `<span data-war-at="${time}"></span>`;
   const siteFor = (id) => state?.sites?.find((site) => site.id === id);
+  const coordinates = (site) => `${site.x},${site.y}`;
+  const siteLabel = (site) => `${site.name}（${coordinates(site)}）`;
   const districtName = (id) => state?.districts?.find((area) => area.id === id)?.name || (id === 'all' ? '全图' : id === 'guzhen' ? '古镇区' : id === 'hexi' ? '河西区' : id === 'hedong' ? '河东区' : '');
   const ownerName = (site) => {
     const s = state.sides.find((side) => side.id === site.owner);
@@ -154,10 +160,7 @@
   const canAttackSite = (site) => Boolean(site && mySide() && (site.owner !== mySide() || site.canAttack));
   const canStartBattle = (army) => Boolean(army?.canOrder && army.status === 'ready' && canAttackSite(siteFor(army.to)));
   const recruitRoom = (site) => Math.min(site?.space?.free || 0, state.me?.side?.troopSpace?.free ?? Infinity);
-  const dispatchLimit = (site, mode, target) => mode === 'transfer' ? (target?.space?.free || 0)
-    : Math.max(0, (state.rules.types[site?.type]?.cap || 0) - (site?.space?.deployed || 0));
   const battleModeFor = (type) => ['city', 'pass', 'fort'].includes(type) ? 'siege' : 'camp';
-  const terrainLabel = (t) => t === 'lot' ? '临街铺地' : t === 'field' ? '平川耕地' : '山麓坡地';
 
   function update(data, force) {
     state = { ...data, sites: [...data.sites, ...(data.locations || [])] };
@@ -188,11 +191,17 @@
     }
 
     app?.setWarSites(state);
-    const editingUnits = get('warPlot').querySelector('[data-war-form] [name="spear"], [data-war-form] [name="arch"], [data-war-form] [name="cav"], [data-war-form] [name="siege"]');
-    if (selected && (force || (!editingUnits && !get('warPlot').contains(document.activeElement)))) renderPlot();
-    else if (editingUnits) syncFormSummary(editingUnits.form);
-    if (get('warOffice').open && (force || !get('warOfficeBody').contains(document.activeElement))) renderOffice(page);
-    if (encounter?.army && !busy && !canStartBattle(state.armies.find((army) => army.id === encounter.army.id))) {
+    if (selected && (force || !get('warPlot').contains(document.activeElement))) renderPlot();
+    if (get('warOffice').open) {
+      const form = get('warOfficeBody').querySelector('.w-troop-form');
+      if (!force && form) syncFormSummary(form);
+      else if (force || !get('warOfficeBody').contains(document.activeElement)) renderOffice(page);
+    }
+    const order = encounter?.army && state.armies.find((army) => army.id === encounter.army.id);
+    const defense = encounter?.mode === 'defend' && siteFor(encounter.target.id);
+    const stale = encounter && (encounter.army && (!canStartBattle(order) || KINDS.some((k) => order.troops[k] !== encounter.a.pool[k])) ||
+      encounter.mode === 'defend' && (!defense?.canManage || KINDS.some((k) => defense.guards[k] !== encounter.d.pool[k])));
+    if (!busy && stale) {
       const fieldNotice = get('warFieldNotice');
       fieldNotice.textContent = '部队状态已变更，请返回地图。';
       fieldNotice.hidden = false;
@@ -236,7 +245,7 @@
       try {
         data = await request(endpoint, options);
       } catch (error) {
-        if (!(error instanceof TypeError)) throw error;
+        if (!(error instanceof TypeError) && error.name !== 'AbortError') throw error;
         data = await request(endpoint, options);
       }
       if (data.replay) {
@@ -257,7 +266,7 @@
 
   function poll() {
     clearTimeout(timer);
-    const active = state.armies.length || state.sites.some((site) => site.training);
+    const active = state.armies.some((army) => army.status !== 'reserve') || state.sites.some((site) => site.training);
     timer = setTimeout(async () => {
       if (!document.hidden && !busy) {
         try { await refresh(false); } catch (error) { notice(error.message); }
@@ -274,242 +283,173 @@
     }
   }
 
-  /* ================================================================
-   * Slider & Cost Calculator
-   * ================================================================ */
-  function setStepperValue(form, kind, nextVal, maxOverride) {
-    const range = form.elements[kind];
-    if (!range) return;
-    const card = range.closest('[data-step-kind]');
-    const max = maxOverride != null ? maxOverride : Number(range.max || 0);
-    const clamped = Math.max(0, Math.min(max, Math.round(Number(nextVal) || 0)));
-    range.max = max;
-    range.value = clamped;
-    range.disabled = max <= 0;
-    if (card) {
-      card.classList.toggle('is-zero', max <= 0);
-      for (const b of card.querySelectorAll('button')) b.disabled = max <= 0;
-      const readout = card.querySelector(`[data-step-readout="${kind}"]`);
-      if (readout) readout.textContent = clamped;
-      const maxEl = card.querySelector(`[data-war-max="${kind}"]`);
-      if (maxEl) maxEl.textContent = max;
+  function dispatchSource(id, mode) {
+    const site = siteFor(id);
+    if (site?.canManage && total(site.reserve)) return { name: siteLabel(site), troops: site.reserve, site };
+    if (mode !== 'transfer') return null;
+    const army = state.armies.find((item) => item.id === id && item.status === 'reserve' && item.canOrder);
+    if (!army) return null;
+    const origin = siteFor(army.to);
+    const name = origin ? siteLabel(origin) : army.anchor ? `前线（${army.anchor.join(',')}）` : '前线';
+    return { name, troops: army.troops, army };
+  }
+
+  function dispatchSources(mode, targetId) {
+    const sites = state.sites.filter((site) => site.canManage && site.id !== targetId && total(site.reserve) &&
+      (mode === 'transfer' || site.space.deployed < site.space.cap));
+    const ids = sites.map((site) => site.id);
+    if (mode === 'transfer') {
+      ids.push(...state.armies.filter((army) => army.status === 'reserve' && army.canOrder).map((army) => army.id));
     }
+    return ids;
   }
 
-  function setMax(form) {
-    const site = siteFor(form.elements.from?.value);
-    const box = form.querySelector('[data-unit-rows]');
-    if (!site || !box) return;
-    const mode = form.dataset.warForm;
-    box.innerHTML = marchRows(site, mode === 'transfer' ? 0 : 1, dispatchLimit(site, mode, siteFor(selected?.id)));
-    syncFormSummary(form);
+  function dispatchRoom(mode, source, target) {
+    if (!source || !target) return 0;
+    const room = mode === 'transfer' ? target.space?.free || 0
+      : source.site.space.cap - source.site.space.deployed;
+    return Math.min(total(source.troops), Math.max(0, room));
   }
 
-  function marchSources(targetId, mode = 'transfer') {
-    const side = mySide();
-    return side ? state.sites.filter((site) => site.owner === side && site.canManage !== false &&
-      site.id !== targetId && total(site.troops) > 0 && (mode === 'transfer' || dispatchLimit(site, mode) > 0)) : [];
+  function troopInputs(form) {
+    return Object.fromEntries(KINDS.map((kind) => [kind, Number(form.elements[kind]?.value || 0)]));
   }
 
-  async function pickSourceOnMap(form) {
-    if (!app || !form?.elements.from || sourcePicker) return;
-    const mode = form.dataset.warForm;
-    const target = siteFor(selected?.id);
-    const sources = marchSources(selected?.id, mode);
-    if (!sources.length) return;
-    sourcePicker = form;
-    get('plotCard').classList.add('is-picking-source');
-    get('warSourcePicker').hidden = false;
-    app.setMarchPreview(null);
-    app.setSourcePins(sources.map((site) => ({ ...site, count: Math.min(total(site.troops), dispatchLimit(site, mode, target)) })));
-
-    const current = sources.find((site) => site.id === form.elements.from.value);
-    if (!current) return;
-    const region = window.WAR_DATA.regionId(current.district);
-    if (region !== district && district !== 'all' && !sources.some((site) => window.WAR_DATA.regionId(site.district) === district)) {
-      await switchMapRegion?.(region);
-    }
-    if (app && sourcePicker === form && (region === district || district === 'all')) app.focusAt(current.x, current.y, 22);
-  }
-
-  function dismissSourcePicker() {
-    const form = sourcePicker;
-    if (!form) return null;
-    sourcePicker = null;
-    get('warSourcePicker').hidden = true;
-    get('plotCard').classList.remove('is-picking-source');
-    app?.setSourcePins([]);
-    return form;
-  }
-
-  function finishPickingSource(id) {
-    if (!sourcePicker) return;
-    const source = sourcePicker.elements.from;
-    if (id && (!marchSources(selected?.id, sourcePicker.dataset.warForm).some((site) => site.id === id) ||
-        (source.value !== id && !Array.from(source.options || []).some((option) => option.value === id)))) {
-      get('warSourcePrompt').textContent = '请选择有兵的己方据点';
-      return;
-    }
-    const form = dismissSourcePicker();
-    if (id && id !== source.value) {
-      source.value = id;
-      setMax(form);
-      loadRoutes(form);
-    } else {
-      form.elements.route?.dispatchEvent(new Event('change'));
-    }
-    form.querySelector('[data-war-action="sourceMap"]')?.focus({ preventScroll: true });
+  function selectedRoute(form) {
+    const box = form.querySelector('[data-march-routes]');
+    return routeRequests.get(box)?.routes?.find((route) => route.id === form.elements.route?.value);
   }
 
   async function loadRoutes(form) {
-    const box = form?.querySelector('[data-march-routes]');
-    if (!box || !selected?.id) return;
-    const from = form.elements.from.value;
-    const to = selected.id;
+    const box = form.querySelector('[data-march-routes]');
+    const from = form.elements.from.value, to = form.elements.site.value;
     const stamp = {};
     routeRequests.set(box, stamp);
-    box.textContent = '正在查找路线…';
-    app?.setMarchPreview?.(null);
+    box.hidden = !from || !to;
+    box.textContent = box.hidden ? '' : '正在查找路线…';
+    app?.setMarchPreview(null);
     syncFormSummary(form);
+    if (!from || !to) return;
     try {
-      const query = new URLSearchParams({ from, to });
-      const data = await request(endpoint + '?' + query);
+      const data = await request(endpoint + '?' + new URLSearchParams({ from, to }));
       if (!box.isConnected || routeRequests.get(box) !== stamp) return;
-      if (!data.routes.length) { box.textContent = '未找到连通路线'; syncFormSummary(form); return; }
-      const select = document.createElement('select');
-      select.name = 'route';
-      select.setAttribute('aria-label', '选择行军路线');
-      for (const route of data.routes) {
-        const label = '路线 ' + (Number(route.id) + 1) + ' · ' + distanceLabel(route.distance) +
-          (route.blocked ? ' · ' + route.blocked.name + '封锁' : '');
-        const option = new Option(label, route.id);
-        option.dataset.grainRates = (route.grainPerSoldier || [0, 0]).join(',');
-        option.dataset.baseTime = route.baseTime ?? route.time;
-        option.dataset.extraTime = route.extraTime || 0;
-        option.disabled = Boolean(route.blocked);
-        select.add(option);
+      const routes = data.routes.filter((route) => !route.blocked);
+      stamp.routes = routes;
+      if (routes.length === 1) {
+        const input = document.createElement('input');
+        input.type = 'hidden';
+        input.name = 'route';
+        input.value = routes[0].id;
+        box.replaceChildren(input);
+        box.hidden = true;
+      } else if (routes.length) {
+        box.innerHTML = `<label class="w-field"><span>行军路线</span><select name="route" required
+          aria-label="行军路线"><option value="">选择路线</option>${routes.map((route) =>
+            `<option value="${html(route.id)}">路线 ${Number(route.id) + 1} · ${distanceLabel(route.distance)}</option>`).join('')}</select></label>`;
+      } else {
+        const gate = data.routes.find((route) => route.blocked)?.blocked;
+        box.textContent = gate ? `道路受${gate.name}封锁` : '两处据点之间没有通路';
       }
-      select.value = data.routes.find((route) => !route.blocked)?.id ?? '';
-      const preview = () => {
-        if (!sourcePicker) app?.setMarchPreview?.(data.routes.find((route) => route.id === select.value)?.path);
-      };
-      select.addEventListener('change', preview);
-      box.replaceChildren(select);
-      preview();
+      app?.setMarchPreview(selectedRoute(form)?.path);
       syncFormSummary(form);
-    } catch (error) {
-      if (box.isConnected && routeRequests.get(box) === stamp) box.textContent = '无法读取行军路线';
+    } catch {
+      if (box.isConnected && routeRequests.get(box) === stamp) box.textContent = '路线读取失败，请重选据点';
     }
   }
-  function subhead(title, right) {
-    return `<div class="w-subhead">
-      <button type="button" class="w-back-chip" data-war-action="plotView" data-id="overview" aria-label="返回据点">${ico('back')}</button>
-      <span class="w-subhead-title">${html(title)}</span>
-      <span class="w-subhead-right">${right || ''}</span>
-    </div>`;
-  }
-  // 按比例取兵，总数不超过单队上限
-  function ratioValues(troops, ratio, limit) {
-    const want = Object.fromEntries(KINDS.map((k) => [k, Math.floor((troops[k] || 0) * ratio)]));
-    const sum = total(want);
-    if (sum <= limit) return want;
-    let prefix = 0, used = 0;
-    return Object.fromEntries(KINDS.map((k) => {
-      prefix += want[k];
-      const next = Math.round(prefix * limit / sum);
-      const count = next - used;
-      used = next;
-      return [k, count];
-    }));
-  }
-  function marchRows(site, ratio, limit) {
-    const maxMap = Object.fromEntries(KINDS.map((k) => [k, Math.min(limit, site.troops[k] || 0)]));
-    return UI.unitRows({ maxMap, values: ratioValues(site.troops, ratio, limit), capLimit: limit });
-  }
-  function applyRatio(form, ratio) {
-    const site = siteFor(form.elements.from?.value);
-    if (form.dataset.warForm === 'recruit') {
-      for (const k of KINDS) if (form.elements[k]) form.elements[k].value = 0;
-    } else if (site) {
-      const vals = ratioValues(site.troops, ratio, dispatchLimit(site, form.dataset.warForm, siteFor(selected?.id)));
-      for (const k of KINDS) if (form.elements[k]) form.elements[k].value = vals[k];
-    }
-    syncFormSummary(form);
+
+  function updateDispatch(form) {
+    const mode = form.dataset.warForm;
+    const source = dispatchSource(form.elements.from.value, mode);
+    const destination = form.elements.site;
+    for (const option of destination.options || []) option.disabled = option.value === source?.site?.id;
+    if (source?.site?.id === destination.value) destination.value = '';
+    const target = siteFor(destination.value);
+    const room = dispatchRoom(mode, source, target);
+    const box = form.querySelector('[data-unit-rows]');
+    box.hidden = !source || !target;
+    box.innerHTML = box.hidden ? '' : room ? UI.unitRows({
+      maxMap: Object.fromEntries(KINDS.map((kind) => [kind, Math.min(source.troops[kind], room)])),
+      detail: (kind) => '可调 ' + source.troops[kind]
+    }) : '<p class="war-muted">暂无可用兵位</p>';
+    loadRoutes(form);
   }
 
   function syncFormSummary(form) {
-    if (!form) return;
-    let sumTroops = 0, gold = 0, grain = 0;
+    const status = form?.querySelector('[data-form-status]');
+    if (!status) return;
     const mode = form.dataset.warForm;
-    const source = siteFor(form.elements.from?.value);
-    const target = siteFor(selected?.id);
-    let sourceShort = false;
-    for (const id of KINDS) {
-      const inp = form.elements[id];
-      const n = Math.max(0, Number(inp?.value || 0));
-      const readout = form.querySelector(`[data-step-readout="${id}"]`);
-      if (readout) {
-        if (readout.matches('input')) {
-          if (document.activeElement !== readout) readout.value = n;
-          readout.max = inp.max;
-        } else readout.textContent = n;
-      }
-      sumTroops += n;
-      if (source && n > (source.troops[id] || 0)) sourceShort = true;
-      gold += n * state.rules.units[id].cost;
-      grain += n * state.rules.foodCost[id];
-    }
+    const site = siteFor(form.elements.site.value);
+    const troops = troopInputs(form);
+    const size = total(troops);
     const summary = form.querySelector('[data-form-summary]');
-    if (!summary) return;
-    if (mode === 'recruit') {
-      const button = form.querySelector('button[type="submit"]');
-      const capacity = recruitRoom(target);
-      const rule = state.rules.types[target?.type];
-      const reason = !sumTroops ? '选择兵力' : sumTroops > capacity ? `还可募 ${Math.max(0, capacity)} 兵`
-        : gold > (state.me?.side?.personalGold ?? state.me?.side?.gold ?? 0) ? '个人战金不足'
-        : grain > (mySide() ? state.me.side.grain : 0) ? '军粮不足' : '';
-      button.disabled = Boolean(reason);
-      button.lastElementChild.textContent = reason || '募兵';
-      const eta = sumTroops && rule ? Math.max(0, (target.trainingEnds || 0) - Date.now()) +
-        (state.demo ? 3000 : (state.rules.trainingBase || 0) + rule.train * sumTroops) : 0;
-      summary.innerHTML = `<span><b>${sumTroops}</b> 兵${eta ? ' · ' + durationLabel(eta) : ''}</span><span>${ico('gold')}${number(gold)} ${ico('grain')}${number(grain)}</span>`;
-      return;
+    const valid = KINDS.every((kind) => Number.isSafeInteger(troops[kind]) && troops[kind] >= 0);
+    const side = state.me?.side;
+    const money = side?.personalGold ?? 0;
+    let reason = '', facts = '';
+    if (mode === 'garrison') {
+      const before = JSON.parse(form.dataset.before);
+      const room = site?.space?.cap || 0;
+      if (!site?.canManage || KINDS.some((kind) => before[kind] !== site.guards[kind])) reason = '守军已变动，重新打开据点后可编辑';
+      else if (!valid || size > room || KINDS.some((kind) => troops[kind] > site.troops[kind])) reason = '守军数量超过兵位或库存';
+      else if (KINDS.every((kind) => troops[kind] === before[kind])) reason = '调整守军数量后保存';
+      facts = `<span>${ico('shield')}守军 <b>${number(size)}</b></span><span>${ico('march')}可调 <b>${number(Math.max(0, total(site?.troops) - size))}</b></span>`;
+    } else if (mode === 'recruit') {
+      const capacity = recruitRoom(site);
+      const rule = state.rules.types[site?.type];
+      const gold = KINDS.reduce((n, kind) => n + troops[kind] * state.rules.units[kind].cost, 0);
+      const grain = KINDS.reduce((n, kind) => n + troops[kind] * state.rules.foodCost[kind], 0);
+      const eta = size && rule ? Math.max(0, (site.trainingEnds || 0) - Date.now()) +
+        (state.demo ? 3000 : state.rules.trainingBase + rule.train * size) : 0;
+      if (!site?.canRecruit) reason = '此据点不可募兵';
+      else if (!size || !valid) reason = '填写募兵数量';
+      else if (size > capacity) reason = `还可募 ${capacity} 兵`;
+      else if (gold > money) reason = '个人战金不足';
+      else if (grain > side.grain) reason = '军粮不足';
+      facts = `<span>${ico('recruit')}<b>${number(size)}</b> 兵${eta ? ' · ' + durationLabel(eta) : ''}</span>
+        <span>${ico('gold')}${number(gold)} 战金</span><span>${ico('grain')}${number(grain)} 军粮</span>`;
+    } else {
+      const source = dispatchSource(form.elements.from.value, mode);
+      const cap = dispatchRoom(mode, source, site);
+      const route = selectedRoute(form);
+      const grain = route ? Math.ceil(route.grainPerSoldier[0] * size) : 0;
+      const eta = route ? route.baseTime + Math.round(route.extraTime / B.marchPace(troops)) : 0;
+      if (!source || !site) reason = '选择出发地和目的地';
+      else if (mode === 'transfer' ? site.owner !== mySide() : !canAttackSite(site)) reason = '目的地已变更';
+      else if (!size || !valid) reason = '填写调度数量';
+      else if (size > cap) reason = `最多可派 ${cap} 兵`;
+      else if (KINDS.some((kind) => troops[kind] > source.troops[kind])) reason = '出发地可调兵力已变动';
+      else if (!route) reason = form.elements.route?.matches('select') ? '选择行军路线' : '需有可通行路线';
+      else if (grain > side.grain) reason = `需要 ${number(grain)} 军粮`;
+      if (source && site) {
+        facts = `<span>${ico('flag')}<b>${number(size)}</b> / ${number(cap)} 兵</span>` + (route
+          ? `<span>${ico('march')}${eta ? durationLabel(eta) : '就地安置'}</span><span>${ico('grain')}${number(grain)} 军粮</span>` : '');
+      }
     }
-    const cap = dispatchLimit(source, mode, target);
-    const route = form.elements.route?.selectedOptions?.[0];
-    const rates = route?.dataset.grainRates?.split(',').map(Number) || [0, 0];
-    const [minGrain, maxGrain] = rates.map((rate) => Math.ceil(rate * sumTroops));
-    const etaLine = form.querySelector('[data-march-eta]');
-    const routeSummary = form.querySelector('[data-route-summary]');
-    if (etaLine) {
-      const troops = Object.fromEntries(KINDS.map((kind) => [kind, Number(form.elements[kind]?.value || 0)]));
-      const eta = route && !route.disabled ? Number(route.dataset.baseTime) + Math.round(Number(route.dataset.extraTime) / B.marchPace(troops)) : 0;
-      etaLine.textContent = eta ? '预计 ' + durationLabel(eta) : '';
-    }
-    if (routeSummary) routeSummary.hidden = !route || route.disabled;
-    const grainLine = form.querySelector('[data-march-grain]');
-    if (grainLine) {
-      grainLine.hidden = !maxGrain;
-      const cost = minGrain === maxGrain ? number(maxGrain) : number(minGrain) + '–' + number(maxGrain);
-      grainLine.textContent = maxGrain ? '预计军粮 ' + cost : '';
-    }
-    const label = mode === 'transfer' ? '调兵' : form.dataset.instant === '1' ? '开战' : '出发';
-    const reason = !cap ? '暂无可用兵位' : sumTroops > cap ? '最多 ' + cap + ' 兵'
-      : sourceShort ? '起点兵力已变动' : !sumTroops ? '先选兵力' : !route || route.disabled ? '路线不可用'
-      : maxGrain > (state.me?.side?.grain || 0) ? '行军备粮不足' : '';
-    summary.disabled = Boolean(reason);
-    const text = summary.querySelector('span:last-child');
-    if (text) text.textContent = reason || label + ' · ' + sumTroops + ' 兵';
+    summary.innerHTML = facts;
+    summary.hidden = !facts;
+    status.textContent = reason;
+    for (const button of form.querySelectorAll('button[type="submit"]')) button.disabled = Boolean(reason);
   }
 
-  /* ================================================================
-   * Minimalist V2 .tile-card Popup (#plotCard) — 1 Header + 1 Button Row
-   * ================================================================ */
+  function siteFeatures(site) {
+    const rule = state.rules.types[site.type];
+    return [
+      rule.train && ['recruit', '募兵'],
+      rule.storage && ['granary', site.grainStored === undefined ? `库容 ${number(rule.storage)}`
+        : `储粮 ${number(site.grainStored)}/${number(rule.storage)}`],
+      rule.grain && ['grain', `产粮 +${rule.grain}/时`],
+      rule.gold && ['gold', `战金 +${rule.gold}/时`],
+      ['city', 'pass'].includes(site.type) && ['flag', '封锁道路'],
+      rule.sight && ['compass', '侦察行军'],
+      site.type === 'pass' && ['defend', '守城减伤'],
+      battleModeFor(site.type) === 'siege' && ['shield', '城墙守备']
+    ].filter(Boolean);
+  }
+
+  const guardTroops = (site) => site.guards || site.fieldTroops || site.troops;
+
   function renderPlot() {
-    if (sourcePicker) return;
-    app?.setMarchPreview?.(null);
     const area = get('warPlot');
-    get('plotCard').classList.remove('is-dispatch');
     if (!selected) {
       get('plotCard').classList.remove('open');
       document.body.classList.remove('card-open');
@@ -588,8 +528,9 @@
         const minArea = spec.minArea || 1;
         const small = size < minArea;
         const needBase = id !== 'camp' && !hasBase;
-        const disabled = small || needBase;
-        const costStr = small ? `需≥${minArea}格` : needBase ? '先建营地' : `${spec.gold} 金`;
+        const short = state.me.side.personalGold < spec.gold;
+        const disabled = small || needBase || short;
+        const costStr = small ? `需 ${minArea} 格` : needBase ? '先建营地' : `${spec.gold} 战金${short ? ' · 不足' : ''}`;
         return `<button type="button" class="w-bp-btn" data-war-action="build" data-id="${plot.pid}/${id}"${disabled ? ' disabled' : ''}>
           ${ico(spec.model || id)}
           <span><b>${html(spec.name)}</b><small>${html(costStr)}</small></span>
@@ -599,137 +540,73 @@
       return;
     }
 
-    if (!site) return;
+    if (!site) { select(null); return; }
 
-    // Case D: Strategic Stronghold (营地 / 城池 / 要塞 / 关隘 / 粮仓)
     const rule = state.rules.types[site.type];
     const friendly = Boolean(mySide()) && site.owner === mySide();
-    const canManage = friendly && site.canManage !== false;
-    const bMode = battleModeFor(site.type);
-
+    const garrison = total(guardTroops(site));
     title.textContent = site.name;
     get('pIcon').innerHTML = ico(SITE_ICONS[site.type] || 'hall');
-    pill.textContent = friendly ? '我方' : rule.name;
-    pill.style.background = friendly ? '#2f9e78' : ownerColor(site);
-    meta.textContent = `${ownerName(site)} · 兵 ${total(site.troops)}${rule.cap ? '/' + rule.cap : ''} · 城防 ${site.wall}/${rule.wall}`;
+    pill.textContent = rule.name;
+    pill.style.background = ownerColor(site);
+    meta.textContent = `${ownerName(site)} · 城防 ${site.wall}/${rule.wall}`;
 
-    const effect = [
-      rule.storage ? '储粮 ' + number(site.grainStored || 0) + '/' + number(rule.storage) : '',
-      rule.gold ? '每小时 +' + rule.gold + ' 战金' : '',
-      rule.grain ? '每小时 +' + rule.grain + ' 军粮' : '',
-      site.type === 'city' || site.type === 'pass' ? '封锁敌军道路' : '',
-      rule.sight ? '侦察附近行军' : '',
-      rule.train ? '可募兵' : ''
-    ].filter(Boolean);
-    desc.textContent = effect.join(' · ');
-    const transfers = marchSources(site.id);
-    const attackers = marchSources(site.id, 'march');
-    const ordersAtSite = state.armies.filter((a) => a.to === site.id && a.side === mySide());
-    const free = site.space?.free || 0;
-
-    // Layer 2: Recruit
-    if (plotView === 'recruit' && site.canRecruit) {
-      const remCap = recruitRoom(site);
-      const maxMap = Object.fromEntries(KINDS.map((k) => [k, remCap]));
-      get('plotCard').classList.add('is-dispatch');
-      area.innerHTML = subhead('募兵 · ' + site.name, `空位 ${remCap}`) +
-        (site.queued ? '<div class="w-cost-bar"><span>待训 ' + site.queued + ' 兵</span><span>末批 ' + timeLeft(site.trainingEnds) + '</span></div>' : '') +
-        (remCap ? `<form data-war-form="recruit" class="w-march">
-              ${UI.unitRows({ maxMap, costs: state.rules.units, capLimit: remCap, showAll: true })}
-              ${UI.unitGuide(B.UNITS)}
-              <div class="w-cost-bar" data-form-summary></div>
-              <button type="submit" class="w-btn is-primary is-full">${ico('recruit')}<span>募兵</span></button>
-            </form>` : '<p class="war-muted">暂无可募兵位</p>');
-      const form = area.querySelector('form');
-      syncFormSummary(form);
-      countdowns();
-      return;
+    const facts = [
+      ['shield', '守军', garrison],
+      ...(friendly ? [
+        ['march', '可调', total(site.reserve)],
+        ['recruit', site.space?.over ? '超编' : '空位', site.space?.over || site.space?.free || 0]
+      ] : [])
+    ];
+    const features = siteFeatures(site);
+    const actions = [];
+    const orders = state.armies.filter((army) => army.to === site.id && army.canOrder && army.status !== 'reserve');
+    const ready = orders.find(canStartBattle);
+    if (ready) {
+      actions.push(UI.actionBtn({ icon: 'sword', label: '进入战场', action: 'battle', id: ready.id, tone: 'attack' }));
     }
-
-    // Layer 2: Dispatch / Instant Battle / Transfer
-    if ((plotView === 'transfer' && friendly && free && transfers.length) ||
-        ((plotView === 'march' || plotView === 'instantMarch') && canAttackSite(site) && attackers.length)) {
-      const isInstant = plotView === 'instantMarch';
-      const isTransfer = plotView === 'transfer';
-      const mode = isTransfer ? 'transfer' : 'march';
-      const candidates = isTransfer ? transfers : attackers;
-      const available = (source) => Math.min(total(source.troops), dispatchLimit(source, mode, site));
-      const bestSource = [...candidates].sort((a, b) => available(b) - available(a))[0];
-      const modePill = isTransfer ? '空位 ' + free : `<em class="w-pill ${bMode === 'siege' ? 'is-siege' : 'is-camp'}">${bMode === 'siege' ? '攻城' : '野战'}</em>`;
-      const source = candidates.length > 1
-        ? `<label class="w-src">${ico('flag')}<select name="from" aria-label="出发据点">${candidates.map((s) => `<option value="${html(s.id)}"${s.id === bestSource.id ? ' selected' : ''}>${html(s.name)} · 可派 ${available(s)}</option>`).join('')}</select></label>`
-        : `<div class="w-src">${ico('flag')}<span>${html(bestSource.name)} · 可派 ${available(bestSource)}</span><input type="hidden" name="from" value="${html(bestSource.id)}"></div>`;
-      get('plotCard').classList.add('is-dispatch');
-      area.innerHTML = subhead((isTransfer ? '调兵 · ' : '出征 · ') + site.name, modePill) +
-        `<form data-war-form="${mode}" data-instant="${isInstant ? '1' : '0'}" class="w-march">
-          <div class="w-dispatch-route">
-            <div class="w-src-row">${source}${app ? UI.actionBtn({ icon: 'pin', label: '地图选点', action: 'sourceMap', extra: 'w-source-map-btn' }) : ''}</div>
-            <div class="w-march-routes" data-march-routes></div>
-            <div class="w-dispatch-meta" data-route-summary hidden><b data-march-eta></b><small data-march-grain hidden></small></div>
-          </div>
-          <div data-unit-rows>${marchRows(bestSource, isTransfer ? 0 : 1, dispatchLimit(bestSource, mode, site))}</div>
-          <div class="w-dispatch-tools">${UI.unitGuide(B.UNITS)}${UI.ratioChips()}</div>
-          <div class="w-dispatch-footer">
-            <button type="submit" class="w-btn ${isTransfer ? 'is-primary' : 'is-attack'} is-full" data-form-summary>
-              ${ico(isTransfer ? 'transfer' : 'sword')}<span>${isTransfer ? '调兵' : isInstant ? '开战' : '出发'}</span>
-            </button>
-          </div>
-        </form>`;
-      loadRoutes(area.querySelector('form'));
-      return;
-    }
-
-    // Layer 1: Minimalist Chips + 2~3 Tactile Buttons
-    const chipsHtml = total(site.troops) > 0 ? UI.unitChips(site.troops) : '';
-    const topOrder = ordersAtSite.find(canStartBattle) || ordersAtSite.find((army) => army.canOrder) || ordersAtSite[0];
-    const ordersHtml = (topOrder ? armyCard(topOrder, false) : '') +
-      (ordersAtSite.length > 1 ? UI.actionBtn({ icon: 'flag', label: '全部军令 · ' + ordersAtSite.length + ' 支', action: 'office', id: 'orders' }) : '');
-    let acts = '';
-
     if (friendly) {
-      const btns = [
-        site.canRecruit ? UI.actionBtn({ icon: 'recruit', label: '募兵', action: 'plotView', id: 'recruit', tone: 'primary' }) : '',
-        canManage && total(site.troops) ? UI.actionBtn({ icon: 'defend', label: '布阵', action: 'defense', id: site.id }) : '',
-        transfers.length && free ? UI.actionBtn({ icon: 'transfer', label: '调兵', action: 'plotView', id: 'transfer', tone: 'neutral' }) : '',
-        canAttackSite(site) && attackers.length ? UI.actionBtn({ icon: 'sword', label: '进攻', action: 'plotView', id: 'march', tone: 'attack' }) : '',
-        canManage && site.wall < rule.wall ? UI.actionBtn({ icon: 'repair', label: '修缮', action: 'repair', id: site.id, tone: 'gold' }) : ''
-      ].filter(Boolean);
-      acts = `<div class="w-acts">${btns.join('')}</div>`;
-    } else if (!mySide()) {
-      acts = state.me ? UI.actionBtn({ icon: 'hall', label: '报名参战', action: 'office', id: 'fund', tone: 'primary', full: true }) : economyLink;
-    } else if (attackers.length) {
-      acts = `<div class="w-acts">
-        ${(state.demo || state.playtest) ? UI.actionBtn({ icon: 'sword', label: bMode === 'siege' ? '攻城开战' : '立即开战', action: 'plotView', id: 'instantMarch', tone: 'attack' }) : ''}
-        ${UI.actionBtn({ icon: 'march', label: ordersAtSite.length ? '再派部队' : '出征', action: 'plotView', id: 'march', tone: (state.demo || state.playtest) ? 'neutral' : 'attack' })}
-      </div>`;
-    } else if (!ordersAtSite.length) {
-      acts = '<p class="war-muted">暂无可出征的驻军</p>';
+      actions.push(UI.actionBtn({ icon: 'shield', label: '驻军', action: 'manageSite', id: site.id, tone: 'primary' }));
+      if (site.canRecruit) actions.push(UI.actionBtn({ icon: 'recruit', label: '募兵', action: 'recruitSite', id: site.id }));
+      if (site.type === 'granary' || rule.grain) {
+        actions.push(UI.actionBtn({ icon: 'grain', label: '补给', action: 'office', id: 'fund' }));
+      }
+      if (site.canManage && site.repair?.points) {
+        actions.push(UI.actionBtn({ icon: 'repair', label: '修缮', sub: site.repair.gold + ' 金', action: 'repair', id: site.id,
+          tone: 'gold', disabled: site.repair.gold > state.me.side.personalGold }));
+      }
     }
-
-    const space = site.space;
-    const capacity = space ? `<div class="w-capacity">${[
-      [space.over ? '超编' : '空位', space.over || space.free], ['待训', space.training], ['在途', space.inbound], ['出征', space.deployed]
-    ].filter(([, value], i) => i === 0 || value).map(([label, value]) => `<span>${label} <b>${value}</b></span>`).join('')}</div>` : '';
-    area.innerHTML = [capacity, chipsHtml, acts, ordersHtml].filter(Boolean).join('');
-    countdowns();
+    if (canAttackSite(site) && dispatchSources('march', site.id).length) {
+      actions.push(UI.actionBtn({ icon: 'march', label: '出征', action: 'marchSite', id: site.id, tone: 'attack' }));
+    }
+    if (orders.length > Number(Boolean(ready))) {
+      actions.push(UI.actionBtn({ icon: 'flag', label: '军令', action: 'office', id: 'orders' }));
+    }
+    if (!mySide()) {
+      actions.push(state.me ? UI.actionBtn({ icon: 'hall', label: '报名参战', action: 'office', id: 'fund', tone: 'primary' }) : economyLink);
+    } else if (!actions.length) {
+      actions.push(UI.actionBtn({ icon: 'shield', label: '查看可调驻军', action: 'office', id: 'territory' }));
+    }
+    area.innerHTML = `<div class="w-site-stats">${facts.map(([key, label, value]) =>
+      `<span>${ico(key)}<small>${label}</small><b>${number(value)}</b></span>`).join('')}</div>` +
+      (features.length ? `<div class="w-site-features">${features.map(([key, label]) => `<span>${ico(key)}${html(label)}</span>`).join('')}</div>` : '') +
+      `<div class="w-acts">${actions.join('')}</div>`;
   }
 
   function select(entry) {
-    dismissSourcePicker();
     get('warPlotNotice').textContent = '';
     selected = entry;
-    plotView = 'overview';
     renderPlot();
   }
 
   function stationButton(army, target) {
     const troops = total(army.troops);
     const room = target.space?.free || 0;
-    const label = !room ? '分驻' : room < troops ? '进驻并分流' : '进驻 ' + troops + ' 兵';
+    const label = !room ? '转为待安置' : room < troops ? '进驻 ' + room + ' 兵' : '进驻';
     return UI.actionBtn({ icon: 'flag', label, action: 'station', id: army.id, tone: 'primary' });
   }
 
-  function armyCard(army, showName = true) {
+  function armyCard(army) {
     const target = siteFor(army.to);
     const mine = army.side === mySide();
     const from = siteFor(army.from);
@@ -744,13 +621,16 @@
       if (target?.owner === mySide() && !canAttackSite(target)) btns.push(stationButton(army, target));
       btns.push(UI.actionBtn({ icon: 'back', label: '撤回', action: 'withdraw', id: army.id }));
     }
+    if (army.canOrder && army.status === 'reserve') {
+      btns.push(UI.actionBtn({ icon: 'march', label: '调兵', action: 'office', id: 'transfer' }));
+    }
     return `<div class="war-order">
       <div class="war-order-head">
-        <span class="war-order-title">${ico(army.status === 'transferring' || army.redistributing ? 'transfer' : mine ? 'sword' : 'flag')}<span>${html((showName ? target?.name : from?.name) || '前沿部队')}</span></span>
+        <span class="war-order-title">${ico(army.status === 'transferring' || army.redistributing ? 'march' : mine ? 'sword' : 'flag')}<span>${html(target ? siteLabel(target) : '前沿部队')}</span></span>
         <span class="war-status-tag ${readyToFight ? 'is-ready' : ''}">${mine ? '' : '敌军 · '}${status}${army.status === 'reserve' ? '' : ' · ' + timeLeft(army.at)}</span>
       </div>
       ${UI.unitChips(army.troops)}
-      ${army.distance ? '<small class="war-muted">' + (showName && from ? html(from.name) + '出发 · ' : '') + distanceLabel(army.distance) + (army.grainSpent ? ' · 耗粮 ' + army.grainSpent : '') + '</small>' : ''}
+      ${army.distance ? '<small class="war-muted">' + (from ? html(siteLabel(from)) + '出发 · ' : '') + distanceLabel(army.distance) + (army.grainSpent ? ' · 耗粮 ' + army.grainSpent : '') + '</small>' : ''}
       ${btns.length ? `<div class="w-acts">${btns.join('')}</div>` : ''}
     </div>`;
   }
@@ -759,11 +639,11 @@
    * War Office Dialog (#warOffice)
    * ================================================================ */
   function renderDirectory(preferredDistrict) {
-    const side = mySide();
-    if (!side) return '<p class="war-muted w-empty-section">商会参战后可查看据点</p>';
-    const sites = state.sites.filter((site) => site.owner === side && site.canManage !== false);
-    if (!sites.length) return '<p class="war-muted w-empty-section">暂无我管理的据点</p>';
-
+    if (!mySide()) return '<p class="war-muted w-empty-section">商会参战后可管理驻军</p>';
+    const sites = state.sites.filter((site) => site.canManage);
+    const waiting = state.armies.filter((army) => army.canOrder && army.status === 'reserve');
+    const guards = sites.reduce((n, site) => n + total(site.guards), 0);
+    const reserves = sites.reduce((n, site) => n + total(site.reserve), 0);
     const D = window.WAR_DATA;
     const groups = Object.entries(D.REGIONS).map(([id, region]) => ({
       id, name: region.name, sites: sites.filter((site) => D.regionId(site.district) === id)
@@ -772,44 +652,126 @@
     const openRegions = new Set(preferredDistrict || !existing.length
       ? [groups.find((group) => group.id === (preferredDistrict || district))?.id || groups[0]?.id]
       : existing.filter((group) => group.open).map((group) => group.dataset.warDistrict));
-    const troopsAt = (entries) => entries.reduce((sum, site) => sum + total(site.troops), 0);
-    const roomAt = (entries) => Math.min(state.me.side.troopSpace?.free ?? Infinity,
-      entries.reduce((sum, site) => sum + (site.canRecruit ? site.space.free : 0), 0));
-    const chamberSpace = state.me.side.troopSpace;
+
+    const entries = groups.map((group) => {
+      const rows = group.sites.sort((a, b) => total(b.reserve) - total(a.reserve)).map((site) =>
+        UI.listRow({ icon: SITE_ICONS[site.type] || 'hall', title: site.name,
+          meta: `守军 ${total(site.guards)} · 可调 ${total(site.reserve)} · ${coordinates(site)}`,
+          right: site.space.over ? '超编 ' + site.space.over : '空位 ' + site.space.free,
+          action: 'manageSite', id: site.id })).join('');
+      return `<details class="w-directory-region" data-war-district="${group.id}"${openRegions.has(group.id) ? ' open' : ''}>
+        <summary>${ico('compass')}<b>${html(group.name)}</b><small>${group.sites.length} 处</small></summary>
+        <div class="w-directory-sites">${rows}</div></details>`;
+    }).join('');
+    const queued = waiting.length ? `<section class="w-card">
+      <h3 class="w-section-title">${ico('flag')}待安置</h3>
+      ${waiting.map((army) => UI.listRow({ icon: 'march', title: dispatchSource(army.id, 'transfer').name,
+        meta: `${total(army.troops)} 兵待调度` })).join('')}
+      </section>` : '';
 
     return `<div class="war-directory">
       <div class="w-directory-overview">
-        <span>${ico('shield')} 商会兵位 <b>${chamberSpace ? number(chamberSpace.used) + '/' + number(chamberSpace.cap) : '—'}</b></span>
-        <span>${ico('recruit')} 可募 <b>${number(roomAt(sites))}</b></span>
+        <span>${ico('shield')} 守军 <b>${number(guards)}</b></span>
+        <span>${ico('march')} 可调 <b>${number(reserves)}</b></span>
       </div>
-      ${groups.map((group) => {
-        const rows = group.sites.sort((a, b) => Number(b.canRecruit) - Number(a.canRecruit) || (b.space?.free || 0) - (a.space?.free || 0))
-          .map((site) => {
-            const space = site.space;
-            const details = [total(site.troops) + '/' + (space?.cap || 0), space?.training ? '待训 ' + space.training : '',
-              space?.inbound ? '在途 ' + space.inbound : '', space?.deployed ? '出征 ' + space.deployed : ''].filter(Boolean).join(' · ');
-            const row = UI.listRow({ icon: SITE_ICONS[site.type] || 'hall', title: site.name, meta: details,
-              right: space?.over ? '超编 ' + space.over : '空位 ' + (space?.free || 0), action: 'focusSite', id: site.id });
-            const recruit = site.canRecruit && recruitRoom(site)
-              ? UI.actionBtn({ icon: 'recruit', label: '募兵', action: 'focusRecruit', id: site.id }) : '';
-            return `<div class="w-site-entry">${row}${recruit}</div>`;
-          }).join('');
-        return `<details class="w-directory-region" data-war-district="${group.id}"${openRegions.has(group.id) ? ' open' : ''}>
-          <summary>${ico('compass')}<b>${html(group.name)}</b><small>${number(troopsAt(group.sites))} 驻军 · 可募 ${number(roomAt(group.sites))}</small></summary>
-          <div class="w-directory-sites">${rows}</div>
-        </details>`;
-      }).join('')}
+      ${UI.actionBtn({ icon: 'march', label: '调兵', action: 'office', id: 'transfer', tone: 'primary', full: true,
+        disabled: !reserves && !waiting.length })}
+      ${queued}
+      ${entries || '<p class="war-muted w-empty-section">暂无我管理的据点</p>'}
+      ${UI.unitGuide(state.rules.units)}
     </div>`;
+  }
+
+  function formFooter(icon, label, tone = 'primary', drill = false) {
+    return `<div class="w-form-footer">
+      <div class="w-cost-bar" data-form-summary hidden></div>
+      <p class="war-muted w-form-status" data-form-status></p>
+      <div class="w-acts">
+        ${UI.actionBtn({ icon, label, type: 'submit', tone, disabled: true })}
+        ${drill ? '<button type="submit" class="w-btn" data-instant="1" disabled>' + ico('sword') + '即时开战</button>' : ''}
+      </div>
+    </div>`;
+  }
+
+  function renderGarrison(site) {
+    if (!site || site.owner !== mySide()) return '<p class="war-muted">此据点已易主</p>';
+    const space = site.space;
+    const capacity = [space.over ? '超编 ' + space.over : '空位 ' + space.free,
+      space.training && '待训 ' + space.training, space.inbound && '在途 ' + space.inbound,
+      space.deployed && '出征 ' + space.deployed].filter(Boolean).join(' · ');
+    const actions = [
+      site.canRecruit && UI.actionBtn({ icon: 'recruit', label: '募兵', action: 'recruitSite', id: site.id }),
+      site.canManage && total(site.guards) && UI.actionBtn({ icon: 'grid', label: '守备布阵', action: 'defense', id: site.id }),
+      UI.actionBtn({ icon: 'pin', label: '地图', action: 'focusSite', id: site.id })
+    ].filter(Boolean).join('');
+    const rows = UI.unitRows({ maxMap: site.troops, values: site.guards, readOnly: !site.canManage,
+      detail: (kind) => `守军 ${site.guards[kind]} · 可调 ${site.reserve[kind]}`, fieldName: '守军' });
+    return `<div class="w-garrison">
+      <div class="w-acts">${actions}</div>
+      <div class="w-card-head"><span>驻军分配</span><small class="war-muted">${capacity}</small></div>
+      ${total(site.troops) ? site.canManage
+        ? `<form class="w-troop-form" data-war-form="garrison" data-before="${html(JSON.stringify(site.guards))}">
+          <input type="hidden" name="site" value="${html(site.id)}">
+          <p class="war-muted">填写要留守的兵数，其余可调。</p>
+          ${rows}${formFooter('shield', '保存守军')}
+        </form>` : rows : '<p class="war-muted">暂无驻军</p>'}
+    </div>`;
+  }
+
+  function renderRecruit(site) {
+    if (!site?.canRecruit) return '<p class="war-muted">此据点不可募兵</p>';
+    const room = recruitRoom(site);
+    return `<div class="w-card-head"><span>可募 ${room} 兵</span>
+      ${site.queued ? '<small class="war-muted">待训 ' + site.queued + ' · ' + timeLeft(site.trainingEnds) + '</small>' : ''}</div>
+      ${room ? `<form class="w-troop-form" data-war-form="recruit">
+        <input type="hidden" name="site" value="${html(site.id)}">
+        ${UI.unitRows({ maxMap: Object.fromEntries(KINDS.map((kind) => [kind, room])),
+          detail: (kind) => `${state.rules.units[kind].cost} 金 · ${state.rules.foodCost[kind]} 粮` })}
+        ${formFooter('recruit', '募兵')}
+      </form>` : ''}`;
+  }
+
+  function renderDispatch(mode, targetId) {
+    const target = siteFor(targetId);
+    const transfer = mode === 'transfer';
+    const destinations = state.sites.filter((site) => site.owner === mySide() && site.space?.free);
+    const sources = dispatchSources(mode, targetId);
+    if (!sources.length) return '<p class="war-muted">暂无可调驻军</p>';
+    const eligibleSources = transfer ? sources.filter((id) => destinations.some((site) => site.id !== id)) : sources;
+    if (!eligibleSources.length) return '<p class="war-muted">暂无可调入的据点</p>';
+    if (!transfer && !canAttackSite(target)) return '<p class="war-muted">此据点已无法出征</p>';
+    const sourceOptions = eligibleSources.map((id) => {
+      const source = dispatchSource(id, mode);
+      return `<option value="${html(id)}">${source.army ? '待安置 · ' : ''}${html(source.name)} · ${total(source.troops)} 兵</option>`;
+    }).join('');
+    const destinationField = transfer ? `<label class="w-field"><span>${ico('pin')}目的地</span><select name="site" required>
+      <option value="">选择目的地</option>${destinations.map((site) =>
+        `<option value="${html(site.id)}">${html(siteLabel(site))} · 空位 ${site.space.free}</option>`).join('')}</select></label>`
+      : `<input type="hidden" name="site" value="${html(target.id)}">`;
+    return `<form class="w-troop-form" data-war-form="${mode}">
+      <div class="w-dispatch-endpoints">
+        <label class="w-field"><span>${ico('flag')}出发地</span><select name="from" required>
+          <option value="">选择出发地</option>${sourceOptions}</select></label>
+        ${destinationField}
+      </div>
+      <div data-march-routes class="w-march-routes" hidden></div>
+      <div data-unit-rows hidden></div>
+      ${formFooter(transfer ? 'march' : 'sword', transfer ? '调兵' : '出征', transfer ? 'primary' : 'attack', !transfer && state.demo)}
+    </form>`;
   }
 
   function renderOffice(tab, preferredDistrict) {
     page = tab;
     const office = get('warOfficeBody');
     const side = state.me?.side;
-    get('warOfficeTitle').textContent = OFFICE_TITLE[tab];
+    const site = siteFor(officeSiteId);
+    const sitePage = tab === 'garrison' || tab === 'recruit' || tab === 'march';
+    get('warOfficeTitle').textContent = tab === 'garrison' && site ? site.name : OFFICE_TITLE[tab];
     get('warOfficeIcon').innerHTML = tab === 'fund'
       ? '<img src="./war-mark.svg" width="30" height="30" alt="">' : ico(OFFICE_ICONS[tab]);
-    get('warOfficeSubtitle').textContent = tab === 'reports' ? '全局战报' : (state.me?.chamber || '');
+    get('warOfficeBack').hidden = !['garrison', 'transfer', 'recruit'].includes(tab);
+    get('warOfficeSubtitle').textContent = tab === 'garrison' && site ? `${state.rules.types[site.type].name} · ${coordinates(site)}`
+      : sitePage ? (site ? siteLabel(site) : '') : tab === 'reports' ? '全局战报' : (state.me?.chamber || '');
     if (tab === 'fund' && !state.me) {
       office.innerHTML = `<div class="w-card"><p class="war-muted">加入商会后即可参战</p>${economyLink}</div>`;
     } else if (tab === 'fund' && !side) {
@@ -841,6 +803,7 @@
         </form>
         <div class="w-card">
           <div class="w-card-head"><span class="w-section-title">${ico('grain')}补给</span><span class="war-muted">余量 ${number(spaceLeft)}</span></div>
+          <p class="war-muted">每小时产粮 ${number(side.grainIncome)} · 养兵 ${number(side.grainUpkeep)}</p>
           ${cropCards ? `<div class="w-crop-grid">${cropCards}</div>`
             : `<p class="war-muted">${state.me.crops.length ? '库容不足' : '暂无作物'}</p>`}
         </div></div>`;
@@ -849,6 +812,12 @@
         '<div class="w-card"><p class="war-muted">暂无军令</p></div>';
     } else if (tab === 'territory') {
       office.innerHTML = renderDirectory(preferredDistrict);
+    } else if (tab === 'garrison') {
+      office.innerHTML = renderGarrison(site);
+    } else if (tab === 'recruit') {
+      office.innerHTML = renderRecruit(site);
+    } else if (tab === 'transfer' || tab === 'march') {
+      office.innerHTML = renderDispatch(tab, officeSiteId);
     } else if (tab === 'reports') {
       office.innerHTML = state.reports.map((r) => UI.listRow({
         icon: (r.battleMode || battleModeFor(r.type)) === 'siege' ? 'city' : 'camp',
@@ -868,12 +837,18 @@
       office.innerHTML = `<div class="w-card"><div class="w-card-head"><span>本赛季积分榜</span><span class="w-pill">周一 00:00 结算</span></div>${table(state.ranking)}</div>` +
         state.history.map((season) => `<details class="w-card"><summary>${localDate(season.start)} 赛季</summary>${table(season.ranking)}</details>`).join('');
     }
+    syncFormSummary(office.querySelector('.w-troop-form'));
     countdowns();
   }
 
-  function openOffice(tab, preferredDistrict) {
-    renderOffice(tab, preferredDistrict);
+  function openOffice(tab, { site, district: region } = {}) {
+    officeSiteId = site;
+    app?.setMarchPreview(null);
+    get('warOfficeNotice').textContent = '';
+    renderOffice(tab, region);
+    get('warOffice').scrollTop = 0;
     if (!get('warOffice').open) get('warOffice').showModal();
+    else (get('warOfficeBack').hidden ? get('warOfficeClose') : get('warOfficeBack')).focus({ preventScroll: true });
   }
 
   /* ================================================================
@@ -1023,7 +998,7 @@
     const bMode = battleModeFor(target.type);
     selectedCell = null;
     const aPool = { ...army.troops };
-    const dPool = { ...(target.fieldTroops || target.troops) };
+    const dPool = { ...guardTroops(target) };
     const aSlots = B.groupSlots(aPool, { mode: 'default', rows: ROWS_DEFAULT });
     const dSlots = B.groupSlots(dPool, { mode: bMode === 'siege' ? 'outer' : 'default', rowCount: B.gridRows('d', bMode), rows: ROWS_DEFAULT });
     const maxWall = state?.rules?.types[target.type]?.wall || Math.max(target.wall || 1, 1);
@@ -1053,11 +1028,11 @@
   }
 
   function defend(target) {
-    if (!target?.rows) return;
-    if (!total(target.troops)) { notice('请先募兵或调兵驻守'); return; }
+    if (!target?.canManage) return;
+    if (!total(guardTroops(target))) { notice('先分配守军，再设置阵型'); return; }
     const bMode = battleModeFor(target.type);
     selectedCell = null;
-    const dPool = { ...(target.fieldTroops || target.troops) };
+    const dPool = { ...guardTroops(target) };
     const dSlots = cloneSlots(target.slots && target.slots.length
       ? target.slots
       : B.groupSlots(dPool, { mode: bMode === 'siege' ? 'inner' : 'default', rowCount: B.gridRows('d', bMode), rows: target.rows }));
@@ -1150,11 +1125,22 @@
     progress.value = replayIndex;
   }
 
+  function replayOutcome(report) {
+    return report.outcome || (report.win === 'a' && total(report.left.d) ? 'defender-routed' : '');
+  }
+
+  function retreatSide(outcome) {
+    return outcome === 'defender-routed' ? 'd' : outcome === 'attacker-routed' ? 'a' : null;
+  }
+
   function scheduleReplayStep() {
     if (!activeReport || replayPaused) return;
     const round = activeReport.rounds[replayIndex];
     if (!round) {
-      finishReplay(activeReport);
+      const report = activeReport;
+      const side = retreatSide(replayOutcome(report));
+      if (side) field.showRetreat(side, false, () => finishReplay(report));
+      else finishReplay(report);
       return;
     }
     const { a, d } = activeReport.inputs;
@@ -1180,7 +1166,8 @@
       events: round.events || [],
       shots: round.shots,
       contacts: round.contacts,
-      duration: replayIndex === 1 ? 1420 : 1140,
+      ranks: round.ranks,
+      duration: replayIndex === 1 ? 1640 : 1320,
       onImpact: () => syncFieldTopStats(
         { troops: round.troopsA },
         { troops: round.troopsD },
@@ -1194,7 +1181,7 @@
     });
   }
 
-  function finishReplay(report, skipMotion = false) {
+  function finishReplay(report) {
     const { d } = report.inputs;
     const lastRound = report.rounds[report.rounds.length - 1];
     const type = report.type || 'camp';
@@ -1222,9 +1209,9 @@
     });
     field.setPlaybackRate(1);
     const aLeft = total(report.left.a), dLeft = total(report.left.d);
-    const outcome = report.outcome || (report.win === 'a' && dLeft ? 'defender-routed' : '');
-    if (outcome === 'defender-routed') field.showRetreat('d', skipMotion);
-    if (outcome === 'attacker-routed') field.showRetreat('a', skipMotion);
+    const outcome = replayOutcome(report);
+    const retreat = retreatSide(outcome);
+    if (retreat) field.showRetreat(retreat, true);
 
     const army = state.armies.find((item) => item.id === report.id);
     const station = army?.canOrder && army.status === 'victory';
@@ -1258,47 +1245,23 @@
    * Event Delegation
    * ================================================================ */
   async function onAction(event) {
-    const ratioBtn = event.target.closest('[data-step-ratio]');
-    if (ratioBtn) {
-      applyRatio(ratioBtn.closest('form'), Number(ratioBtn.dataset.stepRatio));
-      return;
-    }
-    const stepDelta = event.target.closest('[data-step-delta]');
-    if (stepDelta) {
-      const form = stepDelta.closest('form');
-      const kind = stepDelta.dataset.stepFor;
-      const cur = Number(form.elements[kind]?.value || 0);
-      setStepperValue(form, kind, cur + Number(stepDelta.dataset.stepDelta));
-      syncFormSummary(form);
-      return;
-    }
-    const stepMax = event.target.closest('[data-step-max]');
-    if (stepMax) {
-      const form = stepMax.closest('form');
-      const kind = stepMax.dataset.stepMax;
-      setStepperValue(form, kind, Number(form.elements[kind]?.max || 0));
-      syncFormSummary(form);
-      return;
-    }
-
     const clicked = event.target.closest('[data-war-action]');
     if (!clicked || !state) return;
     const { warAction: action, id } = clicked.dataset;
 
-    if (action === 'office') openOffice(id);
+    if (action === 'office') { openOffice(id); return; }
+    if (action === 'officeBack') {
+      if (page === 'recruit') openOffice('garrison', { site: officeSiteId });
+      else openOffice('territory');
+      return;
+    }
     if (action === 'openDistrict') {
-      openOffice('territory', window.WAR_DATA.regionId(id));
+      openOffice('territory', { district: window.WAR_DATA.regionId(id) });
       return;
     }
+    const sitePages = { manageSite: 'garrison', recruitSite: 'recruit', marchSite: 'march' };
+    if (sitePages[action]) { openOffice(sitePages[action], { site: id }); return; }
     if (action === 'toggleBuildPlots') { get('btnBuildPlots')?.click(); return; }
-    if (action === 'sourceMap') {
-      get('warSourcePrompt').textContent = '点选出发据点';
-      await pickSourceOnMap(clicked.closest('form'));
-      return;
-    }
-    if (action === 'useMapSource') { finishPickingSource(id); return; }
-    if (action === 'cancelMapSource') { finishPickingSource(); return; }
-    if (action === 'plotView') { plotView = id || 'overview'; renderPlot(); return; }
     if (action === 'exitBattle') { get('warBattle').close(); return; }
     if (action === 'pickBrush' && encounter) {
       activeBrush = id;
@@ -1361,14 +1324,14 @@
       return;
     }
     if (activeReport && ['togglePause', 'toggleSpeed', 'skip'].includes(action)) {
-      if (action === 'skip') { finishReplay(activeReport, true); return; }
+      if (action === 'skip') { finishReplay(activeReport); return; }
       if (action === 'togglePause') replayPaused = !replayPaused;
       if (action === 'toggleSpeed') replaySpeed = replaySpeed === 4 ? 1 : replaySpeed * 2;
       field.setPlaybackRate(replayPaused ? 0 : replaySpeed);
       renderReplayDock();
       return;
     }
-    if (action === 'focusSite' || action === 'focusRecruit') {
+    if (action === 'focusSite') {
       const site = siteFor(id);
       if (!site) return;
       get('warOffice').close();
@@ -1378,12 +1341,10 @@
         if (app && region === district) {
           app.focusAt(site.x, site.y, 17);
           app.selectSite(site);
-          if (action === 'focusRecruit') { plotView = 'recruit'; renderPlot(); }
           return;
         }
       }
       select({ id: site.id });
-      if (action === 'focusRecruit') { plotView = 'recruit'; renderPlot(); }
       return;
     }
     if (action === 'quickGrain') {
@@ -1422,44 +1383,34 @@
   }
 
   async function onSubmit(event) {
-    const action = event.target.dataset.warForm;
+    const form = event.target;
+    const action = form.dataset.warForm;
     if (!action || !state) return;
     event.preventDefault();
-    const fields = Object.fromEntries(new FormData(event.target));
-    const choices = Object.fromEntries(KINDS.map((id) => [id, Number(fields[id] || 0)]));
-    const instant = event.target.dataset.instant === '1' && action === 'march';
+    if (action === 'gold') {
+      if (await send('gold', { amount: Number(form.elements.amount.value) })) notice('战金已入库', 'success');
+      return;
+    }
+
+    const site = form.elements.site.value;
+    const troops = troopInputs(form);
+    const source = form.elements.from && dispatchSource(form.elements.from.value, action);
+    const instant = event.submitter?.dataset.instant === '1' && action === 'march';
     const existingArmies = instant ? new Set(state.armies.map((army) => army.id)) : null;
-    const targetId = encounter?.target?.id || selected?.id;
     const result = await send(action, {
-      site: targetId,
-      troops: choices,
-      amount: Number(fields.amount),
-      crop: fields.crop,
-      from: fields.from,
-      route: fields.route,
-      instant
+      site, troops, instant,
+      from: source?.site?.id,
+      army: source?.army?.id,
+      route: form.elements.route?.value,
+      previous: form.dataset.before ? JSON.parse(form.dataset.before) : undefined
     });
     if (result) {
       if (instant) {
-        const readyArmy = result.armies?.find((a) => a.to === targetId && !existingArmies.has(a.id) && canStartBattle(a));
-        if (readyArmy) {
-          plotView = 'overview';
-          renderPlot();
-          enterBattle(readyArmy);
-          poll();
-          return;
-        }
-      }
-      if (action === 'transfer' && selected?.id === targetId) {
-        if (!siteFor(targetId)?.space?.free || !marchSources(targetId).length) {
-          plotView = 'overview';
-          renderPlot();
-        }
-        notice('已发出 ' + total(choices) + ' 兵');
-      }
-      if ((action === 'recruit' || action === 'march') && selected?.id === targetId) {
-        plotView = 'overview';
-        renderPlot();
+        const ready = result.armies.find((army) => army.to === site && !existingArmies.has(army.id) && canStartBattle(army));
+        if (ready) enterBattle(ready);
+      } else {
+        const success = { garrison: '守军已保存', recruit: `已排训 ${total(troops)} 兵`, transfer: '调兵军令已确认', march: '出征军令已确认' };
+        notice(success[action], 'success');
       }
     }
     poll();
@@ -1485,32 +1436,20 @@
     });
     document.addEventListener('submit', onSubmit);
     document.addEventListener('input', (event) => {
-      const form = event.target.closest('[data-war-form]');
-      if (!form) return;
-      const kind = event.target.dataset.unitNumber;
-      if (kind) {
-        const slider = form.elements[kind];
-        slider.value = Math.max(0, Math.min(Number(slider.max), Math.round(Number(event.target.value) || 0)));
-      }
-      syncFormSummary(form);
-    });
-    document.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && sourcePicker) {
-        finishPickingSource();
-        return;
-      }
-      if (event.key !== 'Enter' || !event.target.matches('[data-unit-number]')) return;
-      event.preventDefault();
-      event.target.blur();
+      const form = event.target.closest('.w-troop-form');
+      if (form) syncFormSummary(form);
     });
     document.addEventListener('change', (event) => {
-      const form = event.target.closest('[data-war-form]');
+      const form = event.target.closest('.w-troop-form');
       if (!form) return;
-      const kind = event.target.dataset.unitNumber;
-      if (kind) event.target.value = form.elements[kind].value;
-      if (event.target.name === 'from') { setMax(form); loadRoutes(form); }
-      syncFormSummary(form);
+      if (event.target.name === 'from' || event.target.name === 'site') updateDispatch(form);
+      else if (event.target.name === 'route') {
+        app?.setMarchPreview(selectedRoute(form)?.path);
+        syncFormSummary(form);
+      }
     });
+
+    get('warOffice').addEventListener('close', () => app?.setMarchPreview(null));
 
     get('warBattle').addEventListener('close', () => {
       field?.dispose();
@@ -1532,17 +1471,11 @@
   window.WarPlay = {
     ready: start(),
     attach(scene, switchRegion) { app = scene; switchMapRegion = switchRegion; if (state) app.setWarSites(state); },
-    detach() { app = null; switchMapRegion = null; finishPickingSource(); },
+    detach() { app = null; switchMapRegion = null; },
     openDirectory() { if (state) openOffice('territory'); },
-    isPlaytest() { return Boolean(state?.playtest); },
     closePlot() { select(null); },
-    isPickingSource() { return !!sourcePicker; },
     setDistrict(id) { district = id; },
     onParcel(cell) {
-      if (sourcePicker) {
-        if (cell) finishPickingSource('p-' + cell.pid);
-        return true;
-      }
       if (!cell || !state) {
         select(null);
         return false;
@@ -1565,10 +1498,6 @@
       return false;
     },
     onLandmark(lm) {
-      if (sourcePicker) {
-        if (lm) finishPickingSource('l-' + lm.id);
-        return true;
-      }
       if (!lm || !state) {
         select(null);
         return false;

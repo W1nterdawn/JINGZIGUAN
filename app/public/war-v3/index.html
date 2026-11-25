@@ -57,7 +57,7 @@
   <div id="warPlay" hidden>
     <nav class="war-hud" aria-label="商会战争">
       <button data-war-action="office" data-id="fund"><img src="./war-mark.svg" width="30" height="30" alt=""><span>战资</span></button>
-      <button data-war-action="office" data-id="territory"><span data-icon="compass"></span><span>据点</span></button>
+      <button data-war-action="office" data-id="territory"><span data-icon="shield"></span><span>驻军</span></button>
       <button data-war-action="office" data-id="orders"><span data-icon="flag"></span><span>军令</span><b class="war-badge" id="warArmyCount"></b></button>
       <button data-war-action="office" data-id="reports"><span data-icon="scroll"></span><span>战报</span></button>
       <button data-war-action="office" data-id="ranking"><span data-icon="trophy"></span><span>赛季</span></button>
@@ -66,10 +66,11 @@
     <dialog id="warOffice" class="war-office" aria-labelledby="warOfficeTitle">
       <header class="war-dialog-head">
         <div class="w-dialog-title">
+          <button class="btn w-close-btn" type="button" id="warOfficeBack" data-war-action="officeBack" aria-label="返回驻军" hidden><span data-icon="back"></span></button>
           <span class="w-dialog-mark" id="warOfficeIcon"></span>
           <div><h2 id="warOfficeTitle">商会军务</h2><p id="warOfficeSubtitle"></p></div>
         </div>
-        <form method="dialog"><button class="btn w-close-btn" aria-label="关闭">×</button></form>
+        <form method="dialog"><button class="btn w-close-btn" id="warOfficeClose" aria-label="关闭"><span data-icon="close"></span></button></form>
       </header>
       <p id="warOfficeNotice" class="war-alert" role="status"></p>
       <div id="warOfficeBody"></div>
@@ -95,11 +96,6 @@
 
   <!-- 点击地块 / 地标弹出面板（支持查看地块信息与即时建造营寨等建筑） -->
   <div class="plot-card" id="plotCard">
-    <div class="w-source-picker" id="warSourcePicker" hidden>
-      <span data-icon="pin" aria-hidden="true"></span>
-      <b id="warSourcePrompt" role="status">点选出发据点</b>
-      <button class="w-btn" type="button" data-war-action="cancelMapSource">取消</button>
-    </div>
     <div class="card-head">
       <span class="card-icon" id="pIcon" aria-hidden="true"></span>
       <div>
@@ -383,7 +379,7 @@
         document.getElementById('warRegionLabel').textContent = regionName;
         regionsButton.title = '切换战区 · ' + regionName;
         if (!initialViewer) window.WarPlay.setDistrict(view);
-        if (playable && !window.WarPlay.isPickingSource()) window.WarPlay.closePlot();
+        if (playable) window.WarPlay.closePlot();
         app?.selectCell(-1, -1);
         if (switching && !instant && app) {
           warLoadStatus.textContent = '前往' + regionName + '…';
@@ -442,9 +438,6 @@
       }
       btnModeMap.addEventListener('click', function () { location.assign('./'); });
       if (qs.get('capture') === '1') document.body.classList.add('capture-mode');
-      else if (!initialViewer) stateReady.then(function (ready) {
-        if (ready && window.WarPlay.isPlaytest()) setBuildPlots(true);
-      });
       if (!initialViewer) {
         await focusView(qs.get('view') || 'guzhen', true);
         if (qs.get('cam')) {

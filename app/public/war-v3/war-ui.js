@@ -81,61 +81,19 @@
       '</' + tag + '>';
   }
 
-  /** 滑动条 + 快捷按钮兵牌编组器（告别枯燥数字表单） */
-  function unitStepper(opts) {
-    var maxMap = opts.maxMap || {};
-    var costs = opts.costs || null;
-    var foodCost = opts.foodCost || null;
-    var values = opts.values || {};
-    var capLimit = opts.capLimit ?? 180;
-    return '<div class="w-slider-list">' + KINDS.map(function (k) {
-      var m = Math.max(0, Math.min(capLimit, maxMap[k] != null ? maxMap[k] : capLimit));
-      var val = Math.max(0, Math.min(m, Number(values[k] || 0)));
-      var step = m > 16 ? 5 : 1;
-      var dis = m <= 0 ? ' disabled' : '';
-      var sub = costs
-        ? (ico('gold') + costs[k].cost + ' ' + ico('grain') + foodCost[k])
-        : (UNIT_META[k].tag + ' · 可派 <b data-war-max="' + k + '">' + (maxMap[k] ?? 0) + '</b>');
-      return '<div class="w-slider-card' + (m <= 0 ? ' is-zero' : '') + '" data-step-kind="' + k + '">' +
-        '<div class="w-slider-top">' +
-          '<div class="w-slider-name">' + ico(k) + '<div><strong>' + UNIT_META[k].name + '</strong><small>' + sub + '</small></div></div>' +
-          '<div class="w-slider-val">' +
-            '<button type="button" class="w-mini-btn" data-step-delta="-' + step + '" data-step-for="' + k + '" aria-label="减少"' + dis + '>−' + step + '</button>' +
-            '<b class="w-num-badge" data-step-readout="' + k + '">' + val + '</b>' +
-            '<button type="button" class="w-mini-btn" data-step-delta="' + step + '" data-step-for="' + k + '" aria-label="增加"' + dis + '>+' + step + '</button>' +
-            '<button type="button" class="w-mini-btn is-max" data-step-max="' + k + '"' + dis + '>满</button>' +
-          '</div>' +
-        '</div>' +
-        '<input class="w-range" type="range" name="' + k + '" min="0" max="' + m + '" step="1" value="' + val + '"' + dis + '>' +
-      '</div>';
-    }).join('') + '</div>';
-  }
-
-  /** 单列兵种行：只列出可用兵种，图标 + 名称 + 滑块 + 数量（出征 / 调兵 / 募兵共用） */
   function unitRows(opts) {
-    var maxMap = opts.maxMap || {};
-    var values = opts.values || {};
-    var capLimit = opts.capLimit ?? 180;
-    var costs = opts.costs || null;
-    var kinds = KINDS.filter(function (k) { return opts.showAll || Number(maxMap[k] || 0) > 0; });
-    if (!kinds.length) return '<div class="w-empty-inline">' + ico('shield') + '<span>没有可派兵力</span></div>';
-    return '<div class="w-urows">' + kinds.map(function (k) {
-      var m = Math.max(0, Math.min(capLimit, maxMap[k] != null ? maxMap[k] : capLimit));
-      var val = Math.max(0, Math.min(m, Number(values[k] || 0)));
-      var sub = costs ? (costs[k].cost + ' 金') : ('可派 ' + m);
-      return '<div class="w-urow" data-step-kind="' + k + '">' +
-        '<span class="w-urow-ico">' + ico(k) + '</span>' +
-        '<span class="w-urow-name"><strong>' + UNIT_META[k].name + '</strong><small data-war-max="' + k + '">' + sub + '</small></span>' +
-        '<input class="w-range" type="range" name="' + k + '" min="0" max="' + m + '" step="1" value="' + val + '" aria-label="' + UNIT_META[k].name + '数量">' +
-        '<input class="w-urow-num" type="number" inputmode="numeric" enterkeyhint="done" min="0" max="' + m + '" step="1" value="' + val + '" data-step-readout="' + k + '" data-unit-number="' + k + '" aria-label="输入' + UNIT_META[k].name + '数量">' +
-      '</div>';
-    }).join('') + '</div>';
-  }
-
-  /** 快捷比例：全部 / 一半 / 清零 */
-  function ratioChips() {
-    return '<div class="w-ratio">' + [['1', '全部'], ['0.5', '一半'], ['0', '清零']].map(function (r) {
-      return '<button type="button" class="w-ratio-btn" data-step-ratio="' + r[0] + '">' + r[1] + '</button>';
+    const kinds = KINDS.filter((kind) => opts.maxMap[kind] > 0);
+    const fieldName = opts.fieldName || '数量';
+    return '<div class="w-urows">' + kinds.map((kind) => {
+      const name = UNIT_META[kind].name;
+      const value = opts.values?.[kind] ?? '';
+      const input = opts.readOnly ? '' : `<input type="number" name="${kind}" inputmode="numeric" min="0"
+        max="${opts.maxMap[kind]}" step="1" value="${value}" placeholder="0" aria-label="${name}${fieldName}">`;
+      return `<div class="w-urow">
+        <span class="w-urow-ico">${ico(kind)}</span>
+        <span class="w-urow-name"><strong>${name}</strong><small>${esc(opts.detail(kind))}</small></span>
+        ${input}
+      </div>`;
     }).join('') + '</div>';
   }
 
@@ -145,9 +103,9 @@
       '<th scope="col">射程</th><th scope="col">速度</th><th scope="col">破防</th></tr></thead><tbody>' +
       KINDS.map(function (kind) {
         var unit = units[kind];
-        return '<tr><th scope="row">' + ico(kind) + esc(unit.name) + '</th><td>' + unit.atk + '</td><td>' + unit.hp +
+        return '<tr><th scope="row">' + ico(kind) + '<span>' + esc(unit.name) + '<small>' + UNIT_META[kind].tag + '</small></span></th><td>' + unit.atk + '</td><td>' + unit.hp +
           '</td><td>' + unit.range + ' 格</td><td>' + unit.speed + '×</td><td>' + unit.wall + '</td></tr>';
-      }).join('') + '</tbody></table><p>远程行军按最慢兵种计速。未破城墙多占 1 格射程，近战无法越墙。</p></details>';
+      }).join('') + '</tbody></table></details>';
   }
 
   root.WAR_UI = Object.freeze({
@@ -160,9 +118,7 @@
     unitChips: unitChips,
     actionBtn: actionBtn,
     listRow: listRow,
-    unitStepper: unitStepper,
     unitRows: unitRows,
-    ratioChips: ratioChips,
     unitGuide: unitGuide
   });
 })(typeof window !== 'undefined' ? window : globalThis);

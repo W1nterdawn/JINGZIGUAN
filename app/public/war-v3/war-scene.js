@@ -2079,28 +2079,6 @@
       prism(B, insetQ(cellQ(x, y), edges, adjStreet ? 0.012 : 0.04), gy - 0.01, gy + (h || 0.02), color, lerpHex(color, 0x5a4630, 0.25));
     }
 
-    function unoccupiedPlot(B, c, gy) {
-      if (!c.buildable) return;
-      var bigCity = c.citySite;
-      var medCamp = !bigCity && (c.area >= 4);
-      var padCol = bigCity ? 0xe7d9b0 : medCamp ? 0xd9d6b3 : 0xd5cbb0;
-      plate(B, c, c.x, c.y, gy, padCol, bigCity ? 0.022 : 0.016);
-      if (!c.anchor || (!bigCity && !medCamp)) return;
-      var bx = pbox(c);
-      var ringCol = bigCity ? 0xc29335 : medCamp ? 0x2f8564 : 0x897655;
-      fenceRing(B, bx, ringCol, 0, bx.top + 0.014, -1, true);
-      [[0, 0], [1, 0], [1, 1], [0, 1]].forEach(function (corner) {
-        var p = bpt(bx, corner[0], corner[1], 0.10);
-        if (roadGap([p[0] + W / 2, p[1] + H / 2]) > 0.06) {
-          box(B, null, p[0], bx.top, p[1],
-            bigCity ? 0.12 : 0.09,
-            bigCity ? 0.24 : medCamp ? 0.16 : 0.10,
-            bigCity ? 0.12 : 0.09,
-            bigCity ? 0xc99a3a : medCamp ? 0x2f8564 : P.stoneDark);
-        }
-      });
-    }
-
     var activeRegion = D.regionId(opts.region || 'guzhen');
     var regionRevision = 0;
     var regionLoading = false;
@@ -2161,10 +2139,10 @@
       });
       var group = new T.Group();
       if (batch.p.length) {
-        group.add(batch.mesh(new T.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.48, depthWrite: false })));
+        group.add(batch.mesh(new T.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.25, depthWrite: false })));
         var edges = new T.BufferGeometry();
         edges.setAttribute('position', new T.Float32BufferAttribute(outline, 3));
-        group.add(new T.LineSegments(edges, new T.LineBasicMaterial({ color: 0xffefab })));
+        group.add(new T.LineSegments(edges, new T.LineBasicMaterial({ color: 0xa28e5e, transparent: true, opacity: 0.8 })));
       }
       if (lotOverlay) {
         S.mapRoot.remove(lotOverlay);
@@ -2187,7 +2165,7 @@
         var gy = groundY(x, y);
         // 相邻战区的建筑保留为接边远景。在自己的战区方可选择据点。
         if (!inActiveRegion(c.district) && !c.npc) continue;
-        if (!c.owner) { unoccupiedPlot(B, c, gy); continue; }
+        if (!c.owner) continue;
         plate(B, c, x, y, gy, 0xd9ccb0, 0.025);
         if (c.anchor === false) continue;
         var bx = pbox(c);
@@ -2639,64 +2617,45 @@
       S.labels.push(l);
       return l;
     }
-    function setSourcePins(sites) {
-      S.labels = S.labels.filter(function (label) {
-        if (!label.source) return true;
-        label.el.remove();
-        return false;
-      });
-      sites.forEach(function (site) {
-        var footprint = LM_MAP[site.landmark] || cell(site.x, site.y);
-        var halfWidth = ((footprint?.w || footprint?.pw || 1) - 1) / 2;
-        var halfHeight = ((footprint?.h || footprint?.ph || 1) - 1) / 2;
-        var label = addLabel(site.count + ' 兵', cellX(site.x + halfWidth),
-          groundY(site.x, site.y) + 1.45, cellZ(site.y + halfHeight), 'source-pin', 0, 'button');
-        label.source = true;
-        label.prio = -2;
-        label.district = site.district;
-        var el = label.el;
-        el.type = 'button';
-        el.title = site.name + ' · ' + site.count + ' 兵';
-        el.setAttribute('aria-label', '从' + el.title + '出发');
-        el.dataset.warAction = 'useMapSource';
-        el.dataset.id = site.id;
-        var icon = window.WAR_ICONS?.get('flag');
-        if (icon) el.insertAdjacentHTML('afterbegin', icon);
-      });
-      S.dirty = true;
-    }
     function homeLabel(c, X, gy, Z) {
       var mine = ownSitePids.has(c.pid);
-      var military = !/^(streetfront|homestead|farmstead)$/.test(c.shop || '');
-      var l = addLabel(c.title, X, gy + 0.85, Z, 'home', mine ? 0 : military ? 0.9 : 1.25);
+      var military = /^(city|camp|fort|outpost|watchtower|granary|bastion|waterfort)$/.test(c.shop || '');
+      var l = addLabel(c.title, X, gy + 0.85, Z, 'home map-pin', mine ? 0.33 : military ? 0.62 : 1.25, 'button');
       l.el.style.background = c.ownerFg || '#5c6e7e';
+      l.el.type = 'button';
+      l.el.addEventListener('click', function () { selectCell(c.ax, c.ay); });
       l.district = c.district;
       l.pid = c.pid;
-      l.mine = mine;
-      l.prio = mine ? 1 : 3;
+      l.prio = mine ? 0 : 3;
       S.labels.pop();
       S.homeLabels.push(l);
     }
     function buildLabels() {
       (BASE.districts || []).forEach(function (district) {
         var label = addLabel(district.name, cellX(district.x), groundY(district.x, district.y) + 3, cellZ(district.y), 'district', 0);
-        label.max = 0.57;
+        label.max = 0.48;
         label.district = district.id;
       });
       (BASE.landmarks || []).forEach(function (lm) {
-        var topY = groundY(lm.x, lm.y) + (lm.kind === 'capital' ? 1.45 : (lm.kind === 'pass' ? 1.35 : 1.15));
+        var stronghold = lm.kind === 'capital' || lm.kind === 'pass';
+        var topY = groundY(lm.x, lm.y) + (stronghold ? 1.45 : 1.15);
+        var region = BASE.regions.find(function (area) {
+          return lm.x >= area.x0 && lm.x < area.x0 + area.w && lm.y >= area.y0 && lm.y < area.y0 + area.h;
+        });
         var l = addLabel(lm.name, cellX(lm.x) + (lm.w - 1) / 2, topY, cellZ(lm.y) + (lm.h - 1) / 2,
-          'lm' + (lm.kind === 'capital' ? ' capital' : (lm.id === 'market' ? ' hot' : '')), lm.kind === 'capital' || lm.kind === 'pass' ? 0 : 1.05);
+          'lm map-pin' + (stronghold ? ' capital' : ''), stronghold ? 0 : lm.kind === 'market' ? 0.9 : 0.64, 'button');
+        l.el.type = 'button';
+        l.el.addEventListener('click', function () { selectLm(LM_MAP[lm.id]); });
         if (lm.faction && D.FACTIONS[lm.faction]) l.el.style.borderLeft = '4px solid ' + D.FACTIONS[lm.faction].css;
-        l.district = lm.sector;
-        landmarkLabels[lm.id] = l.el;
+        l.district = lm.sector || region?.id;
+        landmarkLabels[lm.id] = l;
       });
       (BASE.roadLabels || []).forEach(function (rl) {
         addLabel(rl.name, wx(rl.x), groundY(Math.floor(rl.x), Math.floor(rl.y)) + 0.3, wz(rl.y),
-          'road' + (rl.main ? ' main' : ''), rl.main ? 0.9 : 1.25);
+          'road' + (rl.main ? ' main' : ''), rl.main ? 1.02 : 1.35);
       });
       (BASE.places || []).forEach(function (pl) {
-        addLabel(pl.name, cellX(pl.x), groundY(Math.floor(pl.x), Math.floor(pl.y)) + 0.5, cellZ(pl.y), 'place', 0.95);
+        addLabel(pl.name, cellX(pl.x), groundY(Math.floor(pl.x), Math.floor(pl.y)) + 0.5, cellZ(pl.y), 'place', 1.1);
       });
       var rp = riverPath();
       [25, 92].forEach(function (row, i) {
@@ -2716,7 +2675,6 @@
       if (!S.dirty || S.mode !== 'map') return;
       S.dirty = false;
       var all = S.labels.concat(S.homeLabels);
-      var picking = S.labels.some(function (label) { return label.source; });
       var selected = cell(S.selX, S.selY);
       all.sort(function (a, b) {
         var aSelected = selected && a.pid != null && a.pid === selected.pid;
@@ -2743,12 +2701,12 @@
         var vis = _p.z < 1 && _p.x > -1.08 && _p.x < 1.08 && _p.y > -1.08 && _p.y < 1.08 && (isSelected || zoom >= l.min) && (!l.max || zoom <= l.max);
         var sx = (_p.x + 1) / 2 * S.vw, sy = (1 - _p.y) / 2 * S.vh;
         if (vis && !inActiveRegion(l.district)) vis = false;
-        if (vis && picking && !l.source && l.pid != null) vis = false;
         if (vis && (sy < top || sy > bottom || (!isSelected && placedCount >= labelLimit))) vis = false;
         if (vis) {
           if (!l.w) { l.el.style.display = ''; l.on = true; l.w = l.el.offsetWidth || 44; l.h = l.el.offsetHeight || 16; }
           var r = { x0: sx - l.w / 2 - 4, x1: sx + l.w / 2 + 4, y0: sy - l.h / 2 - 3, y1: sy + l.h / 2 + 3 };
-          for (var k = 0; k < taken.length; k++) {
+          if (r.x0 < 4 || r.x1 > S.vw - 4 || r.y0 < top || r.y1 > bottom) vis = false;
+          for (var k = 0; vis && k < taken.length; k++) {
             var t = taken[k];
             if (r.x0 < t.x1 && r.x1 > t.x0 && r.y0 < t.y1 && r.y1 > t.y0) { vis = false; break; }
           }
@@ -2890,8 +2848,9 @@
             var label = landmarkLabels[site.landmark];
             if (label) {
               var facShort = owners.get(site.owner) || (D.FACTIONS[faction] ? D.FACTIONS[faction].short : '守备');
-              label.textContent = site.name + ' · ' + facShort;
-              label.style.borderLeft = '4px solid ' + D.FACTIONS[faction].css;
+              label.el.textContent = label.el.classList.contains('capital') ? site.name + ' · ' + facShort : site.name;
+              label.el.style.borderLeft = '4px solid ' + D.FACTIONS[faction].css;
+              label.w = 0;
             }
           } else {
             var preset = presets.get(site.pid);
@@ -3234,16 +3193,17 @@
     function entryDistance(aspect) {
       if (activeRegion === 'all') return overviewDistance(aspect);
       var need = aspect < 0.8 ? 17 : 30;
-      return need * 0.62 / (Math.tan(T.MathUtils.degToRad(cam.fov / 2)) * Math.max(0.9, Math.min(1.6, aspect)));
+      // 与经济地图共用中心和视角，首屏缩小覆盖范围，保留看清据点的尺度。
+      return need * 0.46 / (Math.tan(T.MathUtils.degToRad(cam.fov / 2)) * Math.max(0.9, Math.min(1.6, aspect)));
     }
 
     function clampCam() {
-      // 保留经济地图的手势范围，仅为延伸到区边的可玩地块扩展拖动边界。
       var preset = VIEW_PRESETS[activeRegion];
       var bounds = preset.cameraBounds || preset;
       goal.x = T.MathUtils.clamp(goal.x, bounds.minX - W / 2, bounds.maxX - W / 2);
       goal.z = T.MathUtils.clamp(goal.z, bounds.minY - H / 2, bounds.maxY - H / 2);
-      goal.dist = Math.max(3.2, Math.min(activeRegion === 'all' ? overviewDistance() : (mobile ? 82 : 90), goal.dist));
+      var maxDistance = activeRegion === 'all' ? overviewDistance() : Math.min(64, entryDistance(cam.aspect) * 2.25);
+      goal.dist = Math.max(7.5, Math.min(maxDistance, goal.dist));
       goal.pitch = Math.max(0.45, Math.min(1.35, goal.pitch));
       // 太阳阴影跟着视野中心移动，全图每一寸地都有高清阴影！
       sun.target.position.set(S.target.x, 0, S.target.z);
@@ -3727,7 +3687,6 @@
       },
       setWarSites: setWarSites,
       setMarchPreview: setMarchPreview,
-      setSourcePins: setSourcePins,
       setSuspended: function (value) { S.suspended = value; },
       showBuildPlots: function (visible) {
         showLots = visible;
