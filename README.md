@@ -1,6 +1,6 @@
 # 荆紫关 · 小马顶点理发店打卡站
 
-站点入口是 **https://jingziguan.vip**。`V3` 是主版本开发分支，`V2` 留存历史代码，`data` 保留 V2 历史备份并接续 V3 数据。本地启动见 [商会战争](WAR.md)，部署与开发入口见 [V3 开发交接](V3-HANDOFF.md)。
+站点入口是 **https://jingziguan.vip**。`main` 是日常开发和正式发布分支，推送后自动部署到 `jingziguan-v3`，`V2` 留存历史代码，`data` 保留 V2 历史备份并接续 V3 数据。本地启动见 [商会战争](WAR.md)，部署与开发入口见 [V3 开发交接](V3-HANDOFF.md)。
 
 ## 目录
 

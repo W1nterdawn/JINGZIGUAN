@@ -1,11 +1,11 @@
-# 每次推到 main 或发 PR 都先跑一遍测试（11 秒左右，133 个用例）。
+# 每次推到 main 或发 PR 都先跑一遍测试。
 # 注意：这个工作流不拦 Cloudflare 部署（Workers Builds 是独立跑的），只是让问题露出来。
 # data 分支只放备份，不跑测试。
 name: 测试
 
 on:
   push:
-    branches: [V3]
+    branches: [main]
   pull_request:
 
 permissions:

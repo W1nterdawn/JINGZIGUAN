@@ -29,7 +29,7 @@ npm test                      # 133 个测试，约 11 秒，全过
 ## 改完怎么上线
 
 ```bash
-git add -A && git commit -m "说明改了什么" && git push origin V3
+git add -A && git commit -m "说明改了什么" && git push origin main
 ```
 
 推上去 Cloudflare Workers Builds 自动构建部署（Worker `jingziguan-v3`，GitHub 提交上能看到 `Workers Builds: jingziguan-v3` 检查），几分钟后生效；

@@ -1,6 +1,6 @@
 # 荆紫关 V3 开发交接
 
-适用于接手本仓库的开发者与协作者。玩法和本地启动说明见 [WAR.md](WAR.md)。V3 在 `V3` 分支开发。Cloudflare 的 `jingziguan-v3` 使用自身的 SQLite Durable Object 与 R2 桶。首次启动从 Worker 密钥 `WAR_V3_BETA_ACCOUNTS` 的首条记录创建管理员，镇财政起始余额为 100,000 金币。后续启动读取已有 V3 存档。
+适用于接手本仓库的开发者与协作者。玩法和本地启动说明见 [WAR.md](WAR.md)。V3 在 `main` 分支开发。Cloudflare 的 `jingziguan-v3` 使用自身的 SQLite Durable Object 与 R2 桶。首次启动从 Worker 密钥 `WAR_V3_BETA_ACCOUNTS` 的首条记录创建管理员，镇财政起始余额为 100,000 金币。后续启动读取已有 V3 存档。
 
 ## 当前交接点
 
@@ -10,7 +10,7 @@
 
 经济地图的第 10 版地块优先沿街排出 2×2 格的建筑用地，路口余角留作公共空地。升级时，边界改变的产权按拆迁前估值结算，个人账本可查。合伙铺面和上市资产按持有份额分款。战场沿路重划涉及的玩家建筑按同类建筑造价退金币，缺少营建价格的占领点按基础哨塔 140 金币计算。驻军和训练队列中的兵员转入待安置部队。
 
-GitHub 的 `V3` 分支通过 Cloudflare Workers Builds 的 `JINGZIGUAN V3 production` 触发器部署到 `jingziguan-v3`。正式站是 `jingziguan.vip`，发布时核对这个 Worker 的构建结果和主站地图版本。
+GitHub 的 `main` 分支通过 Cloudflare Workers Builds 的 `JINGZIGUAN V3 production` 触发器部署到 `jingziguan-v3`。正式站是 `jingziguan.vip`，发布时核对这个 Worker 的构建结果和主站地图版本。
 
 ## 接手后运行
 
