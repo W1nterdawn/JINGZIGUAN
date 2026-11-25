@@ -1,0 +1,341 @@
+{
+  "generatedAt": "2026-11-25T07:57:43.964Z",
+  "assets": [
+    {
+      "file": "pbr-assets/SM_JZG_Econ_PostOffice.glb",
+      "kb": 700.7,
+      "triangles": 460,
+      "materials": 8,
+      "dimsM": [
+        10.2,
+        7.85,
+        9.6
+      ],
+      "minY": -0.35,
+      "pass": true,
+      "id": "econ_post"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Econ_Teahouse.glb",
+      "kb": 1394.7,
+      "triangles": 952,
+      "materials": 6,
+      "dimsM": [
+        10.6,
+        11.75,
+        10.2
+      ],
+      "minY": -0.35,
+      "pass": true,
+      "id": "econ_teahouse"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Econ_Barber.glb",
+      "kb": 1360.4,
+      "triangles": 684,
+      "materials": 9,
+      "dimsM": [
+        9.8,
+        7.62,
+        9.4
+      ],
+      "minY": -0.35,
+      "pass": true,
+      "id": "econ_barber"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Econ_Station.glb",
+      "kb": 829.3,
+      "triangles": 556,
+      "materials": 10,
+      "dimsM": [
+        12.6,
+        4.95,
+        11.4
+      ],
+      "minY": -0.35,
+      "pass": true,
+      "id": "econ_station"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Econ_TownHall.glb",
+      "kb": 1688.8,
+      "triangles": 840,
+      "materials": 9,
+      "dimsM": [
+        13.4,
+        9.77,
+        12.2
+      ],
+      "minY": -0.35,
+      "pass": true,
+      "id": "econ_gov"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Econ_Clinic.glb",
+      "kb": 925,
+      "triangles": 360,
+      "materials": 7,
+      "dimsM": [
+        10.6,
+        8.9,
+        9.8
+      ],
+      "minY": -0.35,
+      "pass": true,
+      "id": "econ_clinic"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Econ_School.glb",
+      "kb": 1444.8,
+      "triangles": 664,
+      "materials": 10,
+      "dimsM": [
+        14.32,
+        9.74,
+        13.6
+      ],
+      "minY": -0.35,
+      "pass": true,
+      "id": "econ_school"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Econ_ModernShop.glb",
+      "kb": 981.3,
+      "triangles": 424,
+      "materials": 8,
+      "dimsM": [
+        11.6,
+        10.9,
+        9.6
+      ],
+      "minY": -0.35,
+      "pass": true,
+      "id": "econ_modern_shop"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Econ_ModernHouse.glb",
+      "kb": 1366.2,
+      "triangles": 536,
+      "materials": 9,
+      "dimsM": [
+        10.6,
+        7.85,
+        10.6
+      ],
+      "minY": -0.35,
+      "pass": true,
+      "id": "econ_modern_house"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Econ_ModernFactory.glb",
+      "kb": 642.4,
+      "triangles": 284,
+      "materials": 6,
+      "dimsM": [
+        12.6,
+        9.07,
+        9.8
+      ],
+      "minY": -0.35,
+      "pass": true,
+      "id": "econ_modern_factory"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Econ_XinzhongShop.glb",
+      "kb": 1700.8,
+      "triangles": 792,
+      "materials": 9,
+      "dimsM": [
+        11.6,
+        9,
+        9.6
+      ],
+      "minY": -0.35,
+      "pass": true,
+      "id": "econ_xinzhong_shop"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Econ_XinzhongVilla.glb",
+      "kb": 1626.6,
+      "triangles": 540,
+      "materials": 8,
+      "dimsM": [
+        11.4,
+        8.35,
+        11.4
+      ],
+      "minY": -0.35,
+      "pass": true,
+      "id": "econ_xinzhong_villa"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Econ_Home.glb",
+      "kb": 1769,
+      "triangles": 636,
+      "materials": 7,
+      "dimsM": [
+        9.6,
+        6.65,
+        9.6
+      ],
+      "minY": -0.35,
+      "pass": true,
+      "id": "econ_home"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Econ_Inn.glb",
+      "kb": 1925.9,
+      "triangles": 1116,
+      "materials": 8,
+      "dimsM": [
+        11.4,
+        5.08,
+        11.4
+      ],
+      "minY": -0.35,
+      "pass": true,
+      "id": "econ_inn"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Econ_Grocery.glb",
+      "kb": 2178.7,
+      "triangles": 948,
+      "materials": 10,
+      "dimsM": [
+        9.8,
+        7.92,
+        9.2
+      ],
+      "minY": -0.35,
+      "pass": true,
+      "id": "econ_grocery"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Econ_FlowerShop.glb",
+      "kb": 1918.5,
+      "triangles": 1024,
+      "materials": 9,
+      "dimsM": [
+        9.8,
+        7.92,
+        9.2
+      ],
+      "minY": -0.35,
+      "pass": true,
+      "id": "econ_flower"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Econ_Cafe.glb",
+      "kb": 1811.2,
+      "triangles": 944,
+      "materials": 9,
+      "dimsM": [
+        9.8,
+        7.92,
+        9.2
+      ],
+      "minY": -0.35,
+      "pass": true,
+      "id": "econ_cafe"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Econ_Diner.glb",
+      "kb": 1975.9,
+      "triangles": 924,
+      "materials": 10,
+      "dimsM": [
+        9.8,
+        8.44,
+        9.2
+      ],
+      "minY": -0.35,
+      "pass": true,
+      "id": "econ_diner"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Econ_FarmShop.glb",
+      "kb": 1981.8,
+      "triangles": 988,
+      "materials": 10,
+      "dimsM": [
+        9.8,
+        7.92,
+        9.2
+      ],
+      "minY": -0.35,
+      "pass": true,
+      "id": "econ_farmshop"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Econ_Workshop.glb",
+      "kb": 1450.1,
+      "triangles": 452,
+      "materials": 8,
+      "dimsM": [
+        10.6,
+        8.58,
+        9.4
+      ],
+      "minY": -0.35,
+      "pass": true,
+      "id": "econ_workshop"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Econ_Depot.glb",
+      "kb": 1040.4,
+      "triangles": 356,
+      "materials": 6,
+      "dimsM": [
+        10.8,
+        6.78,
+        9.8
+      ],
+      "minY": -0.35,
+      "pass": true,
+      "id": "econ_depot"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Econ_Coop.glb",
+      "kb": 1524.9,
+      "triangles": 1592,
+      "materials": 7,
+      "dimsM": [
+        9.6,
+        4.4,
+        9.6
+      ],
+      "minY": -0.35,
+      "pass": true,
+      "id": "econ_ranch_coop"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Econ_Pigpen.glb",
+      "kb": 1267,
+      "triangles": 828,
+      "materials": 7,
+      "dimsM": [
+        9.6,
+        3.6,
+        9.6
+      ],
+      "minY": -0.35,
+      "pass": true,
+      "id": "econ_ranch_pigpen"
+    },
+    {
+      "file": "pbr-assets/SM_JZG_Econ_FishPond.glb",
+      "kb": 1459.8,
+      "triangles": 392,
+      "materials": 6,
+      "dimsM": [
+        10.2,
+        1.61,
+        10.2
+      ],
+      "minY": -0.35,
+      "pass": true,
+      "id": "econ_ranch_pond"
+    }
+  ]
+}

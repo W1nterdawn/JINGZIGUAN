@@ -67,10 +67,12 @@
       return tex;
     }
 
-    var prims = (json.meshes && json.meshes[0] && json.meshes[0].primitives) || [];
+    var allMeshes = json.meshes || [];
     var matHasColor = new Map();
-    prims.forEach(function (p) {
-      if (p.material != null && p.attributes.COLOR_0 != null) matHasColor.set(p.material, true);
+    allMeshes.forEach(function (m) {
+      (m.primitives || []).forEach(function (p) {
+        if (p.material != null && p.attributes.COLOR_0 != null) matHasColor.set(p.material, true);
+      });
     });
 
     var mats = (json.materials || []).map(function (mDef, idx) {
@@ -78,7 +80,7 @@
       var bcTex = pbr.baseColorTexture ? makeTexture(pbr.baseColorTexture.index, true) : null;
       var ormTex = pbr.metallicRoughnessTexture ? makeTexture(pbr.metallicRoughnessTexture.index, false) : null;
       var norTex = mDef.normalTexture ? makeTexture(mDef.normalTexture.index, false) : null;
-      return new THREE.MeshStandardMaterial({
+      var matOpts = {
         name: mDef.name || '',
         map: bcTex,
         normalMap: norTex,
@@ -90,7 +92,14 @@
         roughness: pbr.roughnessFactor != null ? pbr.roughnessFactor : 1.0,
         metalness: pbr.metallicFactor != null ? pbr.metallicFactor : 1.0,
         vertexColors: !!matHasColor.get(idx)
-      });
+      };
+      if (Array.isArray(pbr.baseColorFactor) && pbr.baseColorFactor.length >= 3) {
+        matOpts.color = new THREE.Color(pbr.baseColorFactor[0], pbr.baseColorFactor[1], pbr.baseColorFactor[2]);
+      }
+      if (Array.isArray(mDef.emissiveFactor) && mDef.emissiveFactor.length >= 3) {
+        matOpts.emissive = new THREE.Color(mDef.emissiveFactor[0], mDef.emissiveFactor[1], mDef.emissiveFactor[2]);
+      }
+      return new THREE.MeshStandardMaterial(matOpts);
     });
 
     function readAccessor(idx) {
@@ -101,40 +110,61 @@
       return { arr: arr, itemSize: itemSize };
     }
 
+    function buildMeshPrimitives(meshDef, targetGroup) {
+      (meshDef.primitives || []).forEach(function (p) {
+        var geo = new THREE.BufferGeometry();
+        if (p.attributes.POSITION != null) {
+          var pos = readAccessor(p.attributes.POSITION);
+          geo.setAttribute('position', new THREE.BufferAttribute(pos.arr, pos.itemSize));
+        }
+        if (p.attributes.NORMAL != null) {
+          var nor = readAccessor(p.attributes.NORMAL);
+          geo.setAttribute('normal', new THREE.BufferAttribute(nor.arr, nor.itemSize));
+        }
+        if (p.attributes.TEXCOORD_0 != null) {
+          var uv = readAccessor(p.attributes.TEXCOORD_0);
+          geo.setAttribute('uv', new THREE.BufferAttribute(uv.arr, uv.itemSize));
+          geo.setAttribute('uv2', new THREE.BufferAttribute(uv.arr, uv.itemSize)); // aoMap 需要 uv2
+        }
+        if (p.attributes.COLOR_0 != null) {
+          var col = readAccessor(p.attributes.COLOR_0);
+          geo.setAttribute('color', new THREE.BufferAttribute(col.arr, col.itemSize));
+        }
+        if (p.indices != null) {
+          var idxs = readAccessor(p.indices);
+          geo.setIndex(new THREE.BufferAttribute(idxs.arr, 1));
+        }
+        geo.computeBoundingBox();
+        geo.computeBoundingSphere();
+        var mesh = new THREE.Mesh(geo, mats[p.material] || new THREE.MeshStandardMaterial());
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        targetGroup.add(mesh);
+      });
+    }
+
     var group = new THREE.Group();
-    group.name = (json.meshes && json.meshes[0] && json.meshes[0].name) || 'GLB';
-    var bounds = new THREE.Box3();
-    prims.forEach(function (p) {
-      var geo = new THREE.BufferGeometry();
-      if (p.attributes.POSITION != null) {
-        var pos = readAccessor(p.attributes.POSITION);
-        geo.setAttribute('position', new THREE.BufferAttribute(pos.arr, pos.itemSize));
+    group.name = (json.scenes && json.scenes[0] && json.scenes[0].name) || (allMeshes[0] && allMeshes[0].name) || 'GLB';
+    var nodes = json.nodes || [];
+    if (nodes.length > 1) {
+      function buildNode(nodeIdx) {
+        var nDef = nodes[nodeIdx];
+        var g = new THREE.Group();
+        g.name = nDef.name || ('node_' + nodeIdx);
+        if (nDef.translation) g.position.set(nDef.translation[0], nDef.translation[1], nDef.translation[2]);
+        if (nDef.rotation) g.quaternion.set(nDef.rotation[0], nDef.rotation[1], nDef.rotation[2], nDef.rotation[3]);
+        if (nDef.scale) g.scale.set(nDef.scale[0], nDef.scale[1], nDef.scale[2]);
+        if (nDef.mesh != null && allMeshes[nDef.mesh]) buildMeshPrimitives(allMeshes[nDef.mesh], g);
+        (nDef.children || []).forEach(function (ci) { g.add(buildNode(ci)); });
+        return g;
       }
-      if (p.attributes.NORMAL != null) {
-        var nor = readAccessor(p.attributes.NORMAL);
-        geo.setAttribute('normal', new THREE.BufferAttribute(nor.arr, nor.itemSize));
-      }
-      if (p.attributes.TEXCOORD_0 != null) {
-        var uv = readAccessor(p.attributes.TEXCOORD_0);
-        geo.setAttribute('uv', new THREE.BufferAttribute(uv.arr, uv.itemSize));
-        geo.setAttribute('uv2', new THREE.BufferAttribute(uv.arr, uv.itemSize)); // aoMap 需要 uv2
-      }
-      if (p.attributes.COLOR_0 != null) {
-        var col = readAccessor(p.attributes.COLOR_0);
-        geo.setAttribute('color', new THREE.BufferAttribute(col.arr, col.itemSize));
-      }
-      if (p.indices != null) {
-        var idxs = readAccessor(p.indices);
-        geo.setIndex(new THREE.BufferAttribute(idxs.arr, 1));
-      }
-      geo.computeBoundingBox();
-      geo.computeBoundingSphere();
-      if (geo.boundingBox) bounds.union(geo.boundingBox);
-      var mesh = new THREE.Mesh(geo, mats[p.material] || new THREE.MeshStandardMaterial());
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      group.add(mesh);
-    });
+      var roots = (json.scenes && json.scenes[json.scene || 0] && json.scenes[json.scene || 0].nodes) || [0];
+      roots.forEach(function (ri) { group.add(buildNode(ri)); });
+    } else if (allMeshes[0]) {
+      buildMeshPrimitives(allMeshes[0], group);
+    }
+    group.updateMatrixWorld(true);
+    var bounds = new THREE.Box3().setFromObject(group);
     var size = new THREE.Vector3(), center = new THREE.Vector3();
     if (!bounds.isEmpty()) { bounds.getSize(size); bounds.getCenter(center); }
     return { group: group, materials: mats, bounds: bounds, size: size, center: center };

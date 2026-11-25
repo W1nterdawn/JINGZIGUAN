@@ -277,11 +277,12 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
   function updateLayout(war) {
     if (!map.layout || war.layout === map.layout) return false;
     const npcIds = new Set(npcSites.map((s) => s.id));
+    const activeSites = new Set(Object.values(war.armies || {}).flatMap(army => [army.from, army.to, army.home]));
     const validAnchor = (pid) => !Array.isArray(map.part) || map.part[pid] === pid;
     for (const site of Object.values(war.sites)) {
       const build = BUILD[site.type];
       if (build && Object.values(war.sides).some((side) => side.name + build.name === site.name)) site.built = true;
-      if (!site.built && !npcIds.has(site.id)) {
+      if (!site.built && !npcIds.has(site.id) && !(site.secondary && (site.owner || activeSites.has(site.id)))) {
         delete war.sites[site.id];
         continue;
       }

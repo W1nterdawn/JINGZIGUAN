@@ -1,0 +1,115 @@
+"""Bake the production GLBs into indexed, vertex-coloured geometry for the mobile maps."""
+import base64
+import io
+import json
+import struct
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[1] / "public" / "war-v3"
+DTYPES = {5126: "<f4", 5125: "<u4", 5123: "<u2", 5121: "u1"}
+WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
+
+
+def encode(array):
+    return base64.b64encode(array.tobytes()).decode("ascii")
+
+
+def bake(path, selected=None):
+    raw = path.read_bytes()
+    length = struct.unpack_from("<I", raw, 12)[0]
+    spec = json.loads(raw[20:20 + length])
+    data = memoryview(raw)[28 + length:]
+
+    def view(idx):
+        entry = spec["bufferViews"][idx]
+        pos = entry.get("byteOffset", 0)
+        return data[pos:pos + entry["byteLength"]]
+
+    def attr(idx):
+        entry = spec["accessors"][idx]
+        width = WIDTH[entry["type"]]
+        return np.frombuffer(view(entry["bufferView"]), DTYPES[entry["componentType"]],
+                             entry["count"] * width, entry.get("byteOffset", 0)).reshape(-1, width)
+
+    positions, colors, indices = [], [], []
+    count = 0
+    for node in spec["nodes"]:
+        if selected and node["name"] not in selected:
+            continue
+        assert not any(k in node for k in ("children", "scale", "rotation", "matrix")), path
+        for prim in spec["meshes"][node["mesh"]]["primitives"]:
+            a = prim["attributes"]
+            p = attr(a["POSITION"]) + np.array(node.get("translation", [0, 0, 0]))
+            c = attr(a["COLOR_0"])[:, :3].copy()
+            mat = spec["materials"][prim["material"]]["pbrMetallicRoughness"]
+            c *= np.array(mat.get("baseColorFactor", [1, 1, 1, 1])[:3])
+            if "baseColorTexture" in mat:
+                img = spec["textures"][mat["baseColorTexture"]["index"]]["source"]
+                with Image.open(io.BytesIO(view(spec["images"][img]["bufferView"]))) as pic:
+                    tex = np.asarray(pic.convert("RGB").resize((16, 16), Image.Resampling.BOX)) / 255
+                uv = ((attr(a["TEXCOORD_0"]) % 1) * 16).astype(int)
+                srgb = tex[uv[:, 1], uv[:, 0]]
+                c *= np.where(srgb <= .04045, srgb / 12.92, ((srgb + .055) / 1.055) ** 2.4)
+            ix = attr(prim["indices"]).ravel() if "indices" in prim else np.arange(len(p))
+            positions.append(p)
+            colors.append(c)
+            indices.append(ix.astype(int) + count)
+            count += len(p)
+    p = np.concatenate(positions)
+    lo, hi = p.min(axis=0), p.max(axis=0)
+    span = hi - lo
+    assert min(span) > 0
+    xyz = np.rint((p - lo) / span * 32767).astype("<i2")
+    rgb = np.rint(np.clip(np.concatenate(colors), 0, 1) * 255).astype("u1")
+    # Preserve hard surface edges by including the face normal in the vertex key.
+    ix = np.concatenate(indices).reshape(-1, 3)
+    if path.stem in {"streetfront", "farmstead", "homestead"}:
+        # Weld subpixel ornaments on the frequently repeated settlement buildings.
+        cell = max(span) / 20
+        p = np.clip(np.rint((p - lo) / cell) * cell + lo, lo, hi)
+        xyz = np.rint((p - lo) / span * 32767).astype("<i2")
+    face = np.cross(p[ix[:, 1]] - p[ix[:, 0]], p[ix[:, 2]] - p[ix[:, 0]])
+    length = np.linalg.norm(face, axis=1)
+    good = length > 1e-8
+    normal = np.rint(face[good] / length[good, None] * 127).astype("i1")
+    verts = np.column_stack((xyz[ix[good].ravel()], rgb[ix[good].ravel()], normal.repeat(3, axis=0)))
+    verts, remap = np.unique(verts, axis=0, return_inverse=True)
+    assert len(verts) < 65536
+    return [span.round(5).tolist(), encode(verts[:, :3].astype("<i2")), encode(verts[:, 3:6].astype("u1")),
+            encode(verts[:, 6:].astype("i1")), encode(remap.astype("<u2")), [float((lo[0]+hi[0])/2), float(lo[1]), float((lo[2]+hi[2])/2)]]
+
+
+def main():
+    models = {}
+    for pattern in ["SM_JZG_Econ_*", "SM_JZG_Landmark_*", "SM_JZG_Build_*", "SM_JZG_Prop_Barricade",
+                    "SM_JZG_CityGate_01_LOD1", "SM_JZG_CityWall_8m_LOD1"]:
+        for path in sorted((ROOT / "pbr-assets").glob(pattern + ".glb")):
+            models[path.stem.removeprefix("SM_JZG_")] = bake(path)
+    for path in sorted((ROOT / "assets").glob("*.glb")):
+        if not path.stem.startswith("unit_"):
+            models[path.stem] = bake(path)
+    for key, body, weapon in [
+        ("spear", "soldier_0", "weapon_spear_0"), ("archer", "archer_0", "weapon_bow_0"),
+        ("cavalry", "cav_unit_0", "weapon_lance_0")
+    ]:
+        path = ROOT / "assets" / ("unit_" + key + ".glb")
+        models["unit_" + key] = bake(path, [body])
+        models["weapon_" + key] = bake(path, [weapon])
+    models["unit_siege"] = bake(ROOT / "assets/unit_siege.glb")
+    shared = {"streetfront", "farmstead", "Build_Courtyard3_01"}
+    historic = {"Landmark_" + name for name in ["Shanshan", "Wanshou", "Yuwang", "Henan",
+                                                 "Chenghuang", "Pinglang", "Sanshengbei", "Market"]}
+    for name, subset in [
+        ("econ", {k: v for k, v in models.items() if k.startswith("Econ_") or k in shared | historic}),
+        ("war", {k: v for k, v in models.items() if not k.startswith("Econ_")})
+    ]:
+        target = ROOT / (name + "-model-data.js")
+        target.write_text("window.JZG_MAP_DATA=" + json.dumps(subset, separators=(",", ":")) + ";\n", encoding="ascii")
+        print(f"{name}: {len(subset)} models, {target.stat().st_size:,} bytes")
+
+
+if __name__ == "__main__":
+    main()

@@ -338,7 +338,7 @@ test('三大战区布局包含分级建设用地，初始阵营据点名称、�
   assert.equal(baseMap.h, 146);
   assert.ok(baseMap.landmarks.filter((lm) => lm.faction).every((lm) => lm.faction !== 'neutral'));
   const decorations = baseMap.npcPlots;
-  assert.equal(decorations.length, 719);
+  assert.equal(decorations.length, 374);
   const usedPlots = state.sites.filter((site) => site.pid != null)
     .concat(Array.from(decorations), state.plots).map((record) => record.pid);
   assert.equal(new Set(usedPlots).size, usedPlots.length);

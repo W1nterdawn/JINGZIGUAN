@@ -238,112 +238,35 @@
     }
 
     /* ---------------- 8 人编制 3D 士兵方阵生成器（按实际人数 1~8 动态显隐士兵） ---------------- */
-    function makeSpearSoldier(hex) {
+    const models = root.JZGMapModels;
+    function fieldAsset(parent, id, x, y, z, width, depth, rotation = 0) {
+      const mesh = models.object(id, {x, y, z, r:rotation, sx:width, sz:depth});
+      parent.add(mesh);
+      return mesh;
+    }
+    function fighter(kind, hex) {
       const g = new T.Group();
-      const dark = tintHex(hex, 0.72);
-      prim(g, 'box', 0, 0, 0, 0.13, 0.18, 0.11, 0x3b3f46);       // 战靴腿甲
-      prim(g, 'box', 0, 0.17, 0, 0.17, 0.21, 0.13, hex);         // 战袍胸甲
-      prim(g, 'box', 0, 0.33, 0, 0.21, 0.06, 0.14, 0x737b84);    // 铁肩甲
-      prim(g, 'box', 0, 0.39, 0, 0.11, 0.11, 0.11, 0xe8c39e);    // 面部
-      prim(g, 'cone', 0, 0.49, 0, 0.085, 0.08, 0.085, 0x565e68); // 兜鍪铁盔
-      prim(g, 'cone', 0, 0.56, 0, 0.025, 0.05, 0.025, 0xd63b2f); // 红缨顶
-      // 镶铜圆盾
-      prim(g, 'box', 0.06, 0.16, -0.09, 0.04, 0.21, 0.19, dark, 0.25);
-      prim(g, 'box', 0.08, 0.22, -0.09, 0.02, 0.07, 0.07, 0xd9a944, 0.25);
-      // 斜挺红缨长枪
-      const spear = new T.Group();
-      spear.position.set(0.05, 0.24, 0.09);
-      spear.rotation.z = -0.48;
-      prim(spear, 'cyl', 0, -0.14, 0, 0.014, 0.78, 0.014, 0xb68b58);
-      prim(spear, 'cone', 0, 0.56, 0, 0.028, 0.06, 0.028, 0xd63b2f);
-      prim(spear, 'cone', 0, 0.61, 0, 0.022, 0.11, 0.022, 0xcbd5e1);
-      g.add(spear);
-      g.userData.weapon = spear;
+      const id = 'unit_' + kind, weaponId = 'weapon_' + kind;
+      const body = models.size(id), weapon = models.size(weaponId);
+      const scale = (kind === 'cavalry' ? 0.80 : 0.56) / body[1];
+      const a = models.origin(id), b = models.origin(weaponId);
+      fieldAsset(g, id, 0, 0, 0, body[0]*scale, body[2]*scale, Math.PI/2);
+      const grip = new T.Group();
+      grip.position.set((b[2]-a[2])*scale, (b[1]-a[1])*scale + weapon[1]*scale*0.45, (a[0]-b[0])*scale);
+      fieldAsset(grip, weaponId, 0, -weapon[1]*scale*0.45, 0, weapon[0]*scale, weapon[2]*scale, Math.PI/2);
+      g.add(grip);
+      g.userData.weapon = grip;
+      g.userData.weaponX = grip.position.x;
+      prim(g, 'box', -0.04, body[1]*scale*0.65, -0.085, 0.13, 0.06, 0.025, hex);
       return g;
     }
-
-    function makeArcherSoldier(hex) {
-      const g = new T.Group();
-      prim(g, 'box', 0, 0, 0, 0.12, 0.17, 0.10, 0x5c4028);       // 绑腿
-      prim(g, 'box', 0, 0.16, 0, 0.16, 0.20, 0.12, hex);         // 皮甲战衣
-      prim(g, 'box', 0, 0.36, 0, 0.11, 0.11, 0.11, 0xe8c39e);
-      prim(g, 'cone', 0, 0.45, 0, 0.13, 0.065, 0.13, 0xc79d63);  // 竹编斗笠
-      // 背后箭壶
-      const quiver = prim(g, 'box', -0.07, 0.20, -0.05, 0.05, 0.18, 0.05, 0x5c3c26);
-      quiver.rotation.z = 0.22;
-      // 弯弓搭箭
-      const bow = new T.Group();
-      bow.position.set(0.11, 0.26, 0.04);
-      const u1 = prim(bow, 'box', 0, 0.02, 0, 0.022, 0.16, 0.022, 0x9c6b3b);
-      u1.rotation.z = -0.28;
-      const u2 = prim(bow, 'box', 0, -0.12, 0, 0.022, 0.16, 0.022, 0x9c6b3b);
-      u2.rotation.z = 0.28;
-      prim(bow, 'box', 0.04, -0.01, 0, 0.22, 0.014, 0.014, 0xdbe4ee);
-      g.add(bow);
-      g.userData.weapon = bow;
-      return g;
-    }
-
-    function makeCavalryRider(hex, idx) {
-      const g = new T.Group();
-      const horseCol = idx % 2 === 0 ? 0x7c4d2b : 0x5a3a24;
-      // 战马躯干与四蹄
-      prim(g, 'box', 0, 0.18, 0, 0.38, 0.16, 0.16, horseCol);
-      prim(g, 'box', 0.18, 0.20, 0, 0.07, 0.13, 0.17, 0x6c757d); // 马胸铁甲
-      [[-0.13, -0.05], [0.13, -0.05], [-0.13, 0.05], [0.13, 0.05]].forEach(([lx, lz]) => {
-        prim(g, 'box', lx, 0, lz, 0.045, 0.19, 0.045, tintHex(horseCol, 0.8));
-      });
-      const neck = prim(g, 'box', 0.16, 0.28, 0, 0.09, 0.18, 0.09, horseCol);
-      neck.rotation.z = -0.38;
-      prim(g, 'box', 0.24, 0.37, 0, 0.13, 0.08, 0.08, tintHex(horseCol, 0.92));
-      // 鞍鞯与骑兵
-      prim(g, 'box', -0.01, 0.33, 0, 0.18, 0.05, 0.19, hex);
-      prim(g, 'box', -0.02, 0.37, 0, 0.13, 0.17, 0.11, hex);
-      prim(g, 'box', -0.02, 0.54, 0, 0.095, 0.095, 0.095, 0xe8c39e);
-      prim(g, 'cone', -0.02, 0.62, 0, 0.075, 0.07, 0.075, 0x565e68);
-      // 骑枪
-      const lance = new T.Group();
-      lance.position.set(0.05, 0.44, 0.09);
-      lance.rotation.z = -0.95;
-      prim(lance, 'cyl', 0, -0.1, 0, 0.013, 0.72, 0.013, 0xc2955d);
-      prim(lance, 'cone', 0, 0.55, 0, 0.026, 0.06, 0.026, 0xd63b2f);
-      prim(lance, 'cone', 0, 0.60, 0, 0.02, 0.10, 0.02, 0xe2e8f0);
-      g.add(lance);
-      g.userData.weapon = lance;
-      return g;
-    }
-
+    function makeSpearSoldier(hex) { return fighter('spear', hex); }
+    function makeArcherSoldier(hex) { return fighter('archer', hex); }
+    function makeCavalryRider(hex) { return fighter('cavalry', hex); }
     function makeSiegeEngine(hex) {
       const g = new T.Group();
-      // 重型四轮木构投石攻城车（呼应草图攻城器械造型）
-      prim(g, 'box', 0, 0.13, 0, 0.92, 0.10, 0.66, 0x6b472a);
-      [[-0.32, -0.35], [0.32, -0.35], [-0.32, 0.35], [0.32, 0.35]].forEach(([wx, wz]) => {
-        const wheel = prim(g, 'cyl', wx, 0.15, wz, 0.15, 0.06, 0.15, 0x4b331f);
-        wheel.rotation.x = Math.PI / 2;
-        wheel.position.set(wx, 0.15, wz - 0.03);
-      });
-      // A字支架与横轴
-      [[-0.18, -0.24], [-0.18, 0.24]].forEach(([, wz]) => {
-        const p1 = prim(g, 'box', -0.16, 0.22, wz, 0.07, 0.46, 0.07, 0x7c5433);
-        p1.rotation.z = -0.28;
-        const p2 = prim(g, 'box', 0.12, 0.22, wz, 0.07, 0.46, 0.07, 0x7c5433);
-        p2.rotation.z = 0.28;
-      });
-      prim(g, 'box', -0.02, 0.58, 0, 0.08, 0.08, 0.58, 0x464d54);
-      // 抛石长臂与配重箱
-      const arm = new T.Group();
-      arm.position.set(-0.02, 0.60, 0);
-      arm.rotation.z = 0.42;
-      prim(arm, 'box', -0.18, -0.03, 0, 0.78, 0.055, 0.055, 0x9c6e44);
-      prim(arm, 'box', 0.20, -0.16, 0, 0.16, 0.16, 0.16, 0x4b5563);
-      prim(arm, 'box', -0.54, 0.01, 0, 0.13, 0.06, 0.13, 0x5c3c26);
-      const rock = prim(arm, 'box', -0.54, 0.06, 0, 0.10, 0.09, 0.10, 0x9ca3af);
-      g.add(arm);
-      g.userData.arm = arm;
-      g.userData.rock = rock;
-      // 阵营战旗点缀
-      prim(g, 'cyl', -0.38, 0.22, -0.26, 0.014, 0.52, 0.014, 0x5c3c26);
-      prim(g, 'box', -0.46, 0.56, -0.26, 0.16, 0.14, 0.015, hex);
+      fieldAsset(g, 'unit_siege', 0, 0, 0, 0.85, 1.25, Math.PI/2);
+      prim(g, 'box', -0.38, 0.45, -0.18, 0.18, 0.16, 0.025, hex);
       return g;
     }
 
@@ -409,7 +332,7 @@
     }
 
     /* ---------------- 地形环境：草坡、黄土古道、左翼山崖松林、右翼丹江碧水、营寨与城关 ---------------- */
-    let arena = null, waterMesh = null, wallGroup = null, gateDoorL = null, gateDoorR = null, breachRubble = null;
+    let arena = null, waterMesh = null, wallGroup = null, gateModel = null, breachRubble = null;
     const tiles = [];
     const staticLabels = [];
     const flags = [];
@@ -431,42 +354,14 @@
     }
 
     function addWatchtower(parent, x, y, z, hex) {
-      const g = new T.Group();
-      g.position.set(x, y, z);
-      [[-0.36, -0.36], [0.36, -0.36], [-0.36, 0.36], [0.36, 0.36]].forEach(([px, pz]) => {
-        prim(g, 'cyl', px, 0, pz, 0.05, 1.35, 0.05, 0x6c482b);
-      });
-      prim(g, 'box', 0, 0.55, 0, 0.82, 0.06, 0.82, 0x8a5a3b);
-      prim(g, 'box', 0, 1.28, 0, 0.96, 0.10, 0.96, 0x7c5132);
-      prim(g, 'box', 0, 1.38, 0, 0.92, 0.22, 0.92, 0xeee3c8);
-      prim(g, 'pyramid', 0, 1.60, 0, 0.84, 0.42, 0.84, 0x434d56);
-      if (hex) prim(g, 'box', 0.48, 1.02, 0, 0.03, 0.32, 0.26, hex);
-      parent.add(g);
+      fieldAsset(parent, 'Build_Watchtower_01', x, y, z, 1.45, 1.45);
+      if (hex) addFlag(parent, x + 0.56, y, z + 0.56, hex, '', 1.2);
     }
-
-    function addWarTent(parent, x, y, z, hex, ry = 0) {
-      const g = new T.Group();
-      g.position.set(x, y, z);
-      g.rotation.y = ry;
-      prim(g, 'box', 0, 0, 0, 1.25, 0.48, 1.55, 0xf2ead6);
-      prim(g, 'box', 0.63, 0, 0, 0.04, 0.36, 0.44, 0x2c221b); // 帐门
-      prim(g, 'pyramid', 0, 0.48, 0, 1.02, 0.56, 1.26, hex);
-      prim(g, 'box', 0, 1.0, 0, 0.14, 0.08, 0.62, 0xd9a944);
-      parent.add(g);
+    function addWarTent(parent, x, y, z, hex, ry) {
+      fieldAsset(parent, 'Build_Camp_01', x, y, z, 2.7, 2.7, ry + Math.PI/2);
     }
-
-    function addStakes(parent, x, y, z, len, ry = 0) {
-      const g = new T.Group();
-      g.position.set(x, y, z);
-      g.rotation.y = ry;
-      const n = Math.max(3, Math.round(len / 0.28));
-      for (let i = 0; i < n; i++) {
-        const lz = -len / 2 + (i + 0.5) * (len / n);
-        const s = prim(g, 'box', 0, 0, lz, 0.06, 0.52, 0.06, 0x7a5132);
-        s.rotation.z = i % 2 === 0 ? 0.46 : -0.46;
-      }
-      prim(g, 'box', 0, 0.20, 0, 0.06, 0.06, len, 0x5c3c26);
-      parent.add(g);
+    function addStakes(parent, x, y, z, len, ry) {
+      fieldAsset(parent, 'Prop_Barricade', x, y, z, len, len, ry);
     }
 
     function addPine(parent, x, y, z, s = 1) {
@@ -609,8 +504,7 @@
 
       // 6. 右上远景：营地野战 vs 城池攻防
       wallGroup = null;
-      gateDoorL = null;
-      gateDoorR = null;
+      gateModel = null;
       breachRubble = null;
 
       if (battleMode === 'siege') {
@@ -619,34 +513,14 @@
         wallGroup.position.set(WALL_X, 0, 0);
         arena.add(wallGroup);
 
-        const stoneWall = 0x9a9ea2, stoneDark = 0x777b80, tileDark = 0x3b454e, redCol = 0xa93828;
-        // 南北两翼高厚青砖石城墙
-        prim(wallGroup, 'box', 0, 0, -2.85, 0.78, 1.12, 3.5, stoneWall);
-        prim(wallGroup, 'box', 0, 0, 2.85, 0.78, 1.12, 3.5, stoneWall);
-        for (let z = -4.35; z <= 4.35; z += 0.46) {
-          if (Math.abs(z) < 1.15) continue;
-          prim(wallGroup, 'box', -0.32, 1.12, z, 0.16, 0.18, 0.24, stoneDark);
+        const stoneDark = 0x777b80;
+        for (const z of [-3.72, -2.16, 2.16, 3.72]) {
+          fieldAsset(wallGroup, 'CityWall_8m_LOD1', 0, 0, z, 1.66, 1.10, -Math.PI/2);
         }
-
-        // 中央收分城门墩台 + 双扇包铁朱红城门 + 二层重檐歇山城门楼
-        prim(wallGroup, 'box', 0, 0, -0.82, 1.08, 1.32, 0.72, stoneDark);
-        prim(wallGroup, 'box', 0, 0, 0.82, 1.08, 1.32, 0.72, stoneDark);
-        prim(wallGroup, 'box', 0, 0.88, 0, 1.08, 0.44, 1.02, stoneDark);
-        gateDoorL = prim(wallGroup, 'box', -0.44, 0, -0.23, 0.08, 0.88, 0.44, 0x8f291d);
-        gateDoorR = prim(wallGroup, 'box', -0.44, 0, 0.23, 0.08, 0.88, 0.44, 0x8f291d);
-        // 重檐城楼
-        prim(wallGroup, 'box', 0, 1.32, 0, 0.88, 0.46, 2.05, redCol);
-        prim(wallGroup, 'pyramid', 0, 1.78, 0, 0.92, 0.36, 1.75, tileDark);
-        prim(wallGroup, 'box', 0, 2.05, 0, 0.62, 0.28, 1.35, redCol);
-        prim(wallGroup, 'pyramid', 0, 2.33, 0, 0.70, 0.34, 1.22, tileDark);
-
-        // 两翼高耸石砌角台敌楼 + 「守」字大旗
-        [-4.55, 4.55].forEach((tz) => {
-          prim(wallGroup, 'box', -0.06, 0, tz, 1.08, 1.42, 1.08, stoneDark);
-          prim(wallGroup, 'box', -0.06, 1.42, tz, 0.76, 0.38, 0.76, redCol);
-          prim(wallGroup, 'pyramid', -0.06, 1.80, tz, 0.72, 0.34, 0.72, tileDark);
-          addFlag(arena, WALL_X - 0.42, 1.42, tz, SIDE_HEX.d, '守', 1.15);
-        });
+        gateModel = fieldAsset(wallGroup, 'CityGate_01_LOD1', 0, 0, 0, 2.8, 1.65, -Math.PI/2);
+        for (const z of [-4.55, 4.55]) {
+          addWatchtower(wallGroup, 0, 0, z, SIDE_HEX.d);
+        }
 
         // 破城碎石堆（城墙破毁后显现）
         breachRubble = new T.Group();
@@ -660,8 +534,8 @@
         // 城内后景屋舍点缀（不遮挡 row 1/2 城内布阵格）
         const backX = WALL_X + 6.4;
         [-2.8, 0, 2.8].forEach((hz, idx) => {
-          prim(arena, 'box', backX, COURTYARD_Y, hz, 1.05, 0.52, 1.35, 0xf3ecdc);
-          prim(arena, 'pyramid', backX, COURTYARD_Y + 0.52, hz, 0.92, 0.38, 1.15, idx % 2 ? 0x4f5b66 : tileDark);
+          fieldAsset(arena, ['Build_Granary_01', 'Build_Courtyard3_01', 'Build_Workshop_01'][idx],
+            backX, COURTYARD_Y, hz, 1.8, 1.65, -Math.PI/2);
         });
       } else {
         // 营地野战：右上远景为守方连营辕门、大帐与木栅拒马，两军隔平川直接对决
@@ -1246,11 +1120,7 @@
 
       if (wallGroup) {
         const breached = curWall <= 0.5;
-        if (gateDoorL && gateDoorR) {
-          gateDoorL.rotation.y = breached ? -1.25 : 0;
-          gateDoorR.rotation.y = breached ? 1.25 : 0;
-          gateDoorL.visible = gateDoorR.visible = !breached || Boolean(anim?.startWall > 0 && progress < 0.85);
-        }
+        if (gateModel) gateModel.visible = !breached;
         if (breachRubble) breachRubble.visible = breached;
         wallGroup.position.y = breached ? -0.14 : -(1 - wallFrac) * 0.08;
       }
@@ -1323,14 +1193,14 @@
             } else if (q.slot.kind === 'arch' && q.fires) {
               for (const fig of q.group.userData.figures) {
                 fig.userData.weapon.rotation.z = fig.userData.weaponRest + drawBow * 0.28;
-                fig.userData.weapon.position.x = 0.11 - drawBow * 0.085;
+                fig.userData.weapon.position.x = fig.userData.weaponX - drawBow * 0.085;
               }
             } else if (q.slot.kind === 'siege' && q.fires) {
               const eng = q.group.userData.figures?.[0];
-              if (eng?.userData?.arm) {
+              if (eng) {
                 // 投石臂挥动抛射动作
                 const whip = progress < RELEASE_TIME ? (progress / RELEASE_TIME) : Math.max(0, 1 - (progress - RELEASE_TIME) / 0.25);
-                eng.userData.arm.rotation.z = 0.42 - whip * 1.35;
+                eng.position.x = whip * 0.18;
                 if (eng.userData.rock) eng.userData.rock.visible = progress < RELEASE_TIME;
               }
             }

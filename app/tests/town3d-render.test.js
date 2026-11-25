@@ -48,7 +48,11 @@ for (const mobile of [true,false]) test(mobile ? '3D 手机：分组剔除、更
     document: { createElement: () => node(0,0), querySelector: () => null }, window: null,
     setTimeout: fn => timers.push(fn), setInterval: noop, requestAnimationFrame: fn => { raf.push(fn); return raf.length; }, cancelAnimationFrame: noop, performance };
   ctx.window = ctx;
+  ctx.atob = atob;
   vm.createContext(ctx);
+  for (const name of ['econ-model-data.js', 'map-models.js']) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/war-v3', name), 'utf8'), ctx);
+  }
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../public/terrain.js'),'utf8'),ctx);
   let source=fs.readFileSync(path.join(__dirname,'../public/town3d.js'),'utf8');
   source=source.replace('window.Town3D = Town3D;', 'window.__state = S; window.Town3D = Town3D;');

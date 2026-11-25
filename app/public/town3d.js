@@ -7,7 +7,7 @@
 (function () {
   'use strict';
   if (!window.THREE) return;
-  var T = window.THREE;
+  var T = window.THREE, models = window.JZGMapModels;
 
   /* ---------------- 配色 ---------------- */
   var P = {
@@ -1545,6 +1545,10 @@
   }
 
   function landmark(B, lm) {
+    var frame = lmFrame(lm);
+    frame.sx = frame.sx || lm.w;
+    frame.sz = frame.sz || lm.h;
+    if (models.place(B, models.landmark(lm.id), frame)) return;
     if (lm.id === 'market') market(B, lm);
     else if (lm.id === 'sanshengbei') stele(B, lm);
     else if (MODERN[lm.id]) MODERN[lm.id](B, lmFrame(lm), lm);
@@ -1870,7 +1874,7 @@
       if (c.home || c.title) homeLabel(c, bx.X, bx.top, bx.Z);
       if (mine) minePin(c, c.ax != null ? c.ax : x, c.ay != null ? c.ay : y, bx.X, bx.top, bx.Z);
     }
-    return B.p.length ? B.mesh(S.mat) : null;
+    return B.p.length ? models.attach(B.mesh(S.mat), B) : null;
   }
 
   // 镇上（古街两边三格内）的空地是铺过的浅黄土；村里路边的空地颜色压一压，和田连成片，不花
@@ -1900,6 +1904,7 @@
     if (!sf) return false;
     S.vacant[bx.ax + ',' + bx.ay] = 'shop';
     streetApron(B, bx, sf);
+    if (models.place(B, 'streetfront', {x:sf.x, y:bx.top + 0.02, z:sf.z, r:sf.r, sx:sf.w, sz:sf.d})) return true;
     var nw = Math.max(1, Math.round(sf.w)), ux = sf.w / nw, dep = Math.min(sf.d, UNIT_D);
     var ca = Math.cos(sf.r), sa = Math.sin(sf.r), z0 = sf.d / 2 - dep / 2;   // 贴街放，后面留空地
     for (var i = 0; i < nw; i++) {
@@ -1927,6 +1932,7 @@
     if (!sf) return false;
     var dep = Math.min(sf.d, 0.95), z0 = sf.d / 2 - dep / 2 - 0.04, ca = Math.cos(sf.r), sa = Math.sin(sf.r);
     var f = { x: sf.x + sa * z0, y: bx.top + 0.02, z: sf.z + ca * z0, r: sf.r, sx: Math.min(sf.w, 1), sz: dep };
+    if (models.place(B, 'farmstead', f)) return true;
     var k = hash(bx.ax, bx.ay * 3), wall = k > 0.5 ? P.wallWarm : 0xe2d3b4;
     // 夯土墙小院：正房三间、院门朝路、院里一垛柴一棵树
     box(B, f, 0, 0, 0, 0.9, 0.015, 0.9, 0xcbb994);
@@ -2279,6 +2285,11 @@
       nw = Math.max(1, Math.round(side ? bx.ph : bx.pw)); nd = Math.max(1, Math.round(side ? bx.pw : bx.ph));
     }
     S.bframes[bx.ax + ',' + bx.ay] = { x: f.x, y: f.y, z: f.z, r: f.r, w: f.sx, d: f.sz };
+    if (models.place(B, models.shop(c), f)) {
+      if (c.shop === 'workshop' || c.shop === 'diner') S.chimneys.push(f.x, f.y + 0.55 * Math.min(f.sx, f.sz), f.z);
+      if (!['coop', 'pigpen', 'pond'].includes(c.shop)) S.winLights.push([f.x, f.y + 0.18, f.z]);
+      return;
+    }
     // 现代外观：整块地一栋楼（不切成一间间老铺面）
     if (MODERN_LOOK[c.look] && !{ coop: 1, pigpen: 1, pond: 1 }[c.shop]) return modernBuilding(B, c, f, nw, nd, MODERN_LOOK[c.look]);
     // 两格以上的铺子、民房：沿街一排门面（每格一间，真实大小），进深够就在后面加院子和住房
@@ -3370,7 +3381,7 @@
       if (!force && ch && ch.sig === sig) continue;
       if (limit && built++ >= limit) { more = true; break chunks; }
       if (ch) {
-        if (ch.mesh) { S.plotGroup.remove(ch.mesh); ch.mesh.geometry.dispose(); }
+        if (ch.mesh) { S.plotGroup.remove(ch.mesh); ch.mesh.children.forEach(model => model.dispose()); ch.mesh.geometry.dispose(); }
         ch.homeLabels.forEach(function (l) { l.el.remove(); });
       }
       S.winLights = []; S.chimneys = []; S.vacant = {}; S.bframes = {}; S.markers = []; S.homeLabels = [];
@@ -3628,6 +3639,7 @@
             if (!detailJobs) { detailJobs = []; buildStaticDetails(null, function (job) { detailJobs.push(job); }); }
             var details = new Batch();
             if (detailJobs.length) detailJobs.shift()(details);
+            models.attach(S.staticGroup, details);
             if (details.p.length) S.staticGroup.add(spatialMesh(details.mesh(S.mat), 12));
             if (!detailJobs.length) {
               S.water = buildWater();

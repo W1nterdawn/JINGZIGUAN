@@ -406,7 +406,7 @@
       target: new T.Vector3(0, 0, 0), dist: 24, yaw: 0.25, pitch: 0.84,
       vw: 1, vh: 1, dirty: true, failed: false, built: false, mode: 'map',
       selX: -1, selY: -1, chunks: {}, net: null, WARP: null, GY: {}, Tw: undefined,
-      viewerAssetId: 'pbr_gate', viewerFactionId: 'qinchuan', viewerLod: 0, viewerWire: false
+      viewerAssetId: 'pbr_gate', viewerFactionId: 'qinchuan', viewerLod: 0, viewerWire: false, viewerCombat: true
     };
 
     function cell(x, y) {
@@ -491,7 +491,7 @@
     /* ================================================================
      * 路网预处理（完全复用 V2 prepRoads：去回头点、断路合并、平顺圆弧）
      * ================================================================ */
-    var ROADW = { old: 0.50, main: 0.56, vmain: 0.44, lane: 0.32, track: 0.30 };
+    var ROADW = { old: 0.55, main: 0.62, vmain: 0.48, lane: 0.30, track: 0.23 };
     function segNear(px, py, a, b) {
       var dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy || 1;
       var u = Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / L));
@@ -571,7 +571,7 @@
         merged = false;
         for (var a = 0; a < roads.length && !merged; a++) for (var b2 = a + 1; b2 < roads.length && !merged; b2++) {
           var A = roads[a], Bq = roads[b2];
-          if (A.kind !== Bq.kind) continue;
+          if (A.kind !== Bq.kind || A.name !== Bq.name) continue;
           var ea = [A.pts[0], A.pts[A.pts.length - 1]], eb = [Bq.pts[0], Bq.pts[Bq.pts.length - 1]];
           for (var u = 0; u < 2 && !merged; u++) for (var v = 0; v < 2 && !merged; v++) {
             if (Math.hypot(ea[u][0] - eb[v][0], ea[u][1] - eb[v][1]) > 1.35 || !dryRoadJoin(ea[u], eb[v])) continue;
@@ -1013,7 +1013,8 @@
           roads.forEach(function (o, oi) {
             if (oi === ri) return;
             var n = nearestOn(o.pts, e[0], e[1]);
-            if (n.d < 1.35 && dryRoadJoin(e, n.p) && (!best || n.d < best.d)) best = { d: n.d, p: n.p, o: oi, w: o.w };
+            var streetGap = rd.w / 2 + o.w / 2 + 0.35;
+            if (n.d < streetGap && dryRoadJoin(e, n.p) && (!best || n.d < best.d)) best = { d: n.d, p: n.p, o: oi, w: o.w };
           });
           if (!best) return;
           if (best.d > 0.03) { if (k === 0) rd.pts.unshift(best.p); else rd.pts.push(best.p); }
@@ -1692,6 +1693,9 @@
       }
     }
     function buildLandmark(B, lm) {
+        var street = lmStreet(lm);
+        if (window.JZGMapModels.place(B, window.JZGMapModels.landmark(lm.id),
+          Object.assign({}, street.f, {sx: street.w * 0.94, sz: street.d * 0.94}))) return;
         if (lm.kind === 'capital') commandCitadel(B, lm);
         else if (lm.kind === 'pass') passGate(B, lm);
         else if (lm.id === 'market') market(B, lm);
@@ -1712,11 +1716,13 @@
       while (S.landmarkGroup.children.length) {
         var old = S.landmarkGroup.children.pop();
         old.traverse(function (ch) {
-          if (ch.isMesh && ch.geometry) ch.geometry.dispose();
+          if (ch.isInstancedMesh) ch.dispose();
+          else if (ch.isMesh && ch.geometry) ch.geometry.dispose();
         });
       }
       var B = new Batch();
       buildLandmarks(B);
+      window.JZGMapModels.attach(S.landmarkGroup, B);
       if (B.p.length) S.landmarkGroup.add(spatialMesh(B.mesh(S.mat), 24));
       if (S.renderer) S.renderer.shadowMap.needsUpdate = true;
       S.dirty = true;
@@ -2012,13 +2018,6 @@
       return [plot.pid, plot.architecture];
     }));
     function styleOf(c) { return parcelStyles.get(c.pid) === 'pbr' ? 'pbr' : 'proc'; }
-    function pbrRoleForCell(c) {
-      if (!BLD || !S.pbrReady || !c || !c.shop || !inActiveRegion(c.district) || styleOf(c) !== 'pbr') return null;
-      var spec = BLD.forRole(c.shop);
-      if (!spec || !S.pbrTemplates[spec.id]) return null;
-      return spec.id;
-    }
-
     function buildingFrame(c, bx) {
       var fe = frontEdge(bx);
       var sf = fe && (c.shop === 'city' ? streetFrame(bx, fe, 0.1) : frameFor(bx, fe, 0.03));
@@ -2049,7 +2048,11 @@
         bx.front = info.fe.k;
         streetApron(B, bx, info.sf);
       }
-      if (pbrRoleForCell(c)) {
+      var built = {camp:'Camp', watchtower:'Watchtower', fort:'Fort', city:'City', granary:'Granary',
+        workshop:'Workshop', courtyard:'Courtyard3', shop:'ShopRow2'};
+      var id = built[c.shop] ? 'Build_' + built[c.shop] + '_01' : D.SITE_MODELS[c.shop]?.model || c.shop;
+      var setback = /^(streetfront|relay)$/.test(c.shop) ? 0.93 : /^(farmstead|homestead)$/.test(c.shop) ? 0.75 : 0.87;
+      if (window.JZGMapModels.place(B, id, Object.assign({}, f, {sx:f.sx * setback, sz:f.sz * setback}))) {
         var padColor = c.npc ? 0xd4c7a9 : lerpHex(0xd4c7a9, (D.FACTIONS[c.faction] || D.FACTIONS.neutral).color, 0.16);
         box(B, { x: f.x, y: f.y - 0.02, z: f.z, r: f.r }, 0, 0, 0, Math.max(0.4, f.sx * 0.94), 0.025, Math.max(0.4, f.sz * 0.94), padColor);
         if (!/^(streetfront|homestead|farmstead)$/.test(c.shop)) {
@@ -2172,7 +2175,7 @@
         building(B, c, bx);
         if (c.buildLabel) homeLabel(c, bx.X, bx.top, bx.Z);
       }
-      return B.p.length ? B.mesh(S.mat) : null;
+      return B.p.length ? window.JZGMapModels.attach(B.mesh(S.mat), B) : null;
     }
 
     var CH = 12;
@@ -2183,7 +2186,7 @@
       var s = [];
       for (var y = y0; y < y1; y++) for (var x = x0; x < x1; x++) {
         var c = cell(x, y);
-        if (c && c.owner) s.push(cellSig(c) + ':' + (c.anchor !== false && pbrRoleForCell(c) || ''));
+        if (c && c.owner) s.push(cellSig(c));
       }
       return s.join('|');
     }
@@ -2196,7 +2199,7 @@
           return xy[0] >= area.minX && xy[0] < area.maxX && xy[1] >= area.minY && xy[1] < area.maxY;
         })) return;
         var chunk = S.chunks[key];
-        if (chunk.mesh) { S.plotGroup.remove(chunk.mesh); chunk.mesh.geometry.dispose(); }
+        if (chunk.mesh) { S.plotGroup.remove(chunk.mesh); chunk.mesh.children.forEach(model => model.dispose()); chunk.mesh.geometry.dispose(); }
         chunk.homeLabels.forEach(function (label) { label.el.remove(); });
         delete S.chunks[key];
         changed = true;
@@ -2207,7 +2210,7 @@
           var key = x0 + ',' + y0, sig = x1 + ',' + y1 + ':' + chunkSig(x0, y0, x1, y1), ch = S.chunks[key];
           if (!force && ch && ch.sig === sig) continue;
           if (ch) {
-            if (ch.mesh) { S.plotGroup.remove(ch.mesh); ch.mesh.geometry.dispose(); }
+            if (ch.mesh) { S.plotGroup.remove(ch.mesh); ch.mesh.children.forEach(model => model.dispose()); ch.mesh.geometry.dispose(); }
             ch.homeLabels.forEach(function (l) { l.el.remove(); });
           }
           S.winLights = []; S.chimneys = []; S.homeLabels = [];
@@ -2299,19 +2302,6 @@
       var buckets = Object.create(null);
       Object.keys(S.pbrTemplates).forEach(function (id) { buckets[id] = []; });
 
-      plotAreas.forEach(function (pr) {
-        for (var y = pr.minY; y < pr.maxY; y++) for (var x = pr.minX; x < pr.maxX; x++) {
-          var c = cell(x, y);
-          if (!c || !inActiveRegion(c.district) || !c.owner || c.anchor === false) continue;
-          if (c.terrain !== 'lot' && c.terrain !== 'field' && c.terrain !== 'hill') continue;
-          var assetId = pbrRoleForCell(c);
-          if (!assetId) continue;
-          var info = buildingFrame(c, pbox(c));
-          var mat4 = BLD.computePose(T, assetId, info.f, { sink: 0.18 });
-          if (mat4) buckets[assetId].push(mat4);
-        }
-      });
-
       var scatter = computeScatterPoses();
       buckets.pbr_pine = scatter.pbr_pine;
       buckets.pbr_rock = scatter.pbr_rock;
@@ -2329,7 +2319,7 @@
       pbrLoadingStarted = true;
       try {
         var mapAssets = BLD.assets.filter(function (spec) {
-          return spec.mapPool !== false && spec.id !== 'pbr_city_gate' && spec.id !== 'pbr_city_wall';
+          return spec.id === 'pbr_pine' || spec.id === 'pbr_rock';
         });
         await Promise.all(mapAssets.map(function (spec) {
           return window.JZG_GLB.loadGLB(T, spec.file).then(function (res) {
@@ -2338,7 +2328,7 @@
         }));
         if (S.failed || !Object.keys(S.pbrTemplates).length) return;
         S.pbrReady = true;
-        if (!rebuildPlots(false)) rebuildPbrLayer();
+        rebuildPbrLayer();
         var pbrCount = Object.values(S.pbrPools).reduce(function (n, pool) {
           return n + (pool.meshes[0] ? pool.meshes[0].count : 0);
         }, 0);
@@ -2889,8 +2879,9 @@
             var preset = presets.get(site.pid);
             var militarySecondary = site.secondary && ['outpost', 'granary'].includes(site.type);
             var model = site.built || militarySecondary ? (data.rules.build[site.type]?.model || site.type) : defaults.get(site.pid)?.shop;
+            if (!model && site.secondary) model = site.type === 'market' ? 'streetfront' : 'homestead';
             if (!model) return;
-            if (site.secondary && !site.owner && !militarySecondary) return;
+            if (site.secondary && !site.owner && !militarySecondary && defaults.has(site.pid)) return;
             placeOnParcel(site.pid, model, faction, site.name,
               !!preset || !!site.npc || Boolean(site.secondary), !site.secondary);
             if (site.built) PLAYER_BUILDINGS.set(site.pid, [model, faction]);
@@ -2928,7 +2919,7 @@
     /* ================================================================
      * 资产展台（懒加载 GLB 库，仅在用户切到资产展台时加载）
      * ================================================================ */
-    var pbrLoads = new Map(), viewerSubject = null, viewerRequest = 0, viewerCenterY = 2.2;
+    var pbrLoads = new Map(), viewerSubject = null, viewerRequest = 0, viewerCenterY = 2.2, viewerCombatState = null;
     function galleryGLB(file) {
       if (!pbrLoads.has(file)) {
         pbrLoads.set(file, window.JZG_GLB.loadGLB(T, file).then(function (result) {
@@ -2939,6 +2930,283 @@
         }));
       }
       return pbrLoads.get(file);
+    }
+
+    function createViewerCombatFx(modelRoot, fxKind, facHex) {
+      var nodes = Object.create(null);
+      modelRoot.traverse(function (ch) {
+        if (ch.name && ch !== modelRoot && !ch.isMesh) {
+          nodes[ch.name] = ch;
+          ch.userData._bp = ch.position.clone();
+          ch.userData._br = ch.rotation.clone();
+        }
+      });
+      var fxGroup = new T.Group();
+      fxGroup.name = '_viewer_fx';
+      modelRoot.add(fxGroup);
+
+      function addFxMesh(geo, mat) {
+        var m = new T.Mesh(geo, mat);
+        m.userData.ownsGeo = true;
+        fxGroup.add(m);
+        return m;
+      }
+
+      var state = { kind: fxKind, nodes: nodes, fxGroup: fxGroup, items: [], t0: performance.now() * 0.001 };
+      var glowCol = facHex || 0xffc857;
+
+      if (fxKind === 'spear') {
+        for (var i = 0; i < 6; i++) {
+          var row = Math.floor(i / 3), col = i % 3;
+          var gStreak = new T.ConeGeometry(0.11, 1.35, 8);
+          gStreak.rotateX(Math.PI / 2);
+          var streak = addFxMesh(gStreak, new T.MeshBasicMaterial({ color: 0xffe8a6, transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false }));
+          streak.position.set((col - 1) * 1.05 + 0.30, 1.65, (row - 0.5) * 1.15 + 2.35);
+          state.items.push({ type: 'streak', mesh: streak, row: row, idx: i });
+        }
+        var ring = addFxMesh(new T.RingGeometry(0.28, 0.56, 24), new T.MeshBasicMaterial({ color: glowCol, transparent: true, opacity: 0, side: T.DoubleSide, blending: T.AdditiveBlending, depthWrite: false }));
+        ring.position.set(0, 1.55, 2.75);
+        state.items.push({ type: 'ring', mesh: ring });
+        for (var s = 0; s < 10; s++) {
+          var sp = addFxMesh(new T.BoxGeometry(0.08, 0.08, 0.24), new T.MeshBasicMaterial({ color: s % 2 ? 0xfff0b3 : 0xff7b2e, transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false }));
+          var a = (s / 10) * Math.PI * 2;
+          state.items.push({ type: 'spark', mesh: sp, vx: Math.cos(a) * 1.4, vy: Math.sin(a) * 1.1 + 0.4, vz: 0.6 + (s % 3) * 0.35 });
+        }
+      } else if (fxKind === 'cavalry') {
+        for (var w = 0; w < 6; w++) {
+          var gWind = new T.ConeGeometry(0.09, 1.9, 6);
+          gWind.rotateX(-Math.PI / 2);
+          var wm = addFxMesh(gWind, new T.MeshBasicMaterial({ color: w % 2 ? glowCol : 0xfff2cc, transparent: true, opacity: 0.45, blending: T.AdditiveBlending, depthWrite: false }));
+          state.items.push({ type: 'wind', mesh: wm, lane: (w % 2 === 0 ? -0.86 : 0.86) + ((w % 3) - 1) * 0.25, y: 1.05 + (w % 3) * 0.45, phase: w * 0.17 });
+        }
+        for (var d = 0; d < 12; d++) {
+          var dm = addFxMesh(new T.IcosahedronGeometry(0.20, 0), new T.MeshBasicMaterial({ color: 0xd8c7a3, transparent: true, opacity: 0.5, depthWrite: false }));
+          state.items.push({ type: 'dust', mesh: dm, lane: d % 2 === 0 ? -0.86 : 0.86, ox: ((d % 5) - 2) * 0.16, phase: d / 12 });
+        }
+      } else if (fxKind === 'archer') {
+        for (var ar = 0; ar < 12; ar++) {
+          var idxA = ar % 6, rA = Math.floor(idxA / 3), cA = idxA % 3;
+          var ag = new T.Group();
+          var shaft = new T.Mesh(new T.CylinderGeometry(0.018, 0.018, 0.92, 5).rotateX(Math.PI / 2), new T.MeshBasicMaterial({ color: 0xffe08a }));
+          shaft.userData.ownsGeo = true;
+          var trail = new T.Mesh(new T.ConeGeometry(0.065, 1.15, 6).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: 0xffa630, transparent: true, opacity: 0.65, blending: T.AdditiveBlending, depthWrite: false }));
+          trail.position.z = -0.70;
+          trail.userData.ownsGeo = true;
+          ag.add(shaft, trail);
+          fxGroup.add(ag);
+          state.items.push({ type: 'arrow', mesh: ag, sx: (cA - 1) * 1.05 - 0.06, sy: 1.42, sz: (rA - 0.5) * 1.15 + 0.55, phase: (ar / 12) });
+        }
+        for (var ir = 0; ir < 3; ir++) {
+          var iring = addFxMesh(new T.RingGeometry(0.14, 0.34, 18).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: 0xffbe55, transparent: true, opacity: 0, side: T.DoubleSide, blending: T.AdditiveBlending, depthWrite: false }));
+          iring.position.set((ir - 1) * 1.05, 0.12, 3.85);
+          state.items.push({ type: 'hit_ring', mesh: iring, phase: ir * 0.33 });
+        }
+      } else if (fxKind === 'siege') {
+        var sRing = addFxMesh(new T.RingGeometry(0.32, 0.72, 24), new T.MeshBasicMaterial({ color: 0xff7a29, transparent: true, opacity: 0, side: T.DoubleSide, blending: T.AdditiveBlending, depthWrite: false }));
+        sRing.position.set(0, 1.22, 3.05);
+        state.items.push({ type: 'impact_ring', mesh: sRing });
+        var flash = addFxMesh(new T.IcosahedronGeometry(0.55, 1), new T.MeshBasicMaterial({ color: 0xffe49e, transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false }));
+        flash.position.set(0, 1.22, 3.05);
+        state.items.push({ type: 'flash', mesh: flash });
+        for (var db = 0; db < 14; db++) {
+          var dm2 = addFxMesh(new T.BoxGeometry(0.14, 0.12, 0.18), new T.MeshStandardMaterial({ color: db % 2 ? 0x9b9484 : 0x7c5536, roughness: 0.88 }));
+          var ang = (db / 14) * Math.PI * 2;
+          state.items.push({ type: 'debris', mesh: dm2, vx: Math.cos(ang) * (1.2 + (db % 3) * 0.5), vy: 1.5 + (db % 4) * 0.55, vz: 0.8 + (db % 3) * 0.4 });
+        }
+      } else if (fxKind === 'banner') {
+        for (var br = 0; br < 3; br++) {
+          var aura = addFxMesh(new T.RingGeometry(1.15, 1.48, 32).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: br % 2 ? 0xf5c851 : glowCol, transparent: true, opacity: 0, side: T.DoubleSide, blending: T.AdditiveBlending, depthWrite: false }));
+          aura.position.y = 0.14;
+          state.items.push({ type: 'aura', mesh: aura, phase: br / 3 });
+        }
+        for (var em = 0; em < 14; em++) {
+          var ep = addFxMesh(new T.IcosahedronGeometry(0.06, 0), new T.MeshBasicMaterial({ color: em % 2 ? 0xffe27a : glowCol, transparent: true, opacity: 0.85, blending: T.AdditiveBlending, depthWrite: false }));
+          state.items.push({ type: 'ember', mesh: ep, ang: (em / 14) * Math.PI * 2, rad: 0.8 + (em % 4) * 0.28, phase: em / 14 });
+        }
+      } else if (fxKind === 'brazier') {
+        for (var bf = 0; bf < 12; bf++) {
+          var bp = addFxMesh(new T.IcosahedronGeometry(0.055, 0), new T.MeshBasicMaterial({ color: bf % 2 ? 0xffb838 : 0xff5a1f, transparent: true, opacity: 0.9, blending: T.AdditiveBlending, depthWrite: false }));
+          state.items.push({ type: 'brazier_spark', mesh: bp, ang: (bf / 12) * Math.PI * 2, rad: 0.18 + (bf % 3) * 0.18, phase: bf / 12 });
+        }
+      }
+      return state;
+    }
+
+    function updateViewerCombat(t) {
+      var st = viewerCombatState;
+      if (!st) return;
+      var active = !!S.viewerCombat;
+      st.fxGroup.visible = active;
+      var nodes = st.nodes;
+      if (!active) {
+        Object.keys(nodes).forEach(function (k) {
+          var n = nodes[k];
+          if (n.userData._bp) n.position.copy(n.userData._bp);
+          if (n.userData._br) n.rotation.copy(n.userData._br);
+          n.scale.set(1, 1, 1);
+        });
+        return;
+      }
+
+      if (st.kind === 'spear') {
+        var cyc = (t * 0.85) % 1;
+        // 蓄力后撤 -> 爆发齐刺 -> 回位
+        var thrust = cyc < 0.25 ? -Math.sin((cyc / 0.25) * Math.PI * 0.5) * 0.18
+          : (cyc < 0.42 ? -0.18 + ((cyc - 0.25) / 0.17) * 0.88
+          : (cyc < 0.62 ? 0.70 : 0.70 * (1 - (cyc - 0.62) / 0.38)));
+        var hitK = cyc >= 0.38 && cyc <= 0.68 ? 1 - Math.abs((cyc - 0.50) / 0.18) : 0;
+        for (var i = 0; i < 6; i++) {
+          var sp = nodes['weapon_spear_' + i];
+          var rowDelay = i < 3 ? 0 : 0.04;
+          var localT = Math.max(-0.2, thrust - rowDelay);
+          if (sp) {
+            sp.position.z = sp.userData._bp.z + localT;
+            sp.rotation.x = sp.userData._br.x + localT * 0.18;
+          }
+          var sol = nodes['soldier_' + i];
+          if (sol) {
+            sol.position.z = sol.userData._bp.z + localT * 0.26;
+            sol.rotation.x = localT * 0.12;
+          }
+        }
+        if (nodes.squad_flag) nodes.squad_flag.rotation.y = Math.sin(t * 4.5) * 0.16;
+        st.items.forEach(function (it) {
+          if (it.type === 'streak') {
+            it.mesh.material.opacity = Math.max(0, hitK * 0.88);
+            it.mesh.scale.set(1, 1, 0.5 + hitK * 1.15);
+          } else if (it.type === 'ring') {
+            var rp = cyc >= 0.38 && cyc <= 0.85 ? (cyc - 0.38) / 0.47 : 0;
+            it.mesh.material.opacity = rp > 0 ? (1 - rp) * 0.85 : 0;
+            it.mesh.scale.setScalar(0.5 + rp * 2.6);
+          } else if (it.type === 'spark') {
+            var spP = cyc >= 0.40 && cyc <= 0.88 ? (cyc - 0.40) / 0.48 : 0;
+            it.mesh.material.opacity = spP > 0 ? (1 - spP) * 0.95 : 0;
+            it.mesh.position.set(it.vx * spP, 1.55 + it.vy * spP - 1.4 * spP * spP, 2.55 + it.vz * spP);
+          }
+        });
+      } else if (st.kind === 'cavalry') {
+        for (var c = 0; c < 2; c++) {
+          var ph = t * 7.8 + c * 1.9;
+          var bounce = Math.abs(Math.sin(ph)) * 0.16;
+          var pitch = Math.cos(ph) * 0.085;
+          var cu = nodes['cav_unit_' + c];
+          if (cu) {
+            cu.position.y = cu.userData._bp.y + bounce;
+            cu.rotation.x = pitch;
+          }
+          var ln = nodes['weapon_lance_' + c];
+          if (ln) {
+            var lunge = Math.max(0, Math.sin(t * 2.8 + c * 1.2)) * 0.42;
+            ln.position.y = ln.userData._bp.y + bounce;
+            ln.position.z = ln.userData._bp.z + lunge;
+            ln.rotation.x = pitch * 0.7 + lunge * 0.12;
+          }
+        }
+        st.items.forEach(function (it) {
+          if (it.type === 'wind') {
+            var u = (t * 2.2 + it.phase) % 1;
+            it.mesh.position.set(it.lane, it.y, 2.5 - u * 4.4);
+            it.mesh.material.opacity = Math.sin(u * Math.PI) * 0.58;
+          } else if (it.type === 'dust') {
+            var du = (t * 1.65 + it.phase) % 1;
+            it.mesh.position.set(it.lane + it.ox * (1 + du), 0.16 + du * 0.72, -0.35 - du * 2.2);
+            it.mesh.scale.setScalar(0.55 + du * 1.55);
+            it.mesh.material.opacity = (1 - du) * 0.55;
+          }
+        });
+      } else if (st.kind === 'archer') {
+        var ac = (t * 0.65) % 1;
+        var drawK = ac < 0.45 ? ac / 0.45 : (ac < 0.60 ? 1.0 : Math.max(0, 1 - (ac - 0.60) * 6));
+        for (var a = 0; a < 6; a++) {
+          var bw = nodes['weapon_bow_' + a];
+          if (bw) {
+            bw.rotation.x = -0.32 * drawK;
+            bw.position.z = bw.userData._bp.z - 0.06 * drawK;
+          }
+        }
+        st.items.forEach(function (it) {
+          if (it.type === 'arrow') {
+            var u = (t * 0.95 + it.phase) % 1;
+            var dist = 3.25, apex = 1.65;
+            var z = it.sz + u * dist;
+            var y = it.sy + Math.sin(u * Math.PI) * apex - u * 1.25;
+            var dy = Math.cos(u * Math.PI) * Math.PI * apex - 1.25;
+            it.mesh.position.set(it.sx, Math.max(0.12, y), z);
+            it.mesh.rotation.x = -Math.atan2(dy, dist);
+            it.mesh.visible = u < 0.96;
+          } else if (it.type === 'hit_ring') {
+            var hu = (t * 0.95 + it.phase) % 1;
+            it.mesh.material.opacity = hu < 0.35 ? (1 - hu / 0.35) * 0.78 : 0;
+            it.mesh.scale.setScalar(0.4 + (hu / 0.35) * 1.9);
+          }
+        });
+      } else if (st.kind === 'siege') {
+        var sc = (t * 0.52) % 1;
+        // 蓄力后摆 -> 猛烈前撞 -> 震荡回摆
+        var swing = sc < 0.55 ? -Math.sin((sc / 0.55) * Math.PI * 0.5) * 0.72
+          : (sc < 0.66 ? -0.72 + ((sc - 0.55) / 0.11) * 1.54
+          : 0.82 * Math.exp(-(sc - 0.66) * 7.5) * Math.cos((sc - 0.66) * 18));
+        if (nodes.ram_log) {
+          nodes.ram_log.position.z = nodes.ram_log.userData._bp.z + swing;
+          nodes.ram_log.rotation.x = -swing * 0.18;
+        }
+        for (var wh = 0; wh < 4; wh++) {
+          var wn = nodes['wheel_' + wh];
+          if (wn) wn.rotation.x = Math.sin(t * 2.2) * 0.22;
+        }
+        var boom = sc >= 0.65 && sc <= 0.98 ? (sc - 0.65) / 0.33 : 0;
+        st.items.forEach(function (it) {
+          if (it.type === 'impact_ring') {
+            it.mesh.material.opacity = boom > 0 ? (1 - boom) * 0.95 : 0;
+            it.mesh.scale.setScalar(0.45 + boom * 3.1);
+          } else if (it.type === 'flash') {
+            it.mesh.material.opacity = boom > 0 && boom < 0.35 ? (1 - boom / 0.35) * 0.85 : 0;
+            it.mesh.scale.setScalar(0.6 + boom * 2.8);
+          } else if (it.type === 'debris') {
+            it.mesh.visible = boom > 0;
+            if (boom > 0) {
+              it.mesh.position.set(it.vx * boom, Math.max(0.08, 1.22 + it.vy * boom - 3.6 * boom * boom), 3.0 + it.vz * boom);
+              it.mesh.rotation.set(boom * 6, boom * 5, boom * 4);
+            }
+          }
+        });
+      } else if (st.kind === 'banner') {
+        for (var f = 0; f < 3; f++) {
+          var fn = nodes['flag_wave_' + f];
+          if (fn) {
+            fn.rotation.y = Math.sin(t * 5.2 - f * 0.85) * (0.14 + f * 0.08);
+          }
+        }
+        if (nodes.guard_weapon_0) {
+          nodes.guard_weapon_0.rotation.x = -0.18 + Math.sin(t * 3.4) * 0.28;
+        }
+        st.items.forEach(function (it) {
+          if (it.type === 'aura') {
+            var au = (t * 0.55 + it.phase) % 1;
+            it.mesh.scale.setScalar(0.75 + au * 2.1);
+            it.mesh.material.opacity = (1 - au) * 0.75;
+          } else if (it.type === 'ember') {
+            var eu = (t * 0.45 + it.phase) % 1;
+            var ang = it.ang + t * 0.9;
+            it.mesh.position.set(Math.cos(ang) * it.rad, 0.25 + eu * 3.8, Math.sin(ang) * it.rad);
+            it.mesh.material.opacity = Math.sin(eu * Math.PI) * 0.9;
+          }
+        });
+      } else if (st.kind === 'brazier') {
+        if (nodes.flame_core) {
+          nodes.flame_core.scale.set(1 + Math.sin(t * 11) * 0.09, 1 + Math.sin(t * 15 + 0.7) * 0.16, 1 + Math.cos(t * 12) * 0.09);
+          nodes.flame_core.rotation.y = t * 1.2;
+        }
+        st.items.forEach(function (it) {
+          if (it.type === 'brazier_spark') {
+            var bu = (t * 0.85 + it.phase) % 1;
+            it.mesh.position.set(Math.cos(it.ang + t * 1.4) * it.rad * (1 + bu), 2.15 + bu * 1.85, Math.sin(it.ang + t * 1.4) * it.rad * (1 + bu));
+            it.mesh.material.opacity = (1 - bu) * 0.95;
+          }
+        });
+      } else if (st.kind === 'barber') {
+        if (nodes.barber_pole) nodes.barber_pole.rotation.y = t * 2.4;
+      }
     }
 
     var viewerStdMat = new T.MeshStandardMaterial({ color: 0xd0c9bc, vertexColors: true, roughness: 0.88, metalness: 0.04, flatShading: true });
@@ -2957,9 +3225,10 @@
         viewerSubject.traverse(function (ch) {
           if (!ch.isMesh) return;
           ch.material.dispose();
-          if (viewerSubject.userData.ownsGeometry) ch.geometry.dispose();
+          if (viewerSubject.userData.ownsGeometry || ch.userData.ownsGeo) ch.geometry.dispose();
         });
         viewerSubject = null;
+        viewerCombatState = null;
       }
       var item = D.ASSET_CATALOG.find(function (a) { return a.id === S.viewerAssetId; });
       var obj = new T.Group();
@@ -3019,6 +3288,9 @@
           tris += ch.geometry.index ? Math.floor(ch.geometry.index.count / 3) : Math.floor(ch.geometry.attributes.position.count / 3);
         }
       });
+      if (item.combatFx && obj.children[0]) {
+        viewerCombatState = createViewerCombatFx(obj.children[0], item.combatFx, facTint ? facTint.color : null);
+      }
       viewerSubject = obj;
       S.viewerRoot.add(viewerSubject);
       pedestal.visible = item.id !== 'pbr_terrain';
@@ -3660,6 +3932,7 @@
         if (renderFrame()) placeLabels();
       } else {
         if (viewerCam.autoSpin) viewerCam.yaw += dt * 0.38;
+        updateViewerCombat(t);
         var distance = viewerCam.dist / Math.min(1, Math.max(cam.aspect, 0.62));
         var centerY = viewerCenterY - (cam.aspect < 0.8 ? 2.1 : 0);
         var vch = Math.cos(viewerCam.pitch) * distance;
@@ -3737,6 +4010,11 @@
       setViewerOptions: async function (o) {
         if (o.lod != null) S.viewerLod = o.lod;
         if (o.wire != null) S.viewerWire = o.wire;
+        if (o.combat != null) {
+          S.viewerCombat = !!o.combat;
+          updateViewerCombat(performance.now() * 0.001);
+          return null;
+        }
         if (o.camPreset) {
           viewerCam.autoSpin = false;
           if (o.camPreset === 'hero45') { viewerCam.yaw = 0.62; viewerCam.pitch = 0.36; viewerCam.dist = 15.5; }

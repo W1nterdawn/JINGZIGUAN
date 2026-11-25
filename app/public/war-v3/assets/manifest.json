@@ -1,173 +1,330 @@
 [
   {
     "id": "unit_spear",
-    "name": "枪兵方阵",
-    "category": "作战兵种",
+    "name": "枪兵方阵 (PBR)",
+    "category": "作战兵种 (PBR)",
     "file": "assets/unit_spear.glb",
-    "bytes": 108596,
-    "vertices": 2988,
-    "triangles": 996
+    "pbr": true,
+    "animatedNodes": 14,
+    "materials": 9,
+    "dimsM": [
+      3.6,
+      3.23,
+      4.23
+    ],
+    "minY": -0.14,
+    "bytes": 2239564,
+    "vertices": 19308,
+    "triangles": 6436
   },
   {
     "id": "unit_cavalry",
-    "name": "骑兵突击队",
-    "category": "作战兵种",
+    "name": "骑兵突击队 (PBR)",
+    "category": "作战兵种 (PBR)",
     "file": "assets/unit_cavalry.glb",
-    "bytes": 54172,
-    "vertices": 1476,
-    "triangles": 492
+    "pbr": true,
+    "animatedNodes": 5,
+    "materials": 11,
+    "dimsM": [
+      3.6,
+      2.78,
+      4.39
+    ],
+    "minY": -0.14,
+    "bytes": 1828500,
+    "vertices": 11160,
+    "triangles": 3720
   },
   {
     "id": "unit_archer",
-    "name": "弓兵射阵",
-    "category": "作战兵种",
+    "name": "弓兵射阵 (PBR)",
+    "category": "作战兵种 (PBR)",
     "file": "assets/unit_archer.glb",
-    "bytes": 82676,
-    "vertices": 2268,
-    "triangles": 756
+    "pbr": true,
+    "animatedNodes": 13,
+    "materials": 11,
+    "dimsM": [
+      3.6,
+      2.11,
+      2.95
+    ],
+    "minY": -0.14,
+    "bytes": 2062240,
+    "vertices": 15984,
+    "triangles": 5328
   },
   {
     "id": "unit_siege",
-    "name": "攻城冲车",
-    "category": "作战兵种",
+    "name": "攻城冲车 (PBR)",
+    "category": "作战兵种 (PBR)",
     "file": "assets/unit_siege.glb",
-    "bytes": 48552,
-    "vertices": 1320,
-    "triangles": 440
+    "pbr": true,
+    "animatedNodes": 7,
+    "materials": 10,
+    "dimsM": [
+      3.6,
+      3.48,
+      4.8
+    ],
+    "minY": -0.14,
+    "bytes": 1858436,
+    "vertices": 8856,
+    "triangles": 2952
   },
   {
     "id": "unit_banner",
-    "name": "行军军旗",
-    "category": "作战兵种",
+    "name": "行军军旗 (PBR)",
+    "category": "作战兵种 (PBR)",
     "file": "assets/unit_banner.glb",
-    "bytes": 26516,
-    "vertices": 708,
-    "triangles": 236
+    "pbr": true,
+    "animatedNodes": 7,
+    "materials": 10,
+    "dimsM": [
+      3.83,
+      4.77,
+      3.3
+    ],
+    "minY": -0.14,
+    "bytes": 1672808,
+    "vertices": 6168,
+    "triangles": 2056
   },
   {
     "id": "pass",
     "name": "桥头关隘",
-    "category": "战场建筑",
+    "category": "战场建筑 (PBR)",
     "file": "assets/pass.glb",
-    "bytes": 132328,
-    "vertices": 3648,
-    "triangles": 1216
+    "pbr": true,
+    "materials": 10,
+    "dimsM": [
+      16.96,
+      10.48,
+      7.6
+    ],
+    "minY": -0.35,
+    "bytes": 2363664,
+    "vertices": 9468,
+    "triangles": 3156
   },
   {
     "id": "waterfort",
     "name": "水寨",
-    "category": "战场建筑",
+    "category": "战场建筑 (PBR)",
     "file": "assets/waterfort.glb",
-    "bytes": 106884,
-    "vertices": 2940,
-    "triangles": 980
+    "pbr": true,
+    "materials": 10,
+    "dimsM": [
+      11.4,
+      8.93,
+      10.67
+    ],
+    "minY": -0.35,
+    "bytes": 2168560,
+    "vertices": 5784,
+    "triangles": 1928
   },
   {
     "id": "village",
     "name": "屯粮庄",
-    "category": "战场建筑",
+    "category": "战场建筑 (PBR)",
     "file": "assets/village.glb",
-    "bytes": 131936,
-    "vertices": 3636,
-    "triangles": 1212
+    "pbr": true,
+    "materials": 12,
+    "dimsM": [
+      12.23,
+      5.66,
+      10.6
+    ],
+    "minY": -0.35,
+    "bytes": 2593764,
+    "vertices": 5700,
+    "triangles": 1900
   },
   {
     "id": "town",
     "name": "驿站",
-    "category": "战场建筑",
+    "category": "战场建筑 (PBR)",
     "file": "assets/town.glb",
-    "bytes": 274472,
-    "vertices": 7596,
-    "triangles": 2532
+    "pbr": true,
+    "materials": 11,
+    "dimsM": [
+      13.75,
+      5.79,
+      12
+    ],
+    "minY": -0.35,
+    "bytes": 2936492,
+    "vertices": 15204,
+    "triangles": 5068
   },
   {
     "id": "house_cluster",
     "name": "村落",
-    "category": "战场建筑",
+    "category": "战场建筑 (PBR)",
     "file": "assets/house_cluster.glb",
-    "bytes": 165632,
-    "vertices": 4572,
-    "triangles": 1524
+    "pbr": true,
+    "materials": 9,
+    "dimsM": [
+      11.74,
+      4.34,
+      9.8
+    ],
+    "minY": -0.35,
+    "bytes": 2523924,
+    "vertices": 7824,
+    "triangles": 2608
   },
   {
     "id": "mine",
     "name": "兵甲铁坊",
-    "category": "战场建筑",
+    "category": "战场建筑 (PBR)",
     "file": "assets/mine.glb",
-    "bytes": 67988,
-    "vertices": 1860,
-    "triangles": 620
+    "pbr": true,
+    "materials": 10,
+    "dimsM": [
+      11.6,
+      7.2,
+      9.8
+    ],
+    "minY": -0.35,
+    "bytes": 2262756,
+    "vertices": 3060,
+    "triangles": 1020
   },
   {
     "id": "camp",
     "name": "行军大营",
-    "category": "战场建筑",
+    "category": "战场建筑 (PBR)",
     "file": "assets/camp.glb",
-    "bytes": 229516,
-    "vertices": 6348,
-    "triangles": 2116
+    "pbr": true,
+    "materials": 9,
+    "dimsM": [
+      13,
+      6.77,
+      13.63
+    ],
+    "minY": -0.35,
+    "bytes": 1548188,
+    "vertices": 10512,
+    "triangles": 3504
   },
   {
     "id": "capital",
     "name": "帅府城池",
-    "category": "战场建筑",
+    "category": "战场建筑 (PBR)",
     "file": "assets/capital.glb",
-    "bytes": 389844,
-    "vertices": 10800,
-    "triangles": 3600
+    "pbr": true,
+    "materials": 11,
+    "dimsM": [
+      18.42,
+      9.38,
+      18.45
+    ],
+    "minY": -0.35,
+    "bytes": 2830852,
+    "vertices": 19248,
+    "triangles": 6416
   },
   {
     "id": "outpost",
     "name": "山寨烽燧",
-    "category": "战场建筑",
+    "category": "战场建筑 (PBR)",
     "file": "assets/outpost.glb",
-    "bytes": 90028,
-    "vertices": 2472,
-    "triangles": 824
+    "pbr": true,
+    "materials": 12,
+    "dimsM": [
+      12.4,
+      11.79,
+      12.4
+    ],
+    "minY": -0.35,
+    "bytes": 2390964,
+    "vertices": 3540,
+    "triangles": 1180
   },
   {
     "id": "bastion",
     "name": "双楼戍寨",
-    "category": "战场建筑",
+    "category": "战场建筑 (PBR)",
     "file": "assets/bastion.glb",
-    "bytes": 125888,
-    "vertices": 3468,
-    "triangles": 1156
+    "pbr": true,
+    "materials": 9,
+    "dimsM": [
+      12.2,
+      8.21,
+      7.8
+    ],
+    "minY": -0.35,
+    "bytes": 2058924,
+    "vertices": 4872,
+    "triangles": 1624
   },
   {
     "id": "muster",
     "name": "集结校场",
-    "category": "战场建筑",
+    "category": "战场建筑 (PBR)",
     "file": "assets/muster.glb",
-    "bytes": 77868,
-    "vertices": 2136,
-    "triangles": 712
+    "pbr": true,
+    "materials": 9,
+    "dimsM": [
+      12.4,
+      6.79,
+      10.4
+    ],
+    "minY": -0.35,
+    "bytes": 1518064,
+    "vertices": 3384,
+    "triangles": 1128
   },
   {
     "id": "streetfront",
     "name": "沿街铺面",
-    "category": "战场建筑",
+    "category": "战场建筑 (PBR)",
     "file": "assets/streetfront.glb",
-    "bytes": 89608,
-    "vertices": 2460,
-    "triangles": 820
+    "pbr": true,
+    "materials": 9,
+    "dimsM": [
+      9.8,
+      5.74,
+      7.2
+    ],
+    "minY": -0.35,
+    "bytes": 2096728,
+    "vertices": 6036,
+    "triangles": 2012
   },
   {
     "id": "homestead",
     "name": "村居合院",
-    "category": "战场建筑",
+    "category": "战场建筑 (PBR)",
     "file": "assets/homestead.glb",
-    "bytes": 101692,
-    "vertices": 2796,
-    "triangles": 932
+    "pbr": true,
+    "materials": 8,
+    "dimsM": [
+      9.2,
+      5.04,
+      8.52
+    ],
+    "minY": -0.35,
+    "bytes": 2334488,
+    "vertices": 5580,
+    "triangles": 1860
   },
   {
     "id": "farmstead",
     "name": "田边农舍",
-    "category": "战场建筑",
+    "category": "战场建筑 (PBR)",
     "file": "assets/farmstead.glb",
-    "bytes": 56712,
-    "vertices": 1548,
-    "triangles": 516
+    "pbr": true,
+    "materials": 8,
+    "dimsM": [
+      8.8,
+      4.12,
+      7.8
+    ],
+    "minY": -0.35,
+    "bytes": 1930508,
+    "vertices": 2904,
+    "triangles": 968
   }
 ]

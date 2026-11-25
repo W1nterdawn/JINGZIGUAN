@@ -51,6 +51,7 @@
       <button class="btn" data-vcam="top">俯视</button>
       <button class="btn" id="btnVLod">LOD0</button>
       <button class="btn" id="btnVWire">线框</button>
+      <button class="btn active" id="btnVCombat">战斗效果</button>
     </div>
   </header>
 
@@ -199,7 +200,7 @@
       ]);
       var graphics = loadWarScripts([
         '../vendor/three.min.js', './town-terrain.js', './glb-loader.js',
-        './war-models.js', './war-scene.js', './war-field.js'
+        './war-model-data.js', './map-models.js', './war-models.js', './war-scene.js', './war-field.js'
       ]);
       graphics.catch(function () {});
       await ui;
@@ -466,7 +467,7 @@
         return;
       }
 
-      var curAsset = D.ASSET_CATALOG[0], curFaction = 'qinchuan', curLod = 0, curWire = false;
+      var curAsset = D.ASSET_CATALOG[0], curFaction = 'qinchuan', curLod = 0, curWire = false, curCombat = true;
       var assetListEl = document.getElementById('assetList');
       function updateViewerStats(stats) {
         if (!stats) return;
@@ -480,6 +481,11 @@
         dl.hidden = !file;
         if (file) { dl.href = file; dl.download = file.split('/').pop(); }
         document.getElementById('btnVLod').disabled = !curAsset.fileLod1;
+        var combatBtn = document.getElementById('btnVCombat');
+        if (combatBtn) {
+          combatBtn.disabled = !curAsset.combatFx;
+          combatBtn.classList.toggle('active', !!curAsset.combatFx && curCombat);
+        }
       }
       var filterEl = document.getElementById('assetFilter');
       async function loadViewerAsset() {
@@ -537,6 +543,10 @@
       document.getElementById('btnVWire').addEventListener('click', async function () {
         curWire = !curWire; this.classList.toggle('active', curWire);
         await app.setViewerOptions({ wire: curWire });
+      });
+      document.getElementById('btnVCombat').addEventListener('click', async function () {
+        curCombat = !curCombat; this.classList.toggle('active', curCombat);
+        await app.setViewerOptions({ combat: curCombat });
       });
 
       if (qs.get('asset')) {

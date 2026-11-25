@@ -670,6 +670,51 @@ for (const plot of npcPlots) {
   if (plot.warRole) plot.name = (gate?.name || city?.name) + (plot.warRole === 'outpost' ? '前哨' : '粮站');
 }
 
+// Set back ordinary homes around strongpoints. Keep established street frontage continuous
+// while leaving larger cultivation strips and open ground between rural compounds.
+const retainedHousing = [];
+const militaryYards = PRESET_PLOTS.filter(p => ['camp', 'bastion', 'muster', 'waterfort'].includes(p.shop));
+for (const plot of npcPlots) {
+  const pm = parcelMeta[plot.pid];
+  const x = pm.ax + pm.pw / 2, y = pm.ay + pm.ph / 2;
+  const nearYard = militaryYards.some(p => Math.hypot(x - p.ax - p.pw / 2, y - p.ay - p.ph / 2) < 2.7);
+  const spacing = plot.shop === 'farmstead' ? 2.7 : plot.shop === 'homestead' ? 1.7 : 0;
+  if (!plot.warRole && (nearYard || (spacing && retainedHousing.some(other =>
+    Math.hypot(x - other.x, y - other.y) < spacing)))) continue;
+  retainedHousing.push({plot, x, y});
+}
+const settlementPlots = retainedHousing.map(entry => entry.plot);
+
+// Short game-only access tracks from the lot boundary to an existing surveyed road.
+const occupied = new Set([...playerPlots, ...PRESET_PLOTS, ...settlementPlots].map(p => p.pid));
+for (const site of PRESET_PLOTS) {
+  const { ax, ay, pw, ph } = site;
+  const edges = [[ax, ay + ph/2], [ax + pw, ay + ph/2], [ax + pw/2, ay], [ax + pw/2, ay + ph]];
+  let best;
+  let adjacent = false;
+  for (const start of edges) for (const [a, b] of roadSegments) {
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    const u = Math.min(1, Math.max(0, ((start[0]-a[0])*dx + (start[1]-a[1])*dy) / (dx*dx + dy*dy || 1)));
+    const end = [a[0] + dx*u, a[1] + dy*u];
+    const gap = Math.hypot(end[0]-start[0], end[1]-start[1]);
+    if (gap <= 0.42) adjacent = true;
+    if (gap <= 0.42 || gap > 3.6 || gap >= (best?.gap ?? Infinity)) continue;
+    const steps = Math.ceil(gap / 0.12);
+    let clear = true;
+    for (let i = 1; i <= steps; i++) {
+      const x = Math.floor(start[0] + (end[0]-start[0])*i/steps);
+      const y = Math.floor(start[1] + (end[1]-start[1])*i/steps);
+      if (!map[y]?.[x] || /[~M]/.test(map[y][x]) || occupied.has(part[y*W+x]) ||
+          LANDMARKS.some(l => x >= l.x && x < l.x+l.w && y >= l.y && y < l.y+l.h)) {
+        clear = false;
+        break;
+      }
+    }
+    if (clear) best = { gap, pts: [start, end] };
+  }
+  if (!adjacent && best) CLEAN_ROADS.push({ kind: 'track', name: '', accessFor: site.pid, pts: best.pts });
+}
+
 // 同时收集道路名与水名位置用于清晰标注
 const ROAD_LABELS = [];
 const seenRoads = new Set();
@@ -728,7 +773,7 @@ const payload = {
   w: W,
   h: H,
   source: source.source,
-  layout: 'districts-5',
+  layout: 'districts-6',
   regions,
   districts: districts.map(({ id, name, x, y }) => ({ id, name, x, y })),
   places,
@@ -739,7 +784,7 @@ const payload = {
   part: part,
   presetPlots: PRESET_PLOTS,
   playerPlots,
-  npcPlots,
+  npcPlots: settlementPlots,
   map: CLEAN_MAP
 };
 
@@ -756,6 +801,6 @@ console.log('Generated war-base-map.js:', W + 'x' + H,
   '| parcels:', Object.keys(parcelMeta).length,
   '| landmarks:', LANDMARKS.length,
   '| strategic sites:', PRESET_PLOTS.length,
-  '| NPC lots:', npcPlots.length,
+  '| NPC lots:', settlementPlots.length,
   '| player lots:', playerPlots.length
 );

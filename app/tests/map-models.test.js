@@ -1,0 +1,31 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+const T = require('../public/vendor/three.min.js');
+const test = require('node:test');
+test('两张地图的模型可解码，营地和攻城场景能部署四个兵种', () => {
+  const noop = () => {};
+  const el = () => ({ style: {}, classList: {toggle:noop, add:noop}, setAttribute:noop, append:noop,
+    replaceChildren:noop, appendChild:noop, remove:noop, addEventListener:noop, removeEventListener:noop,
+    getBoundingClientRect: () => ({width:390,height:844}), getContext: () => ({fillRect:noop}) });
+  class Renderer { constructor(){ this.shadowMap = {}; } setSize(){} setPixelRatio(){} dispose(){} }
+  const ctx = { THREE:{...T,WebGLRenderer:Renderer}, atob, console, document:{ createElement:el }, performance,
+    requestAnimationFrame:()=>1, cancelAnimationFrame:noop, addEventListener:noop, removeEventListener:noop };
+  ctx.window = ctx;
+  vm.createContext(ctx);
+  const load = name => vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/war-v3', name), 'utf8'), ctx);
+  for (const mode of ['econ','war']) {
+    load(mode + '-model-data.js');
+    load('map-models.js');
+    for (const id of Object.keys(ctx.JZG_MAP_DATA)) {
+      const model = ctx.JZGMapModels.object(id, {x:2,y:0,z:3,r:0,sx:1,sz:2});
+      const box = new T.Box3().setFromObject(model);
+      assert.ok(box.min.x >= 1.499 && box.max.x <= 2.501 && box.min.z >= 1.999 && box.max.z <= 4.001, id);
+    }
+  }
+  load('war-battle.js');
+  load('war-field.js');
+  const field = ctx.WarField.create(el(), {});
+  const slots = ['spear','cav','arch','siege'].map((kind,col)=>({kind,row:0,col,count:4}));
+  for (const battleMode of ['camp','siege']) field.setData({battleMode, aSlots:slots, dSlots:slots});
+  field.dispose();
+});
