@@ -971,3 +971,40 @@ test('荒废回收保护在用资产；两次巡检之间上架再下架会重�
   assert.equal(shop.reclaimAt, now + 2 * sevenDays);
   assert.ok(plots.every(p => p.owner === f.owner.id));
 });
+
+test('街区重划按旧地块估值补偿一次，撤销交易并保留界线相同的产权', () => {
+  const f = fixture(), town = require('../world');
+  const w = f.db.world = { w: town.W, h: town.H, partVersion: 9, plots: town.blankPlots() };
+  w.part = town.buildParcels(w);
+  const street = [...new Set(w.part)].filter(a => a >= 0 && town.parcelCells(w, a).length >= 4 &&
+    town.parcelCells(w, a).some(i => town.terrainAt(i % town.W, Math.floor(i / town.W)) === 'lot'));
+  const [changed, kept] = street;
+  // Split the old block into a single owned shop and free single cells.
+  const part = w.part.slice();
+  for (const i of town.parcelCells(w, changed)) part[i] = i;
+  w.part = part;
+  const shop = w.plots[changed];
+  Object.assign(shop, f.plot, { x: changed % town.W, y: Math.floor(changed / town.W) });
+  town.setParcelOwner(w, kept, f.buyer.id);
+  Object.assign(f.W, { index: town.index, parcelPrice: town.parcelPrice });
+  f.D.Stock = () => ({ marketFor: () => null });
+  f.db.estate.push({ a: changed });
+  f.db.takeovers.push({ a: changed, by: f.buyer.id, offer: 370, state: 'open' });
+  f.db.chambers.push({ hall: changed });
+  const expected = f.G.valueOf(shop);
+  const deps = { dateKey, compensateStreets(anchors) {
+    assert.deepEqual(anchors, [changed]); f.G.compensateStreets(anchors);
+  } };
+  town.initWorld(f.db, {}, deps);
+  town.initWorld(f.db, {}, deps);
+  assert.equal(f.owner.gold, 10000 + expected);
+  assert.equal(f.buyer.gold, 10370);
+  assert.equal(f.db.takeovers[0].state, 'void');
+  assert.equal(f.db.chambers[0].hall, null);
+  assert.equal(f.db.estate.length, 0);
+  assert.equal(w.plots[changed].owner, null);
+  assert.equal(w.plots[kept].owner, f.buyer.id);
+  assert.ok(town.parcelCells(w, changed).length >= 4);
+  assert.ok(!('shelf' in w.plots[changed]));
+  assert.ok(w.part.some((a, i) => a === town.STREET_VERGE && !town.canBuy(i % town.W, Math.floor(i / town.W), w)));
+});

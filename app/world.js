@@ -477,7 +477,8 @@ function shopDaily(p, SHOPS) {
   return Math.round(s.daily * n * (s.kind === 'shop' ? shopRate(p.x, p.y) : 1));
 }
 
-function canBuy(x, y) {
+function canBuy(x, y, world) {
+  if (world?.part?.[index(x, y)] === STREET_VERGE) return false;
   const t = terrainAt(x, y);
   return t === 'lot' || t === 'field' || t === 'hill';
 }
@@ -557,22 +558,18 @@ function plotAt(world, x, y) {
 
 /* ---------------- 地块：几格拼成一块 ----------------
  * 地图按格存，但买卖按「块」：1x1、1x2、2x1、2x2。world.part[格序号] = 这格所属地块的左上角格序号。
- * 划分只做一次、存进数据，以后不再变；划分时已经有主人的格子保持一格一块，谁的地都不会被并走。
+ * 地图升级前按旧边界结算受影响的沿街产权，腹地保留原有产权。负数代表公共用地。
  * 一块地的所有格子都记主人，庄稼、房子、名字这些只记在左上角那格（锚格）上。
  */
-const PARCEL_VERSION = 9;   // 9：临街按路侧统一划为 2 格进深的整齐街区（2×2 / 3×2 / 2×3），彻底消除过小碎地（有主人的地不动）
+const PARCEL_VERSION = 10;
+const STREET_VERGE = -2;
 function cellHash(x, y) { const h = Math.sin(x * 157.31 + y * 271.97 + 13.7) * 43758.5453; return h - Math.floor(h); }
 function buyClass(x, y) { const t = terrainAt(x, y); return (t === 'lot' || t === 'field' || t === 'hill') ? t : null; }
 const ROAD_HALF_W = { old: 0.275, main: 0.31, vmain: 0.24, lane: 0.15, track: 0.115 };
-function buildParcels(world) {
+let streetPlan;
+function planStreets() {
+  if (streetPlan) return streetPlan;
   const part = new Array(W * H).fill(-1);
-  // 有主人的地原样保留（大块地还是同一块），其余重新划
-  const prev = Array.isArray(world.part) && world.part.length === W * H ? world.part : null;
-  (world.plots || []).forEach(function (p, i) {
-    if (!p || !p.owner || !buyClass(p.x, p.y)) return;
-    const a = prev ? prev[i] : -1, ap = a >= 0 && world.plots[a];
-    part[i] = ap && ap.owner === p.owner && buyClass(ap.x, ap.y) ? a : i;
-  });
   const roadBoxes = ROADS.map(function (rd) {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const p of rd.pts) {
@@ -581,42 +578,6 @@ function buildParcels(world) {
     }
     return { pts: rd.pts, half: ROAD_HALF_W[rd.kind] || 0.22, x0: x0 - 2.2, y0: y0 - 2.2, x1: x1 + 2.2, y1: y1 + 2.2 };
   });
-  const clearanceCache = new Float32Array(W * H).fill(-1);
-  function lotClearance(x, y) {
-    const k = index(x, y);
-    if (clearanceCache[k] >= 0) return clearanceCache[k];
-    const px = x + 0.5, py = y + 0.5;
-    let best = 9;
-    for (const rd of roadBoxes) {
-      if (px < rd.x0 || px > rd.x1 || py < rd.y0 || py > rd.y1) continue;
-      for (let m = 1; m < rd.pts.length; m++) {
-        const g = segDist(px, py, rd.pts[m - 1], rd.pts[m]) - rd.half;
-        if (g < best) best = g;
-      }
-    }
-    return (clearanceCache[k] = Math.max(0, best));
-  }
-  // 找到临街格「背离道路的进深方向」和「沿街延伸方向」，让道路两侧都能整齐长出 2 格深的街区
-  function streetOrientation(x, y) {
-    let bestRate = -1, bestDir = null;
-    for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
-      const c = charAt(x + dx, y + dy);
-      if (!isRoadChar(c)) continue;
-      const rate = FRONT_RATE[c] || 1;
-      if (rate > bestRate) { bestRate = rate; bestDir = [dx, dy]; }
-    }
-    if (!bestDir) return null;
-    const inX = -bestDir[0], inY = -bestDir[1];
-    const alX = inX === 0 ? 1 : 0, alY = inY === 0 ? 1 : 0;
-    return { inX, inY, alX, alY };
-  }
-  function freeStreetCell(x, y) {
-    if (x < 0 || y < 0 || x >= W || y >= H) return false;
-    const k = index(x, y);
-    if (part[k] >= 0 || world.plots[k].owner) return false;
-    const cls = buyClass(x, y);
-    return cls === 'lot' || cls === 'field';
-  }
   function blockCrossesRoad(x0, y0, x1, y1) {
     const loX = x0 + 0.18, loY = y0 + 0.18, hiX = x1 + 0.82, hiY = y1 + 0.82;
     for (const rd of roadBoxes) {
@@ -640,110 +601,63 @@ function buildParcels(world) {
     }
     return false;
   }
-  function tryStreetBlock(x, y, ori, alongLen, depthLen, requireFrontLot, alongSign) {
-    const sg = alongSign || 1;
-    const xA = x, xB = x + ori.alX * sg * (alongLen - 1) + ori.inX * (depthLen - 1);
-    const yA = y, yB = y + ori.alY * sg * (alongLen - 1) + ori.inY * (depthLen - 1);
-    const x0 = Math.min(xA, xB), x1 = Math.max(xA, xB);
-    const y0 = Math.min(yA, yB), y1 = Math.max(yA, yB);
-    if (x0 < 0 || y0 < 0 || x1 >= W || y1 >= H) return false;
-    for (let gy = y0; gy <= y1; gy++) for (let gx = x0; gx <= x1; gx++) {
-      if (!freeStreetCell(gx, gy)) return false;
-    }
-    if (requireFrontLot) {
-      for (let a = 0; a < alongLen; a++) {
-        const fx = x + ori.alX * sg * a, fy = y + ori.alY * sg * a;
-        if (buyClass(fx, fy) !== 'lot') return false;
-      }
-    } else if (blockCrossesRoad(x0, y0, x1, y1)) {
-      return false;
-    }
-    const anchor = index(x0, y0);
-    for (let gy = y0; gy <= y1; gy++) for (let gx = x0; gx <= x1; gx++) part[index(gx, gy)] = anchor;
-    return true;
-  }
-
-  // 第一遍：所有临街排优先划成 2 格进深的规整街区（3×2 / 2×2 / 1×2 进深 2），斜路同样合并成大块，保持沿街成排整齐
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      const i = index(x, y);
-      if (part[i] >= 0 || buyClass(x, y) !== 'lot') continue;
-      const ori = streetOrientation(x, y);
-      if (!ori) continue;
-      const r = cellHash(x, y);
-      const clr = lotClearance(x, y);
-      const tight = clr < 0.58;
-      // 保留极少数（约 3%）宽裕平直路段上的 1×1 小铺门面，维持街区节奏差异
-      if (!tight && clr >= 0.62 && r > 0.968) { part[i] = i; continue; }
-      const straightPlans = r < 0.34 ? [[3, 2], [2, 2]] : [[2, 2], [3, 2]];
-      let placed = false;
-      for (const [al, dp] of straightPlans) {
-        if (tryStreetBlock(x, y, ori, al, dp, true, 1)) { placed = true; break; }
-      }
-      // 斜路/弯道：允许沿街方向吸收紧邻的平地构成完整 2×2 或 3×2 街区（严禁跨路）
-      if (!placed) {
-        for (const [al, dp] of [[2, 2], [3, 2]]) {
-          if (tryStreetBlock(x, y, ori, al, dp, false, 1) || tryStreetBlock(x, y, ori, al, dp, false, -1)) {
-            placed = true;
-            break;
-          }
+  // Survey complete street rows first. A bend can use the back land on either
+  // side of its frontage cell, but cannot claim a road, water or a landmark.
+  const candidates = [];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    if (buyClass(x, y) !== 'lot') continue;
+    for (const [dx, dy] of [[0,-1], [0,1], [-1,0], [1,0]]) {
+      const road = charAt(x + dx, y + dy);
+      if (!isRoadChar(road)) continue;
+      for (const [span, depth] of [[2, 2], [3, 2], [2, 1], [3, 1]]) for (let offset = 0; offset < span; offset++) {
+        const w = dx ? depth : span, h = dy ? depth : span;
+        const x0 = x - (dx ? Number(dx > 0) * (depth - 1) : offset), y0 = y - (dy ? Number(dy > 0) * (depth - 1) : offset);
+        if (x0 < 0 || y0 < 0 || x0 + w > W || y0 + h > H) continue;
+        let frontage = 0, usable = true;
+        for (let i = 0; i < span; i++) {
+          if (charAt(x + (dy ? i - offset : 0) + dx, y + (dx ? i - offset : 0) + dy) === road) frontage++;
         }
-      }
-      if (!placed) {
-        for (const [al, dp, req] of [[1, 2, false], [2, 1, true], [2, 1, false]]) {
-          if (tryStreetBlock(x, y, ori, al, dp, req, 1) || tryStreetBlock(x, y, ori, al, dp, req, -1)) {
-            placed = true;
-            break;
-          }
+        for (let j = 0; j < h && usable; j++) for (let i = 0; i < w; i++) {
+          const cls = buyClass(x0 + i, y0 + j);
+          if (!cls || (cls === 'hill' && frontage < 2)) usable = false;
         }
-      }
-      if (!placed) part[i] = i;
-    }
-  }
-
-  // 合并仍留下的单格临街碎地：优先向背街方向扩成 2 格进深，否则合并相邻单格临街地
-  const counts = new Map();
-  for (let k = 0; k < W * H; k++) if (part[k] >= 0) counts.set(part[k], (counts.get(part[k]) || 0) + 1);
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      const i = index(x, y);
-      if (part[i] !== i || counts.get(i) !== 1 || buyClass(x, y) !== 'lot' || world.plots[i].owner) continue;
-      const clr = lotClearance(x, y);
-      if (clr >= 0.62 && cellHash(x, y) > 0.968) continue;
-      const ori = streetOrientation(x, y);
-      if (ori) {
-        const bx = x + ori.inX, by = y + ori.inY;
-        if (freeStreetCell(bx, by) && !blockCrossesRoad(Math.min(x, bx), Math.min(y, by), Math.max(x, bx), Math.max(y, by))) {
-          const anchor = index(Math.min(x, bx), Math.min(y, by));
-          part[i] = anchor; part[index(bx, by)] = anchor;
-          counts.delete(i); counts.set(anchor, 2);
-          continue;
-        }
-      }
-      for (const [dx, dy] of [[-1, 0], [0, -1], [1, 0], [0, 1]]) {
-        const nx = x + dx, ny = y + dy;
-        if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
-        const ni = index(nx, ny);
-        if (part[ni] === ni && counts.get(ni) === 1 && buyClass(nx, ny) === 'lot' && !world.plots[ni].owner) {
-          const x0 = Math.min(x, nx), y0 = Math.min(y, ny), x1 = Math.max(x, nx), y1 = Math.max(y, ny);
-          if (blockCrossesRoad(x0, y0, x1, y1)) continue;
-          const anchor = index(x0, y0);
-          part[i] = anchor; part[ni] = anchor;
-          counts.delete(i); counts.delete(ni); counts.set(anchor, 2);
-          break;
-        }
+        if (!usable || (depth === 1 && frontage !== span) || blockCrossesRoad(x0, y0, x0 + w - 1, y0 + h - 1)) continue;
+        candidates.push({ x0, y0, w, h, score: depth * 20 + frontage / span * 10 + (FRONT_RATE[road] || 1) + (span === 2 ? 0.25 : 0) });
       }
     }
   }
+  candidates.sort((a, b) => b.score - a.score || a.y0 - b.y0 || a.x0 - b.x0);
+  for (const { x0, y0, w, h } of candidates) {
+    const cells = [];
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) cells.push(index(x0 + i, y0 + j));
+    if (cells.every(i => part[i] === -1)) for (const i of cells) part[i] = index(x0, y0);
+  }
+  for (let i = 0; i < part.length; i++) {
+    if (part[i] === -1 && buyClass(i % W, Math.floor(i / W)) === 'lot') part[i] = STREET_VERGE;
+  }
+  streetPlan = part;
+  return part;
+}
 
+function buildParcels(world) {
+  const part = planStreets().slice();
+  const prev = world.part;
+  // Preserve inland property boundaries. initWorld settles changed street property first.
+  for (let i = 0; i < part.length; i++) {
+    const p = world.plots[i];
+    if (p?.owner && part[i] === -1 && buyClass(p.x, p.y)) {
+      const a = prev?.[i];
+      part[i] = a >= 0 && world.plots[a]?.owner === p.owner ? a : i;
+    }
+  }
   // 第二遍：其余腹地田块和坡地（尽量划成规整大块，避免临近乡道或坡地的 1×1 碎格）
   function free(x, y, cls) {
-    return x >= 0 && y >= 0 && x < W && y < H && part[index(x, y)] < 0 && buyClass(x, y) === cls && !world.plots[index(x, y)].owner;
+    return x >= 0 && y >= 0 && x < W && y < H && part[index(x, y)] === -1 && buyClass(x, y) === cls && !world.plots[index(x, y)].owner;
   }
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const i = index(x, y);
-      if (part[i] >= 0) continue;
+      if (part[i] !== -1) continue;
       const cls = buyClass(x, y);
       if (!cls) continue;
       const r = cellHash(x, y);
@@ -870,7 +784,7 @@ function findFreeSpot(world, want) {
   let best = null;
   let bestD = Infinity;
   (world.plots || []).forEach(function (p, i) {
-    if (!p || p.owner) return;
+    if (!p || p.owner || world.part?.[i] === STREET_VERGE) return;
     if (world.part && world.part[i] >= 0 && parcelCells(world, world.part[i]).length > 1) return;
     const t = terrainAt(p.x, p.y);
     if (want === 'build' ? t !== 'lot' : (t !== 'field' && t !== 'lot')) return;
@@ -1068,8 +982,28 @@ function initWorld(db, CROPS, deps) {
     if (moved === old.length) u.plots = [];
   });
 
-  // 地块划分：没有、尺寸不对或版本变了就重新划（有主人的格子保持一格一块）
+  // 在旧地界上识别整笔产权，全部结算后再替换地界。
   if (!Array.isArray(world.part) || world.part.length !== W * H || world.partVersion !== PARCEL_VERSION) {
+    const street = planStreets();
+    const newSizes = new Map();
+    for (const a of street) if (a >= 0) newSizes.set(a, (newSizes.get(a) || 0) + 1);
+    const changed = [];
+    for (let a = 0; a < world.plots.length; a++) {
+      const p = world.plots[a];
+      if (!p.owner || (oldPart?.[a] >= 0 && oldPart[a] !== a)) continue;
+      const cells = parcelCells(world, a);
+      if (!cells.some(i => street[i] !== -1)) continue;
+      if (newSizes.get(a) === cells.length && cells.every(i => street[i] === a)) continue;
+      changed.push(a);
+    }
+    if (changed.length) {
+      deps.compensateStreets(changed);
+      for (const a of changed) for (const i of parcelCells(world, a)) {
+        const { x, y } = world.plots[i];
+        world.plots[i] = { x, y, owner: null, kind: null };
+      }
+      invalidate();
+    }
     world.part = buildParcels(world);
     world.partVersion = PARCEL_VERSION;
   }
@@ -1166,7 +1100,7 @@ function grantStarterPlot(world, userId, now) {
   let best = null;
   let bestD = -1;
   (world.plots || []).forEach(function (p, i) {
-    if (!p || p.owner) return;
+    if (!p || p.owner || world.part?.[i] === STREET_VERGE) return;
     if (world.part && world.part[i] >= 0 && parcelCells(world, world.part[i]).length > 1) return;
     const t = terrainAt(p.x, p.y);
     if (t !== 'field' && t !== 'hill') return;
@@ -1188,6 +1122,7 @@ function grantStarterPlot(world, userId, now) {
 /* ---------------- 视图 ---------------- */
 function plotView(db, cell, now, CROPS, SHOPS) {
   const world = db.world;
+  if (world.part?.[index(cell.x, cell.y)] === STREET_VERGE) return { x: cell.x, y: cell.y, terrain: 'verge', owner: null, kind: null };
   let t = terrainAt(cell.x, cell.y);
   let p = cell, box = null, meta = null;
   if (canBuy(cell.x, cell.y) && world.part) {
@@ -1253,7 +1188,7 @@ function viewOf(db, p, now, CROPS, SHOPS, t, box, meta) {
 }
 
 module.exports = {
-  W, H, OLD_W, OLD_H, opened, REGIONS, regionById, inRegionOf, GEO, MAP, ROADS, MAP_VERSION, PLACES, MAX_PLOTS, clusterBoost, HUNGER_MAX, HUNGER_MEAL, HUNGER_DAY, NEWBIE_DAYS, HUNGER_EAT_COST, HUNGER_NEED,
+  W, H, STREET_VERGE, OLD_W, OLD_H, opened, REGIONS, regionById, inRegionOf, GEO, MAP, ROADS, MAP_VERSION, PLACES, MAX_PLOTS, clusterBoost, HUNGER_MAX, HUNGER_MEAL, HUNGER_DAY, NEWBIE_DAYS, HUNGER_EAT_COST, HUNGER_NEED,
   invalidate, riverRow, terrainAt, priceAt, canBuy, canBuild, shopRate, shopDaily,
   setLandIndex, landIndex, cellIndex, PARCEL_DISCOUNT, buildParcels, parcelCells, anchorIndex, anchorAt, parcelBox, parcelPrice, setParcelOwner, clearParcel, frontOf, roadName, landmarkAt, landmarkList, clearPlot, blankPlots, index, plotAt, plotsOf, findFreeSpot,
   grantStarterPlot, initWorld, settleHunger, plotView

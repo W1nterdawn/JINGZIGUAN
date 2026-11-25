@@ -4755,7 +4755,7 @@
     if (!p) return;
     if (hit.info) {
       // 点到路、江、码头：只报个名字
-      var nm = { road: p.road || '路', bridge: p.road || '桥', water: hit.x < 8 && hit.y < 20 ? '白浪河' : '丹江', bank: '河滩', dock: '码头' }[p.terrain] || '';
+      var nm = { road: p.road || '路', bridge: p.road || '桥', water: hit.x < 8 && hit.y < 20 ? '白浪河' : '丹江', bank: '河滩', verge: '沿路公共空地', dock: '码头' }[p.terrain] || '';
       if (nm) showTile({ info: p, name: nm });
       return;
     }

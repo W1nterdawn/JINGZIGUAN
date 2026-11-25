@@ -351,6 +351,7 @@ test('三大战区布局包含分级建设用地，初始阵营据点名称、�
   assert.ok(baseMap.roads.every(road => !Object.hasOwn(road, 'accessFor')));
   const roadSegments = baseMap.roads.flatMap(({ pts, kind }) =>
     pts.slice(1).map((b, i) => [pts[i], b, kind]));
+  const verges = new Set(baseMap.streetVerges);
   const gates = baseMap.landmarks.flatMap(({ checkpoint }) => checkpoint ? [checkpoint] : []);
   const nearRoad = (x, y, maxDistance = () => 1.05) => roadSegments.some(([a, b, kind]) => {
     const dx = b[0] - a[0], dy = b[1] - a[1];
@@ -375,7 +376,7 @@ test('三大战区布局包含分级建设用地，初始阵营据点名称、�
       box[3] = Math.max(box[3], y + 1);
       bounds.set(pid, box);
     }
-    else if (available) assert.ok(nearRoad(x + 0.5, y + 0.5) ||
+    else if (available) assert.ok(verges.has(i) || nearRoad(x + 0.5, y + 0.5) ||
       gates.some(gate => Math.hypot(x + 0.5 - gate.x, y + 0.5 - gate.y) < 3.5), `Missing parcel cell ${x},${y}`);
   }
   for (const [pid, cells] of sourceCells) {
@@ -386,7 +387,7 @@ test('三大战区布局包含分级建设用地，初始阵营据点名称、�
         return Math.abs(dx * Math.cos(angle) - dy * Math.sin(angle)) < 3.05 &&
           Math.abs(dx * Math.sin(angle) + dy * Math.cos(angle)) < 1.16;
       });
-      assert.ok(/[1-6]/.test(baseMap.map[y][x]) || inGate || nearRoad(x + 0.5, y + 0.5, () => 0.48),
+      assert.ok(verges.has(y * baseMap.w + x) || /[1-6]/.test(baseMap.map[y][x]) || inGate || nearRoad(x + 0.5, y + 0.5, () => 0.48),
         `Entire source parcel ${pid} omitted on dry ground at ${x},${y}`);
     }
   }
@@ -395,6 +396,10 @@ test('三大战区布局包含分级建设用地，初始阵营据点名称、�
   for (const [pid, frame] of Object.entries(baseMap.parcelFrames)) {
     const [minX, minY, maxX, maxY] = bounds.get(Number(pid));
     assert.equal(frame.length, 4);
+    const [a0, a1, a2] = frame;
+    const frontageWidth = Math.hypot(a0[0] - a1[0], a0[1] - a1[1]);
+    const frontageDepth = Math.hypot(a1[0] - a2[0], a1[1] - a2[1]);
+    assert.ok(Math.min(frontageWidth, frontageDepth) >= 0.75998 && frontageWidth * frontageDepth >= 0.79997);
     for (const [x, y] of frame) {
       assert.ok(x >= minX && x <= maxX && y >= minY && y <= maxY, `Frontage left parcel ${pid}`);
       assert.ok(!nearRoad(x, y, kind => roadHalfWidths[kind] || 0.22),
@@ -997,4 +1002,22 @@ test('大城满耐久至少承受三轮轰击，已有城防维持受损比例',
     troops: zero(), wall: rules.wall, breachLimit: rules.breachLimit, mode: 'siege'
   }, 3);
   assert.equal(result.rounds.findIndex((round) => !round.wall), 2);
+});
+
+test('沿街拆除营地按造价退到玩家金币账户，保留训练队列兵员且重载不重付', () => {
+  const { war, a, db, boot, ok } = game();
+  db.users = [a];
+  boot(a, 33);
+  ok(a, 'recruit', { site: 'p-33', troops: { spear: 4 } });
+  const before = war.state(a), coins = a.gold, entries = [];
+  const updated = { ...map, layout: 'districts-14', part: [], fronts: {}, streetVerges: [33],
+    playerPlots: [{ pid: 37, area: 3 }] };
+  const next = createWar({ getDb: () => db, save() {}, book: (...args) => entries.push(args),
+    crops: {}, demo: true, map: updated, clock: () => before.now });
+  next.state(a); next.state(a);
+  assert.equal(a.gold, coins + before.rules.build.camp.gold);
+  assert.equal(entries.length, 1);
+  assert.equal(db.warV3.streetRefunds[0].wallet, 'town');
+  assert.equal(db.warV3.sites['p-37'], undefined);
+  assert.equal(Object.values(db.warV3.armies).reduce((n, army) => n + army.troops.spear, 0), 4);
 });

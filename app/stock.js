@@ -202,6 +202,10 @@ module.exports = function (D) {
   }
 
   // 整铺强制收购结清时使用公示期间的持股。买家已有的股份也照比例结清。
+  function compensateAsset(market, amount, note) {
+    split(market, amount, 0, (id, n) => credit(market, id, n, note));
+  }
+
   function wholeSale(p, amount, buyer) {
     split(p, amount, 0, (id, n) => credit(p, id, n, '整铺收购分款'));
     p.stock.holders = { [buyer]: RULE.shares };
@@ -695,5 +699,5 @@ module.exports = function (D) {
       return ok((fiscal ? '财政已买入 ' : '已买入 ') + n + ' 股' + (took ? '，你已接管经营' : ''));
     });
   }
-  return { tick, fiscalReview, route, dividends, expense, marketFor, shared, blockRestructure, wholeSale, onReset, shares, total, assetValue, valuation, companies, assetsOf, RULE };
+  return { tick, fiscalReview, route, dividends, expense, marketFor, shared, blockRestructure, compensateAsset, wholeSale, onReset, shares, total, assetValue, valuation, companies, assetsOf, RULE };
 };

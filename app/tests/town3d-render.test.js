@@ -109,6 +109,7 @@ for (const mobile of [true,false]) test(mobile ? '3D 手机：分组剔除、更
   assert.equal(ctx.__state.wx, initialWeather);
   assert.equal(ctx.__state.wxObj?.userData.kind, mobile ? 'rain' : undefined);
   const streetLots = plots.filter(c => c.anchor && c.terrain === 'lot');
+  assert.ok(streetLots.every(lot => lot.n >= 2));
   let straight = 0;
   for (const lot of streetLots) {
     const box = ctx.__parcelBox(lot);
@@ -246,11 +247,11 @@ for (const mobile of [true,false]) test(mobile ? '3D 手机：分组剔除、更
         layout: box.frontage && ctx.__frameFor(box, edge, 0.05, { fullDepth: true }) };
     }).filter(site => site.layout);
     const adjoiningLarge = small => sites.find(large => {
-      return large.road === small.road && large.lot.pw * large.lot.ph >= 2 && large.layout.w > 1.2 && large.layout.d > 0.75 &&
+      return large.road === small.road && large.lot.n > small.lot.n && large.layout.w * large.layout.d > small.layout.w * small.layout.d * 1.45 && large.layout.w > 1.2 && large.layout.d > 0.75 &&
         Math.cos(large.layout.r - small.layout.r) > 0.98 &&
         Math.hypot(large.layout.x - small.layout.x, large.layout.z - small.layout.z) < 4;
     });
-    const small = sites.find(site => site.lot.pw === 1 && site.lot.ph === 1 && adjoiningLarge(site));
+    const small = sites.find(site => site.lot.n >= 2 && adjoiningLarge(site));
     assert.ok(small, 'fixture has a small and a large building site along the same side of a road');
     const large = adjoiningLarge(small);
     const buildings = [

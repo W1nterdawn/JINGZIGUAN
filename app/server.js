@@ -588,7 +588,26 @@ function migrate(d) {
   G2_migrate(d);
   world.initWorld(d, CROPS, {
     dateKey: dateKey, SHOPS: SHOPS,
-    // 地图升级拆迁：按原价全额退给原主
+    compensateStreets(anchors) {
+      // The valuation and ownership helpers must read the snapshot being loaded,
+      // including during a hot import when db still points to the previous town.
+      if (fs.existsSync(DATA_FILE)) {
+        fs.mkdirSync(BACKUP_DIR, { recursive: true });
+        const backup = path.join(BACKUP_DIR, 'data-before-roadside-v10.json');
+        if (!fs.existsSync(backup)) fs.copyFileSync(DATA_FILE, backup);
+      }
+      const previous = db;
+      db = d;
+      try {
+        Econ.state();
+        G2.compensateStreets(anchors);
+      } finally {
+        db = previous;
+        Econ.invalidate();
+        Biz.invalidate();
+      }
+    },
+    // 旧地图尺寸变更时的原价退款
     refund: function (ownerId, amount, part) {
       const u = (d.users || []).find((x) => x.id === ownerId);
       if (!u || !amount) return;
@@ -809,7 +828,7 @@ let db, newBetaDb = false;
 try {
   db = migrate(JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')));
 } catch (e) {
-  if (WAR_V3_ENABLED && e.code !== 'ENOENT') throw e;
+  if (e.code !== 'ENOENT' || fs.existsSync(DATA_FILE)) throw e;
   // 全新的库也走一遍初始化（生成地图、金库等），否则空库下地图接口会报错
   db = migrate(blankDb());
   newBetaDb = WAR_V3_BETA;
@@ -2575,9 +2594,9 @@ function api(req, res, url) {
         const o = db.users.find((u) => u.id === spot.owner);
         return json(res, 400, { error: '这块地是' + (o ? o.name : '别人') + '的' });
       }
-      if (!world.canBuy(x, y)) {
-        const t = world.terrainAt(x, y);
-        const why = { road: '这是路，不卖', water: '丹江里种不了地', bank: '河滩不能买', dock: '码头是公家的', landmark: '这是镇上的老建筑，不卖', far: '那是对岸，过不去' };
+      if (!world.canBuy(x, y, db.world)) {
+        const t = db.world.part?.[world.index(x, y)] === world.STREET_VERGE ? 'verge' : world.terrainAt(x, y);
+        const why = { verge: '这是沿路公共空地，不卖', road: '这是路，不卖', water: '丹江里种不了地', bank: '河滩不能买', dock: '码头是公家的', landmark: '这是镇上的老建筑，不卖', far: '那是对岸，过不去' };
         return json(res, 400, { error: why[t] || '这里不能买' });
       }
       const mine = world.plotsOf(db.world, me.id);

@@ -322,6 +322,16 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
       Math.hypot(a.x - from.x, a.y - from.y) - Math.hypot(b.x - from.x, b.y - from.y);
     const built = prior.filter(site => site.built).sort((a, b) => Number(Boolean(b.owner)) - Number(Boolean(a.owner)) ||
       (BUILD[b.type]?.minArea || 1) - (BUILD[a.type]?.minArea || 1));
+    const verge = new Set(map.streetVerges || []);
+    function replanned(site) {
+      if (!site.owner || site.pid == null || map.layout !== 'districts-14') return false;
+      for (let y = site.y; y < site.y + (site.ph || 1); y++) for (let x = site.x; x < site.x + (site.pw || 1); x++) {
+        const cell = y * map.w + x;
+        if (verge.has(cell) || map.fronts[map.part[cell]] != null) return true;
+      }
+      // All existing non-landmark NPC holdings were surveyed street properties.
+      return !site.built;
+    }
     const freePlots = new Map(plots);
     const placeBuilt = (site, plot) => {
       const id = 'p-' + plot.pid;
@@ -333,11 +343,12 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
     for (const site of built) {
       const plot = freePlots.get(site.pid);
       const minArea = site.type === 'city' ? 6 : BUILD[site.type]?.minArea || 1;
-      if (plot?.area >= minArea) placeBuilt(site, plot);
+      if (plot?.area >= minArea && (!replanned(site) || (plot.pw === site.pw && plot.ph === site.ph))) placeBuilt(site, plot);
     }
     for (const site of built) {
       if (moved.has(site.id)) continue;
       const minArea = BUILD[site.type]?.minArea || 1;
+      if (replanned(site)) { displaced.push(site); continue; }
       const available = [...freePlots.values()].sort((a, b) => nearby(a, b, site));
       const plot = available.find(plot => plot.area >= minArea) ||
         (site.type === 'city' && available.find(plot => plot.area >= 6));
@@ -349,7 +360,8 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
     const established = prior.filter(site => !site.built).sort((a, b) => Number(Boolean(b.owner)) - Number(Boolean(a.owner)));
     for (const matchName of [true, false]) for (const site of established) {
       if (moved.has(site.id) || (!matchName && !site.owner && !activeSites.has(site.id))) continue;
-      const next = [...pending].filter(spec => site.type === spec.type && (matchName
+      const next = [...pending].filter(spec => (!replanned(site) || (spec.id === site.id && spec.name === site.name &&
+        spec.pw === site.pw && spec.ph === site.ph)) && site.type === spec.type && (matchName
         ? (site.landmark ? site.landmark === spec.landmark : site.name === spec.name && !spec.landmark)
         : site.secondary === spec.secondary && !spec.landmark)).sort((a, b) => nearby(a, b, site))[0];
       if (!next) continue;
@@ -386,7 +398,19 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
       const side = war.sides[site.owner];
       if (!side) continue;
       const uid = controllerOf(site);
-      if (site.built && uid && BUILD[site.type]) changeGold(side, uid, BUILD[site.type].gold);
+      if (replanned(site)) {
+        // Personal donations exchange one coin for one war gold. Where a
+        // captured holding has no build price use the basic outpost price.
+        const value = (BUILD[site.type] || BUILD.outpost).gold;
+        const owner = getDb().users?.find(user => user.id === uid);
+        if (owner) {
+          owner.gold = (owner.gold || 0) + value;
+          book(owner, 'in', 'refund', value, site.name + '沿街拆迁');
+        } else if (uid) changeGold(side, uid, value);
+        else side.gold += value;
+        (war.streetRefunds ||= []).push({ at: now, uid, site: site.id, name: site.name, gold: value, wallet: owner ? 'town' : 'war' });
+        side.held += Math.max(0, now - site.since) * TYPES[site.type].weight;
+      } else if (site.built && uid && BUILD[site.type]) changeGold(side, uid, BUILD[site.type].gold);
       const troops = addTo({ ...site.troops }, site.reserve);
       if (site.training) addTo(troops, site.training.troops);
       for (const job of site.trainingQueue || []) addTo(troops, job.troops);

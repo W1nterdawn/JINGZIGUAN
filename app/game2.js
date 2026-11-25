@@ -287,6 +287,38 @@ module.exports = function (D) {
     });
   }
 
+  function compensateStreets(anchors) {
+    const d = db(), biz = D.Biz(), stock = D.Stock();
+    // Freeze all appraisals before any shop leaves its commercial district.
+    const claims = anchors.map(a => {
+      const spot = d.world.plots[a], owner = userOf(spot.owner);
+      if (!owner) throw Error('沿街拆迁找不到产权人：' + a);
+      const market = stock.marketFor(spot);
+      const amount = market ? stock.assetValue(spot) : valueOf(spot);
+      if (!Number.isSafeInteger(amount) || amount <= 0) throw Error('沿街地产估值无效：' + a);
+      return { a, spot, owner, market, amount };
+    });
+    for (const { a, spot, owner, market, amount } of claims) {
+      const note = '沿街拆迁（' + spot.x + ',' + spot.y + '）';
+      if (spot.kind === 'shop') biz.collectPending(owner, spot, '拆迁结清');
+      settlePlotDebt(spot, owner, '拆迁结清旧开支');
+      returnWork(spot, owner);
+      biz.importsHome(owner, spot);
+      if (biz.isRanch(spot) && spot.readyAt) biz.ranchCollect(owner, spot);
+      if (market) {
+        biz.unshelf(spot, owner); // Stock appraisals exclude personal inventory.
+        stock.compensateAsset(market, amount, note);
+      } else {
+        owner.gold += amount;
+        book(owner, 'in', 'refund', amount, note);
+        biz.payPartnersOnSale(spot, amount, owner);
+      }
+      dropDeals(spot);
+      for (const c of d.chambers || []) if (c.hall === a) c.hall = null;
+      D.townNote(owner.name + ' 的地产' + note + '，按估值补偿 ' + amount + ' 金币');
+    }
+  }
+
   function reclaimStockPlot(spot, owner) {
     if (owner) {
       returnWork(spot, owner);
@@ -1314,7 +1346,7 @@ module.exports = function (D) {
 
   return {
     TAX, GOODS, RECIPES, OTHER, POPPY, tradeRate, FARM_ITEMS,
-    book, unitOf, migrate, tick, reclaimIdle, reclaimStockPlot, gate, payload, plotExtra, route, onReset, dropDeals, bankInterest, ledger, tax, settlePendingTo, settlePlotDebt,
+    book, unitOf, migrate, tick, compensateStreets, reclaimIdle, reclaimStockPlot, gate, payload, plotExtra, route, onReset, dropDeals, bankInterest, ledger, tax, settlePendingTo, settlePlotDebt,
     itemName, sellable, tradable, detained, notice, remap, openTakeover, returnWork, harvestOne, finishFarmRound, plantOn, valueOf,
     fertPrice: fertPrice, cpi: cpi, STEAL, FISHING, CONTRA, TAKEOVER
   };

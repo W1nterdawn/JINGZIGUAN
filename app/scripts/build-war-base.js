@@ -522,7 +522,8 @@ function fitStreetFrame(ax, ay, pw, ph, front, roomy = false) {
         const balanced = Math.min(width, depth);
         const score = roomy ? balanced ** 2 + width * depth * 0.36
           : (width * depth + balanced ** 2 * 0.45) * (regular ? 1.32 : 1) * (curbRow ? 1.65 : 1) / (1 + 0.55 * Math.max(0, v - verge));
-        if (score <= (best?.score ?? 0)) continue;
+        const rowScore = score + (!roomy && Math.abs(v - verge) < 0.001 && balanced >= 0.76 && width * depth >= 0.80 ? 6 : 0);
+        if (rowScore <= (best?.score ?? 0)) continue;
         for (const offset of [0.5, 0.15, 0.85]) {
           const left = span[0] + (span[1] - span[0] - width) * offset;
           const right = left + width;
@@ -533,7 +534,7 @@ function fitStreetFrame(ax, ay, pw, ph, front, roomy = false) {
           const points = side > 0
             ? [world(left, v), world(right, v), world(right, end), world(left, end)]
             : [world(right, v), world(left, v), world(left, end), world(right, end)];
-          best = { score, points: points.map((_, i) => points[(i - front.face + 4) % 4]), width, depth, curbGap };
+          best = { score: rowScore, points: points.map((_, i) => points[(i - front.face + 4) % 4]), width, depth, curbGap };
           break;
         }
       }
@@ -628,6 +629,25 @@ Object.values(parcelMeta).forEach(pm => {
   }
 });
 
+// A road can clip an otherwise regular economic lot. Reserve fragments as
+// public verge on the war map instead of offering an undersized building site.
+const streetVerges = economy.part.flatMap((pid, i) => pid === town.STREET_VERGE && opened(i % W, Math.floor(i / W)) ? [i] : []);
+const fitsFrontage = f => f && Math.min(f.width, f.depth) >= 0.76 && f.width * f.depth >= 0.80;
+for (const pm of Object.values(parcelMeta)) {
+  if (pm.cls !== 'lot') continue;
+  if (fitsFrontage(pm.frame)) continue;
+  if (fitsFrontage(pm.roomyFrame)) {
+    pm.frame = pm.roomyFrame;
+    continue;
+  }
+  for (let y = pm.ay; y <= pm.y1; y++) for (let x = pm.ax; x <= pm.x1; x++) {
+    const i = y * W + x;
+    part[i] = -1;
+    streetVerges.push(i);
+  }
+  delete parcelMeta[pm.pid];
+}
+
 /* ================================================================
  * 4. 在三大战区挑选关键战略地块预置初始军事建筑（营寨/哨塔/粮仓/铁坊/水寨）
  * ================================================================ */
@@ -675,7 +695,7 @@ function siteFrame(pm, shop) {
   const target = LARGE_SITE_FIT[shop];
   let best = null;
   for (const frame of [pm.frame, target && pm.roomyFrame]) {
-    if (!frame || frame.curbGap > 0.41 || frame.width < 0.64 || frame.depth < 0.58 || frame.width * frame.depth < 0.44) continue;
+    if (!fitsFrontage(frame) || frame.curbGap > 0.41) continue;
     const fit = target ? Math.min(frame.width / target[0], frame.depth / target[1]) : Math.min(1.3, Math.sqrt(frame.width * frame.depth));
     if (!best || fit > best.fit) best = { frame, fit };
   }
@@ -823,6 +843,23 @@ function addSettlement(pm, neighborhood = pm.zone.name) {
     neighborhood, architecture: area.architecture, name });
 }
 
+// Leave a consecutive pair of surveyed shopfronts in each district for players.
+const playerFronts = new Set();
+for (const district of districts) {
+  const rows = new Map();
+  for (const pm of availableSurvey) {
+    if (pm.zone.district !== district.id || assignedPids.has(pm.pid) || pm.frame.width < 0.85) continue;
+    const [ox, oy, tx, ty, side, half] = pm.front.axis;
+    const [x, y] = pm.frame.points[pm.front.face];
+    if (Math.abs(side * (tx * (y - oy) - ty * (x - ox)) - half - 0.115) > 0.002) continue;
+    const row = rows.get(pm.front.key) || [];
+    const neighbor = row.find(q => Math.hypot(q.ax - pm.ax, q.ay - pm.ay) <= 3.5);
+    if (neighbor) { playerFronts.add(neighbor.pid); playerFronts.add(pm.pid); break; }
+    row.push(pm);
+    rows.set(pm.front.key, row);
+  }
+}
+
 const settlementRows = [];
 for (const area of neighborhoods) {
   const available = area.sites.sort((a, b) => {
@@ -833,7 +870,7 @@ for (const area of neighborhoods) {
   // Dress the actual street rows first, with breaks between groups at smaller villages.
   const streetRows = new Map();
   for (const pm of available) {
-    if (assignedPids.has(pm.pid)) continue;
+    if (assignedPids.has(pm.pid) || playerFronts.has(pm.pid)) continue;
     if (!streetRows.has(pm.front.key)) streetRows.set(pm.front.key, []);
     streetRows.get(pm.front.key).push(pm);
   }
@@ -852,7 +889,7 @@ for (let rowOffset = 0; settlementPlots.length < settlementCount; rowOffset++) {
 }
 if (settlementPlots.length < 248) {
   const extras = availableSurvey
-    .filter(pm => !assignedPids.has(pm.pid) && pm.frame.curbGap <= 0.41 &&
+    .filter(pm => !assignedPids.has(pm.pid) && !playerFronts.has(pm.pid) && pm.frame.curbGap <= 0.41 &&
       pm.frame.width >= 0.66 && pm.frame.depth >= 0.60 && pm.frame.width * pm.frame.depth >= 0.46)
     .sort((a, b) => (b.frame.width * b.frame.depth - a.frame.width * a.frame.depth) + (a.distance - b.distance) * 0.08);
   extras.slice(0, 248 - settlementPlots.length).forEach(pm => addSettlement(pm));
@@ -874,7 +911,7 @@ for (const lm of LANDMARKS.filter(lm => lm.checkpoint)) {
   for (const side of [-1, 1]) {
     const row = candidates.filter(item => item.side === side);
     const occupied = row.filter(({ pm }) => assignedPids.has(pm.pid)).length;
-    row.filter(({ pm }) => !assignedPids.has(pm.pid)).slice(0, Math.max(0, 3 - occupied))
+    row.filter(({ pm }) => !assignedPids.has(pm.pid) && !playerFronts.has(pm.pid)).slice(0, Math.max(0, 3 - occupied))
       .forEach(({ pm }) => addSettlement(pm, lm.name));
   }
 }
@@ -996,7 +1033,8 @@ const payload = {
   w: W,
   h: H,
   source: source.source,
-  layout: 'districts-13',
+  layout: 'districts-14',
+  streetVerges,
   regions,
   districts: districts.map(({ id, name, x, y }) => ({ id, name, x, y })),
   places,

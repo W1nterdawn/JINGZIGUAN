@@ -221,6 +221,9 @@ module.exports = function (D) {
   /* ---------------- 收账：交税、按股分给合伙人 ---------------- */
   function collect(owner, p, why, receipt) {
     settle(p, Date.now());
+    return collectPending(owner, p, why, receipt);
+  }
+  function collectPending(owner, p, why, receipt) {
     const got = Math.floor(p.pending || 0);
     if (got <= 0 || !owner) return 0;
     p.pending -= got;
@@ -1245,7 +1248,7 @@ module.exports = function (D) {
   return {
     BUILDINGS, USES, PRICES, STAFF, BIZ, LEGACY_BLD,
     migrate, settle, collect, demandOf, estDaily, upkeepOf, buildCost, buildValue, bldOf, useOf, isRes, isComm,
-    allShops, shelfValue, wageOf, staffWage, batchCap: (u, role) => ((u && u.staff) || []).filter((x) => x.role === role).length * ((STAFF[role] || {}).cap || 0), priceLevel: markupOf, PRICES_LIST: PRICES, isRanch, ranchFeed, ranchCollect, ranchClear, importsHome, bestCrop, shelfCap, shelfCount, unshelf, stockFrom, canSell, lodging, runStaff, payPartnersOnSale, view, payload, route, invalidate, ref
+    collectPending, allShops, shelfValue, wageOf, staffWage, batchCap: (u, role) => ((u && u.staff) || []).filter((x) => x.role === role).length * ((STAFF[role] || {}).cap || 0), priceLevel: markupOf, PRICES_LIST: PRICES, isRanch, ranchFeed, ranchCollect, ranchClear, importsHome, bestCrop, shelfCap, shelfCount, unshelf, stockFrom, canSell, lodging, runStaff, payPartnersOnSale, view, payload, route, invalidate, ref
   };
 };
 
