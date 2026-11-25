@@ -1,7 +1,4 @@
-/* 荆紫关 V3 · 斜向（左下↗右上）2.5D 立体战术战场（Three.js 正交等轴沙盘）
- * 1. 斜向纵深构图：左下近景为攻方营阵，右上远景为守方营寨（营地野战）或重檐城关（城池攻防），左上秦岭山石松林，右下丹江碧水河岸。
- * 2. 大格战术棋盘：自然夯土草地内嵌虚线大棋盘格；支持底部选中兵种后按「一组 8 个」点格布阵、收回或拖拽换位。
- * 3. 攻城内外布阵与城池血量：攻城模式下守军可在「城外迎敌」与「城内固守」自由布阵；城池具独立耐久血条，须轰塌破城。 */
+/* 荆紫关 V3 · 立体战场、布阵与战报回放 */
 (function (root) {
   'use strict';
 
@@ -9,7 +6,7 @@
   const COLS = GRID.cols;
   const RELEASE_TIME = 0.36;
   const HIT_TIME = 0.62;
-  const RETREAT_TIME = 780;
+  const RETREAT_TIME = 1150;
   const UNIT_SHORT = { spear: '枪', cav: '骑', arch: '弓', siege: '车' };
   const UNIT_NAME = { spear: '枪兵', cav: '骑兵', arch: '弓兵', siege: '攻城车' };
   const ROW_LABEL_ATK = ['前锋', '中军', '后阵', '预备'];
@@ -107,10 +104,8 @@
     scene.fog = new T.Fog(0xdce6d5, 36, 86);
     const cam = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 220);
 
-    // 关键等轴斜向机位：位于 (-X, +Y, +Z)，朝向原点
-    // 屏幕左下 = 攻方 (-X)，屏幕右上 = 守方/城关 (+X)，屏幕左上 = 秦岭山林 (-Z)，屏幕右下 = 丹江碧水 (+Z)
-    const camTarget = new T.Vector3(0.25, 0.25, 0.0);
-    const CAM_OFFSET = new T.Vector3(-25.5, 22.8, 25.5);
+    const camTarget = new T.Vector3();
+    const CAM_OFFSET = new T.Vector3();
 
     scene.add(new T.HemisphereLight(0xfff8e6, 0x8f8868, 1.12));
     const sun = new T.DirectionalLight(0xfff1d4, 1.52);
@@ -127,9 +122,55 @@
       cyl: new T.CylinderGeometry(1, 1, 1, 10).translate(0, 0.5, 0),
       cone: new T.ConeGeometry(1, 1, 7).translate(0, 0.5, 0),
       pyramid: new T.ConeGeometry(1, 1, 4).rotateY(Math.PI / 4).translate(0, 0.5, 0),
+      surface: new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
       sphere: new T.SphereGeometry(0.5, 8, 6),
       ring: new T.RingGeometry(0.35, 0.5, 24).rotateX(-Math.PI / 2)
     };
+
+    const groundTextures = [];
+    const groundMaterials = [];
+    function groundMaterial(base, light, dark, paved = false) {
+      const source = document.createElement('canvas');
+      source.width = source.height = 256;
+      const ctx = source.getContext('2d');
+      ctx.fillStyle = base;
+      ctx.fillRect(0, 0, 256, 256);
+      if (paved) {
+        for (let row = 0; row < 8; row++) {
+          for (let col = -1; col < 8; col++) {
+            const x = col * 32 + (row % 2) * 16;
+            ctx.fillStyle = seeded(row * 17 + col) < 0.38 ? dark : light;
+            ctx.fillRect(x + 1, row * 32 + 1, 30, 30);
+          }
+        }
+      }
+      for (let i = 0; i < 1100; i++) {
+        ctx.fillStyle = i % 3 ? light : dark;
+        ctx.globalAlpha = 0.18 + seeded(i + 1599) * 0.26;
+        ctx.fillRect(seeded(i * 2) * 256, seeded(i * 3 + 1700) * 256, 1 + seeded(i * 5) * 3, 1 + seeded(i * 7) * 2);
+      }
+      const texture = new T.CanvasTexture(source);
+      texture.colorSpace = T.SRGBColorSpace;
+      texture.wrapS = texture.wrapT = T.RepeatWrapping;
+      texture.repeat.set(2, 2);
+      groundTextures.push(texture);
+      const material = new T.MeshLambertMaterial({ map: texture });
+      groundMaterials.push(material);
+      return material;
+    }
+
+    const turf = groundMaterial('#aeb984', '#c2cb97', '#8f9b6d');
+    const earth = groundMaterial('#ccbb95', '#decba1', '#ac946b');
+    const stone = groundMaterial('#a39881', '#d2c7af', '#bfb39c', true);
+
+    function pave(parent, x, y, z, w, d, material, yaw = 0) {
+      const mesh = new T.Mesh(GEO.surface, material);
+      mesh.position.set(x, y, z);
+      mesh.rotation.y = yaw;
+      mesh.scale.set(w, 1, d);
+      mesh.receiveShadow = true;
+      parent.add(mesh);
+    }
     const matCache = new Map();
     function solid(hex) {
       if (!matCache.has(hex)) matCache.set(hex, new T.MeshLambertMaterial({ color: hex, flatShading: true }));
@@ -158,6 +199,7 @@
     const CELL_X = 1.62;
     const CELL_Z = 1.52;
     const WALL_X = 1.10 + CELL_X; // 攻城模式下石城墙与重檐城门楼所在轴线（介于守方 row 0 城外 与 row 1/2 城内 之间）
+    const COURTYARD_Y = 0.14;
 
     function cellPos(side, row, col) {
       const z = (col - 2) * CELL_Z;
@@ -167,7 +209,7 @@
         }
         // 守方：row 0 在城门外迎敌，row 1 / row 2 在城墙内侧城内台地自由布阵
         if (row === 0) return { x: 1.05, y: 0, z };
-        return { x: WALL_X + row * CELL_X, y: 0.14, z };
+        return { x: WALL_X + row * CELL_X, y: COURTYARD_Y, z };
       }
       // 营地野战：两军直接在开阔谷地面对面对垒
       const halfGap = 1.12;
@@ -178,10 +220,11 @@
     function cellFromPoint(p) {
       const col = Math.floor((p.z + CELL_Z * 2.5) / CELL_Z);
       if (col < 0 || col >= COLS) return null;
-      let best = null, bestDist = 0.92;
+      let best = null, bestDist = 1;
       for (const side of ['a', 'd']) {
         for (let r = 0; r < gridRows(side, battleMode); r++) {
           const cp = cellPos(side, r, col);
+          if (Math.abs(p.y - cp.y) > 0.001) continue;
           const dx = Math.abs(p.x - cp.x) / (CELL_X * 0.52);
           const dz = Math.abs(p.z - cp.z) / (CELL_Z * 0.52);
           const d = Math.max(dx, dz);
@@ -439,7 +482,7 @@
       prim(parent, 'box', x + 0.35 * s, y + 0.3 * s, z - 0.2 * s, 0.6 * s, 0.5 * s, 0.55 * s, 0xadb0a4, -0.4);
     }
 
-    // 在地面直接绘制嵌入式战术大棋盘格（柔和底垫 + 四角准星线 + 虚线边，贴近草图自然质感）
+    // 阵位只显示浅色四角，保留土地与石板的纹理。
     function addGroundCell(parent, side, r, c) {
       const p = cellPos(side, r, c);
       const grp = new T.Group();
@@ -447,31 +490,25 @@
 
       const cw = CELL_X * 0.90;
       const cd = CELL_Z * 0.90;
-      const fillMat = basic(side === 'a' ? 0xd9d2b6 : 0xdecbb4, 0.22);
+      const fillMat = basic(0xffefc7, 0.12);
       const pad = new T.Mesh(GEO.box, fillMat);
       pad.scale.set(cw, 0.012, cd);
       pad.receiveShadow = true;
       grp.add(pad);
 
-      // 四边浅米白战术虚线框
-      const lineMat = basic(0xfbf6e8, 0.72);
-      const dashLen = 0.24, thick = 0.032;
-      [-cd / 2, cd / 2].forEach((lz) => {
-        for (let sx = -cw / 2 + 0.16; sx <= cw / 2 - 0.12; sx += 0.38) {
-          const seg = new T.Mesh(GEO.box, lineMat);
-          seg.position.set(sx, 0.014, lz);
-          seg.scale.set(dashLen, 0.008, thick);
-          grp.add(seg);
+      const lineMat = basic(0xfff2d3, 0.83);
+      const length = 0.28, thick = 0.035;
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          const alongX = new T.Mesh(GEO.box, lineMat);
+          alongX.position.set(sx * (cw - length) / 2, 0.014, sz * cd / 2);
+          alongX.scale.set(length, 0.008, thick);
+          const alongZ = new T.Mesh(GEO.box, lineMat);
+          alongZ.position.set(sx * cw / 2, 0.014, sz * (cd - length) / 2);
+          alongZ.scale.set(thick, 0.008, length);
+          grp.add(alongX, alongZ);
         }
-      });
-      [-cw / 2, cw / 2].forEach((lx) => {
-        for (let sz = -cd / 2 + 0.16; sz <= cd / 2 - 0.12; sz += 0.38) {
-          const seg = new T.Mesh(GEO.box, lineMat);
-          seg.position.set(lx, 0.014, sz);
-          seg.scale.set(thick, 0.008, dashLen);
-          grp.add(seg);
-        }
-      });
+      }
 
       grp.userData = { side, row: r, col: c, pad, fillMat, lineMat, baseY: p.y + 0.015 };
       parent.add(grp);
@@ -486,9 +523,22 @@
       staticLabels.push({ el, p: new T.Vector3(x, y, z) });
     }
 
+    function releaseArena() {
+      if (arena) scene.remove(arena);
+      for (const tile of tiles) {
+        tile.userData.fillMat.dispose();
+        tile.userData.lineMat.dispose();
+      }
+      if (waterMesh) {
+        waterMesh.geometry.dispose();
+        waterMesh.material.dispose();
+        waterMesh = null;
+      }
+    }
+
     function buildArena() {
       const myToken = ++buildToken;
-      if (arena) scene.remove(arena);
+      releaseArena();
       staticLabels.forEach((l) => l.el.remove());
       staticLabels.length = 0;
       flags.length = 0;
@@ -499,30 +549,29 @@
       pbrDecorGroup = new T.Group();
       arena.add(pbrDecorGroup);
 
-      // 1. 辽阔秦岭河谷草场基底
-      const meadow = prim(arena, 'box', 0, -0.52, 0, 44, 0.52, 40, battleMode === 'siege' ? 0xb5c38b : 0xb9c98e, 0, false);
-      meadow.receiveShadow = true;
-
-      // 交战黄土古道与阵地夯土坪（斜向贯穿左下营门至右上敌营/城门）
-      prim(arena, 'box', -4.3, -0.01, 0, 7.0, 0.02, 7.9, 0xd4c49a, 0, false);
-      prim(arena, 'box', 0, -0.008, 0, 9.5, 0.022, 2.5, 0xd8c394, 0.08, false);
+      pave(arena, 0, 0, 0, 44, 40, turf);
+      pave(arena, -4.55, 0.005, 0, 7.5, 7.95, earth);
+      pave(arena, -0.85, 0.010, 0, 10.2, 2.25, earth, -0.07);
       if (battleMode === 'camp') {
-        prim(arena, 'box', 4.3, -0.01, 0, 7.0, 0.02, 7.9, 0xd5c198, 0, false);
+        pave(arena, 4.55, 0.013, 0, 7.5, 7.95, earth);
       } else {
-        // 守方第 2 排为城墙，城内校场从第 3 排开始。
-        prim(arena, 'box', 1.15, -0.008, 0, 2.2, 0.022, 8.2, 0xdac79b, 0, false);
-        prim(arena, 'box', WALL_X + 2.45, -0.02, 0, 4.4, 0.16, 8.4, 0xc8c2b4, 0, false);
+        pave(arena, 1.1, 0.013, 0, 2.35, 8.15, earth);
+        const courtyardX = WALL_X + 3.37;
+        prim(arena, 'box', courtyardX, -0.05, 0, 6.8, COURTYARD_Y + 0.05, 8.85, 0x98927e, 0, false);
+        pave(arena, courtyardX, COURTYARD_Y + 0.002, 0, 6.8, 8.85, stone);
+        for (const z of [-4.34, 4.34]) {
+          prim(arena, 'box', courtyardX, COURTYARD_Y, z, 6.8, 0.075, 0.14, 0xdbcfb0);
+        }
       }
 
-      // 2. 右下前景：丹江碧水河岸与浅滩鹅卵石（呼应参考图右下河岸构图）
-      prim(arena, 'box', 0, -0.14, 5.55, 42, 0.16, 1.25, 0xdccaa0, 0, false); // 河滩沙岸
+      pave(arena, 0, 0.009, 5.28, 42, 1.55, earth, 0.014);
       const waterGeo = new T.PlaneGeometry(42, 8, 36, 8);
       waterGeo.rotateX(-Math.PI / 2);
       waterMesh = new T.Mesh(
         waterGeo,
         new T.MeshPhongMaterial({ color: 0x5ea9ad, shininess: 65, specular: 0xbbe5e3, flatShading: true })
       );
-      waterMesh.position.set(0, -0.10, 9.2);
+      waterMesh.position.set(0, 0.045, 9.6);
       waterMesh.userData.base = waterGeo.attributes.position.array.slice();
       arena.add(waterMesh);
       [-6.5, -3.2, 0.6, 3.8, 6.8].forEach((rx, i) => {
@@ -538,21 +587,14 @@
         addPine(arena, px, 0, pz, 1.05 + (i % 3) * 0.22);
       });
 
-      // 4. 攻守双方 4×5 棋盘，攻城时墙位不可布阵
-      for (const side of editable && editableSide === 'd' ? ['d'] : ['a', 'd']) {
-        for (let r = 0; r < gridRows(side, battleMode); r++) {
-          for (let c = 0; c < COLS; c++) addGroundCell(arena, side, r, c);
-          const lblPos = cellPos(side, r, 0);
-          const lbl = side === 'a'
-            ? ROW_LABEL_ATK[r]
-            : (battleMode === 'siege' ? ROW_LABEL_DEF_SIEGE[r] : ROW_LABEL_DEF_CAMP[r]);
-          addZoneLabel(lbl, lblPos.x, lblPos.y + 0.08, -3.95, side === 'a' ? 'is-a' : 'is-d');
+      if (editable) {
+        for (let r = 0; r < gridRows(editableSide, battleMode); r++) {
+          for (let c = 0; c < COLS; c++) addGroundCell(arena, editableSide, r, c);
+          const p = cellPos(editableSide, r, 0);
+          const rows = editableSide === 'a' ? ROW_LABEL_ATK :
+            battleMode === 'siege' ? ROW_LABEL_DEF_SIEGE : ROW_LABEL_DEF_CAMP;
+          addZoneLabel(rows[r], p.x, p.y + 0.12, -4.13, 'is-' + editableSide);
         }
-      }
-
-      if (battleMode === 'siege') {
-        prim(arena, 'box', WALL_X, 0, 0, CELL_X, 0.025, COLS * CELL_Z, 0xb9aa8d, 0, false);
-        addZoneLabel('城墙', WALL_X, 0.12, -4.25, 'is-d');
       }
 
       // 5. 左下近景：我方/攻方中军大营（蓝帐 + 望楼 + 拒马 +「攻」字帅旗）
@@ -618,8 +660,8 @@
         // 城内后景屋舍点缀（不遮挡 row 1/2 城内布阵格）
         const backX = WALL_X + 6.4;
         [-2.8, 0, 2.8].forEach((hz, idx) => {
-          prim(arena, 'box', backX, 0.14, hz, 1.05, 0.52, 1.35, 0xf3ecdc);
-          prim(arena, 'pyramid', backX, 0.66, hz, 0.92, 0.38, 1.15, idx % 2 ? 0x4f5b66 : tileDark);
+          prim(arena, 'box', backX, COURTYARD_Y, hz, 1.05, 0.52, 1.35, 0xf3ecdc);
+          prim(arena, 'pyramid', backX, COURTYARD_Y + 0.52, hz, 0.92, 0.38, 1.15, idx % 2 ? 0x4f5b66 : tileDark);
         });
       } else {
         // 营地野战：右上远景为守方连营辕门、大帐与木栅拒马，两军隔平川直接对决
@@ -633,7 +675,7 @@
       }
 
       // 布阵视图使用较低的实心城墙，腾出墙后的可点选空间。
-      if (editable && wallGroup) wallGroup.scale.y = 0.52;
+      if (editable && wallGroup) wallGroup.scale.y = 0.46;
 
       // 异步点缀真实 PBR 松树与山岩资产，保持与大地图材质完全一致
       Promise.all([
@@ -681,11 +723,11 @@
       const pushThroughGate = !outerGuard && wall <= 0;
       if (!attack) {
         const line = pushThroughGate ? WALL_X + 1.8 : WALL_X - 1.35;
-        return { x: line + rear, y: pushThroughGate ? 0.14 : 0, z: base.z };
+        return { x: line + rear, y: pushThroughGate ? COURTYARD_Y : 0, z: base.z };
       }
       const line = outerGuard ? WALL_X - 2.65 : wall > 0 ? WALL_X - 0.8 : WALL_X + 0.68;
       const x = line - rear;
-      return { x, y: x > WALL_X ? 0.14 : 0, z: pushThroughGate && x > WALL_X - 0.5 ? base.z * 0.22 : base.z };
+      return { x, y: x > WALL_X ? COURTYARD_Y : 0, z: pushThroughGate && x > WALL_X - 0.5 ? base.z * 0.22 : base.z };
     }
 
     function combatPos(side, slot) {
@@ -768,6 +810,7 @@
     const raycaster = new T.Raycaster();
     const ndc = new T.Vector2();
     const groundPlane = new T.Plane(new T.Vector3(0, 1, 0), 0);
+    const courtyardPlane = new T.Plane(new T.Vector3(0, 1, 0), -COURTYARD_Y);
     const hitPoint = new T.Vector3();
 
     function groundAt(ev) {
@@ -778,7 +821,12 @@
     }
     function hitTest(ev) {
       const p = groundAt(ev);
-      return p ? cellFromPoint(p) : null;
+      if (!p) return null;
+      if (battleMode === 'siege' && raycaster.ray.intersectPlane(courtyardPlane, hitPoint)) {
+        const raised = cellFromPoint(hitPoint);
+        if (raised) return raised;
+      }
+      return cellFromPoint(p);
     }
     function myKey() { return editableSide === 'a' ? 'aSlots' : 'dSlots'; }
     function mySlots() { return state[myKey()]; }
@@ -963,23 +1011,24 @@
       const aspect = viewW / viewH;
       const portrait = aspect < 1;
       const defenseEdit = editable && editableSide === 'd';
-      CAM_OFFSET.set(portrait ? -22 : -0.01, defenseEdit ? 38 : 32, portrait ? (defenseEdit ? 2 : 0.01) : 22);
+      CAM_OFFSET.set(portrait ? -28 : -14, defenseEdit ? 31 : 25, portrait ? 8 : 27);
       const sides = defenseEdit ? ['d'] : ['a', 'd'];
       const cells = sides.flatMap((side) => {
         const last = gridRows(side, battleMode) - 1;
         return [0, last].flatMap((row) => [0, COLS - 1].map((col) => cellPos(side, row, col)));
       });
       const centerX = (Math.min(...cells.map((p) => p.x)) + Math.max(...cells.map((p) => p.x))) / 2;
-      camTarget.set(centerX, defenseEdit ? 0.35 : 0.22, 0);
+      camTarget.set(centerX, 0.48, 0);
       cam.position.copy(camTarget).add(CAM_OFFSET);
       cam.lookAt(camTarget);
       cam.updateMatrixWorld();
       const right = new T.Vector3().setFromMatrixColumn(cam.matrixWorld, 0);
       const up = new T.Vector3().setFromMatrixColumn(cam.matrixWorld, 1);
-      const offsets = cells.map((p) => new T.Vector3(p.x, p.y + 0.2, p.z).sub(camTarget));
+      const offsets = cells.flatMap((p) => [-0.5, 0.5].flatMap((dx) => [-0.5, 0.5].flatMap((dz) =>
+        [0, 1.07].map((height) => new T.Vector3(p.x + dx * CELL_X, p.y + height, p.z + dz * CELL_Z).sub(camTarget)))));
       const spanX = Math.max(...offsets.map((p) => Math.abs(p.dot(right))));
       const spanY = Math.max(...offsets.map((p) => Math.abs(p.dot(up))));
-      const halfH = Math.max(spanY + 1, (spanX + (defenseEdit ? 1.65 : 1.05)) / aspect);
+      const halfH = Math.max(spanY + 0.55, (spanX + (defenseEdit ? 0.80 : 0.60)) / aspect);
       const halfW = halfH * aspect;
       cam.left = -halfW;
       cam.right = halfW;
@@ -995,7 +1044,7 @@
     const fxParticles = [];
     const shockRings = [];
     let pops = [];
-    let retreat = null;
+    let aftermath = null;
 
     function clearCombatFX() {
       projectiles.forEach((p) => arena?.remove(p.mesh));
@@ -1111,8 +1160,7 @@
       el.style.transform = `translate(${s.x.toFixed(1)}px, ${(s.y + dy).toFixed(1)}px) translate(-50%, -50%)`;
     }
 
-    function paintTiles(ts) {
-      const pulse = 0.5 + 0.5 * Math.sin(ts * 0.005);
+    function paintTiles() {
       for (const grp of tiles) {
         const u = grp.userData;
         const mine = editable && u.side === editableSide && !anim;
@@ -1129,15 +1177,10 @@
           u.fillMat.opacity = 0.48;
           u.lineMat.color.setHex(0xffffff);
           grp.position.y = u.baseY + 0.015;
-        } else if (mine) {
-          u.fillMat.color.setHex(u.side === 'a' ? 0xd5dec2 : 0xe4d2be);
-          u.fillMat.opacity = 0.20 + pulse * 0.08;
-          u.lineMat.color.setHex(0xfbf6e8);
-          grp.position.y = u.baseY;
         } else {
-          u.fillMat.color.setHex(u.side === 'a' ? 0xd9d2b6 : 0xdecbb4);
-          u.fillMat.opacity = anim ? 0.12 : 0.20;
-          u.lineMat.color.setHex(0xf3ead8);
+          u.fillMat.color.setHex(0xffefc7);
+          u.fillMat.opacity = 0.12;
+          u.lineMat.color.setHex(0xfff2d3);
           grp.position.y = u.baseY;
         }
       }
@@ -1155,11 +1198,14 @@
 
       let progress = 0;
       if (anim) progress = Math.min(1, (ts - anim.start) / Math.max(180, anim.duration));
+      anim?.onProgress?.(progress);
       const approach = Math.min(1, progress / RELEASE_TIME);
       const advance = approach * approach * (3 - 2 * approach);
-      const strike = progress <= HIT_TIME
+      const thrust = progress <= HIT_TIME
         ? Math.max(0, (progress - RELEASE_TIME) / (HIT_TIME - RELEASE_TIME)) ** 2
         : Math.max(0, 1 - (progress - HIT_TIME) / 0.23) ** 2;
+      const parry = 0.28 * Math.max(0, 1 - Math.abs(progress - 0.44) / 0.075);
+      const strike = Math.min(1, thrust + parry);
       const drawBow = Math.sin(Math.PI * Math.min(1, progress / (RELEASE_TIME + 0.06)));
       if (anim?.onImpact && progress >= HIT_TIME) {
         const onImpact = anim.onImpact;
@@ -1203,21 +1249,21 @@
         if (gateDoorL && gateDoorR) {
           gateDoorL.rotation.y = breached ? -1.25 : 0;
           gateDoorR.rotation.y = breached ? 1.25 : 0;
-          gateDoorL.visible = !breached || progress < 0.85;
-          gateDoorR.visible = !breached || progress < 0.85;
+          gateDoorL.visible = gateDoorR.visible = !breached || Boolean(anim?.startWall > 0 && progress < 0.85);
         }
         if (breachRubble) breachRubble.visible = breached;
         wallGroup.position.y = breached ? -0.14 : -(1 - wallFrac) * 0.08;
       }
 
-      paintTiles(ts);
+      paintTiles();
 
       // 4) 两军兵阵冲锋短兵相接 + 按人数动态减员 + 放置弹跳
       for (const q of squads) {
         const start = q.position;
         const end = anim ? q.destination : start;
-        const leaving = retreat?.side === q.side ? Math.min(1, (ts - retreat.start) / RETREAT_TIME) : 0;
-        let x = start.x + (end.x - start.x) * advance + (q.side === 'a' ? -1 : 1) * leaving * 4;
+        const leaving = aftermath?.side === q.side ? Math.min(1, (ts - aftermath.start) / RETREAT_TIME) : 0;
+        const away = q.side === 'a' ? -1 : 1;
+        let x = start.x + (end.x - start.x) * advance + away * leaving * 4;
         let z = start.z + (end.z - start.z) * advance;
         let y = start.y + (end.y - start.y) * advance + 0.02, shown = q.slot.count, alive = 1;
         if (anim && q.throughGate) {
@@ -1271,7 +1317,7 @@
                 if (progress >= HIT_TIME && !q.clashShown) {
                   q.clashShown = true;
                   spawnBurst(wall ? aim.x : (x + aim.x) * 0.5, y + 0.34, (z + aim.z) * 0.5,
-                    wall ? 0xb0a38b : 0xe7b86a, 4, 0.064, false);
+                    wall ? 0xb0a38b : 0xe7b86a, 5, 0.069, false);
                 }
               }
             } else if (q.slot.kind === 'arch' && q.fires) {
@@ -1290,8 +1336,15 @@
             }
 
             if (progress > HIT_TIME) {
-              const fade = Math.min(1, (progress - HIT_TIME) / 0.34);
+              const fade = Math.min(1, (progress - HIT_TIME) / 0.26);
               shown = q.slot.count + (q.next - q.slot.count) * fade;
+              if (q.next < q.slot.count) {
+                x += away * Math.sin(fade * Math.PI) * (1 - q.next / q.slot.count) * 0.24;
+                if (!q.hitShown) {
+                  q.hitShown = true;
+                  spawnBurst(x, y + 0.05, z, 0xb69a70, 3, 0.06, false);
+                }
+              }
               if (q.next === 0) {
                 alive = 1 - fade;
                 q.group.rotation.z += (q.side === 'a' ? 1 : -1) * 0.72 * fade;
@@ -1400,9 +1453,13 @@
         clearCombatFX();
         syncCombatSquads(state.aSlots, state.dSlots);
       }
-      if (retreat?.onComplete && ts - retreat.start >= RETREAT_TIME) {
-        onComplete = retreat.onComplete;
-        retreat.onComplete = null;
+      if (aftermath?.onComplete) {
+        const elapsed = Math.min(1, (ts - aftermath.start) / aftermath.duration);
+        aftermath.onProgress?.(elapsed);
+        if (elapsed >= 1) {
+          onComplete = aftermath.onComplete;
+          aftermath.onComplete = null;
+        }
       }
 
       renderer.render(scene, cam);
@@ -1423,29 +1480,29 @@
     }
 
     buildArena();
-    for (const tile of tiles) tile.visible = editable;
     resize();
     rafId = requestAnimationFrame(frame);
 
     return {
       setData(next) {
-        retreat = null;
+        aftermath = null;
         if (next.round === 0) positions.clear();
         else if (anim) rememberPositions();
         anim = null;
         clearCombatFX();
         const nextMode = next.battleMode ? (next.battleMode === 'siege' ? 'siege' : 'camp') : battleMode;
-        if (next.editable !== undefined) editable = !!next.editable;
+        const nextEditable = next.editable === undefined ? editable : Boolean(next.editable);
+        const nextSide = next.editableSide ? (next.editableSide === 'd' ? 'd' : 'a') : editableSide;
+        const reframe = nextMode !== battleMode || nextEditable !== editable || nextSide !== editableSide;
+        battleMode = nextMode;
+        editable = nextEditable;
+        editableSide = nextSide;
         wrap.classList.toggle('is-replay', !editable);
-        for (const tile of tiles) tile.visible = editable;
-        if (next.editableSide) editableSide = next.editableSide === 'd' ? 'd' : 'a';
         if (next.totalPool) totalPool = { ...totalPool, ...next.totalPool };
         if (next.activeBrush) activeBrush = next.activeBrush;
-        if (nextMode !== battleMode) {
-          battleMode = nextMode;
+        if (reframe) {
           buildArena();
           resize();
-          for (const tile of tiles) tile.visible = editable;
         }
         if (next.aSlots) {
           state.aSlots = cloneSlots(next.aSlots);
@@ -1470,8 +1527,9 @@
         playbackRate = rate;
         realTime = performance.now();
       },
-      showRetreat(side, skipMotion, onComplete) {
-        retreat = { side, start: sceneTime - (skipMotion ? RETREAT_TIME : 0), onComplete };
+      showAftermath(side, { skip = false, onProgress, onComplete } = {}) {
+        const duration = side ? RETREAT_TIME + 270 : 620;
+        aftermath = { side, start: sceneTime - (skip ? duration : 0), duration, onProgress, onComplete };
       },
       animateRound(round) {
         if (anim) {
@@ -1484,6 +1542,7 @@
           start: sceneTime,
           onImpact: round.onImpact,
           onComplete: round.onComplete,
+          onProgress: round.onProgress,
           roundIndex: round.roundIndex,
           startWall: wallBefore,
           wall: round.wall,
@@ -1518,12 +1577,15 @@
           const dx = aim.x - p.x, dz = aim.z - p.z;
           const gap = Math.hypot(dx, dz);
           if (gap <= 1.22) continue;
-          const step = (gap - 1.22) * (contacts.has(slotKey(q.side === 'a' ? 'd' : 'a', target)) ? 0.48 : 0.85);
+          const counter = contacts.get(slotKey(q.side === 'a' ? 'd' : 'a', target));
+          const reciprocal = counter?.row === q.slot.row && counter.col === q.slot.col;
+          const step = (gap - 1.22) * (reciprocal ? 0.48 : 0.85);
           p.x += dx * step / gap;
           p.z += dz * step / gap;
         }
         for (const q of squads) {
           q.clashShown = false;
+          q.hitShown = false;
           q.dustShown = false;
           const key = slotKey(q.side, q.slot);
           const enemy = q.side === 'a' ? 'd' : 'a';
@@ -1564,9 +1626,10 @@
         canvas.removeEventListener('pointermove', onPointerMove);
         canvas.removeEventListener('pointerup', onPointerUp);
         canvas.removeEventListener('pointerleave', onPointerLeave);
-        tiles.forEach((t) => { t.userData.fillMat.dispose(); t.userData.lineMat.dispose(); });
+        releaseArena();
         matCache.forEach((m) => m.dispose());
-        if (waterMesh) { waterMesh.geometry.dispose(); waterMesh.material.dispose(); }
+        groundTextures.forEach((texture) => texture.dispose());
+        groundMaterials.forEach((material) => material.dispose());
         Object.values(GEO).forEach((g) => g.dispose());
         renderer.dispose();
         wrap.remove();

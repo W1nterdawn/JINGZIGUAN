@@ -25,7 +25,8 @@ function game() {
     { id: 'beta', name: '白浪', leader: 'b', members: ['b'] }] };
   const ledger = [];
   const war = createWar({ getDb: () => db, save() {}, book: (...line) => ledger.push(line),
-    crops: { corn: { name: '玉米', food: 25 } }, demo: true, map, clock: () => now, makeSeed: () => 42 });
+    crops: { corn: { name: '玉米', food: 25 }, radish: { name: '白萝卜', sell: 12, food: 30 } },
+    demo: true, map, clock: () => now, makeSeed: () => 42 });
   const run = (me, action, fields) => war.command(me, { season: war.state(me).start, action, ...fields });
   const ok = (...args) => {
     const result = run(...args);
@@ -104,6 +105,49 @@ test('守军只有管辖者可重新分配，过期表单和直接调守军均�
   wait(4500);
   const home = war.state(a).sites.find((item) => item.id === site);
   assert.deepEqual([home.guards.spear, home.reserve.spear], [5, 3]);
+});
+
+test('仓库作物可批量兑换，保留零头库容且重试只扣一次', () => {
+  const { a, db, run, ok, boot } = game();
+  boot(a, 33);
+  const side = db.warV3.sides['c-alpha'];
+  side.grain = 13;
+  const before = a.bag.corn;
+  const batch = { crop: 'corn', amount: 63, requestId: 'batchgrain01' };
+  assert.equal(ok(a, 'grain', batch).me.side.grain, 1588);
+  assert.equal(ok(a, 'grain', batch).me.side.grain, 1588);
+  assert.equal(a.bag.corn, before - 63);
+  assert.match(run(a, 'grain', { crop: 'corn', amount: 1 }).error, /库容/);
+  assert.equal(a.bag.corn, before - 63);
+  assert.equal(side.grain, 1588);
+  side.grain = 0;
+  a.bag.radish = 14;
+  a.bagRot = { radish: 0.4 };
+  assert.match(run(a, 'grain', { crop: 'radish', amount: 15 }).error, /库存/);
+  assert.equal(ok(a, 'grain', { crop: 'radish', amount: 14 }).me.side.grain, 238);
+  assert.equal(Object.hasOwn(a.bag, 'radish'), false);
+  assert.equal(Object.hasOwn(a.bagRot, 'radish'), false);
+});
+
+test('一键修满城墙，旧经济建筑的工事退出修缮', () => {
+  const { a, b, db, war, run, ok, boot } = game();
+  boot(a, 33);
+  boot(b, 35);
+  const city = db.warV3.sites['l-town'];
+  const farm = db.warV3.sites['p-4'];
+  Object.assign(city, { owner: 'c-alpha', wall: 75 });
+  Object.assign(farm, { owner: 'c-alpha', wall: 11 });
+  const before = war.state(a);
+  assert.deepEqual(before.sites.find((site) => site.id === city.id).repair, { points: 165, gold: 220 });
+  assert.equal(before.sites.find((site) => site.id === farm.id).repair, undefined);
+  const order = { site: city.id, requestId: 'fullrepair01' };
+  assert.equal(run(b, 'repair', order).status, 400);
+  assert.equal(ok(a, 'repair', order).me.side.personalGold, before.me.side.personalGold - 220);
+  assert.equal(ok(a, 'repair', order).me.side.personalGold, before.me.side.personalGold - 220);
+  assert.equal(city.wall, 240);
+  assert.match(run(a, 'repair', { site: city.id }).error, /完好/);
+  assert.match(run(a, 'repair', { site: farm.id }).error, /没有可修缮/);
+  assert.equal(farm.wall, 0);
 });
 
 test('维修按实际恢复扣战金，满库产粮先抵军粮消耗，断粮全会只取整一次', () => {
@@ -419,6 +463,8 @@ test('旧矿场转据点且保留占领，农庄产粮、断粮逃兵，换季�
   const formerMine = migrated.sites.find((site) => site.id === 'p-36');
   assert.equal(formerMine.type, 'outpost');
   assert.equal(formerMine.owner, 'c-alpha');
+  ok(a, 'recruit', { site: 'p-33', troops: { spear: 16, arch: 8 } });
+  wait(3000);
   assault('p-4');
   const grainBefore = db.warV3.sides['c-alpha'].grain;
   wait(HOUR);

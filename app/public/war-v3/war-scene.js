@@ -2329,7 +2329,7 @@
       pbrLoadingStarted = true;
       try {
         var mapAssets = BLD.assets.filter(function (spec) {
-          return spec.id !== 'pbr_city_gate' && spec.id !== 'pbr_city_wall';
+          return spec.mapPool !== false && spec.id !== 'pbr_city_gate' && spec.id !== 'pbr_city_wall';
         });
         await Promise.all(mapAssets.map(function (spec) {
           return window.JZG_GLB.loadGLB(T, spec.file).then(function (res) {
@@ -2617,6 +2617,28 @@
       S.labels.push(l);
       return l;
     }
+    var dispatchLabels = null;
+    function setDispatchPins(pins) {
+      if (dispatchLabels) dispatchLabels.forEach(function (label) { label.el.remove(); });
+      dispatchLabels = pins && pins.map(function (pin) {
+        var lot = LM_MAP[pin.landmark] || cell(pin.x, pin.y);
+        var x = pin.x + ((lot?.w || lot?.pw || 1) - 1) / 2;
+        var y = pin.y + ((lot?.h || lot?.ph || 1) - 1) / 2;
+        var label = addLabel(pin.text, cellX(x), groundY(pin.x, pin.y) + 1.55, cellZ(y),
+          'dispatch-pin map-pin', 0, 'button');
+        S.labels.pop();
+        label.district = pin.district;
+        label.el.type = 'button';
+        label.el.title = pin.name;
+        label.el.setAttribute('aria-label', pin.name + ' · ' + pin.text);
+        label.el.dataset.warAction = 'chooseDispatchPin';
+        label.el.dataset.id = pin.id;
+        var icon = window.WAR_ICONS?.get(pin.icon);
+        if (icon) label.el.insertAdjacentHTML('afterbegin', icon);
+        return label;
+      });
+      S.dirty = true;
+    }
     function homeLabel(c, X, gy, Z) {
       var mine = ownSitePids.has(c.pid);
       var military = /^(city|camp|fort|outpost|watchtower|granary|bastion|waterfort)$/.test(c.shop || '');
@@ -2675,6 +2697,14 @@
       if (!S.dirty || S.mode !== 'map') return;
       S.dirty = false;
       var all = S.labels.concat(S.homeLabels);
+      if (dispatchLabels) {
+        for (var ordinary of all) {
+          if (!ordinary.on) continue;
+          ordinary.el.style.display = 'none';
+          ordinary.on = false;
+        }
+        all = dispatchLabels.slice();
+      }
       var selected = cell(S.selX, S.selY);
       all.sort(function (a, b) {
         var aSelected = selected && a.pid != null && a.pid === selected.pid;
@@ -2683,16 +2713,19 @@
           a.p.distanceToSquared(S.target) - b.p.distanceToSquared(S.target);
       });
       var zoom = 18 / S.dist, taken = [];
-      var labelLimit = Math.max(3, Math.min(mobile ? 6 : 10, Math.floor(S.vw * S.vh / 48000)));
+      var labelLimit = dispatchLabels ? Infinity : Math.max(3, Math.min(mobile ? 6 : 10, Math.floor(S.vw * S.vh / 48000)));
       var top = 54, bottom = S.vh - 16;
       var rect = canvas.getBoundingClientRect();
       var topbar = document.querySelector('.topbar');
       var dock = document.querySelector('.war-hud');
       var tools = document.querySelector('.map-tools')?.getBoundingClientRect();
+      var picker = dispatchLabels && document.getElementById('warMapPick')?.getBoundingClientRect();
       if (topbar) top = Math.max(top, topbar.getBoundingClientRect().bottom - rect.top + 6);
       if (dock && dock.getBoundingClientRect().height) bottom = Math.min(bottom, dock.getBoundingClientRect().top - rect.top - 8);
       if (tools?.height) taken.push({ x0: tools.left - rect.left, x1: tools.right - rect.left,
         y0: tools.top - rect.top, y1: tools.bottom - rect.top });
+      if (picker?.height) taken.push({ x0: picker.left - rect.left, x1: picker.right - rect.left,
+        y0: picker.top - rect.top, y1: picker.bottom - rect.top });
       var placedCount = 0;
       for (var i = 0; i < all.length; i++) {
         var l = all[i];
@@ -2974,10 +3007,14 @@
       obj.position.set(-center.x * scale, -bb.min.y * scale + 0.02, -center.z * scale);
       viewerCenterY = size.y * scale / 2;
       var verts = 0, tris = 0;
+      var facTint = item.factionTint ? (D.FACTIONS[S.viewerFactionId] || D.FACTIONS.qinchuan) : null;
       obj.traverse(function (ch) {
         if (ch.isMesh && ch.geometry) {
           ch.material = ch.material.clone();
           ch.material.wireframe = S.viewerWire;
+          if (facTint && ch.material.name === 'M_faction_cloth') {
+            ch.material.color.setHex(facTint.color);
+          }
           verts += ch.geometry.attributes.position.count;
           tris += ch.geometry.index ? Math.floor(ch.geometry.index.count / 3) : Math.floor(ch.geometry.attributes.position.count / 3);
         }
@@ -3687,6 +3724,7 @@
       },
       setWarSites: setWarSites,
       setMarchPreview: setMarchPreview,
+      setDispatchPins: setDispatchPins,
       setSuspended: function (value) { S.suspended = value; },
       showBuildPlots: function (visible) {
         showLots = visible;

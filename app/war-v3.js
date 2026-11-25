@@ -32,12 +32,12 @@ const TYPES = {
   city: { name: '城池', weight: 3, wall: 240, breachLimit: 84, cap: 160, train: 2500, control: 12, storage: 1_600 },
   fort: { name: '要塞', weight: 2, wall: 145, breachLimit: 61, cap: 110, train: 3500, control: 9, sight: 9 },
   pass: { name: '关隘', weight: 2, wall: 180, breachLimit: 72, cap: 100, control: 9 },
-  farm: { name: '农庄', weight: 1, wall: 15, cap: 24, grain: 48 },
-  granary: { name: '粮仓', weight: 1, wall: 35, cap: 24, storage: 2_400 },
+  farm: { name: '农庄', weight: 1, wall: 0, cap: 24, grain: 48 },
+  granary: { name: '粮仓', weight: 1, wall: 0, cap: 24, storage: 2_400 },
   outpost: { name: '据点', weight: 1, wall: 30, cap: 35, control: 6, sight: 6 },
-  market: { name: '商坊', weight: 0, wall: 12, cap: 30, gold: 12 },
-  hamlet: { name: '民居', weight: 0, wall: 10, cap: 16, grain: 12 },
-  guild: { name: '地标', weight: 0, wall: 16, cap: 24, gold: 16 }
+  market: { name: '商坊', weight: 0, wall: 0, cap: 30, gold: 12 },
+  hamlet: { name: '民居', weight: 0, wall: 0, cap: 16, grain: 12 },
+  guild: { name: '地标', weight: 0, wall: 0, cap: 24, gold: 16 }
 };
 const MAX_GARRISON = Math.max(...Object.values(TYPES).map((type) => type.cap));
 const OLD_WALLS = { city: 125, fort: 85, pass: 105 };
@@ -60,7 +60,7 @@ const troopCosts = (troops) => ({
 });
 const armyUpkeep = (count) => Math.ceil(count / 12);
 const repairFor = (site) => {
-  const points = Math.min(30, Math.max(0, TYPES[site.type].wall - site.wall));
+  const points = Math.max(0, TYPES[site.type].wall - site.wall);
   return { points, gold: Math.ceil(points * 40 / 30) };
 };
 const battleModeFor = (type) => ['city', 'pass', 'fort'].includes(type) ? 'siege' : 'camp';
@@ -495,9 +495,14 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
         migrated = true;
       }
       for (const site of Object.values(old.sites)) {
-        if (site.type !== 'mine') continue;
-        site.type = 'outpost';
-        migrated = true;
+        if (site.type === 'mine') {
+          site.type = 'outpost';
+          migrated = true;
+        }
+        if (TYPES[site.type]?.wall === 0 && site.wall !== 0) {
+          site.wall = 0;
+          migrated = true;
+        }
       }
       for (const side of Object.values(old.sides)) {
         if (!Object.hasOwn(side, 'ore')) continue;
@@ -685,7 +690,7 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
         item.canManage = controllerOf(site) === me.id;
         item.space = troopSpace(site, reserved);
         item.canRecruit = item.canManage && Boolean(TYPES[site.type].train);
-        item.repair = repairFor(site);
+        if (TYPES[site.type].wall > 0) item.repair = repairFor(site);
         item.trainingEnds = site.trainingQueue?.at(-1)?.at || site.training?.at || 0;
         if (TYPES[site.type].storage) item.grainStored = grainAt(war, site);
       } else item.training = null;
@@ -901,12 +906,15 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
       case 'grain': {
         const crop = typeof body.crop === 'string' && Object.hasOwn(crops, body.crop) && crops[body.crop];
         const value = grainValue(crop);
-        if (!side || !value || !Number.isSafeInteger(amount) || amount <= 0 ||
-          amount > (me.bag?.[body.crop] || 0) || side.grain + amount * value > storage(war, id)) {
-          return fail('作物库存不足、数量无效或军粮超过储粮上限');
+        if (!side || !value || !Number.isSafeInteger(amount) || amount <= 0 || amount > (me.bag?.[body.crop] || 0)) {
+          return fail('作物库存不足或数量无效');
         }
+        if (side.grain + amount * value > storage(war, id)) return fail('军粮库容不足，请减少兑换数量');
         me.bag[body.crop] -= amount;
-        if (!me.bag[body.crop]) delete me.bag[body.crop];
+        if (!me.bag[body.crop]) {
+          delete me.bag[body.crop];
+          if (me.bagRot) delete me.bagRot[body.crop];
+        }
         side.grain += amount * value;
         break;
       }
@@ -1017,8 +1025,9 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
       }
       case 'repair': {
         if (!side || !isMine || controllerOf(target) !== me.id) return fail('只能修缮自己管理的建筑');
+        if (!TYPES[target.type].wall) return fail('此据点没有可修缮的防御工事');
         const { points, gold } = repairFor(target);
-        if (!points) return fail('城防已满');
+        if (!points) return fail('防御已完好');
         if (personalGold(side, me.id) < gold) return fail(`修缮需要 ${gold} 战金`);
         target.wall += points;
         changeGold(side, me.id, -gold);
@@ -1080,7 +1089,7 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
     const item = war.reports.find((entry) => entry.id === id);
     if (!item) return { error: '战报已过期或不存在', status: 404 };
     return { report: { ...reportSummary(war, item), inputs: item.inputs, rounds: item.rounds,
-      env: item.env, wallLeft: item.wallLeft, outcome: item.outcome } };
+      rulesVersion: item.rulesVersion, env: item.env, wallLeft: item.wallLeft, outcome: item.outcome } };
   }
 
   return { command, tick, routes, report, developNpc, state(me, now = clock()) { return view(me, settle(now), now); } };

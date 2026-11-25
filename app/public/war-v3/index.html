@@ -62,6 +62,14 @@
       <button data-war-action="office" data-id="reports"><span data-icon="scroll"></span><span>战报</span></button>
       <button data-war-action="office" data-id="ranking"><span data-icon="trophy"></span><span>赛季</span></button>
     </nav>
+    <aside id="warMapPick" class="war-map-pick" aria-label="地图调兵" hidden>
+      <div class="w-map-pick-bar">
+        <span id="warMapPickIcon" aria-hidden="true"></span>
+        <div><strong id="warMapPickTitle"></strong><small id="warMapPickStatus" role="status"></small></div>
+        <button type="button" class="w-btn" data-war-action="resumeDispatch"><span data-icon="back"></span>回表单</button>
+      </div>
+      <div id="warMapPickOptions" class="w-map-pick-options" hidden></div>
+    </aside>
     <p id="warNotice" class="war-alert" role="status"></p>
     <dialog id="warOffice" class="war-office" aria-labelledby="warOfficeTitle">
       <header class="war-dialog-head">
@@ -464,7 +472,7 @@
         if (!stats) return;
         document.getElementById('vTitle').textContent = curAsset.name;
         document.getElementById('vDesc').textContent = curAsset.desc;
-        document.getElementById('vFactionWrap').style.display = (curAsset.kind === 'proc' || curAsset.kind === 'scene_build' || (curAsset.kind === 'landmark' && curAsset.landmark && curAsset.landmark.faction)) ? 'block' : 'none';
+        document.getElementById('vFactionWrap').style.display = (curAsset.factionTint || curAsset.kind === 'proc' || curAsset.kind === 'scene_build' || (curAsset.kind === 'landmark' && curAsset.landmark && curAsset.landmark.faction)) ? 'block' : 'none';
         document.getElementById('vStats').textContent = stats.error ? '模型暂未载入，可以重试或选择其他资产。' : Number(stats.triangles || 0).toLocaleString() + ' 三角面';
         document.getElementById('vRetry').hidden = !stats.error;
         var dl = document.getElementById('vDownload');
