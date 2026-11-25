@@ -13,7 +13,7 @@ const { w: W, h: H, roads, regions, places, landmarks, map } = source;
 const town = require('../world.js');
 const originalRoads = town.ROADS;
 const terrainWindow = {};
-const terrainFile = fs.readFileSync(path.join(preview, 'town-terrain.js'), 'utf8');
+const terrainFile = fs.readFileSync(path.join(preview, '../terrain.js'), 'utf8').replace(/\r\n/g, '\n');
 if (createHash('sha256').update(terrainFile).digest('hex') !== source.source.terrainSha256) {
   throw new Error('Town terrain does not match the online snapshot');
 }
@@ -315,7 +315,8 @@ for (const [roadId, road] of CLEAN_ROADS.entries()) {
       if (!'.^'.includes(grid[y][x]) || distance > 1.85 || distance >= (frontage[key]?.distance ?? Infinity)) continue;
       const side = dx * vy - dy * vx >= 0 ? 1 : -1;
       const face = Math.abs(sx) > Math.abs(sy) ? (sx > 0 ? 3 : 1) : (sy > 0 ? 0 : 2);
-      frontage[key] = { distance, key: roadId * 2 + (side > 0 ? 1 : 0), face };
+      frontage[key] = { distance, key: roadId * 2 + (side > 0 ? 1 : 0), face,
+        axis: [ax, ay, dx / length, dy / length, side, margin - 0.14] };
     }
   }
 }
@@ -697,8 +698,38 @@ for (const plot of npcPlots) {
 }
 const settlementPlots = retainedHousing.map(entry => entry.plot);
 
-// Short game-only access tracks from the lot boundary to an existing surveyed road.
 const occupied = new Set([...playerPlots, ...PRESET_PLOTS, ...settlementPlots].map(p => p.pid));
+
+// Grow buildable plots into unassigned land. The original origin and capacity
+// of every occupied plot is also valid on the previous layout.
+for (const plot of playerPlots) {
+  const pm = parcelMeta[plot.pid];
+  const front = frontage[plot.pid];
+  if (pm.cls === 'hill' || pm.n >= 6) continue;
+  const growY = front ? front.face % 2 === 1 : pm.ph < pm.pw;
+  const wider = [pm.pw + 1, pm.ph], deeper = [pm.pw, pm.ph + 1];
+  const shapes = growY ? [deeper, wider] : [wider, deeper];
+  for (const [pw, ph] of shapes) {
+    if (pw > 3 || ph > 3 || pw * ph > 6) continue;
+    const added = [];
+    for (let dy = 0; dy < ph; dy++) for (let dx = 0; dx < pw; dx++) {
+      if (dx < pm.pw && dy < pm.ph) continue;
+      const x = pm.ax + dx, y = pm.ay + dy, key = y * W + x;
+      const cls = x < W && y < H ? buyClass(x, y) : null;
+      const other = frontage[key];
+      if (!occupied.has(part[key]) && (cls === 'field' ||
+          cls === 'lot' && front && other.key === front.key && other.face === front.face)) added.push(key);
+    }
+    const x1 = pm.ax + pw - 1, y1 = pm.ay + ph - 1;
+    if (added.length !== pw * ph - pm.n || demRelief({ ...pm, x1, y1 }) > 62) continue;
+    for (const key of added) part[key] = pm.pid;
+    Object.assign(pm, { pw, ph, x1, y1, n: pw * ph });
+    Object.assign(plot, { pw, ph, area: pm.n });
+    break;
+  }
+}
+
+// Short game-only access tracks from the lot boundary to an existing surveyed road.
 for (const site of PRESET_PLOTS) {
   const { ax, ay, pw, ph } = site;
   const edges = [[ax, ay + ph/2], [ax + pw, ay + ph/2], [ax + pw/2, ay], [ax + pw/2, ay + ph]];
@@ -795,6 +826,8 @@ const payload = {
   landmarks: LANDMARKS,
   part: part.map(pid => occupied.has(pid) ? pid : -1),
   fronts: Object.fromEntries([...occupied].filter(pid => parcelMeta[pid].cls === 'lot').map(pid => [pid, frontage[pid].face])),
+  streetAxes: Object.fromEntries([...occupied].filter(pid => parcelMeta[pid].cls === 'lot')
+    .map(pid => [pid, frontage[pid].axis.map(value => Number(value.toFixed(5)))])),
   presetPlots: PRESET_PLOTS,
   playerPlots,
   npcPlots: settlementPlots,

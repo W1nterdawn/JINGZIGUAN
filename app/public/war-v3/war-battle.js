@@ -8,7 +8,8 @@
   const validRow = (row, rows = GRID.rows) => Number.isInteger(row) && row >= 0 && row < rows;
   const validCell = (row, col, rows = GRID.rows) => validRow(row, rows) && validRow(col, GRID.cols);
   const SQUAD_SIZE = 8;
-  const RULE = { campRounds: 8, siegeRounds: 10, breakAt: 0.62 };
+  const SIEGE_WALL_ROUNDS = 10;
+  const MAX_ROUNDS = 64;
   const UNITS = {
     spear: { name: '枪兵', cost: 25, atk: 3, hp: 12, range: 1, speed: 1, wall: 0.42, row: 0 },
     cav: { name: '骑兵', cost: 50, atk: 4.5, hp: 14, range: 2, speed: 1.4, wall: 0.28, row: 0 },
@@ -186,15 +187,14 @@
    * 攻城模式 (siege)：
    *   - 守方 row 0 视作「城外迎敌阵地」，row 1/2 视作「城内固守阵地」；
    *   - 城墙耐久 wall > 0 时，城内守军受城墙高额掩护，若城外无守军阻拦则攻方近战与攻城车全力轰击城墙；
-   *   - 城池必须摧毁（wall <= 0）且击溃守军方可攻克，否则守城成功。
+   *   - 破墙后继续交战，直到一方没有可作战编队。守军无法接战时，未破城的攻方撤军。
    */
   function battle(a, d, seed) {
     const R = mulberry32(seed >>> 0);
     const env = pickEnv(R);
     const battleMode = d.mode || ((d.wall || 0) >= 80 ? 'siege' : 'camp');
-    const maxRounds = battleMode === 'siege' ? RULE.siegeRounds : RULE.campRounds;
     const moraleBoost = env.id === 'drum' ? 10 : 0;
-    const deploy = (slots) => slots.map((s) => ({ ...s, line: s.row, t: s.count, engaged: false }));
+    const deploy = (slots) => slots.map((s) => ({ ...s, line: s.row, t: s.count }));
     const initSlotsA = deploy(normalizeSlots(a));
     const initSlotsD = deploy(normalizeSlots(d, gridRows('d', battleMode)));
     const A = { slots: initSlotsA, supply: a.hungry ? 0.7 : 1, morale: (a.hungry ? 78 : 100) + moraleBoost };
@@ -234,21 +234,6 @@
         s.line = front;
         occupied.add(s.col);
       }
-    }
-
-    function shouldRout(S, T, count, initial, attacking, moreRounds, wallIntact) {
-      if (!count) return true;
-      if (initial - count <= initial * RULE.breakAt) return false;
-      if (moreRounds && !S.counterattackUsed) {
-        const sf = frontRow(S), tf = frontRow(T);
-        const canCounter = tf >= 0 && S.slots.some((s) => s.t >= 0.5 && s.row > 0 && !s.engaged && T.slots.some((target) =>
-          target.t >= 0.5 && target.line === tf && inRange(s, target, sf, tf, wallIntact && (attacking ? target.row > 0 : s.row > 0))));
-        if (canCounter) {
-          S.counterattackUsed = true;
-          return false;
-        }
-      }
-      return true;
     }
 
     function hit(S, T, sideTag, attackingWall) {
@@ -333,7 +318,6 @@
             if (!bestTarget || deal > bestTarget.deal) bestTarget = { e, deal };
           }
         }
-        if (bestTarget || hitsWall) s.engaged = true;
         if (hitsWall && intactSiege && (s.kind === 'siege' || !bestTarget) && (ranged || wallBlocksMelee)) {
           (ranged ? shots : contacts).push([sideTag, s.row, s.col, -1, s.col]);
         } else if (bestTarget) {
@@ -356,8 +340,8 @@
       return { dmg, wallDmg, events, shots, contacts };
     }
 
-    let win = 'd', outcome = 'round-limit';
-    for (let i = 0; i < maxRounds; i++) {
+    let win = 'd', outcome = 'attacker-withdrew';
+    for (let i = 0; i < MAX_ROUNDS; i++) {
       const frontA = frontRow(A), frontD = frontRow(Dd);
       const ranks = [['a', A], ['d', Dd]].flatMap(([side, S]) => S.slots
         .filter((s) => s.t >= 0.5 && s.line !== s.row).map((s) => [side, s.row, s.col, s.line]));
@@ -430,40 +414,33 @@
         ranks
       });
 
-      const aRem = A.slots.reduce((s, x) => s + x.t, 0);
-      const dRem = Dd.slots.reduce((s, x) => s + x.t, 0);
       const wallIntact = battleMode === 'siege' && wall > 0;
-      reinforce(A, frontA);
-      if (!wallIntact) reinforce(Dd, frontD);
-      const moreRounds = i + 1 < maxRounds;
-      const aBroke = shouldRout(A, Dd, sumA, a0, true, moreRounds, wallIntact);
-      const dBroke = !wallIntact && shouldRout(Dd, A, sumD, d0, false, moreRounds, false);
-
-      if (aBroke) {
-        if (dBroke && aRem >= 0.5) {
-          // 双方同轮溃退时按剩余兵力裁定。尚有据点工事的完全平局归守方。
-          const margin = aRem - dRem;
-          if (margin > 1e-9 || (Math.abs(margin) <= 1e-9 && !d.wall && R() < 0.5)) win = 'a';
-        }
-        outcome = win === 'a' ? (sumD ? 'defender-routed' : 'defender-defeated')
-          : sumA ? 'attacker-routed' : 'attacker-defeated';
+      if (!sumA) {
+        outcome = 'attacker-defeated';
         break;
       }
-      if (dBroke) {
+      if (!sumD && !wallIntact) {
         win = 'a';
-        outcome = sumD ? 'defender-routed' : d0 ? 'defender-defeated' : 'unguarded';
+        outcome = d0 ? 'defender-defeated' : 'unguarded';
+        break;
+      }
+      reinforce(A, frontA);
+      if (!wallIntact) reinforce(Dd, frontD);
+      const troopsInContact = ha.dmg.some((damage) => damage > 0) || hd.dmg.some((damage) => damage > 0);
+      if (wallIntact && i + 1 >= SIEGE_WALL_ROUNDS && !troopsInContact) {
+        outcome = 'wall-held';
         break;
       }
     }
 
-    if (outcome === 'round-limit' && battleMode === 'siege' && wall > 0) outcome = 'wall-held';
+    if (outcome === 'attacker-withdrew' && battleMode === 'siege' && wall > 0) outcome = 'wall-held';
     const leftA = sumSlotTroops(A.slots);
     const leftD = sumSlotTroops(Dd.slots);
     if (!total(leftA)) { win = 'd'; outcome = 'attacker-defeated'; }
     return {
       win,
       outcome,
-      rulesVersion: 5,
+      rulesVersion: 6,
       battleMode,
       env,
       rounds,

@@ -773,7 +773,7 @@ test('一组 8 个编组排布、攻城战城内城外自由布阵与城墙血�
   assert.ok(resInner.lossD < resOuter.lossD);
 });
 
-test('双方同时溃退时无工事野战接近均势，工事与攻城兵的作用可重复', () => {
+test('无工事的均势野战结果接近均势，工事与攻城兵的作用可重复', () => {
   const troops = { spear: 24, cav: 16, arch: 24, siege: 0 };
   const line = { troops, slots: groupSlots(troops) };
   const guards = { spear: 24, cav: 12, arch: 16, siege: 0 };
@@ -793,14 +793,26 @@ test('双方同时溃退时无工事野战接近均势，工事与攻城兵的�
   assert.ok(infantryBreaches <= 40);
 });
 
-test('守方有幸存者时战报标明溃退，保留离场人数', () => {
+test('守方后阵还能接战时继续打到对方覆没', () => {
   const attackers = { troops: { siege: 80 }, slots: groupSlots({ siege: 80 }) };
   const defenders = { troops: { spear: 2, arch: 1 }, wall: 10, mode: 'camp' };
   const result = battle(attackers, defenders, 0);
   assert.equal(result.win, 'a');
-  assert.equal(result.outcome, 'defender-routed');
-  assert.equal(result.left.d.arch, 1);
-  assert.equal(result.lossD, 2);
+  assert.equal(result.outcome, 'defender-defeated');
+  assert.ok(result.rounds.length > 1);
+  assert.equal(result.rounds[0].d, 1);
+  assert.equal(result.left.d.arch, 0);
+  assert.equal(result.lossD, 3);
+});
+
+test('野战超过旧回合上限后继续交战，直到一方无兵或完成撤军', () => {
+  const force = { troops: { siege: 1 }, slots: groupSlots({ siege: 1 }) };
+  const report = battle(force, { ...force, wall: 10, mode: 'camp' }, 0);
+  assert.ok(report.rounds.length > 8);
+  const last = report.rounds.at(-1);
+  assert.equal(last.a, total(report.left.a));
+  assert.equal(last.d, total(report.left.d));
+  assert.ok(!last.a || !last.d || report.outcome === 'attacker-withdrew');
 });
 
 test('未破城墙增加射程，越墙命中只记录能够射到的编队', () => {
@@ -829,7 +841,7 @@ test('前排溃散时仍能接战的后排补位，同轮双向出手并记入�
   ], wall: 10, mode: 'camp' };
   const report = battle(attackers, defenders, 0);
   const [first, second] = report.rounds;
-  assert.equal(report.rulesVersion, 5);
+  assert.equal(report.rulesVersion, 6);
   assert.equal(first.d, 1);
   assert.equal(first.contacts.some((trace) => trace[0] === 'd' && trace[1] === 3), false);
   assert.deepEqual(second.ranks, [['d', 3, 2, 0]]);

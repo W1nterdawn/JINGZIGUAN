@@ -4,9 +4,10 @@
 
   const { GRID, SQUAD_SIZE: GROUP_SIZE, UNITS, gridRows, groupCapacity } = root.WAR_BATTLE;
   const COLS = GRID.cols;
-  const RELEASE_TIME = 0.36;
-  const HIT_TIME = 0.62;
-  const RETREAT_TIME = 1150;
+  const ADVANCE_TIME = 0.28;
+  const RELEASE_TIME = 0.43;
+  const HIT_TIME = 0.67;
+  const RETREAT_TIME = 1500;
   const UNIT_SHORT = { spear: '枪', cav: '骑', arch: '弓', siege: '车' };
   const UNIT_NAME = { spear: '枪兵', cav: '骑兵', arch: '弓兵', siege: '攻城车' };
   const ROW_LABEL_ATK = ['前锋', '中军', '后阵', '预备'];
@@ -196,8 +197,8 @@
     }
 
     /* ---------------- 大格棋盘坐标系统（攻守斜向对峙，攻城区分城外/城内） ---------------- */
-    const CELL_X = 1.62;
-    const CELL_Z = 1.52;
+    const CELL_X = 1.92;
+    const CELL_Z = 1.78;
     const WALL_X = 1.10 + CELL_X; // 攻城模式下石城墙与重檐城门楼所在轴线（介于守方 row 0 城外 与 row 1/2 城内 之间）
     const COURTYARD_Y = 0.14;
 
@@ -884,9 +885,10 @@
       renderer.setSize(viewW, viewH, false);
       const aspect = viewW / viewH;
       const portrait = aspect < 1;
-      const defenseEdit = editable && editableSide === 'd';
-      CAM_OFFSET.set(portrait ? -28 : -14, defenseEdit ? 31 : 25, portrait ? 8 : 27);
-      const sides = defenseEdit ? ['d'] : ['a', 'd'];
+      const focusBoard = editable && (portrait || editableSide === 'd');
+      if (focusBoard) CAM_OFFSET.set(editableSide === 'a' ? -18 : 18, 36, portrait ? 2.5 : 19);
+      else CAM_OFFSET.set(portrait ? -28 : -14, 25, portrait ? 8 : 27);
+      const sides = focusBoard ? [editableSide] : ['a', 'd'];
       const cells = sides.flatMap((side) => {
         const last = gridRows(side, battleMode) - 1;
         return [0, last].flatMap((row) => [0, COLS - 1].map((col) => cellPos(side, row, col)));
@@ -902,7 +904,7 @@
         [0, 1.07].map((height) => new T.Vector3(p.x + dx * CELL_X, p.y + height, p.z + dz * CELL_Z).sub(camTarget)))));
       const spanX = Math.max(...offsets.map((p) => Math.abs(p.dot(right))));
       const spanY = Math.max(...offsets.map((p) => Math.abs(p.dot(up))));
-      const halfH = Math.max(spanY + 0.55, (spanX + (defenseEdit ? 0.80 : 0.60)) / aspect);
+      const halfH = Math.max(spanY + 0.55, (spanX + (focusBoard ? 0.46 : 0.60)) / aspect);
       const halfW = halfH * aspect;
       cam.left = -halfW;
       cam.right = halfW;
@@ -991,7 +993,7 @@
               dst: { x: dst.x, y: dst.y + 0.25, z: dst.z + (seeded(k * 7 + 1) - 0.5) * 0.7 },
               arc: (battleMode === 'siege' ? 1.9 : 1.1) + k * 0.11,
               delay,
-              span: HIT_TIME - delay + k * 0.014,
+              span: HIT_TIME - delay - (arrowCount - 1 - k) * 0.012,
               impacted: false,
               lead: k === 0
             });
@@ -1032,6 +1034,7 @@
     function place(el, v, dy = 0) {
       const s = toScreen(v);
       el.style.transform = `translate(${s.x.toFixed(1)}px, ${(s.y + dy).toFixed(1)}px) translate(-50%, -50%)`;
+      return s;
     }
 
     function paintTiles() {
@@ -1073,14 +1076,15 @@
       let progress = 0;
       if (anim) progress = Math.min(1, (ts - anim.start) / Math.max(180, anim.duration));
       anim?.onProgress?.(progress);
-      const approach = Math.min(1, progress / RELEASE_TIME);
+      const approach = Math.min(1, progress / ADVANCE_TIME);
       const advance = approach * approach * (3 - 2 * approach);
-      const thrust = progress <= HIT_TIME
-        ? Math.max(0, (progress - RELEASE_TIME) / (HIT_TIME - RELEASE_TIME)) ** 2
-        : Math.max(0, 1 - (progress - HIT_TIME) / 0.23) ** 2;
-      const parry = 0.28 * Math.max(0, 1 - Math.abs(progress - 0.44) / 0.075);
-      const strike = Math.min(1, thrust + parry);
-      const drawBow = Math.sin(Math.PI * Math.min(1, progress / (RELEASE_TIME + 0.06)));
+      const windUp = progress > ADVANCE_TIME && progress < RELEASE_TIME
+        ? Math.sin(Math.PI * (progress - ADVANCE_TIME) / (RELEASE_TIME - ADVANCE_TIME)) : 0;
+      const strike = progress < HIT_TIME
+        ? Math.max(0, 1 - (HIT_TIME - progress) / 0.15) ** 2
+        : Math.max(0, 1 - (progress - HIT_TIME) / 0.22) ** 2;
+      const drawBow = progress < RELEASE_TIME ? Math.min(1, progress / RELEASE_TIME)
+        : Math.max(0, 1 - (progress - RELEASE_TIME) / 0.07);
       if (anim?.onImpact && progress >= HIT_TIME) {
         const onImpact = anim.onImpact;
         anim.onImpact = null;
@@ -1128,12 +1132,13 @@
       paintTiles();
 
       // 4) 两军兵阵冲锋短兵相接 + 按人数动态减员 + 放置弹跳
+      const visibleTags = [];
       for (const q of squads) {
         const start = q.position;
         const end = anim ? q.destination : start;
         const leaving = aftermath?.side === q.side ? Math.min(1, (ts - aftermath.start) / RETREAT_TIME) : 0;
         const away = q.side === 'a' ? -1 : 1;
-        let x = start.x + (end.x - start.x) * advance + away * leaving * 4;
+        let x = start.x + (end.x - start.x) * advance + away * leaving * 5.6;
         let z = start.z + (end.z - start.z) * advance;
         let y = start.y + (end.y - start.y) * advance + 0.02, shown = q.slot.count, alive = 1;
         if (anim && q.throughGate) {
@@ -1176,13 +1181,13 @@
               }
               if (q.contact) {
                 const { dx, dz, reach, wall, aim } = q.contact;
-                x += dx * strike * reach;
-                z += dz * strike * reach;
+                 x += dx * (strike * reach - windUp * 0.09);
+                 z += dz * (strike * reach - windUp * 0.09);
                 q.group.rotation.y = Math.atan2(-dz, dx);
-                q.group.rotation.z = (q.side === 'a' ? -1 : 1) * strike * 0.12;
+                 q.group.rotation.z = (q.side === 'a' ? -1 : 1) * (strike * 0.17 - windUp * 0.09);
                 for (const fig of q.group.userData.figures) {
                   fig.position.x = fig.userData.restX + strike * 0.17;
-                  fig.userData.weapon.rotation.z = fig.userData.weaponRest - strike * (cav ? 0.30 : 0.66);
+                   fig.userData.weapon.rotation.z = fig.userData.weaponRest + windUp * 0.48 - strike * (cav ? 0.48 : 0.84);
                 }
                 if (progress >= HIT_TIME && !q.clashShown) {
                   q.clashShown = true;
@@ -1206,10 +1211,12 @@
             }
 
             if (progress > HIT_TIME) {
-              const fade = Math.min(1, (progress - HIT_TIME) / 0.26);
+               const fade = Math.min(1, (progress - HIT_TIME) / 0.22);
               shown = q.slot.count + (q.next - q.slot.count) * fade;
-              if (q.next < q.slot.count) {
-                x += away * Math.sin(fade * Math.PI) * (1 - q.next / q.slot.count) * 0.24;
+               if (q.struck) {
+                 const recoil = Math.max(0, 1 - fade * 1.8);
+                 x += away * recoil * (q.next < q.slot.count ? 0.25 : 0.11);
+                 q.group.rotation.z += (q.side === 'a' ? 1 : -1) * recoil * 0.24;
                 if (!q.hitShown) {
                   q.hitShown = true;
                   spawnBurst(x, y + 0.05, z, 0xb69a70, 3, 0.06, false);
@@ -1236,11 +1243,19 @@
         const key = q.slot.kind + ':' + q.slot.row + ':' + q.slot.col;
         const max = initialMax[q.side][key] || q.slot.count || GROUP_SIZE;
         const n = Math.max(0, Math.round(shown));
-        q.tag.querySelector('span').textContent = n;
+        if (q.lastTagCount !== n) {
+          q.lastTagCount = n;
+          q.tag.querySelector('span').textContent = n;
+        }
         q.tag.querySelector('em').style.width = Math.max(0, Math.min(100, (n / max) * 100)) + '%';
-        q.tag.style.opacity = q.group.visible && n > 0 ? String(Math.min(1, (1 - leaving) * 1.7)) : '0';
+        let labelVisible = q.group.visible && n > 0;
+        const anchor = place(q.tag, q.group.position, 24);
+        if (labelVisible && !editable && viewW < 560) {
+          labelVisible = !visibleTags.some(({ x, y }) => Math.abs(anchor.x - x) < 34 && Math.abs(anchor.y - y) < 18);
+          if (labelVisible) visibleTags.push(anchor);
+        }
+        q.tag.style.opacity = labelVisible ? String(Math.min(1, (1 - leaving) * 1.7)) : '0';
         q.tag.classList.toggle('is-sel', !!(selectedCell && q.side === editableSide && selectedCell.row === q.slot.row && selectedCell.col === q.slot.col));
-        place(q.tag, q.group.position, 24);
       }
 
       // 5) 抛射箭雨与投石轨迹 + 命中碎石爆裂
@@ -1426,9 +1441,13 @@
         syncCombatSquads(prevA, prevD);
         const outerGuard = prevD.some((slot) => slot.row === 0);
         const nearWall = battleMode === 'siege' && wallBefore > 0 && !outerGuard;
-        const firing = new Set((round.shots || []).map(([side, row, col]) => slotKey(side, { row, col })));
+        const firing = new Map((round.shots || []).map(([side, row, col, targetRow, targetCol]) =>
+          [slotKey(side, { row, col }), { row: targetRow, col: targetCol }]));
         const contacts = new Map((round.contacts || []).map(([side, row, col, targetRow, targetCol]) =>
           [slotKey(side, { row, col }), { row: targetRow, col: targetCol }]));
+        const struck = new Set([...(round.shots || []), ...(round.contacts || [])]
+          .filter((trace) => trace[3] >= 0)
+          .map(([side, , , row, col]) => slotKey(side === 'a' ? 'd' : 'a', { row, col })));
         const ranks = new Map((round.ranks || []).map(([side, row, col, line]) => [slotKey(side, { row, col }), line]));
         const front = { a: GRID.rows, d: GRID.rows };
         for (const q of squads) {
@@ -1466,6 +1485,11 @@
             (q.position.x < WALL_X) !== (q.destination.x < WALL_X);
           q.group.rotation.y = q.side === 'a' ? 0 : Math.PI;
           q.group.rotation.z = 0;
+          const shot = firing.get(key);
+          if (shot?.row >= 0) {
+            const mark = combatPos(enemy, shot);
+            q.group.rotation.y = Math.atan2(q.destination.z - mark.z, mark.x - q.destination.x);
+          }
           const wall = target?.row === -1 || (!round.contacts && nearWall && q.side === 'a');
           const aim = wall ? { x: WALL_X - 0.22, z: q.destination.z }
             : target ? combatPos(enemy, target)
@@ -1481,6 +1505,7 @@
           }
           const nxt = slotAt(q.side === 'a' ? anim.nextA : anim.nextD, q.slot.row, q.slot.col);
           q.next = nxt ? nxt.count : 0;
+          q.struck = struck.has(key) || q.next < q.slot.count;
         }
         spawnRoundProjectiles(prevA, prevD, wallBefore, round.shots);
         spawnPops((round.events || []).slice(0, 1));

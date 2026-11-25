@@ -29,7 +29,7 @@
   const OUTCOME_TEXT = {
     'defender-routed': '守军溃退', 'defender-defeated': '守军全灭', unguarded: '据点无驻军',
     'attacker-routed': '攻军溃退', 'attacker-defeated': '攻军全灭',
-    'wall-held': '城墙未破', 'round-limit': '攻方未能限时攻克'
+    'wall-held': '城墙未破，攻方撤军', 'round-limit': '攻方未能限时攻克', 'attacker-withdrew': '交战未分胜负，攻方撤军'
   };
   const localDate = (time) => new Date(time).toLocaleString('zh-CN', {
     timeZone: 'Asia/Singapore', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false
@@ -594,8 +594,16 @@
   function repairButton(site) {
     const quote = site.repair;
     if (!site.canManage || !quote?.points) return '';
-    return UI.actionBtn({ icon: 'repair', label: '一键修缮', sub: `+${quote.points} 点 · ${number(quote.gold)} 战金`,
+    return UI.actionBtn({ icon: 'repair', label: '修缮',
       action: 'repair', id: site.id, tone: 'gold', disabled: quote.gold > state.me.side.personalGold });
+  }
+
+  function repairQuote(site) {
+    const quote = site.repair;
+    if (!site.canManage || !quote?.points) return '';
+    const name = defenseLabel(battleModeFor(site.type));
+    const gold = quote.gold > state.me.side.personalGold ? ' · 战金不足' : '';
+    return `<p class="war-muted w-repair-quote">恢复 ${number(quote.points)} 点${name} · ${number(quote.gold)} 战金${gold}</p>`;
   }
 
   function renderPlot() {
@@ -655,11 +663,12 @@
     // Case C: Empty Buildable Plot (按格数显示紧凑建造按钮)
     if (!site && plot) {
       const size = plot.area || (plot.pw * plot.ph) || 1;
-      const tierName = size >= 6 ? '大型城池地' : size >= 4 ? '中型要塞地' : size >= 2 ? '营地空地' : '前哨小地';
+      const cityArea = state.rules.build.city?.minArea ?? 9;
+      const tierName = size >= cityArea ? '大型城池地' : size >= 4 ? '中型要塞地' : size >= 2 ? '营地空地' : '前哨小地';
       title.textContent = (plot.neighborhood || '') + tierName;
       get('pIcon').innerHTML = ico('plot');
       pill.textContent = `${plot.pw || 1}×${plot.ph || 1} (${size}格)`;
-      pill.style.background = size >= 6 ? '#c98a12' : '#2f9e78';
+      pill.style.background = size >= cityArea ? '#c98a12' : '#2f9e78';
       meta.textContent = `${districtName(plot.district)} · 坐标 (${plot.x}, ${plot.y})`;
 
       const mine = state.sites.filter((s) => s.owner === mySide());
@@ -738,6 +747,7 @@
     area.innerHTML = `<div class="w-site-stats">${facts.map(([key, label, value]) =>
       `<span>${ico(key)}<small>${label}</small><b>${number(value)}</b></span>`).join('')}</div>` +
       (features.length ? `<div class="w-site-features">${features.map(([key, label]) => `<span>${ico(key)}${html(label)}</span>`).join('')}</div>` : '') +
+      repairQuote(site) +
       `<div class="w-acts">${actions.join('')}</div>`;
   }
 
@@ -858,6 +868,7 @@
     const rows = UI.unitRows({ maxMap: site.troops, values: site.guards, readOnly: !site.canManage,
       detail: (kind) => `守军 ${site.guards[kind]} · 可调 ${site.reserve[kind]}`, fieldName: '守军' });
     return `<div class="w-garrison">
+      ${repairQuote(site)}
       <div class="w-acts">${actions}</div>
       <div class="w-card-head"><span>驻军分配</span><small class="war-muted">${capacity}</small></div>
       ${total(site.troops) ? site.canManage
@@ -1368,7 +1379,7 @@
       shots: round.shots,
       contacts: round.contacts,
       ranks: round.ranks,
-      duration: index === 1 ? 2480 : 1880,
+      duration: index === 1 ? 2050 : activeReport.rounds.length > 16 ? 1350 : 1680,
       onProgress: (fraction) => { progress.value = index - 1 + fraction; },
       onImpact: () => syncFieldTopStats(
         { troops: round.troopsA },

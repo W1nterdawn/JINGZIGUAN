@@ -121,7 +121,8 @@ def main():
     common_props = ("Bridge_Railing_01", "Ferry_Pier_01", "RiverBoat_01", "Street_Lamp_01")
     economy_props = ("Street_Archway_01",)
     war_props = ("Bridge_Deck_01", "Bridge_Pier_01", "Road_Old_Straight", "Road_Main_Straight",
-                 "Road_Vmain_Straight", "Road_Lane_Straight", "Road_Track_Straight", "Road_Signpost")
+                 "Road_Vmain_Straight", "Road_Lane_Straight", "Road_Track_Straight", "Road_Signpost",
+                 "Road_Old_Cross", "Road_Main_Cross", "Road_Main_Tee", "Road_Main_Curve", "Bridge_Ramp_01")
     for pattern in ["SM_JZG_Econ_*", "SM_JZG_Landmark_*", "SM_JZG_Build_*", "SM_JZG_Prop_Barricade",
                     "SM_JZG_CityGate_01_LOD1", "SM_JZG_CityWall_8m_LOD1"]:
         for path in sorted((ROOT / "pbr-assets").glob(pattern + ".glb")):

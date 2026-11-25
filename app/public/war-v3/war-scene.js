@@ -1097,6 +1097,17 @@
         }
         return null;
       }
+      var roadModelNodes = [];
+      function addRoadModel(id, x, y, size, angle, height, lift) {
+        if (roadModelNodes.some(function (n) { return Math.hypot(x - n[0], y - n[1]) < 0.38; })) return;
+        var half = size / 2;
+        for (var ox of [-half, 0, half]) for (var oy of [-half, 0, half]) {
+          var gx = x + ox, gy = y + oy;
+          if (!dryRoadJoin([x, y], [gx, gy]) || roadGap([gx, gy]) > 0.14) return;
+        }
+        if (assets.place(B, id, { x: wx(x), y: roadH(x, y) + lift - height * 0.34,
+          z: wz(y), r: angle, sx: size, sz: size, sy: height })) roadModelNodes.push([x, y]);
+      }
       function drawRoad(B, rd, ri) {
         var old = rd.kind === 'old', P2 = rd.P2, w = rd.w, surfaceBatch = paving(rd.kind);
         var lane = rd.kind === 'lane', track = rd.kind === 'track';
@@ -1154,8 +1165,27 @@
               });
             }
           }
-          if (k % 6 === 0) box(B, null, wx(q.x), -0.6, wz(q.y), 0.16, q.h + 0.6, w * 0.8, P.stoneDark);
+           if (k % 6 === 0) {
+             if (!assets.place(B, 'Bridge_Pier_01', { x: wx(q.x), y: -0.6, z: wz(q.y),
+               r: Math.atan2(q.ny, q.nx) - Math.PI / 2, sx: 0.23, sz: w * 0.88, sy: q.h + 0.6 })) {
+               box(B, null, wx(q.x), -0.6, wz(q.y), 0.16, q.h + 0.6, w * 0.8, P.stoneDark);
+             }
+           }
+           var prev = P2[k - 1];
+           var shore = prev && !prev.wet ? prev : next && !next.wet ? next : null;
+           if (shore && !roadModelNodes.some(function (n) { return Math.hypot(q.x - n[0], q.y - n[1]) < 0.42; })) {
+             assets.place(B, 'Bridge_Ramp_01', { x: wx(shore.x), y: roadH(shore.x, shore.y) - 0.024, z: wz(shore.y),
+               r: Math.atan2(q.x - shore.x, q.y - shore.y), sx: w * 0.9, sz: w * 0.9, sy: 0.11 });
+             roadModelNodes.push([q.x, q.y]);
+           }
         }
+         if (rd.kind === 'main') for (var bend = 1; bend < rd.pts.length - 1; bend++) {
+           var before = rd.pts[bend - 1], vertex = rd.pts[bend], after = rd.pts[bend + 1];
+           var ax = before[0] - vertex[0], ay = before[1] - vertex[1], bx = after[0] - vertex[0], by = after[1] - vertex[1];
+           var aLen = Math.hypot(ax, ay), bLen = Math.hypot(bx, by);
+           if (aLen < 0.25 || bLen < 0.25 || Math.abs((ax * bx + ay * by) / (aLen * bLen)) > 0.42) continue;
+           addRoadModel('Road_Main_Curve', vertex[0], vertex[1], w * 0.71, Math.atan2(-ax, -ay), 0.045, 0.035);
+         }
         strip(B, P2, w + 0.04, 0.0, function (i, a) { return a.wet ? P.stoneDark : null; }, 0);
       }
       function finishRoads(B) {
@@ -1175,6 +1205,18 @@
           var lf = k === 'old' ? 0.0355 : (k === 'main' || k === 'vmain' ? 0.0295 : 0.0225);
           var jw = Math.max(thru.w, j.w || thru.w);
           pad(paving(k), j.x, j.y, jw / 2 - 0.01, lf, col);
+           if (k === 'old' || k === 'main' || k === 'vmain') {
+             var tr = nearestOn(tp, j.x, j.y);
+             var spur = roads[j.a].pts;
+             var first = Math.hypot(spur[0][0] - j.x, spur[0][1] - j.y) <
+               Math.hypot(spur[spur.length - 1][0] - j.x, spur[spur.length - 1][1] - j.y);
+             var toward = first ? spur[1] : spur[spur.length - 2];
+             var cross = joins.some(function (o) { return o !== j && o.a !== j.a && Math.hypot(o.x - j.x, o.y - j.y) < jw / 3; });
+             var angle = tr.t ? Math.atan2(-tr.t[1], tr.t[0]) : 0;
+             if (toward && (toward[0] - j.x) * Math.sin(angle) + (toward[1] - j.y) * Math.cos(angle) < 0) angle += Math.PI;
+             addRoadModel(k === 'old' ? 'Road_Old_Cross' : cross ? 'Road_Main_Cross' : 'Road_Main_Tee',
+               j.x, j.y, jw * 0.74, angle, 0.052, lf);
+           }
         });
       }
       roads.forEach(function (rd, ri) { drawRoad(B, rd, ri); });
@@ -1208,7 +1250,7 @@
       var ctr = wp(ax + pw / 2, ay + ph / 2);
       var ux = (q[1][0] - q[0][0]) + (q[2][0] - q[3][0]), uy = (q[1][1] - q[0][1]) + (q[2][1] - q[3][1]);
       return { ax: ax, ay: ay, pw: pw, ph: ph, X: ctr[0] - W / 2, Z: ctr[1] - H / 2,
-        top: top, q: q, ang: Math.atan2(uy, ux), frontage: BASE.fronts?.[c.pid] };
+         top: top, q: q, ang: Math.atan2(uy, ux), frontage: BASE.fronts?.[c.pid], streetAxis: BASE.streetAxes?.[c.pid] };
     }
     function parcelYard(c, bx) {
       bx = bx || pbox(c);
@@ -1353,14 +1395,19 @@
         apron: [[PA[0] - W / 2, PA[1] - H / 2], [PB[0] - W / 2, PB[1] - H / 2], [EB[0] - W / 2, EB[1] - H / 2], [EA[0] - W / 2, EA[1] - H / 2]],
         tan: X, nrm: F, len: len, toW: toW };
     }
-    function streetFrame(bx, fe, setback) {
+    function streetFrame(bx, fe, setback, axis) {
       var q = bx.q, a = q[fe.k], b = q[(fe.k + 1) % 4];
       var cx = (q[0][0] + q[1][0] + q[2][0] + q[3][0]) / 4, cy = (q[0][1] + q[1][1] + q[2][1] + q[3][1]) / 4;
       var tx = b[0] - a[0], ty = b[1] - a[1], tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
       var O = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], nx = -ty, ny = tx;
       if ((cx - O[0]) * nx + (cy - O[1]) * ny > 0) { nx = -nx; ny = -ny; }
       var nr = nearestRoad(O[0], O[1]);
-      if (nr && nr.t && nr.d < 3.2) {
+      var streetFront;
+      if (axis) {
+        var [roadX, roadY, roadTX, roadTY, roadSide, roadHalf] = axis;
+        nx = roadTY * roadSide; ny = -roadTX * roadSide;
+        streetFront = (roadX - O[0]) * nx + (roadY - O[1]) * ny - roadHalf - 0.13;
+      } else if (nr && nr.t && nr.d < 3.2) {
         // Average the road direction over a shopfront to avoid following tiny polyline kinks.
         var along = projS(nr.rd, O).s, cum = roadLen(nr.rd);
         var before = atS(nr.rd, Math.max(0, along - 0.8)).p;
@@ -1410,7 +1457,8 @@
       L.forEach(function (p) { zmin = Math.min(zmin, p[1]); zmax = Math.max(zmax, p[1]); });
       var best = null, mg = 0.03, Hbox = zmax - zmin;
       for (var i1 = 0; i1 <= 12; i1++) {
-        var z1 = zmax - setback - Hbox * 0.4 * i1 / 12, s1 = span(z1);
+        var z1 = axis ? Math.min(streetFront, zmax - 0.025) : zmax - setback - Hbox * 0.4 * i1 / 12;
+        var s1 = span(z1);
         for (var i0 = 0; i0 <= 12; i0++) {
           var z0 = zmin + 0.03 + (z1 - 0.3 - zmin - 0.03) * i0 / 12;
           if (z0 > z1 - 0.3) break;
@@ -1419,6 +1467,7 @@
           var sc = w * (z1 - z0) * (1 + 0.35 * (z1 - zmin) / (Hbox || 1));
           if (!best || sc > best.sc) best = { sc: sc, lo: lo, hi: hi, z0: z0, z1: z1 };
         }
+        if (axis) break;
       }
       if (!best) return null;
       var Gp = function (u, v) { return [O[0] + X[0] * u + F[0] * v, O[1] + X[1] * u + F[1] * v]; };
@@ -1432,6 +1481,7 @@
         return onRoad(b.lo, (b.z0 + b.z1) / 2) || onRoad(b.hi, (b.z0 + b.z1) / 2);
       };
       for (var guard = 0; guard < 40 && rectHit(best); guard++) {
+        if (axis) return null;
         if (best.z1 - best.z0 > 0.36) best.z1 -= 0.03;
         else if (best.hi - best.lo > 0.36) { best.lo += 0.015; best.hi -= 0.015; }
         else return null;
@@ -1444,7 +1494,15 @@
         apron: [toW(best.lo, best.z1), toW(best.hi, best.z1), toW(best.hi, apronTo(best.hi)), toW(best.lo, apronTo(best.lo))],
         tan: X, nrm: F, len: best.hi - best.lo, zf: best.z1, lo: best.lo, hi: best.hi, toW: toW };
     }
-    function frameFor(bx, fe, setback, opt) { return (!fe.inner && stripFrame(bx, fe, opt)) || streetFrame(bx, fe, setback); }
+    function frameFor(bx, fe, setback, opt) {
+      if (!fe.inner) {
+        var aligned = bx.streetAxis && streetFrame(bx, fe, setback, bx.streetAxis);
+        if (aligned) return aligned;
+        var strip = stripFrame(bx, fe, opt);
+        if (strip) return strip;
+      }
+      return streetFrame(bx, fe, setback);
+    }
     function streetApron(B, bx, sf) {
       if (!sf || !sf.apron) return;
       var y = bx.top + 0.036, A = sf.apron;

@@ -466,6 +466,7 @@ body.card-open .war-hud {
 #warPlot { display: grid; gap: 12px; margin-top: 12px; }
 .w-acts { display: flex; flex-wrap: wrap; gap: 10px; }
 .w-acts > .w-btn { flex: 1 1 100px; }
+.w-repair-quote { margin: 0; line-height: 1.35; overflow-wrap: anywhere; }
 
 /* Blueprint compact 2-col pills for empty plot */
 .w-bp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }

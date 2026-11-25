@@ -75,7 +75,7 @@
     const size = records[id][0];
     const scale = Math.min(f.sx / size[0], f.sz / size[2]);
     const m = new T.Matrix4().makeRotationY(f.r || 0);
-    m.scale(new T.Vector3(scale, scale, scale));
+    m.scale(new T.Vector3(scale, f.sy == null ? scale : f.sy / size[1], scale));
     return m.setPosition(f.x, f.y, f.z);
   }
   function place(batch, id, frame) {
