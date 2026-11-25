@@ -1675,17 +1675,14 @@ function worldPayload(me) {
     v.x = p.x; v.y = p.y; v.anchor = false;
     return v;
   });
-  // 每个人的家：最早落成的那座住宅；没有住宅就用最早的铺子
-  const homes = {};
-  plots.forEach(function (v, i) {
-    if (!v.owner || v.kind !== 'shop') return;
-    const cur = homes[v.owner];
-    const rank = v.buildKind === 'house' ? 0 : 1;
-    if (!cur || rank < cur.rank || (rank === cur.rank && v.builtAt < cur.at)) {
-      homes[v.owner] = { i: i, rank: rank, at: v.builtAt };
-    }
+  // 家取最早落成的自住住宅；没有住宅时不显示家的标记。
+  const homes = new Map();
+  plots.forEach(function (v) {
+    if (!v.owner || v.anchor === false || v.kind !== 'shop' || !Biz.USES[v.shop]?.res) return;
+    const current = homes.get(v.owner);
+    if (!current || (v.builtAt || 0) < (current.builtAt || 0)) homes.set(v.owner, v);
   });
-  Object.keys(homes).forEach(function (k) { plots[homes[k].i].home = true; });
+  for (const home of homes.values()) home.home = true;
   // 前端用不到的字段不发（每块地都带，约占压缩后体积的五分之一）；builtAt 上面算住处还要用，所以放到最后删
   plots.forEach(function (v) { if (v) { delete v.boughtAt; delete v.builtAt; delete v.starter; delete v.plantedAt; } });
 
