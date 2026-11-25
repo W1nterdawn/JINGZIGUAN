@@ -26,6 +26,10 @@
     return local.getUTCHours() + local.getUTCMinutes() / 60;
   }
 
+  function supportsWeather(kind) {
+    return Object.hasOwn(weather, kind);
+  }
+
   function sample(hour, kind) {
     let i = 0;
     while (i < sky.length - 2 && sky[i + 1][0] <= hour) i++;
@@ -33,7 +37,7 @@
     const t = (hour - a[0]) / (b[0] - a[0]);
     const mix = i => a[i] + (b[i] - a[i]) * t;
     const color = i => new T.Color(a[i]).lerp(new T.Color(b[i]), t);
-    const wx = Object.hasOwn(weather, kind) ? weather[kind] : weather.sun;
+    const wx = supportsWeather(kind) ? weather[kind] : weather.sun;
     const fog = color(4), top = color(5), bottom = color(6), hemi = color(8), ground = color(9);
     if (wx.grey) {
       const tint = new T.Color(wx.tint);
@@ -69,5 +73,5 @@
     scene.environment = texture;
   }
 
-  root.JZGMapLighting = { hourAt, sample, updateReflections };
+  root.JZGMapLighting = { hourAt, supportsWeather, sample, updateReflections };
 })(window);

@@ -3814,7 +3814,7 @@
   Town3D.setWeather = function (k, lock) {
     if (lock != null) S.wxLock = !!lock;            // 调试、截图用：锁住后服务器的天气不再覆盖
     else if (S.wxLock) return;
-    if (!S.renderer || !WXL[k] || S.wx === k) return;
+    if (!S.renderer || S.wx === k || !window.JZGMapLighting.supportsWeather(k)) return;
     S.wx = k; wxBuild(k); daylight(); kick();
   };
   // 调试 / 截图用：把镜头放到某格，指定远近和俯仰

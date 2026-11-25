@@ -60,13 +60,22 @@ for (const mobile of [true,false]) test(mobile ? '3D 手机：分组剔除、更
   source=source.replace('window.Town3D = Town3D;', 'window.__state = S; window.Town3D = Town3D;');
   vm.runInContext(source,ctx);
   const app = ctx.Town3D;
-  assert.equal(app.init({ el, onPick: noop, onLandmark: noop, onReady: () => ready++, onError: () => errors++ }), true);
+  const initialWeather = mobile ? 'rain' : 'sun';
+  assert.equal(app.init({
+    el, onPick: noop, onLandmark: noop, onError: () => errors++,
+    onReady() {
+      app.setWeather(initialWeather);
+      ready++;
+    }
+  }), true);
   app.setWorld(data, 'test');
   app.setWorld(data, 'test');  // 数据轮询在初次建模中到了
   assert.equal(ready, 0); assert.equal(renders, 0);
   let batches = 0;
   while (timers.length) { assert.ok(batches++ < 1000, '建模批次应结束'); timers.shift()(); }
   assert.equal(ready, 1); assert.equal(errors, 0); assert.equal(renders, 1);
+  assert.equal(ctx.__state.wx, initialWeather);
+  assert.equal(ctx.__state.wxObj?.userData.kind, mobile ? 'rain' : undefined);
   const nextLandscapeFrame = raf[raf.length - 1];
   nextLandscapeFrame(); raf[raf.length - 1]();
   while (timers.length) timers.shift()();
@@ -90,6 +99,13 @@ for (const mobile of [true,false]) test(mobile ? '3D 手机：分组剔除、更
   assert.notEqual(chunks[changedKey].mesh, meshesBefore[changedKey], '变动地块及时重建');
   for (const key of Object.keys(chunks)) if (key !== changedKey) assert.equal(chunks[key].mesh, meshesBefore[key], '无关地块不重建');
   delete changed.title;
+  app.setWeather('snow');
+  assert.equal(ctx.__state.wxObj?.userData.kind, 'snow');
+  app.setWeather('unknown');
+  assert.equal(ctx.__state.wx, 'snow');
+  app.setWeather('cloud');
+  assert.equal(ctx.__state.wx, 'cloud');
+  assert.equal(ctx.__state.wxObj, null);
   el.children[0].events.webglcontextlost();
   assert.equal(errors, 1);
 });

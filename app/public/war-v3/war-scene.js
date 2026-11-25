@@ -3960,6 +3960,8 @@
         document.body.style.background = 'linear-gradient(180deg, ' + mapSky.top + ', ' + mapSky.bottom + ')';
         scene.fog ||= new T.Fog(mapSky.fog, mapSky.near, mapSky.far);
         scene.fog.color.copy(mapSky.fog);
+        scene.fog.near = mapSky.near;
+        scene.fog.far = mapSky.far;
         sun.color.copy(mapSky.sun);
         sun.intensity = mapSky.sunPower;
         hemi.color.copy(mapSky.hemi);
