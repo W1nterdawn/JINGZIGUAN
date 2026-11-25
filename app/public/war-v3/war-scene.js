@@ -652,7 +652,17 @@
       for (var j = 0; j <= H; j++) for (var i = 0; i <= W; i++) {
         var k = j * C + i, x = i, y = j;
         O[k] = [i, j];
-        if (!cornerFixed(i, j)) {
+        // Round only bends of the natural bank. Quays, bridges and road ends
+        // retain their surveyed corners and the water keeps its logical cells.
+        var shore = [terr(i - 1, j - 1), terr(i, j - 1), terr(i, j), terr(i - 1, j)];
+        var wetCount = shore.filter(function (t) { return t === 'water'; }).length;
+        if ((wetCount === 1 || wetCount === 3) && shore.every(function (t) {
+          return t && t !== 'dock' && t !== 'bridge' && t !== 'road' && t !== 'landmark' && t !== 'mountain';
+        })) {
+          var bend = shore.findIndex(function (t) { return (t === 'water') === (wetCount === 1); });
+          x += bend === 0 || bend === 3 ? -0.24 : 0.24;
+          y += bend < 2 ? -0.24 : 0.24;
+        } else if (!cornerFixed(i, j)) {
           var n = nearestRoad(i, j);
           if (n && n.d < 0.95 && n.d > 1e-3) {
             var td = n.rd.w / 2 + 0.09, dx = (i - n.p[0]) / n.d, dy = (j - n.p[1]) / n.d;
@@ -794,9 +804,21 @@
       }
       S.lamps.push([x + 0.05, y + 0.43, z]);
     }
-    function groundEdgeVisible(x, y, height) {
-      var type = terr(x, y);
-      return !type || type === 'water' || type === 'bridge' || type === 'mountain' || groundY(x, y) < height;
+    // Use the same rim height on both sides of a cell or streamed band.
+    var landCorners = new Map();
+    function landCorner(x, y) {
+      var key = y * (W + 1) + x;
+      if (landCorners.has(key)) return landCorners.get(key);
+      var total = 0, count = 0;
+      for (var j = y - 1; j <= y; j++) for (var i = x - 1; i <= x; i++) {
+        var t = terr(i, j);
+        if (!t || t === 'mountain' || t === 'water' || t === 'bridge') continue;
+        total += groundY(i, j);
+        count++;
+      }
+      var height = count ? total / count : -0.3;
+      landCorners.set(key, height);
+      return height;
     }
     function drawSettlementProp(B, c, ground) {
       var x = c.x, y = c.y;
@@ -853,40 +875,25 @@
         t = terr(x, y); X = cellX(x); Z = cellZ(y);
         if (t === 'water' || t === 'bridge') { box(B, null, X, -0.6, Z, 1, 0.4, 1, P.bed); continue; }
         if (t === 'mountain' && terrainWin()) continue;
-        gy = groundY(x, y);
-        c = cell(x, y);
         var meadow = 0.5 + 0.24 * Math.sin(x * 0.21 + y * 0.08) + 0.18 * Math.cos(y * 0.29 - x * 0.15) + (hash(x, y) - 0.5) * 0.12;
-        var col = t === 'hill' ? lerpHex(P.hill, P.hill3, meadow)
-          : t === 'field' ? lerpHex(0xc7cb9b, 0x9eb37c, meadow)
-          : t === 'far' ? P.grassDeep
-            : (t === 'bank' || t === 'dock') ? P.sand
-              : t === 'road' ? (/^(北|中|南)街$/.test((c || {}).road || '') ? 0xcfc6b0 : P.verge) : P.loess;
-        if (t === 'lot') col = 0xc3bd91;
-        var sides = 0;
-        if (groundEdgeVisible(x, y - 1, gy)) sides |= 1;
-        if (groundEdgeVisible(x + 1, y, gy)) sides |= 2;
-        if (groundEdgeVisible(x, y + 1, gy)) sides |= 4;
-        if (groundEdgeVisible(x - 1, y, gy)) sides |= 8;
-        prism(B, cellQ(x, y), -0.6, gy, col, t === 'hill' ? P.hill2 : P.loessSide, sides);
-      }
-      for (y = from; y < to; y++) for (x = left; x < rightEnd; x++) {
-        t = terr(x, y);
-        if (t === 'water' || t === 'far' || t === 'bridge') continue;
-        if (terr(x + 1, y) === 'water') box(B, null, cellX(x) + 0.47, -0.32, cellZ(y), 0.08, 0.3 + groundY(x, y), 1, P.stone);
-        if (terr(x - 1, y) === 'water') box(B, null, cellX(x) - 0.47, -0.32, cellZ(y), 0.08, 0.3 + groundY(x, y), 1, P.stone);
-        if (terr(x, y - 1) === 'water') box(B, null, cellX(x), -0.32, cellZ(y) - 0.47, 1, 0.3 + groundY(x, y), 0.08, P.stone);
-        if (terr(x, y + 1) === 'water') box(B, null, cellX(x), -0.32, cellZ(y) + 0.47, 1, 0.3 + groundY(x, y), 0.08, P.stone);
+        var col = t === 'hill' || t === 'far' ? lerpHex(0x91ac7b, 0x739572, meadow)
+          : t === 'bank' || t === 'dock' ? P.sand : lerpHex(0xb9c693, 0x93b588, meadow);
+        var corners = cellQ(x, y).map(function (p, k) {
+          var h = landCorner(x + (k === 1 || k === 2 ? 1 : 0), y + (k >= 2 ? 1 : 0));
+          return [wx(p[0]), h, wz(p[1])];
+        });
+        quad(B, corners[0], corners[1], corners[2], corners[3], col);
+        // Close the bank down to the riverbed. Inland neighbours already share an edge.
+        var neighbors = [terr(x, y - 1), terr(x + 1, y), terr(x, y + 1), terr(x - 1, y)];
+        for (var edge = 0; edge < 4; edge++) {
+          var other = neighbors[edge];
+          if (other && other !== 'water' && other !== 'bridge') continue;
+          var a = corners[edge], b = corners[(edge + 1) % 4];
+          quad(B, a, b, [b[0], -0.6, b[2]], [a[0], -0.6, a[2]], P.loessSide);
+        }
       }
       for (y = from; y < to; y++) for (x = left; x < rightEnd; x++) {
         c = cell(x, y); t = c.terrain; X = cellX(x); Z = cellZ(y); gy = groundY(x, y);
-        if (c.anchor && c.buildable) {
-          var yard = parcelYard(c);
-          prism(B, yard.q, yard.bottom, yard.top, c.citySite ? 0xc9b78d : 0xcbbb97, 0xa48e67);
-          // Low stone boundary posts remain visible without competing with the buildings.
-          yard.q.forEach(function (corner) {
-            box(B, null, wx(corner[0]), yard.top - 0.01, wz(corner[1]), 0.075, 0.06, 0.075, 0xb3a385);
-          });
-        }
         if (drawSettlementProp(B, c, gy)) continue;
         if (t === 'dock') dock(B, X, Z, terr(x - 1, y) === 'water' ? -1 : 1);
         else if (t === 'far') { if (hash(x, y) > 0.3) tree(B, X + (hash(y, x) - 0.5) * 0.5, 0.03, Z, 0.9 + hash(x, y + 3) * 0.4, 'pine'); }
@@ -1054,8 +1061,9 @@
         return { tri: function (a, b, c, color) {
           var x = Math.floor((a[0] + b[0] + c[0]) / 3 + W / 2);
           var y = Math.floor((a[2] + b[2] + c[2]) / 3 + H / 2);
-          var surface = surfaces[terr(x, y) === 'bridge' ? 'bridge' : kind];
-          if (surface) surface.batch.tri(a, b, c, 0xffffff);
+          var surfaceKind = terr(x, y) === 'bridge' ? 'bridge' : kind;
+          var surface = surfaces[surfaceKind];
+          if (surface) surface.batch.tri(a, b, c, surfaceKind === 'vmain' ? 0xb8b8ae : 0xffffff);
           else B.tri(a, b, c, color);
         } };
       }
@@ -1127,11 +1135,8 @@
           var worn = rd.kind === 'main' ? P.slab : P.postRoadDark;
           strip(surfaceBatch, P2, w, lift, function (i, a) { return a.wet ? P.stone : (i % 7 < 5 ? surface : worn); }, 0);
           [-1, 1].forEach(function (side) {
-            var edge = side * (w / 2 - 0.025), rut = side * w * 0.18;
+            var edge = side * (w / 2 - 0.025);
             strip(B, P2, 0.045, lift + 0.008, function (i) { return edgeIn(i, edge) ? null : P.stoneDark; }, edge);
-            if (rd.kind === 'vmain') strip(B, P2, 0.036, lift + 0.003, function (i, a) {
-              return a.wet || inJ[i] ? null : P.postRoadDark;
-            }, rut);
           });
         }
         for (var k = 0; k < P2.length; k++) {
@@ -1822,7 +1827,7 @@
               lowest = Math.min(lowest, groundY(lm.x + dx, lm.y + dy));
             }
             var size = assets.size(model), scale = Math.min(frame.sx / size[0], frame.sz / size[2]);
-            if (frame.y - lowest > 0.025) box(B, frame, 0, lowest - frame.y - 0.016, 0,
+          if (frame.y - lowest > 0.025) box(B, street.f, 0, lowest - frame.y - 0.016, 0,
               size[0] * scale * 0.94, frame.y - lowest + 0.016, size[2] * scale * 0.94, P.stoneDark);
           }
           return;
@@ -2177,26 +2182,29 @@
       if (info.street && info.sf) {
         c = Object.assign({}, c, { _street: true });
         bx.front = info.fe.k;
-        streetApron(B, bx, info.sf);
       }
       var built = {camp:'Camp', watchtower:'Watchtower', fort:'Fort', city:'City', granary:'Granary',
         workshop:'Workshop', courtyard:'Courtyard3', shop:'ShopRow2'};
       var id = built[c.shop] ? 'Build_' + built[c.shop] + '_01' : D.SITE_MODELS[c.shop]?.model || c.shop;
       var setback = /^(streetfront|relay)$/.test(c.shop) ? 0.93 : /^(farmstead|homestead)$/.test(c.shop) ? 0.75 : 0.87;
       var modelFrame = Object.assign({}, f, {sx:f.sx * setback, sz:f.sz * setback});
-      if (info.street && /^(streetfront|relay|shop|courtyard)$/.test(c.shop)) {
-        var size = window.JZGMapModels.size(id);
-        var depth = size[2] * Math.min(modelFrame.sx / size[0], modelFrame.sz / size[2]);
+      var size = window.JZGMapModels.size(id);
+      var modelScale = size && Math.min(modelFrame.sx / size[0], modelFrame.sz / size[2]);
+      if (size && info.street && /^(streetfront|relay|shop|courtyard)$/.test(c.shop)) {
+        var depth = size[2] * modelScale;
         var shift = Math.max(0, (f.sz - depth) / 2 - 0.06);
         modelFrame.x += Math.sin(f.r) * shift;
         modelFrame.z += Math.cos(f.r) * shift;
       }
       if (window.JZGMapModels.place(B, id, modelFrame)) {
         var padColor = c.npc ? 0xd4c7a9 : lerpHex(0xd4c7a9, (D.FACTIONS[c.faction] || D.FACTIONS.neutral).color, 0.16);
-        box(B, { x: f.x, y: f.y - 0.02, z: f.z, r: f.r }, 0, 0, 0, Math.max(0.4, f.sx * 0.94), 0.025, Math.max(0.4, f.sz * 0.94), padColor);
+        var padFrame = { x: modelFrame.x, y: parcelYard(c, bx).bottom, z: modelFrame.z, r: f.r };
+        var padWidth = Math.min(f.sx, size[0] * modelScale + 0.14);
+        var padDepth = Math.min(f.sz, size[2] * modelScale + 0.14);
+        box(B, padFrame, 0, 0, 0, padWidth, f.y - padFrame.y, padDepth, padColor);
         if (!/^(streetfront|homestead|farmstead)$/.test(c.shop)) {
           var fac = D.FACTIONS[c.faction] || D.FACTIONS.neutral;
-          flagpole(B, { x: f.x, y: f.y, z: f.z, r: f.r }, f.sx * 0.40, f.sz * 0.40, fac.color, 0.82);
+          flagpole(B, { x: modelFrame.x, y: f.y, z: modelFrame.z, r: f.r }, padWidth * 0.40, padDepth * 0.40, fac.color, 0.82);
           if (c.shop === 'camp') {
             var sm = sub({ x: f.x, y: f.y, z: f.z, r: f.r }, 0, f.sz * 0.18);
             S.chimneys.push(sm.x, f.y + 0.16, sm.z);
@@ -2204,6 +2212,9 @@
         }
         return;
       }
+      var yard = parcelYard(c, bx);
+      prism(B, yard.q, yard.bottom, yard.top, 0xc7ba9c, 0xa48e67);
+      if (info.street) streetApron(B, bx, info.sf);
       // P4 区域：铺面类统一用低多边形沿街铺面，保持整片风格一致。
       if (styleOf(c) === 'proc' && /^(relay|shop)$/.test(c.shop)) {
         return siteBuilding(B, Object.assign({}, c, { shop: 'streetfront' }), f);
@@ -2235,7 +2246,12 @@
         maxX = Math.max(maxX, plot.ax + plot.pw);
         maxY = Math.max(maxY, plot.ay + plot.ph);
       });
-      VIEW_PRESETS[id] = { x: town.home[0], y: town.home[1],
+      var capital = BASE.landmarks.find(function (lm) { return lm.sector === id && lm.kind === 'capital'; });
+      var centerX = capital ? capital.x + (capital.w - 1) / 2 : town.home[0];
+      var centerY = capital ? capital.y + (capital.h - 1) / 2 : town.home[1];
+      VIEW_PRESETS[id] = { x: Math.round(0.75 * centerX + 0.25 * town.home[0]),
+        y: Math.round(0.75 * centerY + 0.25 * town.home[1]),
+        capitalX: centerX, capitalY: centerY,
         minX: Math.max(0, minX - 2), maxX: Math.min(W, maxX + 2),
         minY: Math.max(0, minY - 2), maxY: Math.min(H, maxY + 2),
         cameraBounds: {
@@ -2271,7 +2287,9 @@
       });
       var group = new T.Group();
       if (batch.p.length) {
-        group.add(batch.mesh(new T.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.25, depthWrite: false })));
+        var fill = batch.mesh(new T.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.32, depthWrite: false }));
+        fill.castShadow = false;
+        group.add(fill);
         var edges = new T.BufferGeometry();
         edges.setAttribute('position', new T.Float32BufferAttribute(outline, 3));
         group.add(new T.LineSegments(edges, new T.LineBasicMaterial({ color: 0xa28e5e, transparent: true, opacity: 0.8 })));
@@ -2296,12 +2314,16 @@
         if (t !== 'lot' && t !== 'field' && t !== 'hill') continue;
         // 相邻战区的建筑保留为接边远景。在自己的战区方可选择据点。
         if (!inActiveRegion(c.district) && !c.npc) continue;
+        // Small stands of trees occupy fallow ground until a player builds there.
+        if (c.buildable && !c.owner && c.n >= 4 && hash(c.pid, 43) < 0.46) {
+          var grove = wp(x + 0.5, y + 0.5);
+          if (roadGap(grove) > 0.85 && hash(x, y) < 0.48) {
+            tree(B, wx(grove[0]), groundY(x, y) - 0.03, wz(grove[1]),
+              0.65 + hash(y, x) * 0.45, t === 'hill' ? 'pine' : 'round');
+          }
+        }
         if (!c.owner || !c.anchor) continue;
         var bx = pbox(c);
-        if (!c.buildable) {
-          var yard = parcelYard(c, bx);
-          prism(B, yard.q, yard.bottom, yard.top, 0xc7ba9c, 0xa48e67);
-        }
         building(B, c, bx);
         if (c.buildLabel) homeLabel(c, bx.X, bx.top, bx.Z);
       }
@@ -2553,7 +2575,7 @@
       g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
       g.setAttribute('color', new T.Float32BufferAttribute(col, 3));
       g.computeVertexNormals();
-      var mesh = new T.Mesh(g, S.mat);
+      var mesh = new T.Mesh(g, backdrop ? S.backdropMat : S.mat);
       mesh.receiveShadow = true;
       if (backdrop) return mesh;
 
@@ -2625,7 +2647,25 @@
       var g = new T.PlaneGeometry(w, h, 64, 60);
       g.rotateX(-Math.PI / 2);
       g.translate(0, -0.09, 0);
-      var m = new T.MeshPhongMaterial({ color: P.water, shininess: 70, specular: 0x9fd2cf, transparent: true, opacity: 0.88, flatShading: true });
+      var surface = document.createElement('canvas');
+      surface.width = 128; surface.height = 256;
+      var ink = surface.getContext('2d');
+      ink.fillStyle = '#e0edef';
+      ink.fillRect(0, 0, surface.width, surface.height);
+      ink.strokeStyle = '#f8ffff'; ink.lineCap = 'round';
+      for (var i = 0; i < 55; i++) {
+        var x = 5 + hash(i, 11) * 108, y = 3 + hash(i, 17) * 248;
+        ink.globalAlpha = 0.35 + hash(i, 23) * 0.6;
+        ink.lineWidth = 0.8 + hash(i, 31);
+        ink.beginPath(); ink.moveTo(x, y);
+        ink.quadraticCurveTo(x + 3, y - 1.3, x + 4 + hash(i, 37) * 8, y - 0.4);
+        ink.stroke();
+      }
+      var ripples = new T.CanvasTexture(surface);
+      ripples.colorSpace = T.SRGBColorSpace;
+      ripples.wrapS = ripples.wrapT = T.RepeatWrapping;
+      ripples.repeat.set(w / 4, h / 8);
+      var m = new T.MeshPhongMaterial({ color: P.water, map: ripples, shininess: 70, specular: 0x9fd2cf, transparent: true, opacity: 0.88, flatShading: true });
       var mesh = new T.Mesh(g, m);
       mesh.receiveShadow = true;
       S.waterBase = g.attributes.position.array.slice();
@@ -2763,7 +2803,8 @@
       var mine = ownSitePids.has(c.pid);
       var military = /^(city|camp|fort|outpost|watchtower|granary|bastion|waterfort)$/.test(c.shop || '');
       var l = addLabel(c.title, X, gy + 0.85, Z, 'home map-pin', mine ? 0.33 : military ? 0.62 : 1.25, 'button');
-      l.el.style.background = c.ownerFg || '#5c6e7e';
+      l.el.style.setProperty('--pin-color', c.ownerFg || '#5c6e7e');
+      if (mine) l.el.classList.add('allied');
       l.el.type = 'button';
       l.el.addEventListener('click', function () { selectCell(c.ax, c.ay); });
       l.district = c.district;
@@ -3498,6 +3539,7 @@
     renderer.shadowMap.type = T.PCFSoftShadowMap;
     renderer.shadowMap.autoUpdate = false;
     renderer.outputColorSpace = T.SRGBColorSpace;
+    renderer.localClippingEnabled = true;
     S.renderer = renderer;
     function failMap(error) {
       if (S.failed) return;
@@ -3530,6 +3572,21 @@
     scene.add(sun.target);
 
     S.mat = new T.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    // The coarse DEM fills distant parts of the map. Hide it under the
+    // detailed ground so a two-cell triangle cannot cut through a road or yard.
+    S.backdropMat = S.mat.clone();
+    S.backdropMat.clipIntersection = true;
+    S.backdropMat.clippingPlanes = [
+      new T.Plane(new T.Vector3(-1, 0, 0)), new T.Plane(new T.Vector3(1, 0, 0)),
+      new T.Plane(new T.Vector3(0, 0, -1)), new T.Plane(new T.Vector3(0, 0, 1))
+    ];
+    function coverBackdrop(bounds) {
+      var planes = S.backdropMat.clippingPlanes;
+      planes[0].constant = wx(bounds.minX) + 0.5;
+      planes[1].constant = -wx(bounds.maxX) + 0.5;
+      planes[2].constant = wz(bounds.minY) + 0.5;
+      planes[3].constant = -wz(bounds.maxY) + 0.5;
+    }
     S.sel = buildSel();
     S.mapRoot.add(S.sel);
     scene.add(S.mapRoot);
@@ -3610,6 +3667,7 @@
         appendRegionGround(near, true);
       }
       plotAreas = [near];
+      coverBackdrop(near);
       rebuildLandmarks();
       S.pbrScatter = null;
       rebuildPlots(true);
@@ -3634,6 +3692,7 @@
           if (pending.bands.length) requestAnimationFrame(buildNextBand);
           else {
             pendingGround = null;
+            coverBackdrop(VIEW_PRESETS[activeRegion]);
             loadMapPbrAssets();
           }
         } catch (error) { failMap(error); }
@@ -3663,7 +3722,11 @@
 
     var townStart = VIEW_PRESETS[activeRegion];
     var startAspect = (canvas.clientWidth || window.innerWidth || 1) / (canvas.clientHeight || window.innerHeight || 1);
-    var goal = { x: cellX(townStart.x), z: cellZ(townStart.y), dist: entryDistance(startAspect), yaw: townStart.yaw, pitch: townStart.pitch };
+    function entryTarget(preset, aspect) {
+      var portrait = aspect < 0.8 && preset.capitalX != null;
+      return { x: cellX(portrait ? preset.capitalX : preset.x), z: cellZ(portrait ? preset.capitalY : preset.y) };
+    }
+    var goal = Object.assign(entryTarget(townStart, startAspect), { dist: entryDistance(startAspect), yaw: townStart.yaw, pitch: townStart.pitch });
     S.target.set(goal.x, 0, goal.z);
     S.dist = goal.dist; S.yaw = goal.yaw; S.pitch = goal.pitch;
     var viewerCam = { yaw: 0.62, pitch: 0.36, dist: 15.5, autoSpin: true };
@@ -3677,7 +3740,7 @@
     function entryDistance(aspect) {
       if (activeRegion === 'all') return overviewDistance(aspect);
       var need = aspect < 0.8 ? 17 : 30;
-      // 与经济地图共用中心和视角，首屏缩小覆盖范围，保留看清据点的尺度。
+      // 首屏同时保留主城轮廓与附近可选据点。
       return need * 0.46 / (Math.tan(T.MathUtils.degToRad(cam.fov / 2)) * Math.max(0.9, Math.min(1.6, aspect)));
     }
 
@@ -3811,8 +3874,13 @@
         .concat(S.pbrGroup ? S.pbrGroup.children : [])
         .concat(S.landmarkGroup ? S.landmarkGroup.children : [])
         .concat(S.staticGroup.children);
+      if (showLots && lotOverlay?.visible && lotOverlay.children[0]) targets.push(lotOverlay.children[0]);
       var hits = raycaster.intersectObjects(targets, true);
-      var pt = hits.length ? hits[0].point : null;
+      var hit = hits.find(function (item) {
+        return item.object.material !== S.backdropMat ||
+          !S.backdropMat.clippingPlanes.every(function (plane) { return plane.distanceToPoint(item.point) < 0; });
+      });
+      var pt = hit ? hit.point : null;
       if (!pt) {
         var o = raycaster.ray.origin, d = raycaster.ray.direction;
         if (Math.abs(d.y) < 1e-4) return null;
@@ -3943,6 +4011,7 @@
       positions.needsUpdate = true;
     }
 
+    var skyFill = new T.Color(0xe1edf4);
     function applySky(now) {
       lightingMinute = Math.floor(now / 60000);
       if (opts.weatherLabel) opts.weatherLabel.hidden = S.mode === 'viewer';
@@ -3964,10 +4033,12 @@
         scene.fog.far = mapSky.far;
         sun.color.copy(mapSky.sun);
         sun.intensity = mapSky.sunPower;
-        hemi.color.copy(mapSky.hemi);
+        // Cool diffuse skylight preserves the river and foliage under the warm evening sun.
+        hemi.color.copy(mapSky.hemi).lerp(skyFill, 0.48);
         hemi.groundColor.copy(mapSky.ground);
-        hemi.intensity = mapSky.hemiPower;
+        hemi.intensity = mapSky.hemiPower * 1.35;
         S.water.material.color.setHex(lerpHex(0x6fb0b0, 0x2f4f6a, mapSky.glow));
+        S.water.material.emissive.copy(S.water.material.color).multiplyScalar(0.18);
         if (opts.weatherLabel) {
           var period = hour < 5 || hour >= 20 ? '夜间' : hour < 9 ? '清晨' : hour < 17 ? '白天' : '傍晚';
           opts.weatherLabel.textContent = [period, currentWeather.name].filter(Boolean).join(' · ');
@@ -4185,7 +4256,7 @@
           }
         }
         var pr = VIEW_PRESETS[activeRegion];
-        goal.x = cellX(pr.x); goal.z = cellZ(pr.y);
+        Object.assign(goal, entryTarget(pr, cam.aspect));
         goal.dist = entryDistance(cam.aspect);
         goal.yaw = pr.yaw; goal.pitch = pr.pitch;
         S.dirty = true;

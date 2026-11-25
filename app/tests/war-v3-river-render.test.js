@@ -71,7 +71,7 @@ test('远景底座跨越两格采样时，也不能覆盖较窄的河道', () =>
     groundY: () => 2, hash: () => 0.5,
     P: new Proxy({}, { get: () => 0x888888 }),
     _c1: new T.Color(), _c2: new T.Color(),
-    S: { mat: new T.MeshLambertMaterial() }
+    S: { backdropMat: new T.MeshLambertMaterial() }
   };
   vm.createContext(context);
   vm.runInContext(between('    function buildTerrain(', '    function riverside('), context);
@@ -85,7 +85,7 @@ test('远景底座跨越两格采样时，也不能覆盖较窄的河道', () =>
     assert.ok(Math.max(...xs) <= 3 || Math.min(...xs) >= 4, 'backdrop covers the river');
   }
   mesh.geometry.dispose();
-  context.S.mat.dispose();
+  context.S.backdropMat.dispose();
 });
 
 test('关门可在绘制路网前读取路面高度', () => {
@@ -93,6 +93,28 @@ test('关门可在绘制路网前读取路面高度', () => {
   vm.createContext(context);
   vm.runInContext(between('    /* ---------------- 共用路面高度场', '    function baseH('), context);
   assert.ok(Math.abs(context.roadH(47.54, 48.74) - 0.3) < 1e-9);
+});
+
+test('坡地主城底座的世界尺寸小于城墙外廓，旋转后也不侵占邻地', () => {
+  const solids = [];
+  const frame = { x: 7, y: 1, z: -3, r: 0.53 };
+  const context = {
+    T, window: { JZGMapModels: { landmark: () => 'city', size: () => [12, 4, 10], place: () => true } },
+    lmStreet: () => ({ f: frame, w: 4, d: 3.5 }), groundY: () => 0.4,
+    P: { stoneDark: 0x777777 }, _e: new T.Euler(), _m: new T.Matrix4(),
+    _q: new T.Quaternion(), _v: new T.Vector3(), _s: new T.Vector3()
+  };
+  vm.createContext(context);
+  vm.runInContext(between('  function mat(', '  function cyl(') +
+    between('    function buildLandmark(', '    function buildLandmarks('), context);
+  context.buildLandmark({ add(geo, pose) { solids.push(pose); } },
+    { id: 'city', x: 0, y: 0, w: 4, h: 4, kind: 'capital' });
+  assert.equal(solids.length, 1);
+  const span = new T.Vector3().setFromMatrixScale(solids[0]);
+  const modelScale = Math.min(4 * 0.94 / 12, 3.5 * 0.94 / 10);
+  assert.ok(Math.abs(span.x - 12 * modelScale * 0.94) < 1e-6);
+  assert.ok(Math.abs(span.z - 10 * modelScale * 0.94) < 1e-6);
+  assert.ok(Math.abs(solids[0].elements[13] + span.y / 2 - frame.y) < 1e-6);
 });
 
 test('关门两侧的城墙沿同一轴线衔接并留出道路', () => {

@@ -301,12 +301,17 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 .t3-label.road.main { font-size: 12.5px; color: #5a4628; }
 .t3-label.place { font-size: 14px; color: #4a3f2a; font-family: "Songti SC", SimSun, serif; font-weight: 800; letter-spacing: 2px; }
 .t3-label.lm, .t3-label.home, .t3-label.district { border-radius: 8px; text-shadow: none; box-shadow: 0 3px 9px rgba(60, 45, 20, 0.22); }
-.t3-label.lm { font-size: 12px; color: #fbf3df; background: #3f3a33; padding: 4px 9px; }
-.t3-label.lm.capital { font-size: 13px; font-weight: 800; }
-.t3-label.home { color: #fff; font-size: 11px; padding: 3px 8px; border-radius: 10px; border: 1.5px solid #fff; }
+.t3-label.lm { font-size: 12px; color: #443d32; background: #faf5e9; padding: 4px 8px; }
+.t3-label.lm.capital { color: #fff8e6; background: #39382e; font-size: 14px; font-weight: 800; padding: 5px 10px; }
+.t3-label.home { color: #423c30; background: #faf6ea; font-size: 12px; padding: 3px 7px; border-radius: 5px; border: 1px solid #d2c4a9; border-left: 4px solid var(--pin-color); }
+.t3-label.home.allied::before { content: '⚑'; color: var(--pin-color); margin-right: 3px; }
 .t3-label.map-pin { pointer-events: auto; }
 .t3-label.lm.map-pin { border: 1px solid #efe4cb; }
 .t3-label.map-pin:hover { filter: brightness(1.14); }
+.t3-label.map-pin:focus-visible { outline: 3px solid #245b74; outline-offset: 2px; }
+@media (pointer: coarse) {
+  .t3-label.map-pin { min-height: 30px; }
+}
 .t3-label.dispatch-pin {
   display: inline-flex; align-items: center; gap: 4px; min-height: 40px;
   padding: 5px 9px; border: 2px solid #f9f3e4; border-radius: 12px;
