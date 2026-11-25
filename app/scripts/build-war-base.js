@@ -92,6 +92,84 @@ roads.forEach(r => {
   }
 });
 
+/* 修补干地上的路口，以及更远但方向相对的同类路段。 */
+function snapRoadEndpoints(roadList, mapGrid) {
+  const dryLine = (a, b) => {
+    const steps = Math.max(2, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.14));
+    for (let i = 0; i <= steps; i++) {
+      const gx = Math.floor(a[0] + (b[0] - a[0]) * i / steps);
+      const gy = Math.floor(a[1] + (b[1] - a[1]) * i / steps);
+      if (gx < 0 || gy < 0 || gx >= W || gy >= H) return false;
+      const ch = mapGrid[gy][gx];
+      if (ch === '~' || ch === 'M') return false;
+    }
+    return true;
+  };
+  const nearestOnRoad = (pts, px, py) => {
+    let bestD = Infinity, bestP = null;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1;
+      const u = Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / l2));
+      const q = [Number((a[0] + dx * u).toFixed(2)), Number((a[1] + dy * u).toFixed(2))];
+      const d = Math.hypot(px - q[0], py - q[1]);
+      if (d < bestD) { bestD = d; bestP = q; }
+    }
+    return { d: bestD, p: bestP };
+  };
+  for (let pass = 0; pass < 2; pass++) {
+    for (let ri = 0; ri < roadList.length; ri++) {
+      const rd = roadList[ri];
+      for (const start of [true, false]) {
+        const endIdx = start ? 0 : rd.pts.length - 1;
+        const ep = rd.pts[endIdx];
+        const inside = rd.pts[start ? 1 : endIdx - 1];
+        if (ep[0] < 0.8 || ep[1] < 0.8 || ep[0] > W - 0.8 || ep[1] > H - 0.8) continue;
+        let best = null;
+        for (let oi = 0; oi < roadList.length; oi++) {
+          if (oi === ri) continue;
+          const n = nearestOnRoad(roadList[oi].pts, ep[0], ep[1]);
+          if (n.d <= 0.04) { best = null; break; } // 已精确连通
+          const angle = n.p && ((ep[0] - inside[0]) * (n.p[0] - ep[0]) + (ep[1] - inside[1]) * (n.p[1] - ep[1])) /
+            (Math.hypot(ep[0] - inside[0], ep[1] - inside[1]) * n.d || 1);
+          if (n.d <= 2.15 && angle >= -0.17 && (!best || n.d < best.d) && dryLine(ep, n.p)) {
+            best = n;
+          }
+        }
+        if (best && best.p) {
+          if (start) rd.pts.unshift(best.p);
+          else rd.pts.push(best.p);
+        }
+      }
+    }
+  }
+  const ends = roadList.flatMap(rd => [true, false].map(start => {
+    const p = rd.pts[start ? 0 : rd.pts.length - 1];
+    const inside = rd.pts[start ? 1 : rd.pts.length - 2];
+    const dx = p[0] - inside[0], dy = p[1] - inside[1], len = Math.hypot(dx, dy) || 1;
+    return { rd, start, p, dx: dx / len, dy: dy / len };
+  }));
+  const continuations = [];
+  for (let i = 0; i < ends.length; i++) for (let j = i + 1; j < ends.length; j++) {
+    const a = ends[i], b = ends[j];
+    if (a.rd === b.rd || a.rd.kind !== b.rd.kind ||
+        (a.rd.name && b.rd.name && a.rd.name !== b.rd.name)) continue;
+    const dx = b.p[0] - a.p[0], dy = b.p[1] - a.p[1], gap = Math.hypot(dx, dy);
+    if (gap <= 2.15 || gap > 3.8 || a.dx * dx + a.dy * dy < gap * 0.8 ||
+        b.dx * dx + b.dy * dy > -gap * 0.8 || !dryLine(a.p, b.p)) continue;
+    continuations.push({ a, b, gap });
+  }
+  const used = new Set();
+  continuations.sort((a, b) => a.gap - b.gap);
+  for (const { a, b } of continuations) {
+    if (used.has(a) || used.has(b)) continue;
+    if (a.start) a.rd.pts.unshift(b.p);
+    else a.rd.pts.push(b.p);
+    used.add(a);
+    used.add(b);
+  }
+}
+
 /* ================================================================
  * 2. 清理 MAP 并布置贴合路网的三大主城 (4×4) 与桥头关隘 (2×2) 地标
  * ================================================================ */
@@ -274,6 +352,8 @@ if (Array.isArray(amapData.villages)) {
   });
 }
 
+// 补全所有断头支路与干道的衔接，消除路网细微断口
+snapRoadEndpoints(CLEAN_ROADS, grid);
 
 // Place the outer gate across the road. Its direction and position also govern passage.
 for (const lm of LANDMARKS.filter(l => l.kind === 'pass')) {
@@ -291,44 +371,153 @@ for (const lm of LANDMARKS.filter(l => l.kind === 'pass')) {
   }
   if (best > 3) throw new Error('No road for ' + lm.name);
 }
+
 /* ================================================================
  * 3. 战场地块。沿街先留路肩，再按同一路段、同一侧划成连贯的前排。
  * ================================================================ */
 const ROAD_WIDTH = { old: 0.55, main: 0.62, vmain: 0.48, lane: 0.30, track: 0.23 };
-const roadSegments = CLEAN_ROADS.flatMap(rd => rd.pts.slice(1).map((b, i) => [rd.pts[i], b, rd.kind]));
+const economy = { plots: town.blankPlots() };
+economy.part = town.buildParcels(economy);
+// A surveyed road may occupy only part of an economy cell. Its actual width
+// below governs the buildable frontage, even where the connector was marked.
+for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+  if (grid[y][x] === '-' && map[y][x] === '.' && economy.part[y * W + x] >= 0) grid[y][x] = '.';
+}
 const frontage = new Array(W * H);
-const roadMargins = new Uint8Array(W * H);
+const roadSegmentsByCell = new Map();
 for (const [roadId, road] of CLEAN_ROADS.entries()) {
-  const margin = (ROAD_WIDTH[road.kind] || 0.44) / 2 + 0.14;
+  const halfWidth = (ROAD_WIDTH[road.kind] || 0.44) / 2;
+  let axis = null, travelled = 0;
   for (let i = 1; i < road.pts.length; i++) {
     const [ax, ay] = road.pts[i - 1], [bx, by] = road.pts[i];
     const dx = bx - ax, dy = by - ay, length = Math.hypot(dx, dy);
     if (length < 1e-6) continue;
+    const tx = dx / length, ty = dy / length;
+    if (!axis || tx * axis[2] + ty * axis[3] < 0.991 ||
+        Math.abs((bx - axis[0]) * axis[3] - (by - axis[1]) * axis[2]) > 0.18) axis = [ax, ay, tx, ty, i];
     const left = Math.max(0, Math.floor(Math.min(ax, bx) - 2)), right = Math.min(W - 1, Math.floor(Math.max(ax, bx) + 2));
     const top = Math.max(0, Math.floor(Math.min(ay, by) - 2)), bottom = Math.min(H - 1, Math.floor(Math.max(ay, by) + 2));
+    const segment = { ax, ay, bx, by, halfWidth };
     for (let y = top; y <= bottom; y++) for (let x = left; x <= right; x++) {
       const key = y * W + x, vx = x + 0.5 - ax, vy = y + 0.5 - ay;
       const u = Math.max(0, Math.min(1, (vx * dx + vy * dy) / length ** 2));
       const sx = vx - u * dx, sy = vy - u * dy, distance = Math.hypot(sx, sy);
-      // Leave a consistent verge even when the road skirts a cell corner.
-      if (distance < margin + (Math.abs(dx) + Math.abs(dy)) / length * 0.35) roadMargins[key] = 1;
-      if (!'.^'.includes(grid[y][x]) || distance > 1.85 || distance >= (frontage[key]?.distance ?? Infinity)) continue;
-      const side = dx * vy - dy * vx >= 0 ? 1 : -1;
-      const face = Math.abs(sx) > Math.abs(sy) ? (sx > 0 ? 3 : 1) : (sy > 0 ? 0 : 2);
-      frontage[key] = { distance, key: roadId * 2 + (side > 0 ? 1 : 0), face,
-        axis: [ax, ay, dx / length, dy / length, side, margin - 0.14] };
+      if (distance < 1.28) {
+        if (!roadSegmentsByCell.has(key)) roadSegmentsByCell.set(key, []);
+        roadSegmentsByCell.get(key).push(segment);
+      }
+      if (economy.part[key] < 0 || !'.^'.includes(grid[y][x]) ||
+          distance > 1.85 || distance >= (frontage[key]?.distance ?? Infinity)) continue;
+      const side = axis[2] * (y + 0.5 - axis[1]) - axis[3] * (x + 0.5 - axis[0]) >= 0 ? 1 : -1;
+      const nx = -axis[3] * side, ny = axis[2] * side;
+      const face = Math.abs(nx) > Math.abs(ny) ? (nx > 0 ? 3 : 1) : (ny > 0 ? 0 : 2);
+      frontage[key] = { distance, key: `${roadId}:${axis[4]}:${side}`, face, roadId, station: travelled + u * length,
+        axis: [...axis.slice(0, 4), side, halfWidth] };
     }
+    travelled += length;
   }
 }
 const checkpointCells = new Set();
-for (const { checkpoint } of LANDMARKS.filter(lm => lm.checkpoint)) {
-  const { x, y, angle } = checkpoint;
+for (const { checkpoint: gate } of LANDMARKS.filter(lm => lm.checkpoint)) {
+  const { x, y, angle } = gate;
   // Reserve the ground along both wall wings and the depth of the gate house.
   for (let cy = Math.floor(y) - 3; cy <= Math.floor(y) + 3; cy++) for (let cx = Math.floor(x) - 3; cx <= Math.floor(x) + 3; cx++) {
     const dx = cx + 0.5 - x, dy = cy + 0.5 - y;
-    if (Math.abs(dx * Math.cos(angle) - dy * Math.sin(angle)) < 2.65 &&
-        Math.abs(dx * Math.sin(angle) + dy * Math.cos(angle)) < 0.95) checkpointCells.add(cy * W + cx);
+    if (cx >= 0 && cy >= 0 && cx < W && cy < H &&
+        Math.abs(dx * Math.cos(angle) - dy * Math.sin(angle)) < 3.05 &&
+        Math.abs(dx * Math.sin(angle) + dy * Math.cos(angle)) < 1.16) checkpointCells.add(cy * W + cx);
   }
+}
+
+function segmentIntersectsFrame(a, b, bounds, margin) {
+  let near = 0, far = 1;
+  for (let axis = 0; axis < 2; axis++) {
+    const lo = bounds[axis] - margin, hi = bounds[axis + 2] + margin;
+    const slope = b[axis] - a[axis];
+    if (Math.abs(slope) < 1e-7) {
+      if (a[axis] < lo || a[axis] > hi) return false;
+    } else {
+      const t0 = (lo - a[axis]) / slope, t1 = (hi - a[axis]) / slope;
+      near = Math.max(near, Math.min(t0, t1));
+      far = Math.min(far, Math.max(t0, t1));
+      if (near > far) return false;
+    }
+  }
+  return true;
+}
+
+function fitStreetFrame(ax, ay, pw, ph, front, roomy = false) {
+  const [ox, oy, tx, ty, side, halfWidth] = front.axis;
+  const nx = -ty * side, ny = tx * side;
+  const local = (x, y) => [(x - ox) * tx + (y - oy) * ty, (x - ox) * nx + (y - oy) * ny];
+  const world = (u, v) => [ox + tx * u + nx * v, oy + ty * u + ny * v];
+  const lo = [ax + 0.04, ay + 0.04], hi = [ax + pw - 0.04, ay + ph - 0.04];
+  const limits = [local(lo[0], lo[1]), local(hi[0], lo[1]), local(hi[0], hi[1]), local(lo[0], hi[1])];
+  const near = Math.min(...limits.map((p) => p[1]));
+  const far = Math.max(...limits.map((p) => p[1]));
+  const segments = new Set();
+  for (let y = ay; y < ay + ph; y++) for (let x = ax; x < ax + pw; x++) {
+    for (const segment of roadSegmentsByCell.get(y * W + x) || []) segments.add(segment);
+  }
+  const constraints = Array.from(segments, (s) => [local(s.ax, s.ay), local(s.bx, s.by), s.halfWidth]);
+  const curbGapAt = (left, right, v) => Math.max(...[0.20, 0.5, 0.80].map(t => {
+    const u = left + (right - left) * t;
+    return Math.min(...constraints.map(([a, b, roadHalf]) => segDist(u, v, a, b) - roadHalf));
+  }));
+  const spanAt = (v, interval) => {
+    for (const [axis, t, n, origin] of [[0, tx, nx, ox], [1, ty, ny, oy]]) {
+      const start = origin + n * v;
+      if (Math.abs(t) < 1e-7) {
+        if (start < lo[axis] || start > hi[axis]) return false;
+      } else {
+        const a = (lo[axis] - start) / t, b = (hi[axis] - start) / t;
+        interval[0] = Math.max(interval[0], Math.min(a, b));
+        interval[1] = Math.min(interval[1], Math.max(a, b));
+      }
+    }
+    return interval[1] - interval[0] >= 0.30;
+  };
+  const verge = halfWidth + 0.115;
+  const bandDepth = 0.43;
+  let best;
+  const consider = (v, regular) => {
+    for (const depth of [2.5, 2.06, 1.63, 1.28, 1.04, 0.90, 0.82, 0.72, 0.65, 0.54, 0.42, 0.32]) {
+      const end = v + depth;
+      if (end > far) continue;
+      const span = [-Infinity, Infinity];
+      if (!spanAt(v, span) || !spanAt(end, span)) continue;
+      for (const share of [1, 0.84, 0.68, 0.52, 0.42]) {
+        const width = (span[1] - span[0]) * share;
+        if (width < 0.32) continue;
+        const curbRow = v <= verge + 0.20;
+        const score = roomy ? Math.min(width, depth) ** 2 + width * depth * 0.34
+          : width * depth * (regular ? 1.38 : 1) * (curbRow ? 1.75 : 1) / (1 + 0.6 * Math.max(0, v - verge));
+        if (score <= (best?.score ?? 0)) continue;
+        for (const offset of [0.5, 0.15, 0.85]) {
+          const left = span[0] + (span[1] - span[0] - width) * offset;
+          const right = left + width;
+          const bounds = [left, v, right, end];
+          if (constraints.some(([a, b, roadHalf]) => segmentIntersectsFrame(a, b, bounds, roadHalf + 0.095))) continue;
+          const curbGap = curbGapAt(left, right, v);
+          if (roomy && curbGap > 0.41) continue;
+          const points = side > 0
+            ? [world(left, v), world(right, v), world(right, end), world(left, end)]
+            : [world(right, v), world(left, v), world(left, end), world(right, end)];
+          best = { score, points: points.map((_, i) => points[(i - front.face + 4) % 4]), width, depth, curbGap };
+          break;
+        }
+      }
+    }
+  };
+  // The near edges of consecutive lots share the same setback bands. Only
+  // tight corners and small remnants use a different setback.
+  const firstBand = Math.max(0, Math.ceil((near - verge) / bandDepth));
+  for (let v = verge + firstBand * bandDepth; v <= far - 0.29; v += bandDepth) consider(v, true);
+  for (let v = Math.max(near + 0.015, verge); v <= far - 0.29; v += 0.13) consider(v, false);
+  // At a bend or a road's end the extended axis can pass through a dry lot;
+  // use the actual buffered road segments to fit the remaining land.
+  if (!best) for (let v = near + 0.005; v <= far - 0.29; v += 0.075) consider(v, false);
+  return best;
 }
 
 function cellHash(x, y) {
@@ -338,21 +527,29 @@ function cellHash(x, y) {
 
 function buyClass(x, y) {
   const key = y * W + x;
-  if (!opened(x, y) || roadMargins[key] || checkpointCells.has(key)) return null;
+  if (!opened(x, y) || economy.part[key] < 0 || checkpointCells.has(key)) return null;
   const c = grid[y]?.[x];
-  if (c === '.') return frontage[key] ? 'lot' : 'field';
+  if (c === '.' || c === '^') {
+    const front = frontage[key];
+    if (front) {
+      if (!Object.hasOwn(front, 'frame')) front.frame = fitStreetFrame(x, y, 1, 1, front);
+      return front.frame ? 'lot' : null;
+    }
+  }
+  if (c === '.') return 'field';
   return c === '^' ? 'hill' : null;
 }
 
 const part = new Array(W * H).fill(-1);
-function allocate(x, y, cls, shapes, front) {
+function allocate(x, y, cls, shapes, front, economyPid) {
   for (const [width, height] of shapes) {
     const pid = y * W + x, members = [];
     for (let dy = 0; dy < height; dy++) for (let dx = 0; dx < width; dx++) {
       const gx = x + dx, gy = y + dy;
       if (gx >= W || gy >= H || buyClass(gx, gy) !== cls) continue;
       const key = gy * W + gx, other = frontage[key];
-      if (part[key] === -1 && (!front || (other.key === front.key && other.face === front.face))) members.push(key);
+      if (part[key] === -1 && (economyPid == null || economy.part[key] === economyPid) &&
+          (!front || (other?.key === front.key && other.face === front.face))) members.push(key);
     }
     if (members.length !== width * height) continue;
     for (const key of members) part[key] = pid;
@@ -360,17 +557,20 @@ function allocate(x, y, cls, shapes, front) {
   }
 }
 
-// Most street parcels share two- or three-cell fronts. Leftover cells create breathing space.
+// Keep the original economy parcel identity, including the lots on the verge.
 for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
   const key = y * W + x, front = frontage[key];
   if (!front || part[key] >= 0 || buyClass(x, y) !== 'lot') continue;
-  const streetShapes = [[3, 1], [2, 1], [1, 1]];
-  allocate(x, y, 'lot', front.face % 2 ? streetShapes.map(([w, h]) => [h, w]) : streetShapes, front);
+  const streetShapes = [[3, 2], [2, 2], [2, 1], [1, 2], [1, 1]];
+  allocate(x, y, 'lot', front.face % 2 ? streetShapes.map(([w, h]) => [h, w]) : streetShapes, front, economy.part[key]);
 }
+// 腹地沿用经济地块的锚格和尺寸。被新路或城址截断时，用同一原地块的剩余格划规整地块。
+const inlandShapes = [[4, 4], [4, 3], [3, 4], [3, 3], [4, 2], [2, 4], [3, 2], [2, 3],
+  [2, 2], [4, 1], [1, 4], [3, 1], [1, 3], [2, 1], [1, 2], [1, 1]];
 for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
   const key = y * W + x, cls = buyClass(x, y);
   if (part[key] >= 0 || (cls !== 'field' && cls !== 'hill')) continue;
-  allocate(x, y, cls, [[3, 3], [3, 2], [2, 3], [2, 2], [2, 1], [1, 2], [1, 1]]);
+  allocate(x, y, cls, inlandShapes, null, economy.part[key]);
 }
 
 // 收集地块外框索引，用于在要道旁自动挑选少量优质地块预置示范营寨/哨塔/粮仓/铁坊
@@ -391,6 +591,12 @@ for (let y = 0; y < H; y++) {
 Object.values(parcelMeta).forEach(pm => {
   pm.pw = pm.x1 - pm.ax + 1;
   pm.ph = pm.y1 - pm.ay + 1;
+  pm.economyPid = economy.part[pm.pid];
+  if (pm.cls === 'lot') {
+    const front = frontage[pm.pid];
+    pm.frame = fitStreetFrame(pm.ax, pm.ay, pm.pw, pm.ph, front) || front.frame;
+    if (pm.n > 1) pm.roomyFrame = fitStreetFrame(pm.ax, pm.ay, pm.pw, pm.ph, front, true);
+  }
 });
 
 /* ================================================================
@@ -432,6 +638,26 @@ const PRESET_SPECS = [
 
 const usedPids = new Set();
 const PRESET_PLOTS = [];
+const LARGE_SITE_FIT = {
+  fort: [1.34, 1.12], muster: [1.26, 1.08], camp: [1.16, 0.96], waterfort: [1.18, 0.92],
+  bastion: [1.10, 0.88], granary: [1.06, 0.88], village: [1.00, 0.86], workshop: [1.04, 0.80]
+};
+function siteFrame(pm, shop) {
+  const target = LARGE_SITE_FIT[shop];
+  let best = null;
+  for (const frame of [pm.frame, target && pm.roomyFrame]) {
+    if (!frame || frame.curbGap > 0.41 || frame.width < 0.60 || frame.depth < 0.54 || frame.width * frame.depth < 0.38) continue;
+    const fit = target ? Math.min(frame.width / target[0], frame.depth / target[1]) : 1;
+    if (!best || fit > best.fit) best = { frame, fit };
+  }
+  return best;
+}
+function footprintPenalty(fit, shop) {
+  const importance = shop === 'fort' || shop === 'muster' ? 30 : 18;
+  return importance * Math.max(0, 1 - fit) - 1.7 * Math.min(fit, 1.4);
+}
+const gapToLandmark = (pm, lm) => Math.hypot(Math.max(lm.x - pm.x1 - 1, pm.ax - lm.x - lm.w, 0),
+  Math.max(lm.y - pm.y1 - 1, pm.ay - lm.y - lm.h, 0));
 const water = map.flatMap((row, y) => Array.from(row).flatMap((ch, x) => ch === '~' ? [[x + 0.5, y + 0.5]] : []));
 function demRelief(pm) {
   const heights = [];
@@ -446,34 +672,33 @@ PRESET_SPECS.forEach(spec => {
   let best = null, bestScore = 1e9;
   for (const pm of Object.values(parcelMeta)) {
     if (usedPids.has(pm.pid)) continue;
-    if (pm.pw < spec.minW || pm.ph < spec.minH) continue;
-    if (pm.pw > 3 || pm.ph > 3) continue;
+    if (pm.pw > 4 || pm.ph > 4) continue;
+    const placement = siteFrame(pm, spec.shop);
+    if (!placement) continue;
     const x = pm.ax + pm.pw / 2, y = pm.ay + pm.ph / 2;
     const d = Math.hypot(x - spec.tx, y - spec.ty);
     if (d > (spec.shop === 'waterfort' ? 18 : 12)) continue;
-    const street = ['shop', 'relay', 'courtyard', 'hamlet'].includes(spec.shop);
-    const supply = ['granary', 'village'].includes(spec.shop);
-    if ((street && pm.cls !== 'lot') || (supply && pm.cls !== 'field')) continue;
     const relief = demRelief(pm);
     if (relief > (spec.shop === 'watchtower' ? 140 : 65)) continue;
-    const road = Math.min(...roadSegments.map(([a, b]) => segDist(x, y, a, b)));
-    if (road > (street ? 2.5 : 6)) continue;
-    const protectedSite = WAR_LANDMARKS.some(lm =>
-      Math.hypot(Math.max(lm.x - x, x - lm.x - lm.w, 0), Math.max(lm.y - y, y - lm.y - lm.h, 0)) < 1.2);
+    const protectedSite = LANDMARKS.some(lm => gapToLandmark(pm, lm) < 0.4);
     if (protectedSite) continue;
     const river = spec.shop === 'waterfort' ? Math.min(...water.map(([wx, wy]) => Math.hypot(x - wx, y - wy))) : 0;
     if (river > 3.8) continue;
-    const score = d + 0.65 * road + 0.03 * relief + 1.5 * river;
-    if (score < bestScore) { bestScore = score; best = pm; }
+    const footprint = Math.max(0, spec.minW * spec.minH - pm.n);
+    const score = d + 3 * placement.frame.curbGap + 0.03 * relief + 1.5 * river + footprint * 2.2 +
+      footprintPenalty(placement.fit, spec.shop);
+    if (score < bestScore) { bestScore = score; best = { pm, frame: placement.frame }; }
   }
   if (best) {
-    usedPids.add(best.pid);
+    const { pm, frame } = best;
+    pm.frame = frame;
+    usedPids.add(pm.pid);
     PRESET_PLOTS.push({
-      pid: best.pid,
-      ax: best.ax,
-      ay: best.ay,
-      pw: best.pw,
-      ph: best.ph,
+      pid: pm.pid,
+      ax: pm.ax,
+      ay: pm.ay,
+      pw: pm.pw,
+      ph: pm.ph,
       name: spec.name,
       shop: spec.shop,
       faction: spec.faction,
@@ -482,7 +707,7 @@ PRESET_SPECS.forEach(spec => {
   } else console.warn('No suitable parcel:', spec.name);
 });
 
-// Named towns and bridge approaches define settlement clusters. Reserve player lots before filling them in.
+// Use the district and neighborhood names for both military sites and ordinary parcels.
 const districts = [
   { id: 'hexi', name: '河西区', faction: 'qinchuan', x: 32, y: 21, points: [
     [32, 19, 12, '白浪老街', 'street', true], [46, 47, 8, '西渡', 'ferry'], [22, 53, 9, '西岭', 'workshops', true],
@@ -504,259 +729,174 @@ const MAIN_CITY_QUARTERS = new Set([
 ]);
 const archOf = (name) => MAIN_CITY_QUARTERS.has(name) ? 'pbr' : 'proc';
 
-const neighborhoods = districts.flatMap(({ id, faction, points }) => points.map(([x, y, radius, name, role, develop]) =>
-  ({ x, y, radius, district: id, name, role, develop, faction, architecture: archOf(name), sites: [] })));
-for (const pm of Object.values(parcelMeta)) {
-  if (usedPids.has(pm.pid)) continue;
+const neighborhoods = districts.flatMap(({ id, faction, points }) => points.map(([x, y, radius, name, role]) =>
+  ({ x, y, radius, district: id, name, role, faction, architecture: archOf(name), sites: [] })));
+const survey = Object.values(parcelMeta).map(pm => {
   const x = pm.ax + pm.pw / 2, y = pm.ay + pm.ph / 2;
-  const area = neighborhoods.reduce((best, next) => {
-    const distance = Math.hypot(next.x - x, next.y - y) / next.radius;
-    return distance < best.distance ? { zone: next, distance } : best;
-  }, { zone: null, distance: 1 });
-  if (!area.zone || demRelief(pm) > 78) continue;
-  if (WAR_LANDMARKS.some(lm => x >= lm.x - 0.65 && x <= lm.x + lm.w + 0.65 && y >= lm.y - 0.65 && y <= lm.y + lm.h + 0.65)) continue;
-  let road = Infinity, kind = '';
-  for (const [a, b, type] of roadSegments) {
-    const distance = segDist(x, y, a, b);
-    if (distance < road) { road = distance; kind = type; }
-  }
-  if (road > 4.2) continue;
-  area.zone.sites.push({ ...pm, x, y, distance: area.distance, road, kind,
-    rank: area.distance + road * 0.14 + cellHash(pm.ax, pm.ay) * 0.16 });
+  const front = frontage[pm.pid];
+  const area = neighborhoods.reduce((best, zone) => {
+    const distance = Math.hypot(zone.x - x, zone.y - y);
+    return distance < best.distance ? { zone, distance } : best;
+  }, { zone: null, distance: Infinity });
+  return { ...pm, x, y, front, ...area };
+});
+const assignedPids = new Set(PRESET_PLOTS.map(p => p.pid));
+const availableSurvey = [];
+for (const pm of survey) {
+  if (assignedPids.has(pm.pid) || !pm.frame || demRelief(pm) > 54) continue;
+  if (pm.frame.curbGap > 0.41 && !pm.roomyFrame) continue;
+  if (LANDMARKS.some(lm => gapToLandmark(pm, lm) < 0.4)) continue;
+  availableSurvey.push(pm);
+  if (pm.distance <= pm.zone.radius + 4 && pm.frame.curbGap <= 0.41 &&
+      pm.frame.width >= 0.62 && pm.frame.depth >= 0.54 && pm.frame.width * pm.frame.depth >= 0.40) pm.zone.sites.push(pm);
 }
 
-const playerPlots = [];
-const npcPlots = [];
-const assignedPids = new Set(PRESET_PLOTS.map(p => p.pid));
 const clusterBuildings = {
   street: [['商栈', 'relay'], ['望楼', 'watchtower'], ['常平仓', 'granary'], ['巡防营', 'camp']],
   ferry: [['渡口哨楼', 'watchtower'], ['水防寨', 'bastion'], ['转运粮仓', 'granary']],
   workshops: [['冶铁坊', 'workshop'], ['护卫营', 'camp'], ['山驿', 'relay']],
   village: [['村口望楼', 'watchtower'], ['社仓', 'granary'], ['田庄', 'village']]
 };
+const settlementPlots = [];
 for (const area of neighborhoods) {
-  const available = area.sites.sort((a, b) => a.rank - b.rank);
-  let expansionAnchor;
-  const reserve = (pm) => {
-    assignedPids.add(pm.pid);
-    playerPlots.push({
-      pid: pm.pid,
-      ax: pm.ax,
-      ay: pm.ay,
-      pw: pm.pw,
-      ph: pm.ph,
-      area: pm.n,
-      city: pm.n >= 9,
-      district: area.district,
-      neighborhood: area.name,
-      architecture: area.architecture
-    });
-  };
-  if (area.develop) {
-    const outer = available.filter(pm => !assignedPids.has(pm.pid) && pm.n >= 2 && pm.distance > 0.35 && pm.cls !== 'hill' && pm.road <= 4.8 && demRelief(pm) < 62);
-    const anchor = outer.find(pm => pm.n >= 6) || outer.find(pm => pm.n >= 4) || outer.find(pm => pm.cls === 'field') || outer[0];
-    if (anchor) {
-      expansionAnchor = anchor;
-      const grouped = [...outer].sort((a, b) => (b.n >= 4 ? 0 : 1) - (a.n >= 4 ? 0 : 1) ||
-        Math.hypot(a.x - anchor.x, a.y - anchor.y) - Math.hypot(b.x - anchor.x, b.y - anchor.y))
-        .filter(pm => Math.hypot(pm.x - anchor.x, pm.y - anchor.y) < 6.4);
-      for (const pm of grouped.slice(0, 10)) reserve(pm);
-    }
-  }
   for (const [suffix, shop] of clusterBuildings[area.role]) {
-    const spacious = ['camp', 'granary', 'village', 'workshop', 'bastion'].includes(shop);
-    const suitable = available.filter(pm => !assignedPids.has(pm.pid) && pm.cls !== 'hill' &&
-      pm.road < (spacious ? 4.2 : 2.6) && demRelief(pm) < 65);
-    const chosen = spacious ? suitable.find(pm => pm.pw >= 2 && pm.ph >= 2) : suitable[0];
-    if (!chosen) continue;
+    let best = null;
+    for (const pm of availableSurvey) {
+      if (assignedPids.has(pm.pid) || pm.zone.district !== area.district || (LARGE_SITE_FIT[shop] && pm.n < 2)) continue;
+      const distance = Math.hypot(area.x - pm.x, area.y - pm.y);
+      if (distance > area.radius + 10) continue;
+      const placement = siteFrame(pm, shop);
+      if (!placement) continue;
+      const score = distance + 3 * placement.frame.curbGap + footprintPenalty(placement.fit, shop) +
+        (pm.zone === area ? 0 : 6);
+      if (!best || score < best.score) best = { pm, frame: placement.frame, score };
+    }
+    if (!best) continue;
+    const { pm: chosen, frame } = best;
+    chosen.frame = frame;
     assignedPids.add(chosen.pid);
     PRESET_PLOTS.push({ pid: chosen.pid, ax: chosen.ax, ay: chosen.ay, pw: chosen.pw, ph: chosen.ph,
       name: area.name + suffix, neighborhood: area.name, district: area.district, shop, faction: area.faction });
   }
-  const expansion = available.filter(pm => !assignedPids.has(pm.pid) && pm.n >= 2 && pm.distance >= 0.22 && pm.cls !== 'hill' &&
-    pm.road <= 5.2 && demRelief(pm) < 62);
-  expansionAnchor ||= expansion.find(pm => pm.n >= 4) || expansion.find(pm => pm.cls === 'field') || expansion[0];
-  if (expansionAnchor) {
-    const remaining = (area.develop ? 24 : 15) - playerPlots.filter(plot => plot.neighborhood === area.name).length;
-    const nearby = expansion.map(pm => ({ pm, distance: Math.hypot(pm.x - expansionAnchor.x, pm.y - expansionAnchor.y) }))
-      .filter(item => item.distance < 6.8)
-      .sort((a, b) => (b.pm.n >= 4 ? 1 : 0) - (a.pm.n >= 4 ? 1 : 0) || a.distance - b.distance);
-    for (const { pm } of nearby.slice(0, remaining)) reserve(pm);
-  }
-  const frontage = available.filter(pm => !assignedPids.has(pm.pid) && pm.cls === 'lot' && pm.road < 3.5);
-  const outskirts = available.filter(pm => !assignedPids.has(pm.pid) && (pm.cls === 'field' || pm.cls === 'hill') && pm.road < 3.9);
-  const lots = frontage.slice(0, Math.round(area.radius * 2.2)).concat(outskirts.slice(0, area.role === 'street' ? 14 : 12));
-  for (const pm of lots) {
-    assignedPids.add(pm.pid);
-    const variety = cellHash(pm.ax + 17, pm.ay - 31);
-    let shop;
-    if (area.architecture === 'pbr') {
-      // 主城区：临街连排二层商铺，内巷马头墙合院，不放农舍
-      shop = pm.cls === 'lot' ? (variety > 0.22 ? 'streetfront' : 'homestead') : (variety > 0.3 ? 'homestead' : 'farmstead');
-    } else if (area.role === 'ferry' || area.role === 'workshops' || area.role === 'street') {
-      // 渡口、工坊、集镇：临街挑棚铺面，后排院落
-      shop = pm.cls === 'lot' ? (variety > 0.3 ? 'streetfront' : 'homestead') : (variety > 0.4 ? 'homestead' : 'farmstead');
-    } else {
-      // 村落：院落和农舍为主
-      shop = pm.cls === 'lot' && variety > 0.75 ? 'streetfront' : (variety > 0.4 ? 'homestead' : 'farmstead');
-    }
-    const titleSuffix = shop === 'streetfront' ? '商坊' : shop === 'homestead' ? '院落' : '农舍';
-    npcPlots.push({ pid: pm.pid, shop, faction: area.faction, district: area.district, neighborhood: area.name, architecture: area.architecture, name: area.name + titleSuffix });
-  }
 }
 
-// Named strategic lots follow the architecture of their nearest settlement.
-for (const plot of PRESET_PLOTS) {
-  const neighborhood = neighborhoods.find(area => area.name === plot.neighborhood) ||
-    [...neighborhoods].sort((a, b) => Math.hypot(a.x - plot.ax, a.y - plot.ay) -
-      Math.hypot(b.x - plot.ax, b.y - plot.ay))[0];
-  plot.neighborhood = plot.neighborhood || neighborhood.name;
-  plot.architecture = neighborhood.architecture;
-}
-
-// 将三大战区内其余平缓、靠路的闲置大片空地进一步划为可建地块（不扩地图，只细化空地划块，且保留呼吸间距避免拥挤）
-const openExtras = Object.values(parcelMeta)
-  .filter(pm => {
-    if (assignedPids.has(pm.pid) || !opened(pm.ax, pm.ay)) return false;
-    if (pm.cls === 'hill' && pm.n < 4) return false;
-    if (demRelief(pm) > 65 || pm.n < 2) return false;
-    const x = pm.ax + pm.pw / 2, y = pm.ay + pm.ph / 2;
-    if (WAR_LANDMARKS.some(lm => x >= lm.x - 0.8 && x <= lm.x + lm.w + 0.8 && y >= lm.y - 0.8 && y <= lm.y + lm.h + 0.8)) return false;
-    const road = Math.min(...roadSegments.map(([a, b]) => segDist(x, y, a, b)));
-    return road <= 6.5;
-  })
-  .map(pm => {
-    const x = pm.ax + pm.pw / 2, y = pm.ay + pm.ph / 2;
-    const nearest = neighborhoods.reduce((best, area) => {
-      const d = Math.hypot(area.x - x, area.y - y);
-      return d < best.d ? { area, d } : best;
-    }, { area: neighborhoods[0], d: Infinity }).area;
-    return { pm, x, y, nearest };
-  })
-  .sort((a, b) => b.pm.n - a.pm.n || cellHash(b.pm.ax, b.pm.ay) - cellHash(a.pm.ax, a.pm.ay));
-
-const districtPlotCounts = { hexi: 0, guzhen: 0, hedong: 0 };
-playerPlots.forEach(p => { districtPlotCounts[p.district] = (districtPlotCounts[p.district] || 0) + 1; });
-const districtCaps = { hexi: 215, guzhen: 230, hedong: 215 };
-const extraCenters = [];
-
-for (const item of openExtras) {
-  if (playerPlots.length >= 660) break;
-  const { pm, x, y, nearest } = item;
-  if ((districtPlotCounts[nearest.district] || 0) >= (districtCaps[nearest.district] || 200)) continue;
-  // 留白防拥挤：已有相邻增划地块超过 2 块则跳过
-  let neighbors = 0;
-  for (let k = 0; k < extraCenters.length; k++) {
-    if (Math.hypot(extraCenters[k][0] - x, extraCenters[k][1] - y) < 4.5) {
-      if (++neighbors >= 2) break;
-    }
-  }
-  if (neighbors >= 2 && pm.n < 6) continue;
+function addSettlement(pm, neighborhood = pm.zone.name) {
+  const area = pm.zone;
   assignedPids.add(pm.pid);
-  extraCenters.push([x, y]);
-  districtPlotCounts[nearest.district] = (districtPlotCounts[nearest.district] || 0) + 1;
-  playerPlots.push({
-    pid: pm.pid,
-    ax: pm.ax,
-    ay: pm.ay,
-    pw: pm.pw,
-    ph: pm.ph,
-    area: pm.n,
-    city: pm.n >= 9,
-    district: nearest.district,
-    neighborhood: nearest.name,
-    architecture: nearest.architecture
+  const variety = cellHash(pm.ax + 17, pm.ay - 31);
+  const shop = variety > (area.role === 'street' ? 0.26 : 0.62) ? 'streetfront' : 'homestead';
+  const gate = WAR_LANDMARKS.find(lm => lm.kind === 'pass' && lm.sector === area.district && gapToLandmark(pm, lm) < 3.6);
+  const city = WAR_LANDMARKS.find(lm => lm.kind === 'capital' && lm.sector === area.district && gapToLandmark(pm, lm) < 2.8);
+  const warRole = gate ? 'outpost' : city && pm.n >= 2 && shop === 'homestead' ? 'granary' : undefined;
+  const name = warRole === 'outpost' ? gate.name + '前哨' : warRole === 'granary' ? city.name + '粮站'
+    : neighborhood + (shop === 'streetfront' ? '商坊' : '院落');
+  settlementPlots.push({ pid: pm.pid, shop, warRole, faction: area.faction, district: area.district,
+    neighborhood, architecture: area.architecture, name });
+}
+
+const settlementRows = [];
+for (const area of neighborhoods) {
+  const available = area.sites.sort((a, b) => (a.distance + a.frame.curbGap * 2) - (b.distance + b.frame.curbGap * 2));
+  // Dress the actual street rows first, with breaks between groups at smaller villages.
+  const streetRows = new Map();
+  for (const pm of available) {
+    if (assignedPids.has(pm.pid)) continue;
+    if (!streetRows.has(pm.front.key)) streetRows.set(pm.front.key, []);
+    streetRows.get(pm.front.key).push(pm);
+  }
+  const ordered = [...streetRows.values()].flat();
+  const limit = area.role === 'street' ? 17 : area.role === 'village' ? 9 : 12;
+  ordered.slice(0, limit).forEach(pm => addSettlement(pm));
+  settlementRows.push(ordered.slice(limit));
+}
+// Refill the remaining sites across the available street rows instead of
+// packing them into a few central blocks.
+const settlementCount = 246;
+for (let rowOffset = 0; settlementPlots.length < settlementCount; rowOffset++) {
+  const plots = settlementRows.map(row => row[rowOffset]).filter(Boolean);
+  if (!plots.length) break;
+  plots.slice(0, settlementCount - settlementPlots.length).forEach(pm => addSettlement(pm));
+}
+
+// Fill sparse bridge approaches on both sides of the actual through road.
+// The gate and its wall wings already reserve their own parcels above.
+for (const lm of LANDMARKS.filter(lm => lm.checkpoint)) {
+  const gate = lm.checkpoint;
+  const candidates = availableSurvey.flatMap(pm => {
+    const road = CLEAN_ROADS[Number(pm.front.key.split(':')[0])];
+    const distance = Math.hypot(pm.x - gate.x, pm.y - gate.y);
+    if (road.name !== gate.road || distance > 6.3 || distance < 1.6 ||
+        pm.frame.curbGap > 0.41 || pm.frame.width < 0.58 || pm.frame.depth < 0.52) return [];
+    const side = Math.sign(Math.cos(gate.angle) * (pm.x - gate.x) - Math.sin(gate.angle) * (pm.y - gate.y));
+    return [{ pm, side, distance }];
   });
-}
-
-// 用同一地块地址组织城门防区、城郊粮站与沿路街坊，已占领地块由服务端保留。
-for (const plot of npcPlots) {
-  const pm = parcelMeta[plot.pid];
-  const x = pm.ax + pm.pw / 2, y = pm.ay + pm.ph / 2;
-  const gate = WAR_LANDMARKS.filter((lm) => lm.kind === 'pass' && lm.sector === plot.district)
-    .find((lm) => Math.hypot(x - lm.x, y - lm.y) <= 5);
-  const city = WAR_LANDMARKS.filter((lm) => lm.kind === 'capital' && lm.sector === plot.district)
-    .find((lm) => Math.hypot(x - lm.x, y - lm.y) <= 6);
-  const road = Math.min(...roadSegments.map(([a, b]) => segDist(x, y, a, b)));
-  if (gate && road <= 2.2) plot.warRole = 'outpost';
-  else if (city && pm.n >= 2 && plot.shop !== 'streetfront') plot.warRole = 'granary';
-  if (plot.warRole) plot.name = (plot.warRole === 'outpost' ? gate.name : city.name) + (plot.warRole === 'outpost' ? '前哨' : '粮站');
-}
-
-// Set back ordinary homes around strongpoints. Keep established street frontage continuous
-// while leaving larger cultivation strips and open ground between rural compounds.
-const retainedHousing = [];
-const militaryYards = PRESET_PLOTS.filter(p => ['camp', 'bastion', 'muster', 'waterfort'].includes(p.shop));
-for (const plot of npcPlots) {
-  const pm = parcelMeta[plot.pid];
-  const x = pm.ax + pm.pw / 2, y = pm.ay + pm.ph / 2;
-  const nearYard = militaryYards.some(p => Math.hypot(x - p.ax - p.pw / 2, y - p.ay - p.ph / 2) < 2.7);
-  const spacing = plot.shop === 'farmstead' ? 2.7 : plot.shop === 'homestead' ? 1.7 : 0;
-  if (!plot.warRole && (nearYard || (spacing && retainedHousing.some(other =>
-    Math.hypot(x - other.x, y - other.y) < spacing)))) continue;
-  retainedHousing.push({plot, x, y});
-}
-const settlementPlots = retainedHousing.map(entry => entry.plot);
-
-const occupied = new Set([...playerPlots, ...PRESET_PLOTS, ...settlementPlots].map(p => p.pid));
-
-// Grow buildable plots into unassigned land. The original origin and capacity
-// of every occupied plot is also valid on the previous layout.
-for (const plot of playerPlots) {
-  const pm = parcelMeta[plot.pid];
-  const front = frontage[plot.pid];
-  if (pm.cls === 'hill' || pm.n >= 6) continue;
-  const growY = front ? front.face % 2 === 1 : pm.ph < pm.pw;
-  const wider = [pm.pw + 1, pm.ph], deeper = [pm.pw, pm.ph + 1];
-  const shapes = growY ? [deeper, wider] : [wider, deeper];
-  for (const [pw, ph] of shapes) {
-    if (pw > 3 || ph > 3 || pw * ph > 6) continue;
-    const added = [];
-    for (let dy = 0; dy < ph; dy++) for (let dx = 0; dx < pw; dx++) {
-      if (dx < pm.pw && dy < pm.ph) continue;
-      const x = pm.ax + dx, y = pm.ay + dy, key = y * W + x;
-      const cls = x < W && y < H ? buyClass(x, y) : null;
-      const other = frontage[key];
-      if (!occupied.has(part[key]) && (cls === 'field' ||
-          cls === 'lot' && front && other.key === front.key && other.face === front.face)) added.push(key);
-    }
-    const x1 = pm.ax + pw - 1, y1 = pm.ay + ph - 1;
-    if (added.length !== pw * ph - pm.n || demRelief({ ...pm, x1, y1 }) > 62) continue;
-    for (const key of added) part[key] = pm.pid;
-    Object.assign(pm, { pw, ph, x1, y1, n: pw * ph });
-    Object.assign(plot, { pw, ph, area: pm.n });
-    break;
+  candidates.sort((a, b) => a.distance - b.distance);
+  for (const side of [-1, 1]) {
+    const row = candidates.filter(item => item.side === side);
+    const occupied = row.filter(({ pm }) => assignedPids.has(pm.pid)).length;
+    row.filter(({ pm }) => !assignedPids.has(pm.pid)).slice(0, Math.max(0, 3 - occupied))
+      .forEach(({ pm }) => addSettlement(pm, lm.name));
   }
 }
 
-// Short game-only access tracks from the lot boundary to an existing surveyed road.
-for (const site of PRESET_PLOTS) {
-  const { ax, ay, pw, ph } = site;
-  const edges = [[ax, ay + ph/2], [ax + pw, ay + ph/2], [ax + pw/2, ay], [ax + pw/2, ay + ph]];
-  let best;
-  let adjacent = false;
-  for (const start of edges) for (const [a, b] of roadSegments) {
-    const dx = b[0] - a[0], dy = b[1] - a[1];
-    const u = Math.min(1, Math.max(0, ((start[0]-a[0])*dx + (start[1]-a[1])*dy) / (dx*dx + dy*dy || 1)));
-    const end = [a[0] + dx*u, a[1] + dy*u];
-    const gap = Math.hypot(end[0]-start[0], end[1]-start[1]);
-    if (gap <= 0.42) adjacent = true;
-    if (gap <= 0.42 || gap > 3.6 || gap >= (best?.gap ?? Infinity)) continue;
-    const steps = Math.ceil(gap / 0.12);
-    let clear = true;
-    for (let i = 1; i <= steps; i++) {
-      const x = Math.floor(start[0] + (end[0]-start[0])*i/steps);
-      const y = Math.floor(start[1] + (end[1]-start[1])*i/steps);
-      if (!map[y]?.[x] || /[~M]/.test(map[y][x]) || occupied.has(part[y*W+x]) ||
-          LANDMARKS.some(l => x >= l.x && x < l.x+l.w && y >= l.y && y < l.y+l.h)) {
-        clear = false;
-        break;
-      }
-    }
-    if (clear) best = { gap, pts: [start, end] };
-  }
-  if (!adjacent && best) CLEAN_ROADS.push({ kind: 'track', name: '', accessFor: site.pid, pts: best.pts });
+const surveyByPid = new Map(survey.map(pm => [pm.pid, pm]));
+for (const plot of PRESET_PLOTS) {
+  const area = surveyByPid.get(plot.pid).zone;
+  plot.neighborhood ||= area.name;
+  plot.architecture = archOf(plot.neighborhood);
 }
+
+// 空着的沿街地也可以有民居和铺面。它们按道路两侧分别补齐，玩家营建时让位。
+const streetBuildings = {};
+for (const area of neighborhoods) {
+  const rows = new Map();
+  const street = area.role === 'street';
+  for (const pm of survey) {
+    if (pm.zone !== area || !pm.frame || pm.n >= 9 || pm.distance > area.radius + 5) continue;
+    if (pm.frame.width < 0.60 || pm.frame.depth < 0.52 || pm.frame.width * pm.frame.depth < 0.38 || demRelief(pm) > 64) continue;
+    if (LANDMARKS.some(lm => gapToLandmark(pm, lm) < (lm.checkpoint ? 0.60 : 0.40))) continue;
+    const road = CLEAN_ROADS[pm.front.roadId], { face, axis } = pm.front;
+    const a = pm.frame.points[face], b = pm.frame.points[(face + 1) % 4];
+    const gap = Math.max(...[0.20, 0.50, 0.80].map(t => {
+      const x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t;
+      return Math.min(...road.pts.slice(1).map((p, i) => segDist(x, y, road.pts[i], p))) - axis[5];
+    }));
+    if (gap > (street ? 0.76 : 0.56)) continue;
+    const key = `${pm.front.roadId}:${pm.front.axis[4]}`;
+    if (!rows.has(key)) rows.set(key, []);
+    rows.get(key).push({ pm, gap });
+  }
+  for (const row of rows.values()) {
+    if (row.length < 2 && !street) continue;
+    row.sort((a, b) => a.pm.front.station - b.pm.front.station);
+    const road = CLEAN_ROADS[row[0].pm.front.roadId];
+    const mainStreet = ['old', 'main', 'vmain'].includes(road.kind);
+    const density = street ? (mainStreet ? 0.90 : 0.73) : area.role === 'village' ? 0.52 : 0.63;
+    const occupied = row.map(({ pm }) => assignedPids.has(pm.pid));
+    let remaining = Math.round(row.length * density) - occupied.filter(Boolean).length;
+    while (remaining > 0) {
+      let bestIndex = -1, bestScore = -Infinity;
+      row.forEach(({ pm, gap }, i) => {
+        if (occupied[i]) return;
+        const neighbors = [i - 1, i + 1].filter(j => occupied[j] && Math.abs(row[j].pm.front.station - pm.front.station) < 3.2).length;
+        const score = 3 * neighbors - pm.distance * 0.20 - gap * 3 + Math.min(1.4, pm.frame.width * pm.frame.depth);
+        if (score > bestScore) { bestIndex = i; bestScore = score; }
+      });
+      if (bestIndex < 0) break;
+      const { pm } = row[bestIndex], variety = cellHash(pm.ax + 41, pm.ay - 19);
+      streetBuildings[pm.pid] = street && variety > 0.27 ? 'streetfront'
+        : area.role === 'village' && variety > 0.52 ? 'farmstead' : 'homestead';
+      occupied[bestIndex] = true;
+      remaining--;
+    }
+  }
+}
+
+// All eligible economy cells belong to either a strategic site, a street building or a buildable parcel.
+const playerPlots = survey.filter(pm => !assignedPids.has(pm.pid)).map(pm => ({
+  pid: pm.pid, ax: pm.ax, ay: pm.ay, pw: pm.pw, ph: pm.ph, area: pm.n, city: pm.n >= 9,
+  district: pm.zone.district, neighborhood: pm.zone.name, architecture: pm.zone.architecture
+}));
 
 // 同时收集道路名与水名位置用于清晰标注
 const ROAD_LABELS = [];
@@ -784,7 +924,7 @@ for (const road of CLEAN_ROADS) {
   const bridge = bridgeKeys.get(road.name);
   let segment = [];
   const flush = () => {
-    if (segment.length >= 2) dryRoads.push({ ...road, pts: segment });
+    if (segment.length >= 2) dryRoads.push({ ...road, pts: simplifyPolyline(segment, 0.00005) });
     segment = [];
   };
   for (let i = 1; i < road.pts.length; i++) {
@@ -816,7 +956,7 @@ const payload = {
   w: W,
   h: H,
   source: source.source,
-  layout: 'districts-7',
+  layout: 'districts-13',
   regions,
   districts: districts.map(({ id, name, x, y }) => ({ id, name, x, y })),
   places,
@@ -824,13 +964,18 @@ const payload = {
   bridgeCells,
   roadLabels: ROAD_LABELS,
   landmarks: LANDMARKS,
-  part: part.map(pid => occupied.has(pid) ? pid : -1),
-  fronts: Object.fromEntries([...occupied].filter(pid => parcelMeta[pid].cls === 'lot').map(pid => [pid, frontage[pid].face])),
-  streetAxes: Object.fromEntries([...occupied].filter(pid => parcelMeta[pid].cls === 'lot')
-    .map(pid => [pid, frontage[pid].axis.map(value => Number(value.toFixed(5)))])),
+  part,
+  economyParcelIds: Object.fromEntries(survey.filter(pm => pm.economyPid >= 0 && pm.economyPid !== pm.pid)
+    .map(pm => [pm.pid, pm.economyPid])),
+  fronts: Object.fromEntries(survey.filter(pm => pm.cls === 'lot').map(pm => [pm.pid, pm.front.face])),
+  streetAxes: Object.fromEntries(survey.filter(pm => pm.cls === 'lot')
+    .map(pm => [pm.pid, pm.front.axis.map(value => Number(value.toFixed(5)))])),
+  parcelFrames: Object.fromEntries(survey.filter(pm => pm.frame)
+    .map(pm => [pm.pid, pm.frame.points.map(point => point.map(value => Number(value.toFixed(5))))])),
   presetPlots: PRESET_PLOTS,
   playerPlots,
   npcPlots: settlementPlots,
+  streetBuildings,
   map: CLEAN_MAP
 };
 
@@ -845,8 +990,11 @@ fs.writeFileSync(
 console.log('Generated war-base-map.js:', W + 'x' + H,
   '| clean roads:', CLEAN_ROADS.length, '(from ' + roads.length + ')',
   '| parcels:', Object.keys(parcelMeta).length,
+  '| economy parcels represented:', new Set(survey.map(pm => pm.economyPid)).size,
+  '| street frames:', Object.keys(payload.parcelFrames).length,
   '| landmarks:', LANDMARKS.length,
   '| strategic sites:', PRESET_PLOTS.length,
   '| NPC lots:', settlementPlots.length,
+  '| street buildings:', Object.keys(streetBuildings).length,
   '| player lots:', playerPlots.length
 );

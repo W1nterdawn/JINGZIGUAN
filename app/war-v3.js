@@ -20,6 +20,7 @@ const NPC_FACTIONS = {
 };
 const SHORT_MARCH = 40;
 const OCCUPATION_WAIT = 2 * HOUR;
+const MAX_RALLY_SOURCES = 12;
 const BUILD = {
   camp: { name: '营地', gold: CAMP_COST, model: 'camp', minArea: 2 },
   granary: { name: '粮仓', gold: 180, model: 'granary', minArea: 1 },
@@ -105,7 +106,7 @@ function readMap() {
   return JSON.parse(file.slice(file.indexOf(marker) + marker.length).trim().replace(/;$/, ''));
 }
 
-module.exports = function createWar({ getDb, save, book, crops, demo = false, testUserId = null, map = readMap(),
+module.exports = function createWar({ getDb, save, book, crops, demo = false, testUserId = null, lab = false, map = readMap(),
   clock = Date.now, makeSeed = () => randomInt(0x100000000) }) {
   function parcel(plot) {
     const pw = plot.pw || 1, ph = plot.ph || 1;
@@ -282,6 +283,31 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
       addReserve(camp, { spear: 16, cav: 10, arch: 9, siege: 5 });
       war.sites[id] = camp;
     }
+    if (lab && demo) {
+      const city = war.sites['l-jzg_city'];
+      if (city) {
+        city.owner = side.id;
+        city.npc = null;
+        city.controller = player.id;
+        city.troops = { spear: 18, arch: 12, cav: 6, siege: 2 };
+        city.reserve = zero();
+        city.wall = 165;
+        city.slots = null;
+        city.training = null;
+        delete city.trainingQueue;
+      }
+      for (const [district, x, y] of [['guzhen', 56, 21], ['guzhen', 80, 46], ['hexi', 34, 20], ['hedong', 106, 80]]) {
+        const land = open.filter((item) => item.district === district && item.area >= 2 && !war.sites['p-' + item.pid])
+          .sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0];
+        if (!land) continue;
+        const id = 'p-' + land.pid;
+        war.sites[id] = newSite({ ...land, id, name: (land.neighborhood || '试玩') + '集结营地', type: 'camp',
+          npc: null, built: true, controller: player.id }, { spear: 8, arch: 4, cav: 0, siege: 0 }, side.id, now);
+        addReserve(war.sites[id], { spear: 12, arch: 8, cav: 6, siege: 2 });
+      }
+      side.gold = 25000;
+      side.grain = Math.min(4800, storage(war, side.id));
+    }
     return true;
   }
 
@@ -294,18 +320,29 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
     const prior = Object.values(previous);
     const nearby = (a, b, from) => Number(b.district === from.district) - Number(a.district === from.district) ||
       Math.hypot(a.x - from.x, a.y - from.y) - Math.hypot(b.x - from.x, b.y - from.y);
-    for (const site of prior.filter(site => site.built).sort((a, b) =>
-      Number(Boolean(b.owner)) - Number(Boolean(a.owner)) || (BUILD[b.type]?.minArea || 1) - (BUILD[a.type]?.minArea || 1))) {
-      const available = [...plots.values()].filter(plot => !war.sites['p-' + plot.pid]);
-      const minArea = BUILD[site.type]?.minArea || 1;
-      const suitable = available.filter(plot => plot.area >= minArea);
-      const next = suitable.find(plot => plot.pid === site.pid) || suitable.sort((a, b) => nearby(a, b, site))[0];
-      const replacement = next || (site.type === 'city' && available.filter(plot => plot.area >= 6)
-        .sort((a, b) => nearby(a, b, site))[0]);
-      if (!replacement) { displaced.push(site); continue; }
-      const id = 'p-' + replacement.pid;
-      war.sites[id] = { ...site, ...replacement, id };
+    const built = prior.filter(site => site.built).sort((a, b) => Number(Boolean(b.owner)) - Number(Boolean(a.owner)) ||
+      (BUILD[b.type]?.minArea || 1) - (BUILD[a.type]?.minArea || 1));
+    const freePlots = new Map(plots);
+    const placeBuilt = (site, plot) => {
+      const id = 'p-' + plot.pid;
+      war.sites[id] = { ...site, ...plot, id };
+      freePlots.delete(plot.pid);
       moved.set(site.id, id);
+    };
+    // Keep valid existing anchors before searching for replacements elsewhere.
+    for (const site of built) {
+      const plot = freePlots.get(site.pid);
+      const minArea = site.type === 'city' ? 6 : BUILD[site.type]?.minArea || 1;
+      if (plot?.area >= minArea) placeBuilt(site, plot);
+    }
+    for (const site of built) {
+      if (moved.has(site.id)) continue;
+      const minArea = BUILD[site.type]?.minArea || 1;
+      const available = [...freePlots.values()].sort((a, b) => nearby(a, b, site));
+      const plot = available.find(plot => plot.area >= minArea) ||
+        (site.type === 'city' && available.find(plot => plot.area >= 6));
+      if (plot) placeBuilt(site, plot);
+      else displaced.push(site);
     }
     const pending = new Set(npcSites);
     // Match named forts and landmarks before using nearby equivalent sites.
@@ -789,7 +826,8 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
     const holdings = side && own(war, side.id);
     return {
       start: war.start, ends: war.ends, now, demo, playtest: !!testUserId, districts,
-      rules: { types: TYPES, units: UNITS, foodCost, build: BUILD, grid: GRID, envTags: ENV_TAGS, trainingBase: TRAIN_BASE },
+      rules: { types: TYPES, units: UNITS, foodCost, build: BUILD, grid: GRID, envTags: ENV_TAGS,
+        trainingBase: TRAIN_BASE, rallySources: MAX_RALLY_SOURCES },
       sites, locations,
       plots: [...plots.values()], sides: Object.values(war.sides).map(({ id, name }) => ({ id, name })),
       armies: side ? Object.values(war.armies).filter((army) => {
@@ -1083,6 +1121,49 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
           anchor: instant ? [target.x, target.y] : [from.x, from.y],
           seed
         };
+        break;
+      }
+      case 'rally': {
+        const sources = body.sources;
+        if (!side || !isMine || controllerOf(target) !== me.id) return fail('请选择自己管理的集结据点');
+        if (!Array.isArray(sources) || sources.length < 2 || sources.length > MAX_RALLY_SOURCES) {
+          return fail(`请选择 2 至 ${MAX_RALLY_SOURCES} 处出发地`);
+        }
+        const chosen = new Set();
+        const legs = [];
+        let soldiers = 0, grain = 0;
+        for (const entry of sources) {
+          const from = entry && siteAt(war, entry.from);
+          if (!from || from === target || from.owner !== id || controllerOf(from) !== me.id || chosen.has(from.id)) {
+            return fail('集结出发地重复、已易主或不归你管理');
+          }
+          chosen.add(from.id);
+          const troops = counts(entry.troops);
+          if (!troops || KINDS.some((kind) => troops[kind] > (from.reserve?.[kind] || 0))) {
+            return fail(from.name + ' 的可调兵力不足或兵数无效');
+          }
+          const route = marchRoutes(war, from, target, id).find((item) =>
+            !item.blocked && (entry.route === undefined || item.id === entry.route));
+          if (!route) return fail(from.name + ' 暂无可通行路线');
+          const size = total(troops);
+          const grainSpent = Math.ceil(route.grainPerSoldier[0] * size);
+          soldiers += size;
+          grain += grainSpent;
+          legs.push({ from, troops, route, grainSpent });
+        }
+        const room = troopSpace(target, reservations(war)).free;
+        if (soldiers > room) return fail(`集结点剩余 ${room} 个兵位，当前选择了 ${soldiers} 人`);
+        if (grain > side.grain) return fail(`集结需 ${grain} 军粮`);
+
+        const rally = randomUUID();
+        const orders = legs.map(({ from, troops, route, grainSpent }) => ({
+          id: randomUUID(), side: id, uid: me.id, rally, from: from.id, home: from.id, to: target.id,
+          troops, grainSpent, status: 'transferring', departed: now, at: now + travelTime(route, troops),
+          path: route.path, distance: route.distance, anchor: [from.x, from.y]
+        }));
+        side.grain -= grain;
+        legs.forEach(({ from, troops }) => addTo(from.reserve, troops, -1));
+        for (const order of orders) war.armies[order.id] = order;
         break;
       }
       case 'garrison': {

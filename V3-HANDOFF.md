@@ -1,6 +1,6 @@
 # 荆紫关 V3 开发交接
 
-适用于接手本仓库的开发者与协作者。玩法和本地启动说明见 [WAR.md](WAR.md)。V3 在 `V3` 分支开发。Cloudflare 的 `jingziguan-v3` 使用自身的 SQLite Durable Object 与 R2 桶，首次启动从 Worker 密钥 `WAR_V3_BETA_ACCOUNTS` 创建内测账号。密钥仅需要账号名、显示名、盐和密码哈希。后续启动保留已有 V3 数据。
+适用于接手本仓库的开发者与协作者。玩法和本地启动说明见 [WAR.md](WAR.md)。V3 在 `V3` 分支开发。Cloudflare 的 `jingziguan-v3` 使用自身的 SQLite Durable Object 与 R2 桶。首次启动从 Worker 密钥 `WAR_V3_BETA_ACCOUNTS` 的首条记录创建管理员，镇财政起始余额为 100,000 金币。后续启动读取已有 V3 存档。
 
 ## 当前交接点
 

@@ -29,10 +29,10 @@ npm test                      # 133 个测试，约 11 秒，全过
 ## 改完怎么上线
 
 ```bash
-git add -A && git commit -m "说明改了什么" && git push origin main
+git add -A && git commit -m "说明改了什么" && git push origin V3
 ```
 
-推上去 Cloudflare Workers Builds 自动构建部署（GitHub 提交上能看到 `Workers Builds: jingziguan` 检查），几分钟后生效；
+推上去 Cloudflare Workers Builds 自动构建部署（Worker `jingziguan-v3`，GitHub 提交上能看到 `Workers Builds: jingziguan-v3` 检查），几分钟后生效；
 Town 发现入口版本比自己新会自己重启。业务数据在 Durable Object 里，部署不动它。
 
 2026-11-18 走了一遍：提交 `87c549c` 推上 `main` → 构建 1 分半成功 → 版本 `b5892293` 上线，`X-App-Version` 跟着变，

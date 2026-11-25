@@ -21,7 +21,7 @@ TEXTURES = {hashlib.sha256(path.read_bytes()).digest(): path.name
             for path in (ROOT / "pbr-textures").glob("*.png")}
 
 
-def bake(path, selected=None):
+def bake(path, selected=None, paving=None, open_gate=False):
     raw = path.read_bytes()
     length = struct.unpack_from("<I", raw, 12)[0]
     spec = json.loads(raw[20:20 + length])
@@ -60,6 +60,8 @@ def bake(path, selected=None):
             continue
         assert not any(k in node for k in ("children", "scale", "rotation", "matrix")), path
         for prim in spec["meshes"][node["mesh"]]["primitives"]:
+            if paving and materials[prim["material"]]["name"] != paving:
+                continue
             a = prim["attributes"]
             p = attr(a["POSITION"]) + np.array(node.get("translation", [0, 0, 0]))
             c = attr(a["COLOR_0"])[:, :3].copy()
@@ -81,6 +83,11 @@ def bake(path, selected=None):
     ix = np.concatenate(indices).reshape(-1, 3)
     face = np.cross(p[ix[:, 1]] - p[ix[:, 0]], p[ix[:, 2]] - p[ix[:, 0]])
     good = np.linalg.norm(face, axis=1) > 1e-8
+    if open_gate:
+        # The war-map bridge is a through road. Keep the stone arch and upper
+        # lacquered columns while removing the low door leaves from this copy.
+        lacquer = next(i for i, m in enumerate(materials) if m["name"] == "M_redlacquer")
+        good &= (np.array(face_materials) != lacquer) | (p[ix, 1].max(axis=1) > 4.1)
     if path.stem in {"streetfront", "farmstead", "homestead"}:
         # These static map miniatures are viewed from above. Horizontal undersides
         # are back-facing throughout the map camera range.
@@ -127,8 +134,21 @@ def main():
                     "SM_JZG_CityGate_01_LOD1", "SM_JZG_CityWall_8m_LOD1"]:
         for path in sorted((ROOT / "pbr-assets").glob(pattern + ".glb")):
             models[path.stem.removeprefix("SM_JZG_")] = bake(path)
+    junction = {"Road_Old_Cross": "M_slate_plaza", "Road_Main_Cross": "M_asphalt_road",
+                "Road_Main_Tee": "M_asphalt_road", "Road_Main_Curve": "M_asphalt_road"}
     for model_id in common_props + economy_props + war_props:
-        models[model_id] = bake(ROOT / "pbr-assets" / ("SM_JZG_" + model_id + ".glb"))
+        models[model_id] = bake(ROOT / "pbr-assets" / ("SM_JZG_" + model_id + ".glb"), paving=junction.get(model_id))
+    models["CityGate_01_OpenRoad"] = bake(ROOT / "pbr-assets" / "SM_JZG_CityGate_01_LOD1.glb", open_gate=True)
+    pedestrian = ROOT / "pbr-assets" / "SM_JZG_Actor_Pedestrian.glb"
+    raw = pedestrian.read_bytes()
+    actor_nodes = json.loads(raw[20:20 + struct.unpack_from("<I", raw, 12)[0]])["nodes"]
+    actor_parts = set()
+    for node in actor_nodes:
+        name = "Actor_Pedestrian_" + node["name"]
+        record = bake(pedestrian, [node["name"]])
+        record.append(node["translation"])
+        models[name] = record
+        actor_parts.add(name)
     for path in sorted((ROOT / "assets").glob("*.glb")):
         if not path.stem.startswith("unit_"):
             models[path.stem] = bake(path)
@@ -140,7 +160,7 @@ def main():
         models["unit_" + key] = bake(path, [body])
         models["weapon_" + key] = bake(path, [weapon])
     models["unit_siege"] = bake(ROOT / "assets/unit_siege.glb")
-    shared = {"streetfront", "farmstead", "Build_Courtyard3_01", *common_props}
+    shared = {"streetfront", "farmstead", "Build_Courtyard3_01", *common_props, *actor_parts}
     historic = {"Landmark_" + name for name in ["Shanshan", "Wanshou", "Yuwang", "Henan",
                                                  "Chenghuang", "Pinglang", "Sanshengbei", "Market"]}
     for name, subset in [

@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const createWar = require('../war-v3');
+const town = require('../world');
 const { battle, defRows, groupSlots, gridRows, GRID, SQUAD_SIZE, total, zero } = require('../war-v3-battle');
 
 const HOUR = 3600000;
@@ -325,8 +326,6 @@ test('三大战区布局包含分级建设用地，初始阵营据点名称、�
   const db = {};
   const state = createWar({ getDb: () => db, save() {}, book() {}, crops: {}, clock: () => START + 1000 }).state(null);
   assert.deepEqual(state.districts.map((area) => area.name), ['河西区', '古镇区', '河东区']);
-  assert.equal(state.sites.length, 91);
-  assert.equal(state.plots.length, 635);
   assert.equal(new Set(state.plots.map((plot) => plot.neighborhood)).size, 21);
   assert.equal(new Set(state.sites.map((site) => site.name)).size, state.sites.length);
   assert.ok(state.sites.every((site) => ['qinchuan', 'chushui', 'shangluo'].includes(site.npc) && !site.name.includes('屯田')));
@@ -337,14 +336,96 @@ test('三大战区布局包含分级建设用地，初始阵营据点名称、�
   assert.equal(baseMap.w, 150);
   assert.equal(baseMap.h, 146);
   assert.ok(baseMap.landmarks.filter((lm) => lm.faction).every((lm) => lm.faction !== 'neutral'));
+  assert.ok(baseMap.presetPlots.length >= 93 && baseMap.npcPlots.length >= 246, '恢复沿街建筑密度');
+  assert.equal(state.sites.length, baseMap.presetPlots.length + 6);
+  assert.equal(state.plots.length, baseMap.playerPlots.length);
   const decorations = baseMap.npcPlots;
-  assert.equal(decorations.length, 289);
+  assert.ok(decorations.every(({ pid }) => Object.hasOwn(baseMap.streetAxes, pid)));
   const usedPlots = state.sites.filter((site) => site.pid != null)
     .concat(Array.from(decorations), state.plots).map((record) => record.pid);
   assert.equal(new Set(usedPlots).size, usedPlots.length);
   const cellCounts = new Map();
   for (const pid of baseMap.part) if (pid >= 0) cellCounts.set(pid, (cellCounts.get(pid) || 0) + 1);
   assert.equal(cellCounts.size, usedPlots.length);
+  const economy = town.buildParcels({ plots: town.blankPlots() });
+  assert.ok(baseMap.roads.every(road => !Object.hasOwn(road, 'accessFor')));
+  const roadSegments = baseMap.roads.flatMap(({ pts, kind }) =>
+    pts.slice(1).map((b, i) => [pts[i], b, kind]));
+  const gates = baseMap.landmarks.flatMap(({ checkpoint }) => checkpoint ? [checkpoint] : []);
+  const nearRoad = (x, y, maxDistance = () => 1.05) => roadSegments.some(([a, b, kind]) => {
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+    return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy) < maxDistance(kind);
+  });
+  const sourceCells = new Map(), restored = new Set(), bounds = new Map();
+  for (let i = 0; i < economy.length; i++) {
+    const x = i % baseMap.w, y = Math.floor(i / baseMap.w);
+    const available = economy[i] >= 0 && town.opened(x, y) && /^[.^]$/.test(baseMap.map[y][x]);
+    if (economy[i] >= 0 && town.opened(x, y)) {
+      if (!sourceCells.has(economy[i])) sourceCells.set(economy[i], []);
+      sourceCells.get(economy[i]).push([x, y]);
+    }
+    const pid = baseMap.part[i];
+    if (pid >= 0) {
+      assert.ok(available, `Invalid parcel cell ${x},${y}`);
+      assert.equal(economy[i], economy[pid], `Mixed original parcels at ${x},${y}`);
+      restored.add(economy[i]);
+      const box = bounds.get(pid) || [x, y, x + 1, y + 1];
+      box[2] = Math.max(box[2], x + 1);
+      box[3] = Math.max(box[3], y + 1);
+      bounds.set(pid, box);
+    }
+    else if (available) assert.ok(nearRoad(x + 0.5, y + 0.5) ||
+      gates.some(gate => Math.hypot(x + 0.5 - gate.x, y + 0.5 - gate.y) < 3.5), `Missing parcel cell ${x},${y}`);
+  }
+  for (const [pid, cells] of sourceCells) {
+    if (restored.has(pid)) continue;
+    for (const [x, y] of cells) {
+      const inGate = gates.some(({ x: gx, y: gy, angle }) => {
+        const dx = x + 0.5 - gx, dy = y + 0.5 - gy;
+        return Math.abs(dx * Math.cos(angle) - dy * Math.sin(angle)) < 3.05 &&
+          Math.abs(dx * Math.sin(angle) + dy * Math.cos(angle)) < 1.16;
+      });
+      assert.ok(/[1-6]/.test(baseMap.map[y][x]) || inGate || nearRoad(x + 0.5, y + 0.5, () => 0.48),
+        `Entire source parcel ${pid} omitted on dry ground at ${x},${y}`);
+    }
+  }
+  assert.deepEqual(Object.keys(baseMap.parcelFrames), Object.keys(baseMap.streetAxes));
+  const roadHalfWidths = { old: 0.275, main: 0.31, vmain: 0.24, lane: 0.15, track: 0.115 };
+  for (const [pid, frame] of Object.entries(baseMap.parcelFrames)) {
+    const [minX, minY, maxX, maxY] = bounds.get(Number(pid));
+    assert.equal(frame.length, 4);
+    for (const [x, y] of frame) {
+      assert.ok(x >= minX && x <= maxX && y >= minY && y <= maxY, `Frontage left parcel ${pid}`);
+      assert.ok(!nearRoad(x, y, kind => roadHalfWidths[kind] || 0.22),
+        `Frontage touched the road at ${x},${y}`);
+    }
+    const [, , tx, ty] = baseMap.streetAxes[pid];
+    const side = baseMap.fronts[pid], a = frame[side], b = frame[(side + 1) % 4], c = frame[(side + 2) % 4];
+    const frontX = b[0] - a[0], frontY = b[1] - a[1];
+    const edgeX = c[0] - b[0], edgeY = c[1] - b[1];
+    assert.ok(Math.abs(frontX * ty - frontY * tx) < 1e-4, `Front edge of ${pid} does not follow the road`);
+    assert.ok(Math.abs(frontX * edgeX + frontY * edgeY) < 1e-4 &&
+      frontX * edgeY - frontY * edgeX > 0.08, `Parcel ${pid} is not a rectangle`);
+  }
+  for (const { pid, name } of baseMap.presetPlots.concat(baseMap.npcPlots)) {
+    const frame = baseMap.parcelFrames[pid], front = baseMap.fronts[pid];
+    assert.ok(frame, `Missing roadside footprint for ${name}`);
+    const [a, b] = [frame[front], frame[(front + 1) % 4]];
+    for (const t of [0.20, 0.50, 0.80]) {
+      const x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t;
+      assert.ok(nearRoad(x, y, kind => (roadHalfWidths[kind] || 0.22) + 0.42),
+        `${name} is behind the street frontage at ${x},${y}`);
+    }
+  }
+  for (const [name, minSide, minArea] of [['丹阳外堡', 0.80, 1.0], ['吴村太仓', 1.10, 2.0], ['古镇校军场', 0.88, 1.05]]) {
+    const site = baseMap.presetPlots.find(plot => plot.name === name);
+    assert.ok(site, name);
+    const frame = baseMap.parcelFrames[site.pid];
+    const [a, b, c] = frame;
+    const width = Math.hypot(a[0] - b[0], a[1] - b[1]), depth = Math.hypot(b[0] - c[0], b[1] - c[1]);
+    assert.ok(Math.min(width, depth) >= minSide && width * depth >= minArea, `${name} 需要更大的实用地面`);
+  }
   for (const plot of state.plots) {
     assert.equal(cellCounts.get(plot.pid), plot.pw * plot.ph);
     assert.equal(plot.city, plot.area >= 9);
@@ -353,11 +434,9 @@ test('三大战区布局包含分级建设用地，初始阵营据点名称、�
       assert.match(baseMap.map[y][x], /^[.^]$/);
     }
   }
-  const buildableByArea = { hexi: 190, guzhen: 230, hedong: 215 };
   for (const district of state.districts) {
     const plots = state.plots.filter((plot) => plot.district === district.id);
     assert.ok(state.sites.filter((site) => site.district === district.id).length >= 20);
-    assert.equal(plots.length, buildableByArea[district.id]);
     assert.ok(plots.some((plot) => plot.city && plot.area >= 6));
   }
   for (const uiFile of ['index.html', 'war-play.js', 'war-field.js', 'war-ui.js', 'war-data.js', 'war-scene.js']) {
@@ -833,6 +912,25 @@ test('未破城墙增加射程，越墙命中只记录能够射到的编队', ()
   assert.deepEqual(field.contacts, [['a', 0, 3, 0, 2], ['d', 0, 2, 0, 3]]);
 });
 
+test('攻城撞车只在空出的进路上撞墙，同一进路一轮只容一队', () => {
+  const rams = { troops: { siege: 16 }, slots: [
+    { kind: 'siege', count: 8, row: 2, col: 2 },
+    { kind: 'siege', count: 8, row: 1, col: 2 }
+  ] };
+  const city = { troops: { spear: 8 }, slots: [{ kind: 'spear', count: 8, row: 1, col: 2 }], wall: 140, mode: 'siege' };
+  const open = battle(rams, city, 41).rounds[0];
+  assert.ok(open.wall < city.wall);
+  assert.equal(open.ld, 0);
+  assert.deepEqual(open.shots, []);
+  assert.deepEqual(open.contacts, [['a', 1, 2, -1, 2]]);
+
+  const guard = { ...city, slots: [{ ...city.slots[0], row: 0 }] };
+  const blocked = battle(rams, guard, 41).rounds[0];
+  assert.equal(blocked.wall, city.wall);
+  assert.deepEqual(blocked.shots, []);
+  assert.ok(blocked.contacts.some((trace) => trace[0] === 'a' && trace[3] === 0));
+});
+
 test('前排溃散时仍能接战的后排补位，同轮双向出手并记入战报', () => {
   const attackers = { troops: { siege: 80 }, slots: groupSlots({ siege: 80 }) };
   const defenders = { troops: { spear: 3 }, slots: [
@@ -841,12 +939,13 @@ test('前排溃散时仍能接战的后排补位，同轮双向出手并记入�
   ], wall: 10, mode: 'camp' };
   const report = battle(attackers, defenders, 0);
   const [first, second] = report.rounds;
-  assert.equal(report.rulesVersion, 6);
+  assert.equal(report.rulesVersion, 8);
   assert.equal(first.d, 1);
   assert.equal(first.contacts.some((trace) => trace[0] === 'd' && trace[1] === 3), false);
   assert.deepEqual(second.ranks, [['d', 3, 2, 0]]);
   assert.ok(second.contacts.some((trace) => trace[0] === 'd' && trace[1] === 3));
-  assert.ok(second.shots.some((trace) => trace[0] === 'a' && trace[3] === 3));
+  assert.ok(second.contacts.some((trace) => trace[0] === 'a' && trace[3] === 3));
+  assert.deepEqual(second.shots, []);
   assert.equal(report.win, 'a');
 });
 
@@ -858,6 +957,29 @@ test('远程编队较多时仍记录双方每组有效齐射', () => {
     assert.equal(shooters.length, archers.slots.length);
     assert.equal(new Set(shooters.map(([, r, c]) => `${r}:${c}`)).size, shooters.length);
   }
+});
+
+test('同列正面交战、错列接战及骑兵绕过空列打击后排', () => {
+  const force = slots => ({
+    slots: slots.map(([kind, row, col]) => ({ kind, row, col, count: 8 })),
+    troops: slots.reduce((troops, [kind]) => ({ ...troops, [kind]: (troops[kind] || 0) + 8 }), {})
+  });
+  const line = force([['spear', 0, 2]]);
+  const front = battle(line, line, 91).rounds[0];
+  assert.deepEqual(front.contacts, [['a', 0, 2, 0, 2], ['d', 0, 2, 0, 2]]);
+  const diagonal = battle(force([['spear', 0, 1]]), line, 91).rounds[0];
+  assert.deepEqual(diagonal.contacts, [['a', 0, 1, 0, 2], ['d', 0, 2, 0, 1]]);
+
+  const riders = force([['cav', 0, 0], ['spear', 0, 2]]);
+  const enemy = force([['spear', 0, 2], ['arch', 1, 1]]);
+  const open = battle(riders, enemy, 91).rounds[0];
+  assert.deepEqual(open.contacts.find(trace => trace[0] === 'a' && trace[2] === 0), ['a', 0, 0, 1, 1, 0]);
+  assert.ok((open.slotsD.find(slot => slot.kind === 'arch')?.count ?? 0) < 8);
+  const guarded = battle(riders, force([['spear', 0, 0], ['arch', 1, 1]]), 91).rounds[0];
+  assert.deepEqual(guarded.contacts.find(trace => trace[0] === 'a' && trace[2] === 0), ['a', 0, 0, 0, 0]);
+  assert.equal(guarded.slotsD.find(slot => slot.kind === 'arch').count, 8);
+  const wall = battle(riders, { ...enemy, mode: 'siege', wall: 145 }, 91).rounds[0];
+  assert.ok(wall.contacts.filter(trace => trace[0] === 'a').every(trace => trace[3] <= 0));
 });
 
 test('大城满耐久至少承受三轮轰击，已有城防维持受损比例', () => {

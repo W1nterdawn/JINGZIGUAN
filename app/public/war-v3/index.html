@@ -39,7 +39,6 @@
           <button type="button" class="btn" data-view="guzhen" aria-pressed="true"><span data-icon="hall"></span>古镇区</button>
           <button type="button" class="btn" data-view="hedong" aria-pressed="false"><span data-icon="east"></span>河东区</button>
         </div>
-        <button class="btn tool-btn map-tools-divider" id="btnBuildPlots" aria-pressed="false" title="显示或隐藏可建空地"><span data-icon="plot"></span><small>空地</small></button>
         <a class="btn tool-btn" href="/?pay=back" aria-label="充值" title="充值"><span data-icon="pay"></span><small>充值</small></a>
       </nav>
     </div>
@@ -79,7 +78,11 @@
           <span class="w-dialog-mark" id="warOfficeIcon"></span>
           <div><h2 id="warOfficeTitle">商会军务</h2><p id="warOfficeSubtitle"></p></div>
         </div>
-        <form method="dialog"><button class="btn w-close-btn" id="warOfficeClose" aria-label="关闭"><span data-icon="close"></span></button></form>
+        <div class="w-office-actions">
+          <button class="w-btn w-office-toggle" id="warOfficeToggle" type="button" data-war-action="toggleMapOffice"
+            aria-controls="warOfficeBody" aria-expanded="true" hidden>收起</button>
+          <form method="dialog"><button class="btn w-close-btn" id="warOfficeClose" aria-label="关闭"><span data-icon="close"></span></button></form>
+        </div>
       </header>
       <p id="warOfficeNotice" class="war-alert" role="status"></p>
       <div id="warOfficeBody"></div>
@@ -104,28 +107,34 @@
   </div>
 
   <!-- 点击地块 / 地标弹出面板（支持查看地块信息与即时建造营寨等建筑） -->
-  <div class="plot-card" id="plotCard">
+  <section class="plot-card" id="plotCard" aria-labelledby="pTitle">
     <div class="card-head">
       <span class="card-icon" id="pIcon" aria-hidden="true"></span>
       <div>
         <div class="card-title"><span id="pTitle">-</span><span class="card-pill" id="pPill">-</span></div>
         <div class="card-meta" id="pMeta"></div>
       </div>
-      <button class="card-close" id="pClose" aria-label="关闭据点信息">×</button>
-    </div>
-    <div class="card-desc" id="pDesc"></div>
-    <p id="warPlotNotice" class="war-alert" role="status"></p>
-    <div id="warPlot" hidden></div>
-    <div id="pBuildArea" style="display:none">
-      <div class="war-muted">阵营</div>
-      <div class="faction-bar" id="pFactions"></div>
-      <div class="war-muted">建筑</div>
-      <div class="build-grid" id="pBuildGrid"></div>
-      <div style="margin-top:8px;display:flex;justify-content:flex-end" id="pClearWrap">
-        <button class="btn danger" id="btnClearPlot">拆除</button>
+      <div class="card-actions">
+        <button type="button" class="w-btn w-office-toggle" id="pResume" data-war-action="resumeMapOffice"
+          aria-controls="warOffice" hidden></button>
+        <button type="button" class="btn w-close-btn" id="pClose" aria-label="关闭地块详情"><span data-icon="close"></span></button>
       </div>
     </div>
-  </div>
+    <div class="plot-card-body">
+      <div class="card-desc" id="pDesc"></div>
+      <p id="warPlotNotice" class="war-alert" role="status"></p>
+      <div id="warPlot" hidden></div>
+      <div id="pBuildArea" hidden>
+        <div class="war-muted">阵营</div>
+        <div class="faction-bar" id="pFactions"></div>
+        <div class="war-muted">建筑</div>
+        <div class="build-grid" id="pBuildGrid"></div>
+        <div style="margin-top:8px;display:flex;justify-content:flex-end" id="pClearWrap">
+          <button class="btn danger" id="btnClearPlot">拆除</button>
+        </div>
+      </div>
+    </div>
+  </section>
 
   <div class="viewer-sidebar" id="viewerSidebar">
     <label for="assetFilter" style="font-size:13px;font-weight:700;" id="assetCountTitle">资产</label>
@@ -199,7 +208,7 @@
         './asset-pack/settlement-props.js', './asset-pack/building-assets.js', './war-data.js', './war-play.js'
       ]);
       var graphics = loadWarScripts([
-        '../vendor/three.min.js', '../map-lighting.js', '../terrain.js', './glb-loader.js',
+        '../vendor/three.min.js', '../map-lighting.js', '../terrain.js', '../map-parcel-style.js', './glb-loader.js',
         './war-model-data.js', './map-models.js', './war-models.js', './war-scene.js', './war-field.js'
       ]);
       graphics.catch(function () {});
@@ -214,9 +223,6 @@
       });
       if (!initialViewer) {
         document.getElementById('warBack').hidden = false;
-        document.getElementById('warLoadDirectory').addEventListener('click', function () {
-          document.getElementById('btnBuildPlots').hidden = true;
-        });
       }
       var D = window.WAR_DATA;
       if (initialViewer) {
@@ -240,7 +246,7 @@
       var pClearWrap = document.getElementById('pClearWrap');
 
       function terrainLabel(t) {
-        return t === 'lot' ? '临街地块' : (t === 'field' ? '平川空地' : '山麓坡地');
+        return t === 'lot' ? '临街地块' : (t === 'field' ? '平川地块' : '山麓坡地');
       }
 
       function renderFactionChips() {
@@ -270,9 +276,9 @@
         var bInfo = curShop ? D.BUILD_BY_ID[curShop] : null;
         var fac = c.owner ? (D.FACTIONS[c.faction] || D.FACTIONS.neutral) : null;
 
-        document.getElementById('pTitle').textContent = c.title || (bInfo ? bInfo.name : '空地');
+        document.getElementById('pTitle').textContent = c.title || (bInfo ? bInfo.name : '地块');
         var pill = document.getElementById('pPill');
-        pill.textContent = fac ? fac.short : (c.citySite ? '大型城地' : '可建空地');
+        pill.textContent = fac ? fac.short : (c.citySite ? '大型城地' : '可建地块');
         pill.style.background = fac ? fac.css : '#475569';
 
         var areaInfo = (c.pw || 1) + '×' + (c.ph || 1) + ' · ' + terrainLabel(c.terrain);
@@ -281,7 +287,7 @@
         document.getElementById('pDesc').textContent = [c.npc && fac ? fac.short : '', bInfo ? bInfo.name : ''].filter(Boolean).join(' · ');
 
         document.getElementById('warPlot').innerHTML = '';
-        pBuildArea.style.display = !playable && c.buildable && !c.npc ? 'block' : 'none';
+        pBuildArea.hidden = playable || !c.buildable || c.npc;
         plotCard.classList.add('open');
         if (playable || !c.buildable || c.npc) return;
 
@@ -320,7 +326,7 @@
         pill.style.background = fac ? fac.css : '#7c5c3e';
         document.getElementById('pMeta').textContent = lm.w + '×' + lm.h + ' · (' + lm.x + ',' + lm.y + ')';
         document.getElementById('pDesc').textContent = lm.desc || '';
-        pBuildArea.style.display = 'none';
+        pBuildArea.hidden = true;
         document.getElementById('warPlot').innerHTML = '';
         plotCard.classList.add('open');
       }
@@ -347,20 +353,6 @@
       document.getElementById('btnClearPlot').addEventListener('click', function () {
         if (curCell && app.setPlotBuild(curCell.ax, curCell.ay, 'clear')) showToast('已拆除');
       });
-      var btnBuildPlots = document.getElementById('btnBuildPlots');
-      function setBuildPlots(visible) {
-        var label = visible ? '隐藏建设空地' : '显示建设空地';
-        btnBuildPlots.setAttribute('aria-pressed', String(visible));
-        btnBuildPlots.setAttribute('aria-label', label);
-        btnBuildPlots.title = label;
-        btnBuildPlots.classList.toggle('active', visible);
-        app?.showBuildPlots(visible);
-      }
-      btnBuildPlots.addEventListener('click', function () {
-        var visible = this.getAttribute('aria-pressed') !== 'true';
-        setBuildPlots(visible);
-      });
-
       var btnModeMap = document.getElementById('btnModeMap');
       var viewerControls = document.getElementById('viewerControls');
       var viewerSidebar = document.getElementById('viewerSidebar');
@@ -368,6 +360,7 @@
       var mapControls = document.getElementById('mapControls');
       var regions = document.getElementById('warRegions');
       var regionsButton = document.getElementById('btnWarRegions');
+      var regionLoadRevision = 0;
       function setRegionMenu(open, restoreFocus) {
         regions.hidden = !open;
         regionsButton.setAttribute('aria-expanded', String(open));
@@ -387,12 +380,13 @@
         if (!initialViewer) window.WarPlay.setDistrict(view);
         if (playable) window.WarPlay.closePlot();
         app?.selectCell(-1, -1);
-        if (switching && !instant && app) {
+        var loadRevision = switching && !instant && app ? ++regionLoadRevision : 0;
+        if (loadRevision) {
           warLoadStatus.textContent = '前往' + regionName + '…';
           warLoading.hidden = false;
         }
         await app?.focusView(view, instant);
-        if (switching && !instant && !warGraphicsFailed) {
+        if (loadRevision && loadRevision === regionLoadRevision && !warGraphicsFailed) {
           var url = new URL(location.href);
           url.searchParams.set('view', view);
           history.replaceState(null, '', url);
@@ -452,6 +446,7 @@
         }
         stateReady.then(function (ready) {
           if (!app) return;
+          if (ready && qs.has('battle')) window.WarPlay.openBattlePreview(qs.get('battle'));
           if (qs.get('select')) {
             var sp = qs.get('select').split(',').map(Number);
             if (sp.length === 2) app.selectCell(sp[0], sp[1]);

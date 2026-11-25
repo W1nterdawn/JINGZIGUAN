@@ -230,6 +230,49 @@ test('多处调兵同时运行，容量按在途预留，出征仍可并行', ()
   assert.equal(db.warV3.sites[market].reserve.spear, 3);
 });
 
+test('集结一次核对各处部队、路线和汇总兵位，失败不扣兵，重试只发一次', () => {
+  const { war, db, a, run, ok, advance } = setup();
+  const second = 'p-' + pid(2, 2);
+  ok(a, 'build', { pid: pid(2, 2) });
+  db.warV3.sites[from].reserve = { ...zero(), spear: 30 };
+  db.warV3.sites[second].reserve = { ...zero(), arch: 30 };
+  Object.assign(db.warV3.sites[store], { owner: 'c-alpha', controller: a.id, troops: { ...zero(), spear: 4 } });
+  const sources = [from, second].map((id, i) => ({
+    from: id,
+    troops: i ? { arch: 10 } : { spear: 9 },
+    route: war.routes(a, id, store).routes.find((route) => !route.blocked).id
+  }));
+  const getSnapshot = () => ({
+    grain: db.warV3.sides['c-alpha'].grain,
+    first: db.warV3.sites[from].reserve.spear,
+    second: db.warV3.sites[second].reserve.arch,
+    orders: Object.keys(db.warV3.armies).length
+  });
+  const before = getSnapshot();
+  assert.match(run(a, 'rally', { site: store, sources: [sources[0], sources[0]] }).error, /重复/);
+  assert.match(run(a, 'rally', { site: store, sources: [sources[0], { ...sources[1], route: 'closed' }] }).error, /路线/);
+  assert.match(run(a, 'rally', { site: store, sources: [sources[0], { ...sources[1], troops: { arch: 12 } }] }).error, /兵位/);
+  assert.deepEqual(getSnapshot(), before);
+
+  const command = { site: store, sources, requestId: 'rallybatch01' };
+  const sent = ok(a, 'rally', command);
+  assert.equal(sent.armies.length, 2);
+  assert.equal(new Set(sent.armies.map((army) => army.rally)).size, 1);
+  assert.ok(sent.armies.every((army) => army.rally && army.status === 'transferring'));
+  assert.equal(sent.sites.find((site) => site.id === store).space.inbound, 19);
+  const after = getSnapshot();
+  assert.equal(after.first, 21);
+  assert.equal(after.second, 20);
+  assert.equal(before.grain - after.grain, sent.armies.reduce((sum, army) => sum + army.grainSpent, 0));
+  ok(a, 'rally', command);
+  assert.deepEqual(getSnapshot(), after);
+  advance(Math.max(...sent.armies.map((army) => army.at)));
+  assert.deepEqual(db.warV3.sites[store].reserve, { ...zero(), spear: 9, arch: 10 });
+  const attack = war.routes(a, store, 'l-gate').routes.find((route) => !route.blocked);
+  const finished = ok(a, 'march', { site: 'l-gate', from: store, troops: { spear: 5, arch: 5 }, route: attack.id });
+  assert.ok(finished.armies.some((army) => army.from === store && army.status === 'marching'));
+});
+
 test('同一玩家可并行出征，先夺取目标后友军可以进驻', () => {
   const { war, db, a, run, ok, advance } = setup();
   const second = 'p-' + pid(2, 2);

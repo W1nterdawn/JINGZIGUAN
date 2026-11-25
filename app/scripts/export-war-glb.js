@@ -98,9 +98,12 @@ function packGlb(name, raw) {
 const outDir = path.join(__dirname, '..', 'public', 'war-v3', 'assets');
 fs.mkdirSync(outDir, { recursive: true });
 
+const manifestPath = path.join(outDir, 'manifest.json');
+const existingManifest = fs.existsSync(manifestPath) ? JSON.parse(fs.readFileSync(manifestPath, 'utf8')) : [];
+const preservedPbr = existingManifest.filter((m) => m.pbr);
 const manifest = [];
 for (const item of WAR_DATA.ASSET_CATALOG) {
-  if (item.kind === 'glb') continue; // PBR 标杆 GLB 由 art-lab 管线独立输出至 pbr-assets/
+  if (item.kind !== 'proc') continue; // PBR 建筑 GLB 由 art-lab/scripts/upgrade-pbr-buildings.js 与 build-benchmark-assets.js 输出
   const raw = WAR_MODELS.buildRaw(item.id, WAR_DATA.FACTIONS.qinchuan.color);
   const res = packGlb(item.id, raw);
   const outPath = path.join(outDir, item.id + '.glb');
@@ -116,6 +119,7 @@ for (const item of WAR_DATA.ASSET_CATALOG) {
   });
 }
 
-fs.writeFileSync(path.join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2), 'utf8');
-console.log('Exported', manifest.length, 'GLB assets to', outDir);
+const fullManifest = manifest.concat(preservedPbr);
+fs.writeFileSync(manifestPath, JSON.stringify(fullManifest, null, 2), 'utf8');
+console.log('Exported', manifest.length, 'procedural unit GLB assets (preserved', preservedPbr.length, 'PBR building GLBs) to', outDir);
 manifest.forEach(m => console.log(`  - ${m.file} (${m.triangles} tris, ${(m.bytes / 1024).toFixed(1)} KB)`));

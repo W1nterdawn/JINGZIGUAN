@@ -23,9 +23,12 @@
     village: 'farm', hamlet: 'hall', workshop: 'workshop', courtyard: 'hall', shop: 'shop'
   };
   const OFFICE_TITLE = { fund: '商会战资', territory: '驻军', orders: '军令', reports: '战报', ranking: '赛季排行',
-    garrison: '驻军', recruit: '募兵', transfer: '调兵', march: '出征' };
+    garrison: '驻军', recruit: '募兵', transfer: '调兵', march: '出征', rally: '集结兵力' };
   const OFFICE_ICONS = { fund: 'hall', territory: 'shield', orders: 'flag', reports: 'scroll', ranking: 'trophy',
-    garrison: 'shield', recruit: 'recruit', transfer: 'march', march: 'sword' };
+    garrison: 'shield', recruit: 'recruit', transfer: 'march', march: 'sword', rally: 'flag' };
+  const mapOffices = new Set(['territory', 'garrison', 'recruit', 'transfer', 'march', 'rally']);
+  const officeResumeLabel = { rally: '继续集结', transfer: '继续调兵', march: '继续出征', recruit: '返回募兵' };
+  const rallyRequests = new WeakMap();
   const OUTCOME_TEXT = {
     'defender-routed': '守军溃退', 'defender-defeated': '守军全灭', unguarded: '据点无驻军',
     'attacker-routed': '攻军溃退', 'attacker-defeated': '攻军全灭',
@@ -46,8 +49,9 @@
   let district = 'guzhen', switchMapRegion, mapPick;
   let selectedCell = null;
   let activeBrush = 'spear';
-  let replaySpeed = 1, replayPaused = false, replayIndex = 0, replayClosing = '', activeReport = null;
+  let replayPaused = false, replayIndex = 0, replayPhase = '', activeReport = null;
   let reportRequest = 0;
+  let previewReport = null;
   let transport = 0;
 
   function notice(text, tone = '') {
@@ -56,8 +60,9 @@
       if (hint && text) { hint.hidden = false; hint.textContent = text; }
       return;
     }
-    const targetId = get('warOffice').open ? 'warOfficeNotice'
-      : get('plotCard').classList.contains('open') ? 'warPlotNotice' : 'warNotice';
+    const office = get('warOffice');
+    const targetId = get('plotCard').classList.contains('open') ? 'warPlotNotice'
+      : office.open && !office.classList.contains('is-collapsed') ? 'warOfficeNotice' : 'warNotice';
     const el = get(targetId);
     if (el) {
       el.textContent = text || '';
@@ -197,7 +202,9 @@
     if (get('warOffice').open) {
       const form = get('warOfficeBody').querySelector('.w-troop-form');
       const supplyForm = get('warOfficeBody').querySelector('.w-grain-form');
-      if (!force && form) syncFormSummary(form);
+      const rally = get('warOfficeBody').querySelector('.w-rally-form');
+      if (rally) syncRally(rally);
+      else if (!force && form) syncFormSummary(form);
       else if (!force && supplyForm?.contains(document.activeElement)) syncGrainForm(supplyForm);
       else if (force || !get('warOfficeBody').contains(document.activeElement)) renderOffice(page);
     }
@@ -474,7 +481,7 @@
     if (!from || !to) return;
     try {
       const data = await request(endpoint + '?' + new URLSearchParams({ from, to }));
-      if (!box.isConnected || routeRequests.get(box) !== stamp) return;
+      if (!box.isConnected || !get('warOffice').open || routeRequests.get(box) !== stamp) return;
       const routes = data.routes.filter((route) => !route.blocked);
       stamp.routes = routes;
       if (routes.length === 1) {
@@ -607,15 +614,17 @@
   }
 
   function renderPlot() {
+    const office = get('warOffice');
+    const inspecting = office.open && office.classList.contains('is-inspecting-map');
+    const visible = Boolean(selected) && (!office.open || inspecting);
+    const resume = get('pResume');
+    get('plotCard').classList.toggle('open', visible);
+    resume.hidden = !inspecting;
+    if (!visible) return;
+    if (inspecting) resume.textContent = officeResumeLabel[page] || '返回驻军';
+
     const area = get('warPlot');
-    if (!selected) {
-      get('plotCard').classList.remove('open');
-      document.body.classList.remove('card-open');
-      return;
-    }
-    get('pBuildArea').style.display = 'none';
-    get('plotCard').classList.add('open');
-    document.body.classList.add('card-open');
+    get('pBuildArea').hidden = true;
 
     const title = get('pTitle'), pill = get('pPill'), meta = get('pMeta'), desc = get('pDesc');
     desc.textContent = '';
@@ -664,7 +673,7 @@
     if (!site && plot) {
       const size = plot.area || (plot.pw * plot.ph) || 1;
       const cityArea = state.rules.build.city?.minArea ?? 9;
-      const tierName = size >= cityArea ? '大型城池地' : size >= 4 ? '中型要塞地' : size >= 2 ? '营地空地' : '前哨小地';
+      const tierName = size >= cityArea ? '大型城池地' : size >= 4 ? '中型要塞地' : size >= 2 ? '营地地块' : '前哨小地';
       title.textContent = (plot.neighborhood || '') + tierName;
       get('pIcon').innerHTML = ico('plot');
       pill.textContent = `${plot.pw || 1}×${plot.ph || 1} (${size}格)`;
@@ -699,6 +708,16 @@
       return;
     }
 
+    if (!site && selected.cell) {
+      const cell = selected.cell;
+      title.textContent = cell.title || '地块';
+      get('pIcon').innerHTML = ico('plot');
+      pill.textContent = `${cell.pw || 1}×${cell.ph || 1}`;
+      pill.style.background = '#475569';
+      meta.textContent = `${districtName(cell.district)} · 坐标 (${cell.ax}, ${cell.ay})`;
+      area.innerHTML = '';
+      return;
+    }
     if (!site) { select(null); return; }
 
     const rule = state.rules.types[site.type];
@@ -753,6 +772,10 @@
 
   function select(entry) {
     get('warPlotNotice').textContent = '';
+    const office = get('warOffice');
+    const inspecting = Boolean(entry) && office.open && mapOffices.has(page);
+    if (inspecting) setOfficeCollapsed(true);
+    office.classList.toggle('is-inspecting-map', inspecting);
     selected = entry;
     renderPlot();
   }
@@ -769,7 +792,8 @@
     const mine = army.side === mySide();
     const from = siteFor(army.from);
     const readyToFight = canStartBattle(army);
-    const status = army.status === 'returning' && army.redistributing ? '分驻途中'
+    const status = army.status === 'transferring' && army.rally ? '集结途中'
+      : army.status === 'returning' && army.redistributing ? '分驻途中'
       : army.status === 'ready' && mine && target && !canAttackSite(target) ? '待驻' : STATUSES[army.status];
     const btns = [];
     if (readyToFight) {
@@ -798,7 +822,7 @@
    * ================================================================ */
   function renderDirectory(preferredDistrict) {
     if (!mySide()) return '<p class="war-muted w-empty-section">商会参战后可管理驻军</p>';
-    const sites = state.sites.filter((site) => site.canManage);
+    const sites = managedSites();
     const waiting = state.armies.filter((army) => army.canOrder && army.status === 'reserve');
     const guards = sites.reduce((n, site) => n + total(site.guards), 0);
     const reserves = sites.reduce((n, site) => n + total(site.reserve), 0);
@@ -827,16 +851,27 @@
         meta: `${total(army.troops)} 兵待调度` })).join('')}
       </section>` : '';
 
+    const armyTotals = { guards: B.zero(), reserve: B.zero(), orders: B.zero() };
+    for (const site of sites) {
+      B.addTo(armyTotals.guards, site.guards);
+      B.addTo(armyTotals.reserve, site.reserve);
+    }
+    for (const army of state.armies) if (army.canOrder) B.addTo(armyTotals.orders, army.troops);
+    const overview = get('warOfficeBody').querySelector('.w-army-overview');
     return `<div class="war-directory">
       <div class="w-directory-overview">
         <span>${ico('shield')} 守军 <b>${number(guards)}</b></span>
         <span>${ico('march')} 可调 <b>${number(reserves)}</b></span>
       </div>
-      ${UI.actionBtn({ icon: 'march', label: '调兵', action: 'office', id: 'transfer', tone: 'primary', full: true,
-        disabled: !reserves && !waiting.length })}
+      <div class="w-directory-actions">
+        ${UI.actionBtn({ icon: 'march', label: '调兵', action: 'office', id: 'transfer', tone: 'primary',
+          disabled: !reserves && !waiting.length })}
+        ${UI.actionBtn({ icon: 'flag', label: '集结', action: 'office', id: 'rally',
+          disabled: sites.filter((site) => total(site.reserve) > 0).length < 2 })}
+      </div>
+      ${UI.unitGuide(state.rules.units, armyTotals, overview)}
       ${queued}
       ${entries || '<p class="war-muted w-empty-section">暂无我管理的据点</p>'}
-      ${UI.unitGuide(state.rules.units)}
     </div>`;
   }
 
@@ -865,7 +900,7 @@
       UI.actionBtn({ icon: 'march', label: '调兵', action: 'transferAtSite', id: site.id, disabled: !role,
         sub: role === 'from' ? '调入此处' : role === 'to' ? '从此处调出' : space.free ? '暂无出发地' : '兵位已满' })
     ].filter(Boolean).join('');
-    const rows = UI.unitRows({ maxMap: site.troops, values: site.guards, readOnly: !site.canManage,
+    const rows = UI.unitRows({ maxMap: site.troops, values: site.guards, readOnly: !site.canManage, compact: true,
       detail: (kind) => `守军 ${site.guards[kind]} · 可调 ${site.reserve[kind]}`, fieldName: '守军' });
     return `<div class="w-garrison">
       ${repairQuote(site)}
@@ -924,7 +959,132 @@
       <div data-march-routes class="w-march-routes" hidden></div>
       <div data-unit-rows hidden></div>
       ${formFooter(transfer ? 'march' : 'sword', transfer ? '调兵' : '出征', transfer ? 'primary' : 'attack', !transfer && state.demo)}
+      ${!transfer ? UI.actionBtn({ icon: 'flag', label: '集结多地部队', action: 'rallyFromMarch', id: target.id, full: true }) : ''}
     </form>`;
+  }
+
+  function managedSites() {
+    return [...state.sites, ...(state.locations || [])].filter((site) => site.canManage);
+  }
+
+  function renderRally(attackTarget) {
+    const sites = managedSites();
+    const sources = sites.filter((site) => total(site.reserve) > 0 && site.space);
+    const hubs = sites.filter((site) => site.space?.free > 0 && sources.filter((from) => from.id !== site.id).length >= 2)
+      .sort((a, b) => b.space.free - a.space.free);
+    if (!hubs.length) return '<p class="war-muted">集结需要两处有可调兵力的据点，以及一个有空位的集结点。</p>';
+    return `<form class="w-rally-form" data-war-form="rally">
+      ${attackTarget ? `<p class="war-muted">到齐后可出征 ${html(attackTarget.name)}</p>` : ''}
+      <label class="w-field"><span>${ico('pin')}集结点</span><select name="site">
+        ${hubs.map((site) => `<option value="${html(site.id)}">${html(siteLabel(site))} · 空位 ${site.space.free}</option>`).join('')}
+      </select></label>
+      <div class="w-rally-sources" role="group" aria-label="选择集结部队的出发地">
+        ${sources.map((site, index) => `<div class="w-rally-source" data-from="${html(site.id)}">
+          <div class="w-rally-row">
+            <label class="w-rally-check">
+              <input type="checkbox" data-rally-pick>
+              <span><strong title="${html(siteLabel(site))}">${html(site.name)}</strong><small data-rally-line></small></span>
+            </label>
+            <button type="button" class="btn w-rally-adjust" data-war-action="editRallySource"
+              aria-expanded="false" aria-controls="rallySource${index}" aria-label="调整${html(site.name)}兵力" hidden>调数量</button>
+          </div>
+          <fieldset id="rallySource${index}" class="w-rally-editor" disabled hidden aria-label="${html(site.name)}的兵力">
+            ${UI.unitRows({ maxMap: site.reserve, values: site.reserve, fieldName: '集结数量', compact: true,
+              detail: (kind) => `可调 ${site.reserve[kind]}` })}
+          </fieldset>
+        </div>`).join('')}
+      </div>
+      <div class="w-rally-footer">
+        <p class="war-muted w-form-status" role="status" data-rally-status></p>
+        ${UI.actionBtn({ icon: 'flag', label: '确认集结', type: 'submit', tone: 'primary', disabled: true })}
+      </div>
+    </form>`;
+  }
+
+  function setRallyEditor(row, open) {
+    row.querySelector('.w-rally-editor').hidden = !open;
+    row.querySelector('.w-rally-adjust').setAttribute('aria-expanded', String(open));
+  }
+
+  function syncRally(form) {
+    const target = siteFor(form.elements.site.value);
+    const batch = rallyRequests.get(form);
+    const rows = [...form.querySelectorAll('.w-rally-source')];
+    const candidates = [];
+    const preview = [];
+    let grain = 0, soldiers = 0, ready = !!target?.canManage, finding = false, blocked = false, invalid = false;
+    for (const row of rows) {
+      const pick = row.querySelector('[data-rally-pick]');
+      const fields = row.querySelector('fieldset');
+      const source = siteFor(row.dataset.from);
+      const available = total(source?.reserve);
+      const line = row.querySelector('[data-rally-line]');
+      row.hidden = row.dataset.from === target?.id;
+      pick.disabled = !source?.canManage || !available;
+      if (row.hidden || pick.disabled) pick.checked = false;
+      row.classList.toggle('is-picked', pick.checked);
+      row.querySelector('.w-rally-adjust').hidden = fields.disabled = !pick.checked;
+      if (!pick.checked) {
+        setRallyEditor(row, false);
+        line.textContent = `可调 ${number(available)} 兵`;
+        continue;
+      }
+      const troops = troopInputs(fields);
+      const num = total(troops);
+      const route = batch?.target === target?.id ? batch?.paths.get(row.dataset.from) : undefined;
+      line.textContent = `${number(num)} 兵 · ${route ? distanceLabel(route.distance) : route === null ? '无可通行路线' : '查找路线中'}`;
+      if (route) {
+        preview.push(route.path);
+        grain += Math.ceil(route.grainPerSoldier[0] * num);
+      }
+      soldiers += num;
+      const valid = num > 0 && source?.canManage && KINDS.every((kind) =>
+        Number.isSafeInteger(troops[kind]) && troops[kind] >= 0 && troops[kind] <= (source.reserve?.[kind] || 0));
+      if (!route || !valid) ready = false;
+      finding ||= route === undefined;
+      blocked ||= route === null;
+      invalid ||= !valid;
+      candidates.push({ from: row.dataset.from, troops, route: route?.id });
+    }
+    const cap = target?.space?.free || 0;
+    const limit = state.rules.rallySources || 12;
+    const availableGrain = state.me?.side?.grain || 0;
+    const fit = soldiers <= cap && grain <= availableGrain;
+    const allowed = ready && candidates.length >= 2 && candidates.length <= limit && fit;
+    form.querySelector('[type=submit]').disabled = !allowed;
+    const status = form.querySelector('[data-rally-status]');
+    const summary = candidates.length < 2 ? '请选择至少两处出发地'
+      : candidates.length > limit ? `最多选择 ${limit} 处出发地`
+      : soldiers > cap ? `共 ${number(soldiers)} 兵 · 集结点剩 ${number(cap)} 位`
+      : invalid ? '请检查各出发地的兵力数量'
+      : blocked ? '有部队无法到达集结点'
+      : finding ? '查找集结路线中…'
+      : grain > availableGrain ? `需 ${number(grain)} 军粮 · 军粮不足`
+      : `${candidates.length} 处 · ${number(soldiers)} 兵 · ${number(grain)} 军粮`;
+    if (status.textContent !== summary) status.textContent = summary;
+    if (batch?.preview?.length !== preview.length || preview.some((path, i) => path !== batch.preview[i])) {
+      if (batch) batch.preview = preview;
+      app?.setMarchPreviews(preview);
+    }
+    return allowed ? { site: target.id, sources: candidates } : null;
+  }
+
+  async function loadRallyRoutes(form) {
+    syncRally(form);
+    const target = form.elements.site.value;
+    const old = rallyRequests.get(form);
+    const batch = { target, paths: old?.target === target ? new Map(old.paths) : new Map() };
+    rallyRequests.set(form, batch);
+    const picks = [...form.querySelectorAll('[data-rally-pick]:checked')];
+    await Promise.all(picks.map(async (pick) => {
+      const from = pick.closest('[data-from]').dataset.from;
+      if (batch.paths.get(from)) return;
+      try {
+        const data = await request(endpoint + '?' + new URLSearchParams({ from, to: target }));
+        batch.paths.set(from, data.routes.find((route) => !route.blocked) || null);
+      } catch { batch.paths.set(from, null); }
+      if (form.isConnected && get('warOffice').open && rallyRequests.get(form) === batch) syncRally(form);
+    }));
   }
 
   const grainRoom = (side) => Math.max(0, side.storage - side.grain);
@@ -1018,6 +1178,9 @@
       office.innerHTML = renderDispatch(tab, officeSiteId, draft);
       const dispatch = office.querySelector('.w-troop-form');
       if (dispatch) updateDispatch(dispatch, draft);
+    } else if (tab === 'rally') {
+      office.innerHTML = renderRally(site);
+      if (office.firstElementChild?.matches('.w-rally-form')) syncRally(office.firstElementChild);
     } else if (tab === 'reports') {
       office.innerHTML = state.reports.map((r) => UI.listRow({
         icon: (r.battleMode || battleModeFor(r.type)) === 'siege' ? 'city' : 'camp',
@@ -1041,15 +1204,34 @@
     countdowns();
   }
 
+  function setOfficeCollapsed(collapsed) {
+    const dialog = get('warOffice'), toggle = get('warOfficeToggle');
+    dialog.classList.toggle('is-collapsed', collapsed);
+    toggle.textContent = collapsed ? '展开' : '收起';
+    toggle.setAttribute('aria-expanded', String(!collapsed));
+  }
+
   function openOffice(tab, { site, district: region, draft } = {}) {
     closeMapPicker();
+    const dialog = get('warOffice');
+    const mapPanel = mapOffices.has(tab);
+    if (dialog.open && dialog.classList.contains('is-map-office') !== mapPanel) dialog.close();
+    dialog.classList.toggle('is-map-office', mapPanel);
+    dialog.classList.toggle('is-rally-office', tab === 'rally');
+    dialog.classList.remove('is-inspecting-map');
+    get('warOfficeToggle').hidden = !mapPanel;
+    setOfficeCollapsed(false);
     officeSiteId = site;
     app?.setMarchPreview(null);
     get('warOfficeNotice').textContent = '';
     renderOffice(tab, region, draft);
-    get('warOffice').scrollTop = 0;
-    if (!get('warOffice').open) get('warOffice').showModal();
+    if (!dialog.open) {
+      if (mapPanel) dialog.show();
+      else dialog.showModal();
+    }
     else (get('warOfficeBack').hidden ? get('warOfficeClose') : get('warOfficeBack')).focus({ preventScroll: true });
+    get('warOfficeBody').scrollTop = 0;
+    renderPlot();
   }
 
   /* ================================================================
@@ -1115,28 +1297,36 @@
     const defName = meta.defName || target?.name || '守方';
     const aCount = total(a?.troops || slotsToTroops(a?.slots));
     const dCount = total(d?.troops || slotsToTroops(d?.slots));
+    const aMax = Math.max(1, total(activeReport?.inputs?.a?.troops || encounter?.a?.pool) || aCount);
+    const dMax = Math.max(1, total(activeReport?.inputs?.d?.troops || encounter?.d?.pool) || dCount);
+    const aPct = Math.max(0, Math.min(100, Math.round((aCount / aMax) * 100)));
+    const dPct = Math.max(0, Math.min(100, Math.round((dCount / dMax) * 100)));
+    const wallPct = maxWall > 0 ? Math.max(0, Math.min(100, Math.round(((wall || 0) / maxWall) * 100))) : 0;
 
     const env = activeReport?.env;
     const wallValue = (wall || 0) + '/' + maxWall;
-    const defense = maxWall > 0 ? `<span class="w-bf-wall">${defenseLabel(bMode)} <b>${wallValue}</b></span>` : '';
-    const faction = (icon, name, count, morale, side) => `<div class="w-bf-side is-${side}">
+    const defense = maxWall > 0
+      ? `<span class="w-bf-wall">${defenseLabel(bMode)} <b>${wallValue}</b></span><span class="w-bf-wall-bar"><i style="width:${wallPct}%"></i></span>`
+      : '';
+    const faction = (icon, name, count, pct, morale, side) => `<div class="w-bf-side is-${side}">
       <div class="w-bf-side-top">${ico(icon)}<b title="${html(name)}">${html(name)}</b></div>
+      <div class="w-bf-bar"><i style="width:${pct}%"></i></div>
       <div class="w-bf-counts"><strong>${count} 兵</strong>
         ${activeReport ? `<span title="士气 ${morale}" aria-label="士气 ${morale}">${ico('morale')}${morale}</span>` : ''}</div>
     </div>`;
 
     if (encounter?.mode === 'defend') {
-      get('warFieldStats').innerHTML = faction('shield', defName, dCount, moraleD, 'def') + defense;
+      get('warFieldStats').innerHTML = faction('shield', defName, dCount, dPct, moraleD, 'def') + defense;
       return;
     }
     get('warFieldStats').innerHTML = `
-      ${faction('sword', atkName, aCount, moraleA, 'atk')}
+      ${faction('sword', atkName, aCount, aPct, moraleA, 'atk')}
       <div class="w-bf-center">
         <span class="w-bf-mode" ${env ? `title="${html(env.name)} · ${html(env.tip)}"` : ''}>
           ${ico(bMode === 'siege' ? 'city' : 'camp')}${bMode === 'siege' ? '攻城' : '野战'}</span>
         ${defense}
       </div>
-      ${faction('shield', defName, dCount, moraleD, 'def')}`;
+      ${faction('shield', defName, dCount, dPct, moraleD, 'def')}`;
   }
 
   function renderPlacementDock() {
@@ -1157,7 +1347,8 @@
     const unitCards = pickOrder.map((k) => {
       const rem = Math.max(0, (pool[k] || 0) - (placed[k] || 0));
       const isAct = activeBrush === k;
-      const label = TITLES[k] + '，射程 ' + B.UNITS[k].range + ' 格，待布阵 ' + rem + ' 人';
+      const unit = B.UNITS[k];
+      const label = TITLES[k] + '，移速 ' + unit.speed + (k === 'arch' ? '，射程 ' : '，接战距离 ') + unit.range + ' 格，待布阵 ' + rem + ' 人';
       return `<button type="button" class="w-unit-pick${isAct ? ' is-active' : ''}" data-war-action="pickBrush" data-id="${k}"
           aria-pressed="${isAct}" aria-label="${label}" title="${label}">
         ${ico(k)}
@@ -1272,12 +1463,11 @@
     activeReport = report;
     replayPaused = false;
     replayIndex = 0;
-    replayClosing = '';
+    replayPhase = '列阵';
     selectedCell = null;
 
     showField({ battleMode: bMode, editable: false });
     if (!field) { activeReport = null; return; }
-    replaySpeed = 1;
 
     const { a, d } = report.inputs;
     syncFieldTopStats(a, d, d.wall, 100, 100, { type, battleMode: bMode, maxWall,
@@ -1294,12 +1484,41 @@
       env: report.env,
       round: 0
     });
-    scheduleReplayStep();
+    renderReplayDock().value = 0;
+    const currentField = field;
+    currentField.whenFirstFrame().then(() => {
+      if (field === currentField && activeReport === report) scheduleReplayStep();
+    });
   }
 
-  function replayControl(action, icon, label, text = '') {
+  function openBattlePreview(mode) {
+    if (!state?.playtest || !['camp', 'siege'].includes(mode)) return;
+    const siege = mode === 'siege';
+    const attackers = { spear: 36, arch: 20, cav: 16, siege: 8 };
+    const defenders = { spear: 24, arch: 15, cav: 8, siege: 0 };
+    const a = { troops: attackers, slots: B.groupSlots(attackers) };
+    const d = { troops: defenders, mode, slots: B.groupSlots(defenders, {
+      mode: siege ? 'inner' : 'default', rowCount: B.gridRows('d', mode)
+    }), wall: siege ? 145 : 30, maxWall: siege ? 145 : 30, breachLimit: siege ? 61 : undefined };
+    if (!siege) {
+      // The open right wing lets the preview demonstrate a flank alongside frontal contact.
+      const cavalry = a.slots.find(slot => slot.kind === 'cav' && slot.col === 4);
+      const spear = a.slots.find(slot => slot.row === 0 && slot.col === 4);
+      const archer = d.slots.find(slot => slot.kind === 'arch' && slot.col === 1);
+      [cavalry.row, spear.row] = [spear.row, cavalry.row];
+      Object.assign(archer, { row: 1, col: 3 });
+    }
+    previewReport = {
+      id: 'local-battle-preview', at: Date.now(), inputs: { a, d },
+      target: siege ? '城池预览' : '营地预览', type: siege ? 'fort' : 'camp',
+      attackerName: '试玩攻方', defenderName: '试玩守方', ...B.battle(a, d, 91)
+    };
+    replay(previewReport);
+  }
+
+  function replayControl(action, icon, label) {
     return `<button type="button" class="w-btn w-transport-btn" data-war-action="${action}"
-      aria-label="${label}" title="${label}">${ico(icon)}${text ? `<b>${text}</b>` : ''}</button>`;
+      aria-label="${label}" title="${label}">${ico(icon)}</button>`;
   }
 
   function renderReplayDock() {
@@ -1309,7 +1528,6 @@
       controls.innerHTML = `<div class="w-bf-dock w-transport">
         ${replayControl('togglePause', 'pause', '暂停')}
         <span class="w-transport-progress"><b></b><progress value="0" aria-label="战斗进度"></progress></span>
-        ${replayControl('toggleSpeed', 'fast', '切换倍速', '1×')}
         ${replayControl('skip', 'skip', '跳过至战果')}
       </div>`;
     }
@@ -1320,10 +1538,9 @@
       pause.title = label;
       pause.setAttribute('aria-label', label);
     }
-    controls.querySelector('[data-war-action="toggleSpeed"] b').textContent = replaySpeed + '×';
     const totalRounds = activeReport.rounds.length;
     const counter = controls.querySelector('.w-transport-progress');
-    counter.querySelector('b').textContent = replayClosing || `第 ${replayIndex}/${totalRounds} 轮`;
+    counter.querySelector('b').textContent = replayPhase;
     const progress = counter.querySelector('progress');
     progress.max = totalRounds + 1;
     return progress;
@@ -1338,17 +1555,24 @@
     return total(report.left[defeated]) ? defeated : null;
   }
 
+  function setReplayProgress(progress, value, phase) {
+    progress.value = value;
+    if (phase === replayPhase) return;
+    replayPhase = phase;
+    progress.previousElementSibling.textContent = phase;
+  }
+
   function scheduleReplayStep() {
-    if (!activeReport || replayPaused) return;
+    if (!activeReport) return;
     const round = activeReport.rounds[replayIndex];
     if (!round) {
       const report = activeReport;
       const side = retreatSide(report);
-      replayClosing = side ? (side === 'a' ? '攻方退场' : '守方退场') : '战斗结束';
       const progress = renderReplayDock();
-      progress.value = report.rounds.length;
       field.showAftermath(side, {
-        onProgress: (fraction) => { progress.value = report.rounds.length + fraction; },
+        occupy: report.win === 'a' && total(report.left.a) > 0,
+        leadIn: report.rounds.length ? 0 : 900,
+        onProgress: (fraction, phase) => setReplayProgress(progress, report.rounds.length + fraction, phase),
         onComplete: () => finishReplay(report)
       });
       return;
@@ -1375,12 +1599,13 @@
       maxWall,
       moraleA: round.moraleA ?? 100,
       moraleD: round.moraleD ?? 100,
-      events: round.events || [],
       shots: round.shots,
       contacts: round.contacts,
       ranks: round.ranks,
-      duration: index === 1 ? 2050 : activeReport.rounds.length > 16 ? 1350 : 1680,
-      onProgress: (fraction) => { progress.value = index - 1 + fraction; },
+      leadIn: index === 1 ? 900 : 0,
+      exchange: index === 1 ? 1720 : activeReport.rounds.length > 16 ? 1290 : 1450,
+      onProgress: (fraction, phase) => setReplayProgress(progress, index - 1 + fraction,
+        index > 1 && phase === '前进' ? '补位' : phase),
       onImpact: () => syncFieldTopStats(
         { troops: round.troopsA },
         { troops: round.troopsD },
@@ -1396,7 +1621,7 @@
 
   function finishReplay(report, skip = false) {
     if (activeReport !== report) return;
-    const { d } = report.inputs;
+    const { a, d } = report.inputs;
     const lastRound = report.rounds[report.rounds.length - 1];
     const type = report.type || 'camp';
     const bMode = report.battleMode || battleModeFor(type);
@@ -1412,8 +1637,8 @@
     );
     if (skip) {
       field.setData({
-        aSlots: lastRound?.slotsA || [],
-        dSlots: lastRound?.slotsD || [],
+        aSlots: lastRound?.slotsA || (total(report.left.a) ? B.normalizeSlots(a) : []),
+        dSlots: lastRound?.slotsD || (total(report.left.d) ? B.normalizeSlots(d, B.gridRows('d', bMode)) : []),
         wall: report.wallLeft,
         maxWall,
         moraleA: lastRound?.moraleA ?? 100,
@@ -1422,7 +1647,7 @@
         battleMode: bMode,
         round: report.rounds.length
       });
-      field.showAftermath(retreatSide(report), { skip: true });
+      field.showAftermath(retreatSide(report), { skip: true, occupy: report.win === 'a' && total(report.left.a) > 0 });
     }
     field.setPlaybackRate(1);
     const aLeft = total(report.left.a), dLeft = total(report.left.d);
@@ -1467,6 +1692,26 @@
     const { warAction: action, id } = clicked.dataset;
 
     if (action === 'office') { openOffice(id); return; }
+    if (action === 'rallyFromMarch') { openOffice('rally', { site: id }); return; }
+    if (action === 'toggleMapOffice') {
+      setOfficeCollapsed(!get('warOffice').classList.contains('is-collapsed'));
+      return;
+    }
+    if (action === 'resumeMapOffice') {
+      get('warOffice').classList.remove('is-inspecting-map');
+      setOfficeCollapsed(false);
+      renderPlot();
+      get('warOfficeToggle').focus({ preventScroll: true });
+      return;
+    }
+    if (action === 'editRallySource') {
+      const row = clicked.closest('.w-rally-source');
+      const open = clicked.getAttribute('aria-expanded') !== 'true';
+      for (const entry of row.closest('form').querySelectorAll('.w-rally-source')) {
+        setRallyEditor(entry, entry === row && open);
+      }
+      return;
+    }
     if (action === 'officeBack') {
       if (page === 'recruit') openOffice('garrison', { site: officeSiteId });
       else openOffice('territory');
@@ -1496,7 +1741,6 @@
     if (action === 'chooseDispatchOption') { await chooseDispatchOption(id); return; }
     const sitePages = { manageSite: 'garrison', recruitSite: 'recruit', marchSite: 'march' };
     if (sitePages[action]) { openOffice(sitePages[action], { site: id }); return; }
-    if (action === 'toggleBuildPlots') { get('btnBuildPlots')?.click(); return; }
     if (action === 'exitBattle') { get('warBattle').close(); return; }
     if (action === 'pickBrush' && encounter) {
       activeBrush = id;
@@ -1558,17 +1802,17 @@
       poll();
       return;
     }
-    if (activeReport && ['togglePause', 'toggleSpeed', 'skip'].includes(action)) {
+    if (activeReport && (action === 'togglePause' || action === 'skip')) {
       if (action === 'skip') { finishReplay(activeReport, true); return; }
-      if (action === 'togglePause') replayPaused = !replayPaused;
-      if (action === 'toggleSpeed') replaySpeed = replaySpeed === 4 ? 1 : replaySpeed * 2;
-      field.setPlaybackRate(replayPaused ? 0 : replaySpeed);
+      replayPaused = !replayPaused;
+      field.setPlaybackRate(replayPaused ? 0 : 1);
       renderReplayDock();
       return;
     }
     if (action === 'battle') enterBattle(state.armies.find((a) => a.id === id));
     if (action === 'defense') defend(siteFor(id));
     if (action === 'report') {
+      if (previewReport && id === previewReport.id && state.playtest) { replay(previewReport); return; }
       const stamp = ++reportRequest;
       const fromResult = clicked.closest('#warFieldResult');
       const stillOpen = () => stamp === reportRequest && (fromResult
@@ -1606,6 +1850,15 @@
     const action = form.dataset.warForm;
     if (!action || !state) return;
     event.preventDefault();
+    if (action === 'rally') {
+      const order = syncRally(form);
+      if (order && await send('rally', order)) {
+        get('warOffice').close();
+        notice('集结军令已下达，到齐后可从集结点出征', 'success');
+      }
+      poll();
+      return;
+    }
     if (action === 'gold') {
       if (await send('gold', { amount: Number(form.elements.amount.value) })) notice('战金已入库', 'success');
       return;
@@ -1669,10 +1922,14 @@
       if (form) syncFormSummary(form);
       const supply = event.target.closest('.w-grain-form');
       if (supply) syncGrainForm(supply);
+      const rally = event.target.closest('.w-rally-form');
+      if (rally) syncRally(rally);
     });
     document.addEventListener('change', (event) => {
       const supply = event.target.closest('.w-grain-form');
       if (supply) syncGrainForm(supply);
+      const rally = event.target.closest('.w-rally-form');
+      if (rally && (event.target.name === 'site' || event.target.hasAttribute('data-rally-pick'))) loadRallyRoutes(rally);
       const form = event.target.closest('.w-troop-form');
       if (!form) return;
       if (event.target.name === 'from' || event.target.name === 'site') updateDispatch(form);
@@ -1682,7 +1939,11 @@
       }
     });
 
-    get('warOffice').addEventListener('close', () => app?.setMarchPreview(null));
+    get('warOffice').addEventListener('close', () => {
+      if (get('warOffice').open) return;
+      app?.setMarchPreview(null);
+      renderPlot();
+    });
 
     get('warBattle').addEventListener('close', () => {
       field?.dispose();
@@ -1707,6 +1968,7 @@
     attach(scene, switchRegion) { app = scene; switchMapRegion = switchRegion; if (state) app.setWarSites(state); },
     detach() { closeMapPicker(); app = null; switchMapRegion = null; },
     openDirectory() { if (state) openOffice('territory'); },
+    openBattlePreview,
     closePlot() { select(null); },
     setDistrict(id) {
       district = id;
@@ -1732,6 +1994,10 @@
       const npcMeta = NPC_META.get(cell.pid) || PRESET_META.get(cell.pid);
       if (cell.npc || cell.owner || cell.shop || npcMeta) {
         select({ id: 't-' + cell.pid, town: cell, npcMeta });
+        return true;
+      }
+      if (cell.buildable) {
+        select({ id, cell });
         return true;
       }
       select(null);

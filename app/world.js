@@ -560,9 +560,10 @@ function plotAt(world, x, y) {
  * 划分只做一次、存进数据，以后不再变；划分时已经有主人的格子保持一格一块，谁的地都不会被并走。
  * 一块地的所有格子都记主人，庄稼、房子、名字这些只记在左上角那格（锚格）上。
  */
-const PARCEL_VERSION = 7;   // 7：50 米一格，门面到 2×2，田到 4×4（有主人的地不动）
+const PARCEL_VERSION = 8;   // 8：临街按路向成片合块、消除被斜路切碎的极小临街地，允许大建筑占大块（有主人的地不动）
 function cellHash(x, y) { const h = Math.sin(x * 157.31 + y * 271.97 + 13.7) * 43758.5453; return h - Math.floor(h); }
 function buyClass(x, y) { const t = terrainAt(x, y); return (t === 'lot' || t === 'field' || t === 'hill') ? t : null; }
+const ROAD_HALF_W = { old: 0.275, main: 0.31, vmain: 0.24, lane: 0.15, track: 0.115 };
 function buildParcels(world) {
   const part = new Array(W * H).fill(-1);
   // 有主人的地原样保留（大块地还是同一块），其余重新划
@@ -572,6 +573,35 @@ function buildParcels(world) {
     const a = prev ? prev[i] : -1, ap = a >= 0 && world.plots[a];
     part[i] = ap && ap.owner === p.owner && buyClass(ap.x, ap.y) ? a : i;
   });
+  const roadBoxes = ROADS.map(function (rd) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const p of rd.pts) {
+      if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0];
+      if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1];
+    }
+    return { pts: rd.pts, half: ROAD_HALF_W[rd.kind] || 0.22, x0: x0 - 2.2, y0: y0 - 2.2, x1: x1 + 2.2, y1: y1 + 2.2 };
+  });
+  const clearanceCache = new Float32Array(W * H).fill(-1);
+  function lotClearance(x, y) {
+    const k = index(x, y);
+    if (clearanceCache[k] >= 0) return clearanceCache[k];
+    const px = x + 0.5, py = y + 0.5;
+    let best = 9;
+    for (const rd of roadBoxes) {
+      if (px < rd.x0 || px > rd.x1 || py < rd.y0 || py > rd.y1) continue;
+      for (let m = 1; m < rd.pts.length; m++) {
+        const g = segDist(px, py, rd.pts[m - 1], rd.pts[m]) - rd.half;
+        if (g < best) best = g;
+      }
+    }
+    return (clearanceCache[k] = Math.max(0, best));
+  }
+  // 判断临街方向：路在东西侧时沿南北合块 [1,2]/[2,3]，路在南北侧时沿东西合块 [2,1]/[3,2]
+  function lotAlongNS(x, y) {
+    const ew = (isRoadChar(charAt(x - 1, y)) ? 1 : 0) + (isRoadChar(charAt(x + 1, y)) ? 1 : 0);
+    const ns = (isRoadChar(charAt(x, y - 1)) ? 1 : 0) + (isRoadChar(charAt(x, y + 1)) ? 1 : 0);
+    return ew >= ns;
+  }
   function free(x, y, cls) {
     return x >= 0 && y >= 0 && x < W && y < H && part[index(x, y)] < 0 && buyClass(x, y) === cls && !world.plots[index(x, y)].owner;
   }
@@ -582,15 +612,32 @@ function buildParcels(world) {
       const cls = buyClass(x, y);
       if (!cls) continue;
       const r = cellHash(x, y);
-      // 临街门面多是小块；田和坡地常有大块
       let shapes;
-      if (cls === 'lot') shapes = r < 0.22 ? [[2, 2], [2, 1], [1, 2]] : (r < 0.6 ? (r < 0.41 ? [[2, 1], [1, 2]] : [[1, 2], [2, 1]]) : []);
-      // 田、坡地：大小搭配，常有 3×3、4×4 的大田
-      else shapes = r < 0.07 ? [[4, 4], [4, 3], [3, 4], [3, 3]]
-        : r < 0.18 ? [[3, 3], [3, 2], [2, 3], [2, 2]]
-          : r < 0.32 ? [[3, 2], [2, 3], [2, 2]]
-            : r < 0.55 ? [[2, 2], [1, 2], [2, 1]]
-              : r < 0.8 ? (r < 0.67 ? [[2, 1], [1, 2]] : [[1, 2], [2, 1]]) : [];
+      if (cls === 'lot') {
+        const alongNS = lotAlongNS(x, y);
+        const along2 = alongNS ? [1, 2] : [2, 1];
+        const cross2 = alongNS ? [2, 1] : [1, 2];
+        const big3 = alongNS ? [2, 3] : [3, 2];
+        const tight = lotClearance(x, y) < 0.52;
+        if (tight) {
+          shapes = [[2, 2], along2, cross2];
+        } else if (r < 0.10) {
+          shapes = [big3, [2, 2], along2, cross2];
+        } else if (r < 0.36) {
+          shapes = [[2, 2], along2, cross2];
+        } else if (r < 0.80) {
+          shapes = [along2, [2, 2], cross2];
+        } else {
+          shapes = [];
+        }
+      } else {
+        // 田、坡地：大小搭配，常有 3×3、4×4 的大田
+        shapes = r < 0.07 ? [[4, 4], [4, 3], [3, 4], [3, 3]]
+          : r < 0.18 ? [[3, 3], [3, 2], [2, 3], [2, 2]]
+            : r < 0.32 ? [[3, 2], [2, 3], [2, 2]]
+              : r < 0.55 ? [[2, 2], [1, 2], [2, 1]]
+                : r < 0.8 ? (r < 0.67 ? [[2, 1], [1, 2]] : [[1, 2], [2, 1]]) : [];
+      }
       let pick = [1, 1];
       for (const sh of shapes) {
         let ok = true;
@@ -598,6 +645,28 @@ function buildParcels(world) {
         if (ok) { pick = sh; break; }
       }
       for (let dy = 0; dy < pick[1]; dy++) for (let dx = 0; dx < pick[0]; dx++) part[index(x + dx, y + dy)] = i;
+    }
+  }
+  // 二次合并：仍留下的被道路削窄的单格临街碎地，尽量并入相邻未占用的单格临街地
+  const counts = new Map();
+  for (let k = 0; k < W * H; k++) if (part[k] >= 0) counts.set(part[k], (counts.get(part[k]) || 0) + 1);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = index(x, y);
+      if (part[i] !== i || counts.get(i) !== 1 || buyClass(x, y) !== 'lot' || world.plots[i].owner) continue;
+      if (lotClearance(x, y) >= 0.52) continue;
+      const dirs = lotAlongNS(x, y) ? [[0, -1], [-1, 0]] : [[-1, 0], [0, -1]];
+      for (const [dx, dy] of dirs) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0) continue;
+        const ni = index(nx, ny);
+        if (part[ni] === ni && counts.get(ni) === 1 && buyClass(nx, ny) === 'lot' && !world.plots[ni].owner) {
+          part[i] = ni;
+          counts.set(ni, 2);
+          counts.delete(i);
+          break;
+        }
+      }
     }
   }
   return part;

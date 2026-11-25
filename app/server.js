@@ -9,7 +9,8 @@ const { execFile } = require('child_process');
 const world = require('./world');
 
 const WAR_V3_DEMO = !process.env.CF_DEPLOY && process.argv.includes('--war-v3-demo');
-const WAR_V3_PLAYTEST = !process.env.CF_DEPLOY && process.argv.includes('--war-v3-playtest');
+const WAR_V3_LAB = !process.env.CF_DEPLOY && process.argv.includes('--war-v3-lab');
+const WAR_V3_PLAYTEST = WAR_V3_LAB || (!process.env.CF_DEPLOY && process.argv.includes('--war-v3-playtest'));
 const WAR_V3_TEST_USER = WAR_V3_PLAYTEST ? 'u-v3-player' : WAR_V3_DEMO ? 'u-v3-demo-1' : null;
 const WAR_V3_LOCAL = WAR_V3_DEMO || WAR_V3_PLAYTEST || (!process.env.CF_DEPLOY && process.argv.includes('--war-v3'));
 const WAR_V3_BETA = process.env.CF_DEPLOY === '1' && process.env.WAR_V3_BETA === '1';
@@ -35,10 +36,10 @@ if (WAR_V3_LAN_IP) {
   warLanNetwork = ip & warLanMask;
 }
 const LISTEN_HOST = WAR_V3_LOCAL ? (WAR_V3_LAN_IP || '127.0.0.1') : '0.0.0.0';
-const PORT = process.env.PORT || (WAR_V3_PLAYTEST ? 3083 : WAR_V3_LOCAL ? 3081 : 3000);
+const PORT = process.env.PORT || (WAR_V3_LAB ? 3084 : WAR_V3_PLAYTEST ? 3083 : WAR_V3_LOCAL ? 3081 : 3000);
 const ROOT = __dirname;
 const DATA_ROOT = WAR_V3_LOCAL
-  ? path.join(ROOT, '.local', WAR_V3_PLAYTEST ? 'war-v3-playtest' : WAR_V3_DEMO ? 'war-v3-demo' : 'war-v3')
+  ? path.join(ROOT, '.local', WAR_V3_LAB ? 'war-v3-lab' : WAR_V3_PLAYTEST ? 'war-v3-playtest' : WAR_V3_DEMO ? 'war-v3-demo' : 'war-v3')
   : ROOT;
 const DATA_FILE = path.join(DATA_ROOT, 'data.json');
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -164,7 +165,7 @@ const WarV3 = WAR_V3_ENABLED ? require('./war-v3')({
   getDb: () => db, save: () => {
     save();
     if (!flush()) throw new Error('V3 战争存档写入失败');
-  }, book: G2.book, crops: CROPS, demo: !!WAR_V3_TEST_USER, testUserId: WAR_V3_TEST_USER
+  }, book: G2.book, crops: CROPS, demo: !!WAR_V3_TEST_USER, testUserId: WAR_V3_TEST_USER, lab: WAR_V3_LAB
 }) : null;
 
 const Stock = require('./stock.js')({
@@ -458,6 +459,15 @@ function checkPass(pw, u) {
 
 /* ---------------- 数据 ---------------- */
 function blankDb() {
+  if (WAR_V3_BETA) {
+    const accounts = JSON.parse(process.env.WAR_V3_BETA_ACCOUNTS || 'null');
+    const admin = Array.isArray(accounts) && accounts[0];
+    if (admin?.username !== 'dongli' || typeof admin.name !== 'string' || !admin.name.length ||
+        admin.name.length > 16 || !/^[a-f0-9]{32}$/.test(admin.salt || '') || !/^[a-f0-9]{128}$/.test(admin.passHash || '')) {
+      throw new Error('V3 管理员账号配置缺失或无效');
+    }
+    return require('./v3-start')({ ...admin, id: uid('u'), ...pickColor(0), createdAt: Date.now() });
+  }
   const d = {
     version: 2,
     secret: crypto.randomBytes(32).toString('hex'),
@@ -469,27 +479,7 @@ function blankDb() {
     marketWanted: [],
     townLog: []
   };
-  if (WAR_V3_BETA) {
-    const accounts = JSON.parse(process.env.WAR_V3_BETA_ACCOUNTS || 'null');
-    const validAccount = (a) => /^[a-z0-9_]{3,24}$/.test(a?.username || '') &&
-      typeof a.name === 'string' && a.name.length > 0 && a.name.length <= 16 &&
-      /^[a-f0-9]{32}$/.test(a.salt || '') && /^[a-f0-9]{128}$/.test(a.passHash || '');
-    if (!Array.isArray(accounts) || accounts.length !== 4 || !accounts.every(validAccount) ||
-      accounts[0].username !== 'dongli' || new Set(accounts.map((a) => a.username)).size !== accounts.length) {
-      throw new Error('V3 内测账号配置缺失或无效');
-    }
-    d.chambers = [];
-    accounts.forEach((a, i) => {
-      const id = uid('u'), chamber = 'v3-beta-' + (i + 1);
-      d.users.push({
-        id, username: a.username, name: a.name, ...pickColor(i), salt: a.salt, passHash: a.passHash,
-        isAdmin: i === 0, claimed: true, createdAt: Date.now(), chamber,
-        gold: crypto.randomInt(i === 0 ? 180000 : 95000, i === 0 ? 260001 : 165001),
-        bag: { radish: crypto.randomInt(220, 421), melon: crypto.randomInt(80, 161), corn: crypto.randomInt(180, 361) }
-      });
-      d.chambers.push({ id: chamber, name: a.name + '商会', leader: id, members: [id], fund: 0, at: Date.now() });
-    });
-  } else if (WAR_V3_PLAYTEST) {
+  if (WAR_V3_PLAYTEST) {
     d.users.push({ id: 'u-v3-player', username: 'v3_tester', name: '商会指挥官',
       claimed: true, gold: 15000, bag: { radish: 100, melon: 20, corn: 40 }, chamber: 'v3-playtest' });
     d.chambers = [{ id: 'v3-playtest', name: '荆关商会', leader: 'u-v3-player', members: ['u-v3-player'], fund: 0, at: Date.now() }];
@@ -1752,7 +1742,10 @@ const CLOG_RATE = new Map();   // 前端问题上报：每个 IP 每小时计数
 const INVITE_MS = 24 * 3600 * 1000, INVITE_GRACE = 2 * 3600 * 1000;
 const INVITE_ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';   // 去掉 0 O 1 I L，口头报也不会错
 function inviteConf() {
-  if (!db.invite || !db.invite.salt) db.invite = { salt: crypto.randomBytes(12).toString('hex'), gen: 0, since: 0 };
+  if (!db.invite || !db.invite.salt) {
+    db.invite = { salt: crypto.randomBytes(12).toString('hex'), gen: 0, since: 0 };
+    save();
+  }
   return db.invite;
 }
 function inviteFor(gen, slot) {
@@ -1969,12 +1962,9 @@ function api(req, res, url) {
       return json(res, out.status || 200, out);
     });
   }
-  if ((WAR_V3_LOCAL && p.startsWith('/api/pay/')) || (WAR_V3_ENABLED && (p === '/api/auth/email-code' || p === '/api/me/email-code' ||
-    p.startsWith('/api/admin/backup')))) {
+  if ((WAR_V3_LOCAL && (p.startsWith('/api/pay/') || p === '/api/auth/email-code' || p === '/api/me/email-code')) ||
+      (WAR_V3_ENABLED && p.startsWith('/api/admin/backup'))) {
     return json(res, 404, { error: '此服务暂未开放' });
-  }
-  if (WAR_V3_BETA && method === 'POST' && p === '/api/auth/register') {
-    return json(res, 403, { error: '内测期间使用已分配的账号登录' });
   }
   // 背景音乐：管理员传上来的曲子（带场景标签），谁都能拿到列表；文件在 /music/ 下
   if (method === 'GET' && p === '/api/music') {
@@ -3405,10 +3395,11 @@ function serveStatic(req, res, url) {
     const ext = path.extname(filePath).toLowerCase();
     if (WAR_V3_LOCAL && ext === '.glb') res._ae = false;
     const body = ext === '.html' ? Buffer.from(withShareCode(req, buf.toString('utf8'))) : buf;
-    const localWarCode = WAR_V3_LOCAL && p.startsWith('/war-v3/') && ['.js', '.css'].includes(ext);
+    const localMapCode = WAR_V3_LOCAL && (p === '/town3d.js' || p === '/map-parcel-style.js' ||
+      (p.startsWith('/war-v3/') && ['.js', '.css'].includes(ext)));
     send(res, 200, body, {
       'Content-Type': MIME[ext] || 'application/octet-stream',
-      'Cache-Control': ext === '.html' || localWarCode ? 'no-cache' : 'public, max-age=600'
+      'Cache-Control': ext === '.html' || localMapCode ? 'no-cache' : 'public, max-age=600'
     });
   });
 }
@@ -3641,7 +3632,6 @@ function escHTML(s) {
 // 把入口信息写进页面：走自定义域名时不再下发 sharecode（域名本身就是入口）
 function withShareCode(req, html) {
   if (Buffer.isBuffer(html)) html = html.toString('utf8');
-  if (WAR_V3_BETA) html = html.replace('<button data-auth="register">注册</button>', '');
   if (WAR_V3_ENABLED) {
     html = html.replace('class="dock" id="townDock"', 'class="dock local-war" id="townDock"')
       .replace('<!-- v3-side-entry -->',

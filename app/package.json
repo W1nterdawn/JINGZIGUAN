@@ -9,6 +9,7 @@
     "war:v3": "node server.js --war-v3",
     "war:v3:demo": "node server.js --war-v3-demo",
     "war:v3:playtest": "node server.js --war-v3-playtest",
+    "war:v3:lab": "node server.js --war-v3-lab",
     "test": "node --test tests/*.test.js"
   }
 }

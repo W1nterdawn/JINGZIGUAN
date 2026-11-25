@@ -84,7 +84,7 @@
   function unitRows(opts) {
     const kinds = KINDS.filter((kind) => opts.maxMap[kind] > 0);
     const fieldName = opts.fieldName || '数量';
-    return '<div class="w-urows">' + kinds.map((kind) => {
+    return '<div class="w-urows' + (opts.compact ? ' w-urows-compact' : '') + '">' + kinds.map((kind) => {
       const name = UNIT_META[kind].name;
       const value = opts.values?.[kind] ?? '';
       const input = opts.readOnly ? '' : `<input type="number" name="${kind}" inputmode="numeric" min="0"
@@ -97,15 +97,27 @@
     }).join('') + '</div>';
   }
 
-  function unitGuide(units) {
-    return '<details class="w-unit-guide"><summary>' + ico('sword') + '兵种属性</summary>' +
+  function unitGuide(units, troops, previous) {
+    const totals = KINDS.map((kind) => {
+      const counts = [troops.guards[kind], troops.reserve[kind], troops.orders[kind]];
+      return '<tr><th scope="row">' + ico(kind) + esc(units[kind].name) + '</th>' +
+        counts.map((value) => '<td>' + value + '</td>').join('') +
+        '<td><strong>' + counts.reduce((sum, value) => sum + value, 0) + '</strong></td></tr>';
+    }).join('');
+    const armySize = KINDS.reduce((sum, kind) => sum + troops.guards[kind] + troops.reserve[kind] + troops.orders[kind], 0);
+    return '<details class="w-unit-guide w-army-overview"' + (previous?.open ? ' open' : '') + '><summary>' +
+      ico('sword') + '军队总览<small class="w-unit-guide-total">' + armySize + ' 兵</small></summary>' +
+      '<table><thead><tr><th scope="col">兵种</th><th scope="col">守军</th><th scope="col">可调</th>' +
+      '<th scope="col" title="包含在途、待战和待安置">军令</th><th scope="col">合计</th></tr></thead><tbody>' +
+      totals + '</tbody></table><details class="w-unit-attributes"' +
+      (previous?.querySelector('.w-unit-attributes')?.open ? ' open' : '') + '><summary>兵种属性</summary>' +
       '<table><thead><tr><th scope="col">兵种</th><th scope="col">攻击</th><th scope="col">生命</th>' +
       '<th scope="col">射程</th><th scope="col">速度</th><th scope="col">破防</th></tr></thead><tbody>' +
       KINDS.map(function (kind) {
         var unit = units[kind];
         return '<tr><th scope="row">' + ico(kind) + '<span>' + esc(unit.name) + '<small>' + UNIT_META[kind].tag + '</small></span></th><td>' + unit.atk + '</td><td>' + unit.hp +
           '</td><td>' + unit.range + ' 格</td><td>' + unit.speed + '×</td><td>' + unit.wall + '</td></tr>';
-      }).join('') + '</tbody></table></details>';
+      }).join('') + '</tbody></table></details></details>';
   }
 
   root.WAR_UI = Object.freeze({

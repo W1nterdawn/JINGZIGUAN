@@ -14,7 +14,7 @@
     spear: { name: '枪兵', cost: 25, atk: 3, hp: 12, range: 1, speed: 1, wall: 0.42, row: 0 },
     cav: { name: '骑兵', cost: 50, atk: 4.5, hp: 14, range: 2, speed: 1.4, wall: 0.28, row: 0 },
     arch: { name: '弓兵', cost: 32, atk: 3.5, hp: 8, range: 4, speed: 1, wall: 0.32, row: 2 },
-    siege: { name: '攻城车', cost: 100, atk: 1.1, hp: 16, range: 3, speed: 0.7, wall: 9.5, row: 1 }
+    siege: { name: '攻城车', cost: 100, atk: 1.1, hp: 16, range: 1, speed: 0.7, wall: 9.5, row: 1 }
   };
   const KINDS = Object.keys(UNITS);
   const BEATS = { spear: 'cav', cav: 'arch', arch: 'spear' };
@@ -186,7 +186,7 @@
    * d 另有 wall（城墙耐久）、mode（'camp'|'siege'）、def（地形减伤，1=常规）
    * 攻城模式 (siege)：
    *   - 守方 row 0 视作「城外迎敌阵地」，row 1/2 视作「城内固守阵地」；
-   *   - 城墙耐久 wall > 0 时，城内守军受城墙高额掩护，若城外无守军阻拦则攻方近战与攻城车全力轰击城墙；
+   *   - 城墙完好时城内守军受掩护。攻城车从未被城外守军占据的路线推近城墙撞击；
    *   - 破墙后继续交战，直到一方没有可作战编队。守军无法接战时，未破城的攻方撤军。
    */
   function battle(a, d, seed) {
@@ -218,10 +218,22 @@
       return -1;
     };
 
-    const rangedUnit = (s) => s.kind === 'arch' || s.kind === 'siege';
+    const rangedUnit = (s) => s.kind === 'arch';
     function inRange(s, target, sf, tf, crossingWall) {
-      return (!crossingWall || rangedUnit(s)) &&
-        1 + s.line - sf + target.line - tf + Number(crossingWall) <= UNITS[s.kind].range;
+      const depth = 1 + s.line - sf + target.line - tf + Number(crossingWall);
+      if (rangedUnit(s)) return Math.max(depth, Math.abs(target.col - s.col)) <= UNITS[s.kind].range;
+      return !crossingWall && depth <= UNITS[s.kind].range;
+    }
+
+    function closestTarget(unit, candidates, engaged) {
+      // Prefer the shortest approach. Use the less crowded target when two
+      // formations are equally close across the line.
+      return candidates.reduce((best, target) => {
+        if (!best) return target;
+        const distance = Math.abs(target.col - unit.col) - Math.abs(best.col - unit.col);
+        return distance < 0 || (distance === 0 && (engaged.get(target) || 0) < (engaged.get(best) || 0))
+          ? target : best;
+      }, null);
     }
 
     function reinforce(S, front) {
@@ -250,6 +262,16 @@
 
       const moraleMul = 0.92 + ((S.morale - 40) / 80) * 0.16;
       const frontEnemies = tf >= 0 ? T.slots.filter((e) => e.line === tf && e.t >= 0.5) : [];
+      const frontAllies = new Set(S.slots.filter((s) => s.line === sf && s.t >= 0.5).map((s) => s.col));
+      const rear = tf < 0 ? -1 : nextRow(T, tf);
+      const engaged = new Map();
+      const leadRams = new Map();
+      if (attackingWall && intactSiege) {
+        for (const s of S.slots) {
+          if (s.kind !== 'siege' || s.t < 0.5) continue;
+          if (!leadRams.has(s.col) || s.line < leadRams.get(s.col).line) leadRams.set(s.col, s);
+        }
+      }
 
       for (const s of S.slots) {
         const n = s.t;
@@ -263,9 +285,17 @@
           : (env.id === 'mud' && s.kind === 'cav') ? 0.92
           : (env.id === 'mud' && s.kind === 'spear') ? 1.06 : 1;
 
-        const laneBlocked = frontEnemies.some((e) => Math.abs(e.col - s.col) <= 0);
+        const crossesWall = (e) => intactSiege && (attackingWall ? e.row > 0 : s.row > 0);
+        const canReach = (e) => inRange(s, e, sf, tf, crossesWall(e));
+        const laneBlocked = frontEnemies.some((e) => e.col === s.col);
+        const rearTarget = s.kind === 'cav' && depth === 0 && !laneBlocked && rear >= 0
+          ? closestTarget(s, T.slots.filter((e) => e.line === rear && e.t >= 0.5 && Math.abs(e.col - s.col) <= 1 && canReach(e)), engaged)
+          : null;
+        const meleeTarget = ranged ? null : rearTarget || closestTarget(s, frontEnemies
+          .filter(e => canReach(e) && (!depth || (!frontAllies.has(s.col) && !frontAllies.has(e.col)))), engaged);
         const onWing = s.col === 0 || s.col === 4;
-        const isFlank = !wallBlocksMelee && ((s.kind === 'cav' && (onWing || !laneBlocked)) || (s.kind !== 'siege' && onWing && !laneBlocked));
+        const isFlank = !!rearTarget || (!wallBlocksMelee && !!meleeTarget && !laneBlocked &&
+          (s.kind === 'cav' || (s.kind === 'spear' && onWing)));
         const flankMul = s.kind === 'cav' && isFlank ? 1.18 : isFlank ? 1.08 : 1;
 
         const isSiegeInnerArch = sideTag === 'd' && battleMode === 'siege' && wall > 0 && s.kind === 'arch' && s.row >= 1;
@@ -276,52 +306,46 @@
         const rPow = rowPow(s.kind, s.row, isSiegeInnerArch);
         const f = n * unit.atk * rPow * S.supply * variance * envMul * flankMul * critMul * moraleMul;
 
-        const hitsWall = attackingWall && wall > 0 && unit.range >= 1 + depth + Number(outerDefAlive);
+        const ram = s.kind === 'siege' && intactSiege;
+        // 撞车能从相邻梯队推到城脚。能否进场取决于该路线上有没有迎敌部队。
+        const wallApproach = ram ? leadRams.get(s.col) === s && (!outerDefAlive || !laneBlocked) && depth <= (outerDefAlive ? 1 : 2)
+          : unit.range >= 1 + depth + Number(outerDefAlive);
+        const hitsWall = attackingWall && wall > 0 && wallApproach;
         if (hitsWall) {
           // 城外无敌军阻拦时，近战兵力直抵城门下集中撞击/登城破防；若有城外守军迎战则部分火力受阻
           const focusWall = wallBlocksMelee && s.kind !== 'arch' ? 1.65 : (outerDefAlive && s.kind !== 'siege' ? 0.72 : 1);
           const posWallMul = s.kind === 'siege' ? (s.row <= 1 ? 1 : 0.65) : rPow;
           wallDmg += n * unit.wall * posWallMul * focusWall * S.supply * (0.85 + 0.3 * R()) * (isCrit && s.kind === 'siege' ? 1.25 : 1);
+          if (ram) {
+            contacts.push([sideTag, s.row, s.col, -1, s.col]);
+            continue;
+          }
         }
-
-        const nr = tf < 0 ? -1 : nextRow(T, tf);
-        const cavBypass = (!wallBlocksMelee && s.kind === 'cav') ? (isFlank ? 0.4 : 0.3) : 0;
-        const split = cavBypass > 0 && nr >= 0 ? [[tf, 1 - cavBypass], [nr, cavBypass]] : [[tf, 1]];
 
         let bestTarget = null;
-        for (const [row, part] of split) {
-          const inRowIdx = [];
-          let weightSum = 0;
-          for (let ti = 0; ti < T.slots.length; ti++) {
-            const e = T.slots[ti];
-            if (e.line !== row || e.t < 0.5) continue;
-            const acrossWall = intactSiege && (attackingWall ? e.row > 0 : s.row > 0);
-            // 双方最前一排接战后相距一格，纵深与未破城墙增加射程需求。
-            if (!inRange(s, e, sf, tf, acrossWall)) continue;
-            const laneWeight = e.t / (1 + Math.abs(e.col - s.col) * 0.65);
-            inRowIdx.push({ ti, e, w: laneWeight });
-            weightSum += laneWeight;
+        const targets = ranged ? frontEnemies.filter(canReach) : meleeTarget ? [meleeTarget] : [];
+        const weighted = targets.map(e => ({ e, weight: e.t / (1 + Math.abs(e.col - s.col) * 0.65) }));
+        const weightSum = weighted.reduce((sum, item) => sum + item.weight, 0);
+        for (const { e, weight } of weighted) {
+          const overWallFactor = attackingWall && intactSiege && e.row > 0 ? 0.76 : 1;
+          let braceMul = 1;
+          const braced = e.kind === 'spear' && e.row === 0 && (s.kind === 'spear' || s.kind === 'cav') && R() < 0.16;
+          if (braced) {
+            braceMul = 0.75;
+            if (events.length < 6) events.push({ side: sideTag === 'a' ? 'd' : 'a', tag: 'brace', kind: e.kind, row: e.row, col: e.col, dmg: 0 });
           }
-          if (!weightSum) continue;
-          for (const item of inRowIdx) {
-            const e = item.e;
-            const overWallFactor = attackingWall && intactSiege && e.row > 0
-              ? (s.kind === 'arch' ? 0.76 : 0.54) : 1;
-            let braceMul = 1;
-            const braced = e.kind === 'spear' && e.row === 0 && (s.kind === 'spear' || s.kind === 'cav') && R() < 0.16;
-            if (braced) {
-              braceMul = 0.75;
-              if (events.length < 6) events.push({ side: sideTag === 'a' ? 'd' : 'a', tag: 'brace', kind: e.kind, row: e.row, col: e.col, dmg: 0 });
-            }
-            const deal = (f * overWallFactor * part * (item.w / weightSum) * mult(s.kind, e.kind) * braceMul) / UNITS[e.kind].hp;
-            dmg[item.ti] += deal;
-            if (!bestTarget || deal > bestTarget.deal) bestTarget = { e, deal };
-          }
+          const deal = (f * overWallFactor * (weight / weightSum) * mult(s.kind, e.kind) * braceMul) / UNITS[e.kind].hp;
+          dmg[T.slots.indexOf(e)] += deal;
+          if (!bestTarget || deal > bestTarget.deal) bestTarget = { e, deal };
         }
-        if (hitsWall && intactSiege && (s.kind === 'siege' || !bestTarget) && (ranged || wallBlocksMelee)) {
+        if (hitsWall && intactSiege && !bestTarget && (ranged || wallBlocksMelee)) {
           (ranged ? shots : contacts).push([sideTag, s.row, s.col, -1, s.col]);
         } else if (bestTarget) {
-          (ranged ? shots : contacts).push([sideTag, s.row, s.col, bestTarget.e.row, bestTarget.e.col]);
+          const target = bestTarget.e;
+          const trace = [sideTag, s.row, s.col, target.row, target.col];
+          if (rearTarget) trace.push(s.col);
+          (ranged ? shots : contacts).push(trace);
+          if (!ranged) engaged.set(target, (engaged.get(target) || 0) + 1);
         }
         const volley = tf >= 0 && s.kind === 'arch' && (s.row === 2 || isSiegeInnerArch) && !isCrit && R() < 0.16;
         if ((isCrit || (s.kind === 'cav' && isFlank) || volley) && bestTarget && events.length < 6) {
@@ -440,7 +464,7 @@
     return {
       win,
       outcome,
-      rulesVersion: 6,
+      rulesVersion: 8,
       battleMode,
       env,
       rounds,

@@ -704,6 +704,625 @@ function genBannerCloth(size = 128) {
   return finalizeSet('banner_cloth', w, h, bc, hf, orm, 1.6, true, false);
 }
 
+/* 材质 12：琉璃筒瓦（孔雀绿 / 霁蓝 / 明黄 / 朱红，带真实釉面高光与瓦沟积尘） */
+function genGlazedTile(name, baseRGB, dustRGB, seed, size = 256) {
+  const w = size, h = size;
+  const bc = Buffer.alloc(w * h * 4);
+  const orm = Buffer.alloc(w * h * 4);
+  const hf = new Float32Array(w * h);
+  const flutes = 10, courses = 8;
+  for (let y = 0; y < h; y++) {
+    const v = y / h;
+    for (let x = 0; x < w; x++) {
+      const u = x / w;
+      const colF = u * flutes, colI = Math.floor(colF), cu = colF - colI;
+      const rowF = v * courses, rowI = Math.floor(rowF), cv = rowF - rowI;
+      const arch = Math.pow(Math.sin(cu * Math.PI), 0.65);
+      const stepOverlap = 1 - cv * 0.28;
+      const groove = 1 - smoothstep(0.04, 0.15, Math.min(cu, 1 - cu));
+      const seam = 1 - smoothstep(0.02, 0.08, cv);
+      const glazeVar = fbmTile(u, v, 10, 4, seed);
+      const tone = hash2(colI, rowI, seed + 19);
+      hf[y * w + x] = clamp(arch * 0.72 * stepOverlap + (glazeVar - 0.5) * 0.06 - seam * 0.22, 0, 1);
+
+      const mul = 0.84 + tone * 0.22 + arch * 0.14 + (glazeVar - 0.5) * 0.12;
+      let r = baseRGB[0] * mul;
+      let g = baseRGB[1] * mul;
+      let b = baseRGB[2] * mul;
+      const dust = smoothstep(0.56, 0.88, glazeVar) * 0.24 + groove * 0.22;
+      r = lerp(r, dustRGB[0], dust * 0.48);
+      g = lerp(g, dustRGB[1], dust * 0.48);
+      b = lerp(b, dustRGB[2], dust * 0.48);
+      const dark = Math.max(groove * 0.30, seam * 0.36);
+      r *= (1 - dark); g *= (1 - dark); b *= (1 - dark);
+
+      const ao = clamp(1 - groove * 0.56 - seam * 0.34, 0.24, 1.0);
+      // 琉璃釉面微润（rough 0.30~0.48），瓦沟和积灰哑光（~0.82）
+      const rough = clamp(0.32 + (1 - arch) * 0.24 + dust * 0.34 + (glazeVar - 0.5) * 0.14, 0.24, 0.88);
+      const i = (y * w + x) * 4;
+      bc[i] = clamp(Math.round(r), 42, 224);
+      bc[i + 1] = clamp(Math.round(g), 42, 224);
+      bc[i + 2] = clamp(Math.round(b), 42, 224);
+      bc[i + 3] = 255;
+      orm[i] = Math.round(ao * 255); orm[i + 1] = Math.round(rough * 255); orm[i + 2] = 0; orm[i + 3] = 255;
+    }
+  }
+  return finalizeSet(name, w, h, bc, hf, orm, 1.65, true, false);
+}
+
+/* 材质 13：苫草茅顶 / 稻草垛（纵向束草法线 + 暖金干草色） */
+function genThatch(size = 256) {
+  const w = size, h = size;
+  const bc = Buffer.alloc(w * h * 4);
+  const orm = Buffer.alloc(w * h * 4);
+  const hf = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const v = y / h;
+    for (let x = 0; x < w; x++) {
+      const u = x / w;
+      const tier = (v * 6) % 1;
+      const tierEdge = 1 - smoothstep(0.0, 0.12, tier);
+      const straw = fbmTile(u * 4, v * 0.7, 24, 3, 709);
+      const fine = fbmTile(u * 8, v * 1.2, 32, 2, 727);
+      const patch = fbmTile(u, v, 6, 3, 743);
+      hf[y * w + x] = clamp(0.42 + straw * 0.34 + fine * 0.20 - tierEdge * 0.26, 0, 1);
+
+      let r = lerp(148, 198, straw) + (patch - 0.5) * 26 - tierEdge * 32;
+      let g = lerp(124, 170, straw) + (patch - 0.5) * 22 - tierEdge * 28;
+      let b = lerp(74, 108, straw) + (patch - 0.5) * 16 - tierEdge * 18;
+      const ao = clamp(0.68 + straw * 0.30 - tierEdge * 0.34, 0.28, 1.0);
+      const rough = clamp(0.84 + (fine - 0.5) * 0.18 + tierEdge * 0.08, 0.70, 0.98);
+      const i = (y * w + x) * 4;
+      bc[i] = clamp(Math.round(r), 55, 218);
+      bc[i + 1] = clamp(Math.round(g), 48, 198);
+      bc[i + 2] = clamp(Math.round(b), 38, 150);
+      bc[i + 3] = 255;
+      orm[i] = Math.round(ao * 255); orm[i + 1] = Math.round(rough * 255); orm[i + 2] = 0; orm[i + 3] = 255;
+    }
+  }
+  return finalizeSet('thatch', w, h, bc, hf, orm, 2.8, true, false);
+}
+
+/* 材质 14：夯土黄地 / 乡野土院（夯筑水平层理与砂砾微颗粒） */
+function genRammedEarth(size = 256) {
+  const w = size, h = size;
+  const bc = Buffer.alloc(w * h * 4);
+  const orm = Buffer.alloc(w * h * 4);
+  const hf = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const v = y / h;
+    for (let x = 0; x < w; x++) {
+      const u = x / w;
+      const strata = Math.sin(v * Math.PI * 10 + fbmTile(u, v, 6, 3, 761) * 2.2) * 0.5 + 0.5;
+      const broad = fbmTile(u, v, 8, 4, 773);
+      const grit = fbmTile(u, v, 32, 3, 797);
+      hf[y * w + x] = clamp(0.45 + strata * 0.18 + (broad - 0.5) * 0.22 + (grit - 0.5) * 0.20, 0, 1);
+
+      let r = lerp(142, 182, broad) + (strata - 0.5) * 16 + (grit - 0.5) * 18;
+      let g = lerp(122, 158, broad) + (strata - 0.5) * 14 + (grit - 0.5) * 16;
+      let b = lerp(90, 120, broad) + (strata - 0.5) * 10 + (grit - 0.5) * 12;
+      const ao = clamp(0.78 + grit * 0.22 - (1 - strata) * 0.14, 0.42, 1.0);
+      const rough = clamp(0.84 + (grit - 0.5) * 0.18 + (broad - 0.5) * 0.12, 0.66, 0.98);
+      const i = (y * w + x) * 4;
+      bc[i] = clamp(Math.round(r), 55, 215);
+      bc[i + 1] = clamp(Math.round(g), 48, 200);
+      bc[i + 2] = clamp(Math.round(b), 40, 170);
+      bc[i + 3] = 255;
+      orm[i] = Math.round(ao * 255); orm[i + 1] = Math.round(rough * 255); orm[i + 2] = 0; orm[i + 3] = 255;
+    }
+  }
+  return finalizeSet('rammed_earth', w, h, bc, hf, orm, 2.0, true, false);
+}
+
+/* 材质 15：青石方砖广场 / 御道石板 */
+function genSlatePlaza(size = 256) {
+  const w = size, h = size;
+  const bc = Buffer.alloc(w * h * 4);
+  const orm = Buffer.alloc(w * h * 4);
+  const hf = new Float32Array(w * h);
+  const grid = 6;
+  for (let y = 0; y < h; y++) {
+    const v = y / h;
+    for (let x = 0; x < w; x++) {
+      const u = x / w;
+      const gx = u * grid, gy = v * grid;
+      const ix = Math.floor(gx), iy = Math.floor(gy);
+      const fx = gx - ix, fy = gy - iy;
+      const tone = hash2(ix, iy, 821);
+      const wear = fbmTile(u, v, 14, 4, 829);
+      const seam = 1 - smoothstep(0.02, 0.065, Math.min(Math.min(fx, 1 - fx), Math.min(fy, 1 - fy)));
+      hf[y * w + x] = clamp((1 - seam) * (0.64 + tone * 0.14 + (wear - 0.5) * 0.14) + seam * 0.15, 0, 1);
+
+      let r = lerp(136, 168, tone) + (wear - 0.5) * 20;
+      let g = lerp(134, 164, tone) + (wear - 0.5) * 18;
+      let b = lerp(124, 152, tone) + (wear - 0.5) * 16;
+      r = lerp(r, 84, seam); g = lerp(g, 84, seam); b = lerp(b, 76, seam);
+      const ao = clamp(lerp(0.88 + wear * 0.12, 0.36, seam), 0.25, 1.0);
+      const rough = clamp(lerp(0.72 + (wear - 0.5) * 0.24, 0.94, seam), 0.50, 0.97);
+      const i = (y * w + x) * 4;
+      bc[i] = clamp(Math.round(r), 50, 210);
+      bc[i + 1] = clamp(Math.round(g), 50, 208);
+      bc[i + 2] = clamp(Math.round(b), 48, 198);
+      bc[i + 3] = 255;
+      orm[i] = Math.round(ao * 255); orm[i + 1] = Math.round(rough * 255); orm[i + 2] = 0; orm[i + 3] = 255;
+    }
+  }
+  return finalizeSet('slate_plaza', w, h, bc, hf, orm, 2.2, true, false);
+}
+
+/* 材质 16：古铜鎏金（牌坊金匾 / 殿顶宝刹 / 门环金属） */
+function genGoldPlaque(size = 128) {
+  const w = size, h = size;
+  const bc = Buffer.alloc(w * h * 4);
+  const orm = Buffer.alloc(w * h * 4);
+  const hf = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const v = y / h;
+    for (let x = 0; x < w; x++) {
+      const u = x / w;
+      const brush = fbmTile(u * 2, v * 0.6, 16, 3, 853);
+      const patina = smoothstep(0.68, 0.90, fbmTile(u, v, 8, 3, 863));
+      const border = (u < 0.07 || u > 0.93 || v < 0.10 || v > 0.90) ? 1 : 0;
+      hf[y * w + x] = clamp(0.55 + border * 0.22 + (brush - 0.5) * 0.16, 0, 1);
+
+      const r = lerp(226 + (brush - 0.5) * 18, 146, patina * 0.55);
+      const g = lerp(186 + (brush - 0.5) * 16, 118, patina * 0.55);
+      const b = lerp(96 + (brush - 0.5) * 14, 62, patina * 0.55);
+      const ao = clamp(0.84 + border * 0.12 - patina * 0.22, 0.45, 1.0);
+      const rough = clamp(lerp(0.28 + (brush - 0.5) * 0.16, 0.72, patina), 0.20, 0.85);
+      const metal = patina > 0.65 ? 0 : 255;
+      const i = (y * w + x) * 4;
+      bc[i] = clamp(Math.round(r), 60, 245);
+      bc[i + 1] = clamp(Math.round(g), 50, 225);
+      bc[i + 2] = clamp(Math.round(b), 36, 160);
+      bc[i + 3] = 255;
+      orm[i] = Math.round(ao * 255); orm[i + 1] = Math.round(rough * 255); orm[i + 2] = metal; orm[i + 3] = 255;
+    }
+  }
+  return finalizeSet('gold_plaque', w, h, bc, hf, orm, 1.8, true, true);
+}
+
+/* 材质 17：炭火余烬（高炉炉口 / 烽火盆 / 营地篝火） */
+function genEmberForge(size = 128) {
+  const w = size, h = size;
+  const bc = Buffer.alloc(w * h * 4);
+  const orm = Buffer.alloc(w * h * 4);
+  const hf = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const v = y / h;
+    for (let x = 0; x < w; x++) {
+      const u = x / w;
+      const coal = fbmTile(u, v, 10, 4, 881);
+      const glow = smoothstep(0.36, 0.78, fbmTile(u, v, 8, 3, 887));
+      hf[y * w + x] = clamp(coal * 0.7 + (1 - glow) * 0.25, 0, 1);
+
+      const r = lerp(86, 238, glow);
+      const g = lerp(52, 146, glow * glow);
+      const b = lerp(42, 48, glow);
+      const ao = clamp(0.55 + glow * 0.45, 0.35, 1.0);
+      const rough = clamp(lerp(0.92, 0.48, glow) + (coal - 0.5) * 0.12, 0.42, 0.98);
+      const i = (y * w + x) * 4;
+      bc[i] = clamp(Math.round(r), 48, 240);
+      bc[i + 1] = clamp(Math.round(g), 40, 200);
+      bc[i + 2] = clamp(Math.round(b), 34, 110);
+      bc[i + 3] = 255;
+      orm[i] = Math.round(ao * 255); orm[i + 1] = Math.round(rough * 255); orm[i + 2] = 0; orm[i + 3] = 255;
+    }
+  }
+  return finalizeSet('ember_forge', w, h, bc, hf, orm, 2.2, true, false);
+}
+
+/* 材质 18：可动态着色阵营锦布（中性浅米丝绸底，配合 baseColorFactor 与运行时阵营色） */
+function genFactionCloth(size = 128) {
+  const w = size, h = size;
+  const bc = Buffer.alloc(w * h * 4);
+  const orm = Buffer.alloc(w * h * 4);
+  const hf = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const v = y / h;
+    for (let x = 0; x < w; x++) {
+      const u = x / w;
+      const weave = (Math.sin(u * 128) * Math.sin(v * 128)) * 0.08;
+      const fold = Math.sin(u * Math.PI * 4 + v * 1.6) * 0.25 + 0.5;
+      const fine = fbmTile(u, v, 14, 3, 911);
+      hf[y * w + x] = clamp(fold + weave, 0, 1);
+
+      const base = 204 + (fold - 0.5) * 24 + (fine - 0.5) * 14;
+      const ao = clamp(0.80 + fold * 0.20, 0.58, 1.0);
+      const rough = clamp(0.76 + (fold - 0.5) * 0.24 + (fine - 0.5) * 0.14, 0.54, 0.96);
+      const i = (y * w + x) * 4;
+      bc[i] = clamp(Math.round(base), 140, 226);
+      bc[i + 1] = clamp(Math.round(base * 0.98), 136, 224);
+      bc[i + 2] = clamp(Math.round(base * 0.95), 130, 220);
+      bc[i + 3] = 255;
+      orm[i] = Math.round(ao * 255); orm[i + 1] = Math.round(rough * 255); orm[i + 2] = 0; orm[i + 3] = 255;
+    }
+  }
+  return finalizeSet('faction_cloth', w, h, bc, hf, orm, 1.8, true, false);
+}
+
+/* 材质 19：粗布货棚 / 帆布营帐 / 船帆 */
+function genClothAwning(size = 128) {
+  const w = size, h = size;
+  const bc = Buffer.alloc(w * h * 4);
+  const orm = Buffer.alloc(w * h * 4);
+  const hf = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const v = y / h;
+    for (let x = 0; x < w; x++) {
+      const u = x / w;
+      const weave = (Math.sin(u * 140) + Math.sin(v * 140)) * 0.04;
+      const sag = Math.sin(u * Math.PI * 6) * 0.18 + 0.5;
+      const seam = 1 - smoothstep(0.015, 0.045, Math.min((u * 4) % 1, 1 - ((u * 4) % 1)));
+      const dirt = fbmTile(u, v, 8, 3, 937);
+      hf[y * w + x] = clamp(sag + weave - seam * 0.18, 0, 1);
+
+      let r = 208 + (dirt - 0.5) * 24 - seam * 22;
+      let g = 196 + (dirt - 0.5) * 22 - seam * 20;
+      let b = 170 + (dirt - 0.5) * 18 - seam * 18;
+      const ao = clamp(0.84 + sag * 0.14 - seam * 0.26, 0.45, 1.0);
+      const rough = clamp(0.84 + (dirt - 0.5) * 0.18 + seam * 0.08, 0.66, 0.98);
+      const i = (y * w + x) * 4;
+      bc[i] = clamp(Math.round(r), 95, 224);
+      bc[i + 1] = clamp(Math.round(g), 88, 218);
+      bc[i + 2] = clamp(Math.round(b), 75, 200);
+      bc[i + 3] = 255;
+      orm[i] = Math.round(ao * 255); orm[i + 1] = Math.round(rough * 255); orm[i + 2] = 0; orm[i + 3] = 255;
+    }
+  }
+  return finalizeSet('cloth_awning', w, h, bc, hf, orm, 1.6, true, false);
+}
+
+/* 材质 20：会馆暖赭灰墙 & 庙宇朱红墙 */
+function genTintedPlaster(name, baseRGB, seed, size = 256) {
+  const w = size, h = size;
+  const bc = Buffer.alloc(w * h * 4);
+  const orm = Buffer.alloc(w * h * 4);
+  const hf = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const v = y / h;
+    for (let x = 0; x < w; x++) {
+      const u = x / w;
+      const broad = fbmTile(u, v, 6, 4, seed);
+      const trowel = fbmTile(u, v, 20, 4, seed + 17);
+      const baseDamp = smoothstep(0.68, 1.0, v) * (0.45 + 0.55 * broad);
+      hf[y * w + x] = 0.55 + (broad - 0.5) * 0.16 + (trowel - 0.5) * 0.14 - baseDamp * 0.08;
+
+      let r = baseRGB[0] + (broad - 0.5) * 20 + (trowel - 0.5) * 10;
+      let g = baseRGB[1] + (broad - 0.5) * 16 + (trowel - 0.5) * 9;
+      let b = baseRGB[2] + (broad - 0.5) * 14 + (trowel - 0.5) * 8;
+      r *= (1 - baseDamp * 0.24); g *= (1 - baseDamp * 0.24); b *= (1 - baseDamp * 0.22);
+      const ao = clamp(1 - baseDamp * 0.34 - (0.5 - trowel) * 0.12, 0.45, 1.0);
+      const rough = clamp(0.82 + (trowel - 0.5) * 0.18 + (broad - 0.5) * 0.16 - baseDamp * 0.14, 0.60, 0.98);
+      const i = (y * w + x) * 4;
+      bc[i] = clamp(Math.round(r), 48, 224);
+      bc[i + 1] = clamp(Math.round(g), 44, 218);
+      bc[i + 2] = clamp(Math.round(b), 40, 208);
+      bc[i + 3] = 255;
+      orm[i] = Math.round(ao * 255); orm[i + 1] = Math.round(rough * 255); orm[i + 2] = 0; orm[i + 3] = 255;
+    }
+  }
+  return finalizeSet(name, w, h, bc, hf, orm, 1.2, true, false);
+}
+
+/* 材质 21：古代铁札甲（层叠甲片法线 + 金属甲叶与深色革绳交替） */
+function genLamellarArmor(size = 256) {
+  const w = size, h = size;
+  const bc = Buffer.alloc(w * h * 4);
+  const orm = Buffer.alloc(w * h * 4);
+  const hf = new Float32Array(w * h);
+  const rows = 10, cols = 12;
+  for (let y = 0; y < h; y++) {
+    const v = y / h;
+    for (let x = 0; x < w; x++) {
+      const u = x / w;
+      const rf = v * rows, ri = Math.floor(rf), rv = rf - ri;
+      const cf = (u * cols + (ri % 2) * 0.5) % cols, ci = Math.floor(cf), cu = cf - ci;
+      const edgeX = 1 - smoothstep(0.03, 0.11, Math.min(cu, 1 - cu));
+      const edgeY = 1 - smoothstep(0.04, 0.14, rv);
+      const lace = (Math.abs(rv - 0.50) < 0.085 && (Math.abs(cu - 0.28) < 0.09 || Math.abs(cu - 0.72) < 0.09)) ? 1 : 0;
+      const tone = hash2(ci, ri, 1009);
+      const wear = fbmTile(u, v, 18, 3, 1019);
+      const dome = Math.sin(cu * Math.PI) * 0.25 + (1 - rv) * 0.25;
+      hf[y * w + x] = clamp(0.50 + dome - edgeX * 0.34 - edgeY * 0.38 + lace * 0.14, 0, 1);
+
+      const isGap = edgeX > 0.55 || edgeY > 0.55;
+      let r = lerp(164, 206, tone) + (wear - 0.5) * 20;
+      let g = lerp(168, 210, tone) + (wear - 0.5) * 18;
+      let b = lerp(176, 218, tone) + (wear - 0.5) * 18;
+      if (lace) { r = 138; g = 52; b = 38; }
+      else if (isGap) { r = 68; g = 64; b = 60; }
+      const ao = clamp(lerp(0.86 + wear * 0.14, 0.32, Math.max(edgeX, edgeY)), 0.24, 1.0);
+      const rough = clamp((lace || isGap) ? 0.84 : 0.30 + (wear - 0.5) * 0.18 + (1 - dome) * 0.12, 0.22, 0.94);
+      const metal = (lace || isGap) ? 0 : 255;
+      const i = (y * w + x) * 4;
+      bc[i] = clamp(Math.round(r), 45, 232);
+      bc[i + 1] = clamp(Math.round(g), 42, 232);
+      bc[i + 2] = clamp(Math.round(b), 40, 236);
+      bc[i + 3] = 255;
+      orm[i] = Math.round(ao * 255); orm[i + 1] = Math.round(rough * 255); orm[i + 2] = metal; orm[i + 3] = 255;
+    }
+  }
+  return finalizeSet('lamellar_armor', w, h, bc, hf, orm, 2.2, true, true);
+}
+
+/* 材质 22：牛皮甲 / 战具皮革（缝线压纹 + 铜钉） */
+function genLeatherArmor(size = 128) {
+  const w = size, h = size;
+  const bc = Buffer.alloc(w * h * 4);
+  const orm = Buffer.alloc(w * h * 4);
+  const hf = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const v = y / h;
+    for (let x = 0; x < w; x++) {
+      const u = x / w;
+      const grain = fbmTile(u, v, 20, 4, 1031);
+      const broad = fbmTile(u, v, 6, 3, 1039);
+      const rowS = 1 - smoothstep(0.02, 0.08, Math.min((v * 4) % 1, 1 - ((v * 4) % 1)));
+      const colS = 1 - smoothstep(0.02, 0.08, Math.min((u * 4) % 1, 1 - ((u * 4) % 1)));
+      const seam = Math.max(rowS, colS);
+      hf[y * w + x] = clamp(0.55 + (grain - 0.5) * 0.22 - seam * 0.30, 0, 1);
+
+      let r = lerp(88, 128, broad) + (grain - 0.5) * 20 - seam * 26;
+      let g = lerp(58, 86, broad) + (grain - 0.5) * 16 - seam * 18;
+      let b = lerp(40, 58, broad) + (grain - 0.5) * 12 - seam * 12;
+      const ao = clamp(0.84 + grain * 0.16 - seam * 0.36, 0.32, 1.0);
+      const rough = clamp(0.64 + (grain - 0.5) * 0.22 + seam * 0.18, 0.46, 0.94);
+      const i = (y * w + x) * 4;
+      bc[i] = clamp(Math.round(r), 44, 185);
+      bc[i + 1] = clamp(Math.round(g), 34, 155);
+      bc[i + 2] = clamp(Math.round(b), 28, 125);
+      bc[i + 3] = 255;
+      orm[i] = Math.round(ao * 255); orm[i + 1] = Math.round(rough * 255); orm[i + 2] = 0; orm[i + 3] = 255;
+    }
+  }
+  return finalizeSet('leather_armor', w, h, bc, hf, orm, 1.9, true, false);
+}
+
+/* 材质 23：百炼精钢（兜鍪 / 枪尖 / 马面甲 / 刀刃 — 亮银锻钢） */
+function genSteelBlade(size = 128) {
+  const w = size, h = size;
+  const bc = Buffer.alloc(w * h * 4);
+  const orm = Buffer.alloc(w * h * 4);
+  const hf = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const v = y / h;
+    for (let x = 0; x < w; x++) {
+      const u = x / w;
+      const brush = fbmTile(u * 3, v * 0.5, 16, 3, 1051);
+      const forge = fbmTile(u, v, 10, 3, 1061);
+      hf[y * w + x] = clamp(0.55 + (brush - 0.5) * 0.18 + (forge - 0.5) * 0.14, 0, 1);
+
+      const base = 204 + (brush - 0.5) * 20 + (forge - 0.5) * 14;
+      const ao = clamp(0.86 + forge * 0.14, 0.65, 1.0);
+      const rough = clamp(0.28 + (brush - 0.5) * 0.30 + (1 - forge) * 0.16, 0.14, 0.56);
+      const i = (y * w + x) * 4;
+      bc[i] = clamp(Math.round(base * 0.96), 150, 240);
+      bc[i + 1] = clamp(Math.round(base * 0.99), 155, 244);
+      bc[i + 2] = clamp(Math.round(base * 1.04), 165, 250);
+      bc[i + 3] = 255;
+      orm[i] = Math.round(ao * 255); orm[i + 1] = Math.round(rough * 255); orm[i + 2] = 255; orm[i + 3] = 255;
+    }
+  }
+  return finalizeSet('steel_blade', w, h, bc, hf, orm, 1.5, true, true);
+}
+
+/* 材质 24：枣红战马皮毛（细密顺毛质感 + 肌肉微光泽） */
+function genHorseCoat(size = 128) {
+  const w = size, h = size;
+  const bc = Buffer.alloc(w * h * 4);
+  const orm = Buffer.alloc(w * h * 4);
+  const hf = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const v = y / h;
+    for (let x = 0; x < w; x++) {
+      const u = x / w;
+      const fur = fbmTile(u * 4, v * 1.2, 24, 3, 1087);
+      const sheen = fbmTile(u, v, 6, 3, 1093);
+      hf[y * w + x] = clamp(0.50 + (fur - 0.5) * 0.24 + (sheen - 0.5) * 0.12, 0, 1);
+
+      const r = lerp(94, 134, sheen) + (fur - 0.5) * 18;
+      const g = lerp(54, 82, sheen) + (fur - 0.5) * 14;
+      const b = lerp(34, 52, sheen) + (fur - 0.5) * 10;
+      const ao = clamp(0.80 + fur * 0.20, 0.52, 1.0);
+      const rough = clamp(0.58 + (fur - 0.5) * 0.22 + (1 - sheen) * 0.14, 0.42, 0.88);
+      const i = (y * w + x) * 4;
+      bc[i] = clamp(Math.round(r), 48, 175);
+      bc[i + 1] = clamp(Math.round(g), 32, 130);
+      bc[i + 2] = clamp(Math.round(b), 24, 95);
+      bc[i + 3] = 255;
+      orm[i] = Math.round(ao * 255); orm[i + 1] = Math.round(rough * 255); orm[i + 2] = 0; orm[i + 3] = 255;
+    }
+  }
+  return finalizeSet('horse_coat', w, h, bc, hf, orm, 1.6, true, false);
+}
+
+/* 材质 25：暖调士兵肤色（哑光细腻） */
+function genSkinWarm(size = 128) {
+  const w = size, h = size;
+  const bc = Buffer.alloc(w * h * 4);
+  const orm = Buffer.alloc(w * h * 4);
+  const hf = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const v = y / h;
+    for (let x = 0; x < w; x++) {
+      const u = x / w;
+      const pore = fbmTile(u, v, 16, 3, 1103);
+      const tone = fbmTile(u, v, 6, 3, 1117);
+      hf[y * w + x] = clamp(0.50 + (pore - 0.5) * 0.14, 0, 1);
+
+      const r = 204 + (tone - 0.5) * 18 + (pore - 0.5) * 8;
+      const g = 158 + (tone - 0.5) * 16 + (pore - 0.5) * 7;
+      const b = 126 + (tone - 0.5) * 14 + (pore - 0.5) * 6;
+      const ao = clamp(0.86 + pore * 0.14, 0.65, 1.0);
+      const rough = clamp(0.74 + (pore - 0.5) * 0.28 + (tone - 0.5) * 0.18, 0.54, 0.94);
+      const i = (y * w + x) * 4;
+      bc[i] = clamp(Math.round(r), 140, 226);
+      bc[i + 1] = clamp(Math.round(g), 105, 195);
+      bc[i + 2] = clamp(Math.round(b), 82, 165);
+      bc[i + 3] = 255;
+      orm[i] = Math.round(ao * 255); orm[i + 1] = Math.round(rough * 255); orm[i + 2] = 0; orm[i + 3] = 255;
+    }
+  }
+  return finalizeSet('skin_warm', w, h, bc, hf, orm, 0.85, true, false);
+}
+
+/* 材质 26：现代建筑玻璃幕墙 / 橱窗（低粗糙度镜面微反光 + 窗格微起伏） */
+function genGlassModern(size = 128) {
+  const w = size, h = size;
+  const bc = Buffer.alloc(w * h * 4);
+  const orm = Buffer.alloc(w * h * 4);
+  const hf = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const v = y / h;
+    for (let x = 0; x < w; x++) {
+      const u = x / w;
+      const gx = (u * 4) % 1, gy = (v * 4) % 1;
+      const frame = (gx < 0.05 || gx > 0.95 || gy < 0.05 || gy > 0.95) ? 1 : 0;
+      const sky = smoothstep(0.0, 1.0, 1 - v) * 0.6 + fbmTile(u, v, 4, 3, 1151) * 0.4;
+      hf[y * w + x] = frame ? 0.78 : 0.48 + (sky - 0.5) * 0.04;
+
+      let r = frame ? 58 : lerp(92, 148, sky);
+      let g = frame ? 64 : lerp(124, 178, sky);
+      let b = frame ? 72 : lerp(146, 198, sky);
+      const ao = frame ? 0.72 : 0.96;
+      const rough = frame ? 0.52 : clamp(0.12 + (1 - sky) * 0.14, 0.10, 0.30);
+      const metal = frame ? 255 : 0;
+      const i = (y * w + x) * 4;
+      bc[i] = clamp(Math.round(r), 48, 215);
+      bc[i + 1] = clamp(Math.round(g), 50, 220);
+      bc[i + 2] = clamp(Math.round(b), 54, 226);
+      bc[i + 3] = 255;
+      orm[i] = Math.round(ao * 255); orm[i + 1] = Math.round(rough * 255); orm[i + 2] = metal; orm[i + 3] = 255;
+    }
+  }
+  return finalizeSet('glass_modern', w, h, bc, hf, orm, 1.2, true, false);
+}
+
+/* 材质 27：现代浅米建筑涂料墙（细颗粒真石漆 + 楼层接缝） */
+function genConcreteModern(size = 128) {
+  const w = size, h = size;
+  const bc = Buffer.alloc(w * h * 4);
+  const orm = Buffer.alloc(w * h * 4);
+  const hf = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const v = y / h;
+    for (let x = 0; x < w; x++) {
+      const u = x / w;
+      const grain = fbmTile(u, v, 24, 3, 1171);
+      const broad = fbmTile(u, v, 6, 3, 1181);
+      const panel = 1 - smoothstep(0.015, 0.045, Math.min((u * 4) % 1, (v * 4) % 1));
+      hf[y * w + x] = clamp(0.55 + (grain - 0.5) * 0.16 - panel * 0.24, 0, 1);
+
+      let r = 212 + (broad - 0.5) * 16 + (grain - 0.5) * 10 - panel * 22;
+      let g = 208 + (broad - 0.5) * 15 + (grain - 0.5) * 10 - panel * 20;
+      let b = 200 + (broad - 0.5) * 14 + (grain - 0.5) * 9 - panel * 18;
+      const ao = clamp(0.90 + grain * 0.10 - panel * 0.32, 0.45, 1.0);
+      const rough = clamp(0.76 + (grain - 0.5) * 0.20 + panel * 0.10, 0.56, 0.96);
+      const i = (y * w + x) * 4;
+      bc[i] = clamp(Math.round(r), 100, 224);
+      bc[i + 1] = clamp(Math.round(g), 98, 222);
+      bc[i + 2] = clamp(Math.round(b), 92, 218);
+      bc[i + 3] = 255;
+      orm[i] = Math.round(ao * 255); orm[i + 1] = Math.round(rough * 255); orm[i + 2] = 0; orm[i + 3] = 255;
+    }
+  }
+  return finalizeSet('concrete_modern', w, h, bc, hf, orm, 1.4, true, false);
+}
+
+/* 材质 28：工业压型彩钢板（纵向瓦楞肋法线 + 金属涂装光泽） */
+function genCorrugatedSteel(size = 128) {
+  const w = size, h = size;
+  const bc = Buffer.alloc(w * h * 4);
+  const orm = Buffer.alloc(w * h * 4);
+  const hf = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const v = y / h;
+    for (let x = 0; x < w; x++) {
+      const u = x / w;
+      const rib = Math.sin(u * Math.PI * 24) * 0.5 + 0.5;
+      const weather = fbmTile(u, v, 10, 3, 1201);
+      hf[y * w + x] = clamp(0.25 + rib * 0.65 + (weather - 0.5) * 0.08, 0, 1);
+
+      let r = lerp(128, 168, rib) + (weather - 0.5) * 16;
+      let g = lerp(142, 180, rib) + (weather - 0.5) * 16;
+      let b = lerp(154, 192, rib) + (weather - 0.5) * 14;
+      const ao = clamp(0.68 + rib * 0.32, 0.45, 1.0);
+      const rough = clamp(0.38 + (1 - rib) * 0.22 + (weather - 0.5) * 0.14, 0.26, 0.72);
+      const i = (y * w + x) * 4;
+      bc[i] = clamp(Math.round(r), 60, 215);
+      bc[i + 1] = clamp(Math.round(g), 65, 220);
+      bc[i + 2] = clamp(Math.round(b), 70, 225);
+      bc[i + 3] = 255;
+      orm[i] = Math.round(ao * 255); orm[i + 1] = Math.round(rough * 255); orm[i + 2] = 255; orm[i + 3] = 255;
+    }
+  }
+  return finalizeSet('corrugated_steel', w, h, bc, hf, orm, 1.5, true, true);
+}
+
+/* 材质 29：清澈翡翠池水 / 井水（微涟漪法线 + 低粗糙镜面反射） */
+function genWaterJade(size = 128) {
+  const w = size, h = size;
+  const bc = Buffer.alloc(w * h * 4);
+  const orm = Buffer.alloc(w * h * 4);
+  const hf = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const v = y / h;
+    for (let x = 0; x < w; x++) {
+      const u = x / w;
+      const rip1 = Math.sin((u * 8 + v * 3) * Math.PI * 2) * 0.25;
+      const rip2 = fbmTile(u, v, 10, 3, 1223);
+      hf[y * w + x] = clamp(0.50 + rip1 * 0.35 + (rip2 - 0.5) * 0.35, 0, 1);
+
+      const r = lerp(52, 86, rip2);
+      const g = lerp(112, 152, rip2);
+      const b = lerp(118, 156, rip2);
+      const ao = 0.92;
+      const rough = clamp(0.18 + (rip2 - 0.5) * 0.26 + Math.abs(rip1) * 0.22, 0.08, 0.42);
+      const i = (y * w + x) * 4;
+      bc[i] = clamp(Math.round(r), 40, 140);
+      bc[i + 1] = clamp(Math.round(g), 80, 185);
+      bc[i + 2] = clamp(Math.round(b), 85, 190);
+      bc[i + 3] = 255;
+      orm[i] = Math.round(ao * 255); orm[i + 1] = Math.round(rough * 255); orm[i + 2] = 0; orm[i + 3] = 255;
+    }
+  }
+  return finalizeSet('water_jade', w, h, bc, hf, orm, 1.2, true, false);
+}
+
+/* 材质 30：省道深灰沥青柏油路面（细骨料颗粒感 + 轮迹磨损粗糙度差异） */
+function genAsphaltRoad(size = 128) {
+  const w = size, h = size;
+  const bc = Buffer.alloc(w * h * 4);
+  const orm = Buffer.alloc(w * h * 4);
+  const hf = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const v = y / h;
+    for (let x = 0; x < w; x++) {
+      const u = x / w;
+      const pebble = fbmTile(u, v, 36, 3, 1301);
+      const broad = fbmTile(u, v, 7, 3, 1319);
+      const wheelWear = Math.exp(-Math.pow((u - 0.28) / 0.14, 2)) + Math.exp(-Math.pow((u - 0.72) / 0.14, 2));
+      const grit = hash2(x, y, 1327);
+      hf[y * w + x] = clamp(0.48 + (pebble - 0.5) * 0.34 + (grit - 0.5) * 0.18 + (broad - 0.5) * 0.12, 0, 1);
+
+      const base = lerp(66, 94, broad) + (pebble - 0.5) * 20 + (grit - 0.5) * 14 - wheelWear * 8;
+      const r = base;
+      const g = base + 2;
+      const b = base + 5;
+      const ao = clamp(0.80 + pebble * 0.20 - (1 - grit) * 0.08, 0.56, 1.0);
+      const rough = clamp(0.84 - wheelWear * 0.14 + (pebble - 0.5) * 0.16 + (broad - 0.5) * 0.10, 0.58, 0.96);
+      const i = (y * w + x) * 4;
+      bc[i] = clamp(Math.round(r), 48, 128);
+      bc[i + 1] = clamp(Math.round(g), 50, 130);
+      bc[i + 2] = clamp(Math.round(b), 54, 136);
+      bc[i + 3] = 255;
+      orm[i] = Math.round(ao * 255); orm[i + 1] = Math.round(rough * 255); orm[i + 2] = 0; orm[i + 3] = 255;
+    }
+  }
+  return finalizeSet('asphalt_road', w, h, bc, hf, orm, 1.8, true, false);
+}
+
 function generateAllMaterialSets() {
   return {
     bluestone: genBluestone(256),
@@ -715,7 +1334,30 @@ function generateAllMaterialSets() {
     metal: genForgedMetal(128),
     raw_rock: genRawRock(256),
     pine_foliage: genPineFoliage(256),
-    banner_cloth: genBannerCloth(128)
+    banner_cloth: genBannerCloth(128),
+    glaze_green: genGlazedTile('glaze_green', [54, 122, 86], [108, 120, 102], 953, 128),
+    glaze_blue: genGlazedTile('glaze_blue', [50, 96, 138], [102, 114, 124], 967, 128),
+    glaze_gold: genGlazedTile('glaze_gold', [186, 136, 46], [148, 126, 86], 977, 128),
+    glaze_crimson: genGlazedTile('glaze_crimson', [152, 54, 44], [122, 84, 72], 983, 128),
+    thatch: genThatch(128),
+    rammed_earth: genRammedEarth(128),
+    slate_plaza: genSlatePlaza(128),
+    gold_plaque: genGoldPlaque(128),
+    ember_forge: genEmberForge(128),
+    faction_cloth: genFactionCloth(128),
+    cloth_awning: genClothAwning(128),
+    plaster_ochre: genTintedPlaster('plaster_ochre', [206, 182, 138], 991, 128),
+    vermilion_wall: genTintedPlaster('vermilion_wall', [168, 76, 58], 997, 128),
+    lamellar_armor: genLamellarArmor(128),
+    leather_armor: genLeatherArmor(128),
+    steel_blade: genSteelBlade(128),
+    horse_coat: genHorseCoat(128),
+    skin_warm: genSkinWarm(128),
+    glass_modern: genGlassModern(128),
+    concrete_modern: genConcreteModern(128),
+    corrugated_steel: genCorrugatedSteel(128),
+    water_jade: genWaterJade(128),
+    asphalt_road: genAsphaltRoad(128)
   };
 }
 
