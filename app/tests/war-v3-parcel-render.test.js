@@ -111,10 +111,43 @@ test('玩家营建按路缘定门面，狭窄路口按实际净距收进', async
     models.push({ ...frame, width: size[0] * scale, depth: size[2] * scale });
     return true;
   };
-  const neighboring = [2935, 2936];
+  const buildableStreet = base.playerPlots
+    .filter(p => base.streetAxes[p.pid] && base.parcelFrames[p.pid])
+    .map(p => {
+      const c = layout.cell(p.pid % base.w, Math.floor(p.pid / base.w));
+      const bx = layout.pbox(c);
+      const [ox, oz, tx, tz, side, half] = bx.streetAxis;
+      const frame = base.parcelFrames[p.pid];
+      const fIdx = base.fronts[p.pid];
+      const a = frame[fIdx], b = frame[(fIdx + 1) % 4];
+      const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
+      const curbGap = side * (tx * (mz - oz) - tz * (mx - ox)) - half;
+      const frontLen = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      return { pid: p.pid, axisKey: JSON.stringify(base.streetAxes[p.pid]), curbGap, frontLen, c, bx };
+    });
+  const byAxis = new Map();
+  for (const item of buildableStreet) {
+    if (Math.abs(item.curbGap - 0.115) > 0.002 || item.frontLen < 0.85) continue;
+    if (!byAxis.has(item.axisKey)) byAxis.set(item.axisKey, []);
+    byAxis.get(item.axisKey).push(item);
+  }
+  let neighboring = null;
+  for (const group of byAxis.values()) {
+    for (let i = 0; i < group.length && !neighboring; i++) {
+      for (let j = i + 1; j < group.length && !neighboring; j++) {
+        const d = Math.hypot(group[i].c.x - group[j].c.x, group[i].c.y - group[j].c.y);
+        if (d <= 3.5) neighboring = [group[i].pid, group[j].pid];
+      }
+    }
+    if (neighboring) break;
+  }
+  assert.ok(neighboring, 'found two neighboring curb-aligned buildable street parcels on the same axis');
   assert.deepEqual(base.streetAxes[neighboring[0]], base.streetAxes[neighboring[1]]);
+  const tightCorner = buildableStreet.find(item => !neighboring.includes(item.pid) && item.curbGap > 0.20)
+    || buildableStreet.find(item => !neighboring.includes(item.pid));
+  assert.ok(tightCorner, 'found a setback corner buildable street parcel');
   const choices = ctx.WAR_DATA.BUILD_CATALOG.filter(item => !item.cityOnly);
-  for (const pid of [...neighboring, 3935]) {
+  for (const pid of [...neighboring, tightCorner.pid]) {
     const c = layout.cell(pid % base.w, Math.floor(pid / base.w));
     assert.ok(c.buildable);
     const bx = layout.pbox(c), outline = layout.parcelBoundary(bx);

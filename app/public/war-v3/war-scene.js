@@ -2657,7 +2657,7 @@
     }
     function buildingFootprints(c, info, id, size, assets) {
       var f = info.f, gap = 0.087;
-      var limit = c.shop === 'watchtower' ? 1.36 : Infinity;
+      var limit = c.shop === 'watchtower' ? 1.04 : Infinity;
       var main = modelFootprint(id, size, f.sx, f.sz, limit);
       var fillMain = function (width, depth) {
         return c.npc ? fitNpcFootprint(main, size, Math.min(width, limit), Math.min(depth, limit)) : main;
@@ -2665,16 +2665,16 @@
       var annexId = info.street && serviceBuildings[c.shop];
       var annexSize = annexId && assets.size(annexId);
       if (!annexSize) return [fillMain(f.sx, f.sz)];
-      var annex = modelFootprint(annexId, annexSize, f.sx - main.width - gap, f.sz, 0.87);
-      if (annex.width >= 0.46 && annex.depth >= 0.42) {
+      var annex = modelFootprint(annexId, annexSize, f.sx - main.width - gap, f.sz, 1.15);
+      if (annex.width >= 0.58 && annex.depth >= 0.52) {
         fillMain(f.sx - annex.width - gap, f.sz);
         var side = hash(c.pid, 23) < 0.5 ? -1 : 1;
         main.offset = -side * (annex.width + gap) * 0.5;
         annex.offset = side * (main.width + gap) * 0.5;
         return [main, annex];
       }
-      annex = modelFootprint(annexId, annexSize, f.sx, f.sz - main.depth - gap, 0.80);
-      if (annex.width < 0.48 || annex.depth < 0.42) return [fillMain(f.sx, f.sz)];
+      annex = modelFootprint(annexId, annexSize, f.sx, f.sz - main.depth - gap, 1.05);
+      if (annex.width < 0.60 || annex.depth < 0.52) return [fillMain(f.sx, f.sz)];
       fillMain(f.sx, f.sz - annex.depth - gap);
       annex.setBack = main.depth + gap;
       return [main, annex];

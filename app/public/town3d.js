@@ -2236,8 +2236,9 @@
 
   // 镇上（古街两边三格内）的空地是铺过的浅黄土；村里路边的空地颜色压一压，和田连成片，不花
   function inCore(x, y) {
-    var old = (S.data.cfg.roads || []).filter(function (r) { return r.kind === 'old'; });
-    if (!old.length) return true;
+    var roads = S.data.cfg.roads || [];
+    var old = roads.filter(function (r) { return r.kind === 'old'; });
+    if (!old.length) return !roads.length;
     var px = x + 0.5, py = y + 0.5, best = 1e9;
     old.forEach(function (r) {
       for (var i = 1; i < r.pts.length; i++) {
@@ -2250,17 +2251,27 @@
   }
 
   // 古街上没人买的临街地：一排上了门板的老铺子（待售），街面不至于空着；买下后拆了盖自己的
-  // 镇外的路边（村街、巷子、公路）：隔一两块有一户农家小院，村子成片
+  // 镇外的路边（村街、巷子、公路）：沿路成排布置规整的农家院与铺面，像真正街道一样连贯
   function vacantHouse(B, c) {
     var bx = pbox(c), fe = frontEdge(bx);
     if (!fe) return false;
     var nr = fe.road;
-    if (nr && nr.rd.kind !== 'old' && !inCore(bx.ax, bx.ay)) return farmHouse(B, bx, fe, nr.rd.kind === 'vmain' ? 0.6 : 0.4) && (S.vacant[bx.ax + ',' + bx.ay] = 'farm');
-    if (!nr || nr.rd.kind !== 'old') return false;
-    var sf = frameFor(bx, fe, 0.04, { fullDepth: true });
-    if (!sf || sf.w < 0.44 || sf.d < 0.42 || sf.w * sf.d < 0.22) return false;
+    if (!nr) return false;
+    if (nr.rd.kind !== 'old') {
+      if (!inCore(bx.ax, bx.ay)) {
+        return farmHouse(B, bx, fe, nr.rd.kind === 'vmain' ? 0.78 : nr.rd.kind === 'main' ? 0.72 : 0.60) && (S.vacant[bx.ax + ',' + bx.ay] = 'farm');
+      }
+      // 镇区主干道/巷子（330 省道、泰安街、平浪巷等）也沿街排布商坊与小院，消除大段空白
+      if (nr.rd.kind === 'lane' || nr.rd.kind === 'track') {
+        return farmHouse(B, bx, fe, 0.58) && (S.vacant[bx.ax + ',' + bx.ay] = 'farm');
+      }
+      if (hash(bx.ax * 2.3, bx.ay * 3.1) > 0.74) return false;
+    }
+    var isOld = nr.rd.kind === 'old';
+    var sf = frameFor(bx, fe, 0.04, isOld ? { fullDepth: true } : { fullDepth: true, maxD: 1.72 });
+    if (!sf || sf.w < (isOld ? 0.52 : 0.62) || sf.d < (isOld ? 0.48 : 0.56) || sf.w * sf.d < (isOld ? 0.30 : 0.40)) return false;
     S.vacant[bx.ax + ',' + bx.ay] = 'shop';
-    var frame = { x: sf.x, y: bx.top + 0.02, z: sf.z, r: sf.r, sx: sf.w, sz: sf.d };
+    var frame = { x: sf.x, y: bx.top + 0.02, z: sf.z, r: sf.r, sx: isOld ? sf.w : Math.min(sf.w, 2.35), sz: sf.d };
     if (placeOnGround(B, 'streetfront', fitBuildingModel('streetfront', frame, bx, true), 0.019, true)) return true;
     var nw = Math.max(1, Math.round(sf.w)), ux = sf.w / nw, dep = Math.min(sf.d, UNIT_D);
     var ca = Math.cos(sf.r), sa = Math.sin(sf.r), z0 = sf.d / 2 - dep / 2;   // 贴街放，后面留空地
@@ -2285,10 +2296,10 @@
   }
   function farmHouse(B, bx, fe, dens) {
     if (hash(bx.ax * 1.7, bx.ay * 2.9) > dens) return false;
-    var sf = frameFor(bx, fe, 0.05, { maxD: UNIT_D });
-    if (!sf || sf.w < 0.46 || sf.d < 0.42 || sf.w * sf.d < 0.23) return false;
-    var dep = Math.min(sf.d, 0.95), z0 = sf.d / 2 - dep / 2, ca = Math.cos(sf.r), sa = Math.sin(sf.r);
-    var f = { x: sf.x + sa * z0, y: bx.top + 0.02, z: sf.z + ca * z0, r: sf.r, sx: Math.min(sf.w, 1.35), sz: dep };
+    var sf = frameFor(bx, fe, 0.05, { fullDepth: true, maxD: 1.72 });
+    if (!sf || sf.w < 0.62 || sf.d < 0.58 || sf.w * sf.d < 0.42) return false;
+    var dep = Math.min(sf.d, 1.72), z0 = sf.d / 2 - dep / 2, ca = Math.cos(sf.r), sa = Math.sin(sf.r);
+    var f = { x: sf.x + sa * z0, y: bx.top + 0.02, z: sf.z + ca * z0, r: sf.r, sx: Math.min(sf.w, 2.35), sz: dep };
     if (placeOnGround(B, 'farmstead', fitBuildingModel('farmstead', f, bx, true), 0.019, true)) return true;
     var k = hash(bx.ax, bx.ay * 3), wall = k > 0.5 ? P.wallWarm : 0xe2d3b4;
     // 夯土墙小院：正房三间、院门朝路、院里一垛柴一棵树
