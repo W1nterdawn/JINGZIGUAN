@@ -366,7 +366,18 @@
 
   .hud-top{position:absolute;left:10px;right:10px;top:10px;z-index:4;display:flex;align-items:flex-start;gap:8px;pointer-events:none}
   .hud-top > *{pointer-events:auto}
-  .hud-fair{position:absolute;z-index:4;left:calc(10px + env(safe-area-inset-left,0px));top:calc(96px + env(safe-area-inset-top,0px));
+  .hud-activities{position:absolute;z-index:4;left:calc(10px + env(safe-area-inset-left,0px));top:calc(96px + env(safe-area-inset-top,0px));
+    display:grid;justify-items:start;gap:6px;pointer-events:none}
+  .hud-activities button{pointer-events:auto}
+  .hud-tasks{display:inline-flex;align-items:center;gap:5px;min-height:38px;padding:4px 9px;color:#413327;background:#fcf5e5;border:1px solid #e3d3b4;border-radius:10px;font-family:inherit;font-size:13px;font-weight:700;cursor:pointer}
+  .hud-tasks .ti{width:23px;height:23px}
+  .quest-close{float:right;border:0;background:transparent;color:#685e50;font-size:22px;cursor:pointer;min-width:36px;min-height:36px}
+  .sheet .quest-list h3{font-size:15px;margin:14px 0 4px}
+  .quest-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #e7dfcf}
+  .quest-row span{flex:1;min-width:0;line-height:1.35}
+  .quest-row small{display:block;color:#846332;margin-top:3px}
+  .sheet .quest-row button{flex:none;width:auto;min-width:64px;min-height:36px;margin:0;padding:6px 10px}
+  .hud-fair{
     display:flex;align-items:center;gap:8px;max-width:calc(100vw - 90px);padding:5px 10px 5px 5px;
     border:1px solid #e3d3b4;border-radius:10px;background:#fcf5e5;color:#413327;font:inherit;cursor:pointer;text-align:left}
   .hud-fair[hidden]{display:none}
@@ -2525,7 +2536,10 @@
               <div class="chip food" id="hudFood" title="饱食度"><span class="ti sm" data-icon="bowl"></span><i class="fbar"><i id="hudFoodBar"></i></i><b id="hudFoodNum">100</b></div>
             </div>
           </div>
+          <div class="hud-activities">
           <button type="button" class="hud-fair" id="hudFair" hidden><span class="ti" data-icon="market" aria-hidden="true"></span><span><b id="hudFairT">集市节日</b><small id="hudFairS"></small></span></button>
+          <button type="button" class="hud-tasks" id="hudTasks"><span class="ti" data-icon="scroll" aria-hidden="true"></span>任务</button>
+          </div>
           <div class="map-tools" id="townMapTools">
             <button id="mtHome" aria-label="回到我的地"><span class="ti sm" data-icon="pin"></span></button>
             <button id="mtGo" aria-label="去哪儿"><span class="ti sm" data-icon="compass"></span></button>
@@ -6492,6 +6506,47 @@
     var h = new Date(w.until + 8 * 3600000).getUTCHours();
     toast('现在' + w.name + (w.next && w.next !== w.name ? '，' + h + ' 点以后转' + w.next : '，' + h + ' 点以后天气还是' + w.next));
   });
+  function goTask(go) {
+    closeModal();
+    if (go === 'checkin') return enterShop('checkin');
+    var landmark = { work: 'station', sign: 'sanshengbei' }[go];
+    if (landmark) {
+      var lm = townData && townData.cfg.landmarks.find(function (item) { return item.id === landmark; });
+      if (lm) return landmarkClick(lm);
+    }
+    if (go === 'stock' || go === 'build') return openPane(go === 'stock' ? 'stock' : 'mine');
+    if (go === 'war') { location.assign('/war-v3/'); return; }
+    var game = { fair: 'fair', letter: 'post', fish: 'fish', cards: 'tea' }[go];
+    if (window.TownGames && TownGames[game]) return TownGames[game]();
+    toast('地图加载中，请稍后再试');
+  }
+  function showTasks(board) {
+    function section(title, rows) {
+      return '<h3>' + title + '</h3>' + rows.map(function (t) {
+        return '<div class="quest-row"><span>' + esc(t.title) + '<small>+' + t.reward + ' 金币</small></span><button class="'
+          + (t.done && !t.claimed ? 'pri' : 'ghost') + '" data-task="' + esc(t.id) + '"' + (t.claimed ? ' disabled' : '') + '>'
+          + (t.claimed ? '已领取' : t.done ? '领取' : '前往') + '</button></div>';
+      }).join('');
+    }
+    openModal('<div class="quest-list"><button type="button" class="quest-close" aria-label="关闭">×</button>' + section('每日任务', board.daily) + section('成长任务', board.growth) + '</div>', null);
+    sheet.querySelector('.quest-close').onclick = closeModal;
+    var list = sheet.querySelector('.quest-list');
+    list.onclick = function (event) {
+      var btn = event.target.closest('[data-task]');
+      if (!btn || btn.disabled) return;
+      var task = board.daily.concat(board.growth).find(function (t) { return t.id === btn.dataset.task; });
+      if (!task.done) return goTask(task.go);
+      btn.disabled = true;
+      api('/api/tasks', { id: task.id, day: board.day }).then(function (next) {
+        if (list.isConnected) showTasks(next);
+        loadTown();
+      }).catch(function (err) { btn.disabled = false; toast(err.message); });
+    };
+  }
+  $('hudTasks').onclick = function () {
+    if (!state) return askLogin('town', '登录后查看任务');
+    api('/api/tasks').then(showTasks).catch(function (err) { toast(err.message); });
+  };
   $('hudFair').addEventListener('click', function () { if (!state) return askLogin('town', '登录后去集市摆摊、逛摊'); if (window.TownGames && TownGames.fair) TownGames.fair(); });
   $('mtPay').addEventListener('click', function () {
     if (!state) return askLogin('town', '登录后充值');

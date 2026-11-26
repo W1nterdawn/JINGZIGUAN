@@ -1260,6 +1260,7 @@ module.exports = function createWar({ getDb, save, book, crops, demo = false, te
       default:
         return fail('无效的战争指令');
     }
+    if (!demo && !testUserId) require('./tasks').milestone(me, 'war');
     if (receipt) {
       receipts.push(receipt);
       if (receipts.length > 3000) receipts.shift();

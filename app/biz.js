@@ -734,6 +734,7 @@ module.exports = function (D) {
       if ((me.gold || 0) < cost) return bad('要 ' + cost + '，还差 ' + (cost - (me.gold || 0)));
       me.gold -= cost; G().book(me, 'out', 'build', cost, '盖' + B.name + ' · ' + U.name);
       delete s.reclaimAt;
+      require('./tasks').milestone(me, 'build');
       s.kind = 'shop'; s.bld = bk; s.shopType = uk; s.look = Math.max(0, Math.min(5, Math.floor(Number(b.look) || 0)));
       s.builtAt = now; s.lastSettle = now; s.pending = 0; s.shelf = {}; s.price2 = 2;
       s.readyAt = 0; delete s.fedAt; if (s.imports) importsHome(me, s);   // 新房子从头开始，不接上旧建筑的出栏时间

@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const zlib = require('zlib');
 const { execFile } = require('child_process');
 const world = require('./world');
+const Tasks = require('./tasks');
 
 const WAR_V3_DEMO = !process.env.CF_DEPLOY && process.argv.includes('--war-v3-demo');
 const WAR_V3_LAB = !process.env.CF_DEPLOY && process.argv.includes('--war-v3-lab');
@@ -630,6 +631,7 @@ function migrate(d) {
   adj1115(d);
   warOff1116(d);
   restoreStockOperators1124(d);
+  Tasks.migrateProgress(d);
   return d;
 }
 
@@ -2084,6 +2086,22 @@ function api(req, res, url) {
   if (G2.tick(Date.now())) save();
   const blocked = G2.gate(me, p, method);
   if (blocked) return json(res, 403, { error: blocked });
+  if (p === '/api/tasks' && (method === 'GET' || method === 'POST')) {
+    if (me.tourist) return json(res, 403, { error: '请先登录' });
+    const board = () => {
+      const daily = dayRoll(me);
+      return Tasks.list(me, daily, dayIndex(daily.d), Fair.info().on);
+    };
+    if (method === 'GET') return json(res, 200, board());
+    return withBody(req, res, body => {
+      const tasks = board();
+      const error = Tasks.claim(me, me.daily, tasks, body.id, body.day, (n, title) => addGold(me, n, title + ' · 任务奖励'));
+      if (error) return json(res, 400, { error });
+      save();
+      if (!flush()) return json(res, 503, { error: '奖励保存中，请重试' });
+      return json(res, 200, board());
+    });
+  }
   if (p.startsWith('/api/g2/')) return G2.route(req, res, p, method, me);
   if (p.startsWith('/api/pay/')) return Pay.route(req, res, p, method, me);
   if (p === '/api/lm/letters') return Letters.route(req, res, p, method, me);
@@ -2772,6 +2790,7 @@ function api(req, res, url) {
       if (G2.openTakeover(spot)) return json(res, 400, { error: '正被收购，公示期间不能盖房' });
       me.gold -= cost; G2.book(me, 'out', 'build', cost);
       delete spot.reclaimAt;
+      Tasks.milestone(me, 'build');
       spot.kind = 'shop';
       spot.shopType = String(body.shop);
       spot.bld = s.bld;

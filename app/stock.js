@@ -609,6 +609,7 @@ module.exports = function (D) {
           delete plot.reclaimAt;
           plot.stockCompany = id;
         }
+        require('./tasks').milestone(me, 'stock');
         (db().stockCompanies ||= []).push(company);
         me.gold -= RULE.listingFee;
         G().book(me, 'out', 'stockGov', RULE.listingFee, '商号上市费');
