@@ -1103,9 +1103,13 @@
   .quest-rows{padding:0 14px;background:#fff}
   .quest-row{min-height:56px;padding:8px 0}
   .quest-row + .quest-row{border-top:1px solid #eee8de}
-  .quest-title{min-width:0;font-size:14px;line-height:1.4}
-  .quest-title small{display:block;color:#876730;font-size:12px;font-variant-numeric:tabular-nums}
+  .quest-copy{min-width:0;display:grid;gap:2px;line-height:1.4}
+  .quest-copy b{font-size:14px}
+  .quest-detail{color:#6b6154;font-size:12px}
+  .quest-copy small{color:#876730;font-size:12px;font-variant-numeric:tabular-nums}
   .quest-action{flex:none;min-width:56px;padding:6px 8px;text-align:center;border-radius:8px;background:#f4f0e8;color:#594a38;font-size:13px;font-weight:600}
+  .quest-choices{flex:none;display:grid;gap:4px;min-width:64px}
+  .quest-list .quest-choice{border:0;min-height:32px;color:#594a38;font-size:13px;font-weight:600}
   .quest-action.ready{background:#267257;color:#fff}
   .quest-row:disabled{cursor:default}
   .quest-row:disabled .quest-action{background:transparent;color:#786f62}
@@ -6521,7 +6525,7 @@
     toast('现在' + w.name + (w.next && w.next !== w.name ? '，' + h + ' 点以后转' + w.next : '，' + h + ' 点以后天气还是' + w.next));
   });
   function goTask(go) {
-    var place = { checkin: 'barber', work: 'station', sign: 'sanshengbei', letter: 'post', cards: 'teahouse', fair: 'market' }[go];
+    var place = { checkin: 'barber', work: 'station', sign: 'sanshengbei', letter: 'post', cards: 'teahouse', market: 'market' }[go];
     if (place) {
       var lm = townData && townData.cfg.landmarks.find(function (item) { return item.id === place; });
       if (!lm || !mapReady) return toast('地图加载中，请稍后再试');
@@ -6545,8 +6549,14 @@
       return '<section class="quest-group"><button type="button" class="quest-toggle" data-group="' + key + '" aria-expanded="' + (expanded === key)
         + '" aria-controls="quest-' + key + '"><b>' + title + '</b><small' + (ready ? ' class="ready"' : '') + '>' + summary + '</small></button>'
         + '<div class="quest-rows" id="quest-' + key + '"' + (expanded === key ? '' : ' hidden') + '>' + rows.map(function (t) {
+          var copy = '<span class="quest-copy"><b>' + esc(t.title) + '</b><span class="quest-detail">' + esc(t.detail) + '</span><small>+' + t.reward + ' 金币</small></span>';
+          if (t.choices && !t.done && !t.claimed) {
+            return '<div class="quest-row">' + copy + '<span class="quest-choices">' + t.choices.map(function (choice) {
+              return '<button type="button" class="quest-action quest-choice" data-task-go="' + esc(choice.go) + '">' + esc(choice.label) + '</button>';
+            }).join('') + '</span></div>';
+          }
           return '<button type="button" class="quest-row" data-task="' + esc(t.id) + '"' + (t.claimed ? ' disabled' : '') + '>'
-            + '<span class="quest-title">' + esc(t.title) + '<small>+' + t.reward + ' 金币</small></span><span class="quest-action'
+            + copy + '<span class="quest-action'
             + (t.done && !t.claimed ? ' ready' : '') + '">' + (t.claimed ? '已领取' : t.done ? '领取' : '前往') + '</span></button>';
         }).join('') + '</div></section>';
     }
@@ -6565,13 +6575,19 @@
         });
         return;
       }
+      var choice = event.target.closest('[data-task-go]');
+      if (choice) return goTask(choice.dataset.taskGo);
       var btn = event.target.closest('[data-task]');
       if (!btn || btn.disabled) return;
       var task = board.daily.concat(board.growth).find(function (t) { return t.id === btn.dataset.task; });
       if (!task.done) return goTask(task.go);
       btn.disabled = true;
       api('/api/tasks', { id: task.id, day: board.day }).then(function (next) {
-        if (list.isConnected && modal.classList.contains('open')) showTasks(next, expanded);
+        if (list.isConnected && modal.classList.contains('open')) {
+          var scrollTop = sheet.scrollTop;
+          showTasks(next, expanded);
+          sheet.scrollTop = scrollTop;
+        }
         loadTown();
       }).catch(function (err) { btn.disabled = false; toast(err.message); });
     };

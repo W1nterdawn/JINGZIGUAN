@@ -181,7 +181,6 @@ module.exports = function (D) {
         const short = Object.keys(l.want).filter((k) => (bag[k] || 0) < l.want[k]);
         if (short.length) return bad('仓库里不够：' + short.map((k) => D.itemName(k) + ' 还差 ' + (l.want[k] - (bag[k] || 0))).join('、'));
         const gold = pay(b, l);
-        if (D.act) D.act(me, 'letter');
         Object.keys(l.want).forEach((k) => { bag[k] -= l.want[k]; if (!bag[k]) delete bag[k]; });
         D.ledger('wage', -gold, '街坊来信');
         me.gold = (me.gold || 0) + gold; D.book(me, 'in', 'contract', gold, '街坊来信 · ' + l.npc);
@@ -199,6 +198,7 @@ module.exports = function (D) {
         msg += '，人情 +' + (g.rq || 1);
       }
       l.state = 'done'; l.end = now;
+      if (D.act) D.act(me, 'letter');
       // 故事线：下一封明天来；这是最后一封就算做成了
       if (l.chain && b.chain && b.chain.id === l.chain) {
         b.chain.step = l.step + 1; b.chain.wait = dayNo(now) + 1;

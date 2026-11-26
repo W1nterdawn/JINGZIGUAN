@@ -2088,10 +2088,7 @@ function api(req, res, url) {
   if (blocked) return json(res, 403, { error: blocked });
   if (p === '/api/tasks' && (method === 'GET' || method === 'POST')) {
     if (me.tourist) return json(res, 403, { error: '请先登录' });
-    const board = () => {
-      const daily = dayRoll(me);
-      return Tasks.list(me, daily, dayIndex(daily.d), Fair.info().on);
-    };
+    const board = () => Tasks.list(me, dayRoll(me));
     if (method === 'GET') return json(res, 200, board());
     return withBody(req, res, body => {
       const tasks = board();
@@ -2965,6 +2962,7 @@ function api(req, res, url) {
       db.market.push({
         id: uid('m_'), sellerId: me.id, crop: crop, qty: qty, price: price, at: Date.now()
       });
+      dayRoll(me).marketTrade = true;
       townNote(me.name + ' 在集市挂了 ' + qty + ' ' + G2.unitOf(crop) + c.name + '，单价 ' + price);
       save();
       return json(res, 200, { ok: true, msg: '已挂单', town: worldPayload(me), state: statePayload(me) });
@@ -3000,7 +2998,7 @@ function api(req, res, url) {
       if (qty > order.qty) qty = order.qty;
       const cost = qty * order.price;
       if ((me.gold || 0) < cost) return json(res, 400, { error: '金币不够，需要 ' + cost });
-      marketTrade(me, order, qty);
+      if (marketTrade(me, order, qty)) dayRoll(me).marketTrade = true;
       save();
       return json(res, 200, {
         ok: true, msg: '买到了 ' + qty + ' ' + G2.unitOf(order.crop) + '，花了 ' + cost,
