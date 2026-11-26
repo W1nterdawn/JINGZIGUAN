@@ -2814,13 +2814,15 @@
       V.__region = true;
       // 飞到别的区的地方（我的地列表、回到我的地……）：先传送过去，到了再飞
       var fo = V.focus;
-      if (fo) V.focus = function (x, y, dist) {
+      if (fo) V.focus = function (x, y, dist, onFocus) {
         var cfg = (townData || {}).cfg || {}, R = region(cfg);
         if (R && typeof x === 'number' && !inR(R, x, y)) {
           var to = (cfg.regions || []).filter(function (r) { return inR(r, x, y); })[0];
-          if (to) { teleport(to.id, to.name, [x, y, dist]); return; }
+          if (to) { teleport(to.id, to.name, [x, y, dist, onFocus]); return; }
         }
-        var o = off(); return fo.call(V, x - o[0], y - o[1], dist);
+        var o = off(), result = fo.call(V, x - o[0], y - o[1], dist);
+        if (onFocus) onFocus();
+        return result;
       };
       ['select', 'snapshot', 'preview', 'vacantAt', 'screenOf', 'burst'].forEach(function (k) {
         var f = V[k];
@@ -4608,6 +4610,7 @@
     fx: function (t, x, y, k, dl) { townFx(t, x, y, k, dl); }, rename: function (p) { openRename(p); }
   };
   var townScriptsFailed = false, mapInitFailed = false, loadTownPanels = null;
+  var townPanelErrors = new Set();
   function loadTownScripts(done) {
     if (townScripts) return;
     townScripts = true;
@@ -4621,6 +4624,7 @@
       townScriptsFailed = true;
       clearTimeout(watch);
       townLoadFailed(message, detail);
+      resumeTaskGo();
     }
     if (version && liveVer && liveVer !== version) {
       fail('小镇已更新，请重新加载');
@@ -4651,7 +4655,12 @@
           // 操作面板按原顺序载入，地图首帧不必等它们。
           ['town2.js', 'townbiz.js', 'townecon.js', 'towngames.js'].forEach(function (name) {
             var panel = scriptFor(name);
-            panel.onerror = function () { clientLog('town-load', '面板加载失败', name); };
+            panel.onload = resumeTaskGo;
+            panel.onerror = function () {
+              townPanelErrors.add(name);
+              clientLog('town-load', '面板加载失败', name);
+              resumeTaskGo();
+            };
             document.head.appendChild(panel);
           });
         };
@@ -4668,7 +4677,9 @@
     if (pendingFocus && MapView && MapView.focus) {
       var pf = pendingFocus, R0 = RegionView.region((townData || {}).cfg);
       pendingFocus = null;
-      if (R0 && pf[0] >= R0.x0 && pf[1] >= R0.y0 && pf[0] < R0.x0 + R0.w && pf[1] < R0.y0 + R0.h) setTimeout(function () { MapView.focus(pf[0], pf[1], pf[2] || 10); }, 50);
+      if (R0 && pf[0] >= R0.x0 && pf[1] >= R0.y0 && pf[0] < R0.x0 + R0.w && pf[1] < R0.y0 + R0.h) {
+        MapView.focus(pf[0], pf[1], pf[2] || 10, pf[3]);
+      }
     }
     var ld = $('townLoad');
     if (ld && !ld.classList.contains('off')) requestAnimationFrame(function () {
@@ -4677,11 +4688,13 @@
     if (loadTownPanels) loadTownPanels();
     if (state && !prefetchPages.done) setTimeout(prefetchPages, 4000);
     if (tileSel) refreshTile();
+    resumeTaskGo();
   }
   function failMapLoad(message, detail) {
     mapInitFailed = true;
     mapReady = false;
     townLoadFailed(message, detail);
+    resumeTaskGo();
   }
   function ensureMap(d) {
     if (townScriptsFailed || mapInitFailed) return false;
@@ -6524,22 +6537,63 @@
     var h = new Date(w.until + 8 * 3600000).getUTCHours();
     toast('现在' + w.name + (w.next && w.next !== w.name ? '，' + h + ' 点以后转' + w.next : '，' + h + ' 点以后天气还是' + w.next));
   });
+  var pendingTaskGo = null;
   function goTask(go) {
+    pendingTaskGo = { go: go, source: sheet.querySelector('.quest-list') };
+    resumeTaskGo();
+    if (pendingTaskGo) toast('正在加载目的地…');
+  }
+  function resumeTaskGo() {
+    if (!pendingTaskGo) return;
+    if (!modal.classList.contains('open') || !pendingTaskGo.source.isConnected) {
+      pendingTaskGo = null;
+      return;
+    }
+    var go = pendingTaskGo.go;
+    if (go !== 'war') {
+      var games = go === 'fish' || go === 'letter' || go === 'cards' || go === 'market';
+      var failed = townScriptsFailed || mapInitFailed || townPanelErrors.has('town2.js')
+        || (games && townPanelErrors.has('towngames.js')) || (go === 'stock' && townPanelErrors.has('townecon.js'));
+      if (failed) {
+        pendingTaskGo = null;
+        return toast('目的地加载失败，请刷新后重试');
+      }
+      if (!mapReady || !window.Town2 || (games && !window.TownGames) || (go === 'stock' && !window.TownEcon)) return;
+    }
+    pendingTaskGo = null;
+    closeModal();
     var place = { checkin: 'barber', work: 'station', sign: 'sanshengbei', letter: 'post', cards: 'teahouse', market: 'market' }[go];
     if (place) {
       var lm = townData && townData.cfg.landmarks.find(function (item) { return item.id === place; });
-      if (!lm || !mapReady) return toast('地图加载中，请稍后再试');
-      closeModal();
-      MapView.focus(lm.x + (lm.w - 1) / 2, lm.y + (lm.h - 1) / 2, 10);
-      // 跨区传送时，等新区加载后由 finishMapLoad 打开建筑卡片。
-      if (!mapReady) { tileSel = { lm: lm }; return; }
-      return landmarkClick(lm);
+      if (!lm) return toast('当前地图找不到这个建筑');
+      hideTile();
+      return MapView.focus(lm.x + (lm.w - 1) / 2, lm.y + (lm.h - 1) / 2, 10, function () { landmarkClick(lm); });
     }
-    closeModal();
-    if (go === 'stock' || go === 'build') return openPane(go === 'stock' ? 'stock' : 'mine');
-    if (go === 'war') { location.assign('/war-v3/'); return; }
-    if (go === 'fish' && window.TownGames) return TownGames.fish();
-    toast('地图加载中，请稍后再试');
+    if (go === 'build') {
+      var land = townData.plots.find(function (p) {
+        return p && p.owner === townMe() && p.anchor !== false && p.kind !== 'shop' && !p.crop;
+      });
+      if (!land) {
+        openPane('mine');
+        return toast('盖房前请准备一块自己的空地');
+      }
+      hideTile();
+      return MapView.focus(land.x, land.y, 10, function () {
+        MapView.select(land.x, land.y);
+        plotClick(land);
+      });
+    }
+    if (go === 'fish') {
+      var region = RegionView.region(townData.cfg), docks = townData.plots.filter(function (p) { return p && p.terrain === 'dock'; });
+      var dock = docks.find(function (p) {
+        return region && p.x >= region.x0 && p.y >= region.y0 && p.x < region.x0 + region.w && p.y < region.y0 + region.h;
+      }) || docks[0];
+      if (!dock) return TownGames.fish();
+      hideTile();
+      return MapView.focus(dock.x, dock.y, 10, function () { plotClick({ x: dock.x, y: dock.y, info: true }); });
+    }
+    if (go === 'stock') return openPane('stock');
+    if (go === 'war') return location.assign('/war-v3/');
   }
   function showTasks(board, expanded) {
     function section(key, title) {

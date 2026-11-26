@@ -9,11 +9,11 @@ const world = require('../world.js');
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
 const code = html.slice(html.indexOf('/*REGIONVIEW-BEGIN*/'), html.indexOf('/*REGIONVIEW-END*/'));
-function load(regionId, townData) {
+function load(regionId, townData, teleport) {
   const store = { 'jzg-region': regionId || '' };
   const localStorage = { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; } };
   const env = { townData: townData };
-  const RV = new Function('localStorage', 'env', 'var townData = env.townData;' + code + '; return RegionView;')(localStorage, env);
+  const RV = new Function('localStorage', 'env', 'teleport', 'var townData = env.townData;' + code + '; return RegionView;')(localStorage, env, teleport);
   return RV;
 }
 function worldData() {
@@ -77,6 +77,24 @@ test('3D 接口进出都用整张图坐标', () => {
   assert.deepStrictEqual(picked, { x: 61, y: 68, info: false });
   opts.onLandmark({ id: 'fengying', x: 63, y: 73 });
   assert.strictEqual(lm.x, world.landmarkList().find((l) => l.id === 'fengying').x);   // 回调给的是整张图坐标的地标
+});
+
+test('跨区定位把打开操作卡的回调交给新区，镜头开始定位后才执行', () => {
+  const d = worldData(), calls = [];
+  const target = d.cfg.landmarks.find(l => l.id === 'post');
+  let destination;
+  const camera = () => ({
+    setWorld: () => {},
+    focus: (x, y, dist) => calls.push(['focus', x, y, dist])
+  });
+  const from = load('hexi', d, (id, name, focusAt) => { destination = { id, focusAt }; }).wrap(camera());
+  from.focus(target.x, target.y, 10, () => calls.push(['card', target.id]));
+  assert.strictEqual(destination.id, 'guzhen');
+  assert.deepStrictEqual(calls, []);
+  const into = load(destination.id, d).wrap(camera());
+  into.focus(...destination.focusAt);
+  const r = world.regionById(destination.id);
+  assert.deepStrictEqual(calls, [['focus', target.x - r.x0, target.y - r.y0, 10], ['card', 'post']]);
 });
 
 test('折线裁到矩形：出界断开、端点落在边上', () => {
