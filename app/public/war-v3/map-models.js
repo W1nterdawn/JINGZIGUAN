@@ -4,37 +4,11 @@
   const T = root.THREE, records = root.JZG_MAP_DATA;
   const geometries = new Map();
   const textures = new Map(), materials = new Map(), palettes = new Map();
-  const listeners = new Set(), placeholders = new Map();
   const loader = new T.TextureLoader();
-  function placeholder(kind) {
-    if (placeholders.has(kind)) return placeholders.get(kind);
-    if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
-    const cv = document.createElement('canvas');
-    const ctx = cv && typeof cv.getContext === 'function' ? cv.getContext('2d') : null;
-    if (!ctx || typeof ctx.fillRect !== 'function') return null;
-    cv.width = 1;
-    cv.height = 1;
-    ctx.fillStyle = kind === 'normal' ? '#8080ff' : kind === 'orm' ? '#ffd200' : '#ffffff';
-    ctx.fillRect(0, 0, 1, 1);
-    placeholders.set(kind, cv);
-    return cv;
-  }
-  function notifyTextureLoad() {
-    listeners.forEach(fn => { try { fn(); } catch (e) {} });
-  }
-  function onTextureLoad(fn) {
-    if (typeof fn !== 'function') return () => {};
-    listeners.add(fn);
-    return () => listeners.delete(fn);
-  }
-  function texture(name, srgb = false, kind = 'base') {
+  function texture(name, srgb = false) {
     const key = name + (srgb ? ':srgb' : ':linear');
     if (!textures.has(key)) {
-      const map = loader.load('/war-v3/pbr-textures/' + name, notifyTextureLoad);
-      if (!map.image) {
-        const ph = placeholder(kind);
-        if (ph) { map.image = ph; map.needsUpdate = true; }
-      }
+      const map = loader.load('/war-v3/pbr-textures/' + name);
       map.flipY = false;
       map.wrapS = map.wrapT = T.RepeatWrapping;
       map.colorSpace = srgb ? T.SRGBColorSpace : T.NoColorSpace;
@@ -48,11 +22,11 @@
     if (!materials.has(key)) {
       materials.set(key, new T.MeshStandardMaterial({
         name: spec.name, vertexColors: true, color: new T.Color(...spec.color),
-        emissive: new T.Color(...spec.emissive), map: texture(spec.base, true, 'base'),
-        normalMap: texture(spec.normal, false, 'normal'), normalScale: new T.Vector2(spec.scale, spec.scale),
-        roughnessMap: texture(spec.orm, false, 'orm'), metalnessMap: texture(spec.orm, false, 'orm'),
+        emissive: new T.Color(...spec.emissive), map: texture(spec.base, true),
+        normalMap: texture(spec.normal), normalScale: new T.Vector2(spec.scale, spec.scale),
+        roughnessMap: texture(spec.orm), metalnessMap: texture(spec.orm),
         metalness: spec.metallic, roughness: spec.rough,
-        aoMap: texture(spec.ao, false, 'orm'), aoMapIntensity: spec.strength
+        aoMap: texture(spec.ao), aoMapIntensity: spec.strength
       }));
     }
     return materials.get(key);
@@ -243,6 +217,6 @@
       }
     }
   }
-  root.JZGMapModels = { place, attach, object, material, pedestrians, shop, landmark, bridgeSegments, bridgeGradeOffsets, bridgeSides, onTextureLoad, size: id => records[id]?.[0],
+  root.JZGMapModels = { place, attach, object, material, pedestrians, shop, landmark, bridgeSegments, bridgeGradeOffsets, bridgeSides, size: id => records[id]?.[0],
     origin: id => records[id]?.[5] };
 })(window);

@@ -3959,14 +3959,6 @@
       S.sel = buildSel();
       S.scene.add(S.sel);
       bindGestures(cv);
-      if (models && models.onTextureLoad) {
-        S.unsubTex = models.onTextureLoad(function () {
-          if (!S.active || S.failed) return;
-          S.dirty = true;
-          S.busyT = performance.now() / 1000;
-          kick();
-        });
-      }
       // 尺寸一变画布就被清空：马上补画一帧，不等下一轮（手机上往下拉、地址栏伸缩时不闪白）
       if (window.ResizeObserver) (S.ro = new ResizeObserver(function () { measure(); placeCam(); if (S.active && S.built && !S.failed) { try { S.dirty = true; S.renderer.render(S.scene, S.cam); placeLabels(); } catch (e) {} } kick(); })).observe(S.el);
       return true;
@@ -3998,7 +3990,6 @@
       function buildNext() {
         if (S.failed) return;
         try {
-          var t0 = performance.now(), steps = 0, budget = S.mobile ? 10 : 16;
           if (phase === 0) {
             progress('道路布局');
             buildWarp();
@@ -4007,24 +3998,20 @@
             phase++;
           } else if (phase === 1) {
             progress('地面建模');
-            do {
-              var batch = new Batch(), end = Math.min(S.H, row + 8);
-              buildStatic(batch, row, end, column, Math.min(S.W, column + 16));
-              models.attach(S.staticGroup, batch);
-              if (batch.p.length) S.staticGroup.add(batch.mesh(S.mat));
-              column += 16;
-              if (column >= S.W) { column = 0; row = end; }
-            } while (row < S.H && ++steps < 12 && performance.now() - t0 < budget);
+            var batch = new Batch(), end = Math.min(S.H, row + 8);
+            buildStatic(batch, row, end, column, Math.min(S.W, column + 16));
+            models.attach(S.staticGroup, batch);
+            if (batch.p.length) S.staticGroup.add(batch.mesh(S.mat));
+            column += 16;
+            if (column >= S.W) { column = 0; row = end; }
             if (row >= S.H) phase++;
           } else if (phase === 2) {
             progress('街道与地标建模');
             if (!detailJobs) { detailJobs = []; buildStaticDetails(null, function (job) { detailJobs.push(job); }); }
-            do {
-              var details = new Batch();
-              if (detailJobs.length) detailJobs.shift()(details);
-              models.attach(S.staticGroup, details);
-              if (details.p.length) S.staticGroup.add(spatialMesh(details.mesh(S.mat), 12));
-            } while (detailJobs.length && ++steps < 12 && performance.now() - t0 < budget);
+            var details = new Batch();
+            if (detailJobs.length) detailJobs.shift()(details);
+            models.attach(S.staticGroup, details);
+            if (details.p.length) S.staticGroup.add(spatialMesh(details.mesh(S.mat), 12));
             if (!detailJobs.length) {
               S.water = buildWater();
               S.scene.add(S.water);
@@ -4032,7 +4019,7 @@
             }
           } else if (phase === 3) {
             progress('地块建模');
-            if (rebuildPlots(false, S.mobile ? 3 : 6, firstArea)) phase++;
+            if (rebuildPlots(false, 1, firstArea)) phase++;
           } else {
             finish();
             return;
@@ -4068,7 +4055,7 @@
         if (S.failed) return;
         S.loadPhase = '补齐远处地块';
         try {
-          if (!rebuildPlots(false, S.mobile ? 3 : 6)) {
+          if (!rebuildPlots(false, 1)) {
             setTimeout(fillNextPlot, 0);
             return;
           }
@@ -4183,7 +4170,6 @@
       S.failed = true; S.active = false;          // 先挂上 failed：还在排队的建模任务、上下文丢失回调都不再动
       if (raf) cancelAnimationFrame(raf); raf = 0;
       if (S.dayTimer) clearInterval(S.dayTimer);
-      if (S.unsubTex) { S.unsubTex(); S.unsubTex = null; }
       if (S.ro) S.ro.disconnect();
       try {
         if (S.scene?.environment) S.scene.environment.dispose();

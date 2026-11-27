@@ -7436,10 +7436,6 @@
 
   /* 启动 */
   cleanShareCode();
-  // 默认进小镇的页面不等 /api/setup 回来才开始下 3D 脚本，两条路并行走
-  if (!/^#\/(u|p)\//.test(location.hash || '')) {
-    loadTownScripts(function () { if (townData && view === 'town') ensureMap(townData); });
-  }
   // 兜底：/api/setup 10 秒还没回来（网络卡住），先按游客进小镇，别让人一直看着转圈
   var guarded = false;
   var bootGuard = setTimeout(function () {

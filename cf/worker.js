@@ -268,22 +268,17 @@ export default {
     if (!DYNAMIC.test(p) && (request.method === 'GET' || request.method === 'HEAD')) {
       const r = await env.ASSETS.fetch(request);
       if (r.status !== 404) {
+        if ((p.startsWith('/war-v3/') && /\.(?:html|js|css)$/.test(p)) || p === '/war-v3/') {
+          const out = new Response(r.body, r);
+          out.headers.set('Cache-Control', 'no-cache');
+          return stampVer(out, env);
+        }
         // 脚本带的是当前版本号：内容和这个版本号一一对应，浏览器缓存一年不用再问；
         // 版本号不对（开着的旧页面在新部署后来要）的照常每次确认，免得新内容被当成旧版本缓存一年
         const v = appVer(env);
         if (v && r.status === 200 && /\.js$/.test(p) && url.searchParams.get('v') === v) {
           const out = new Response(r.body, r);
           out.headers.set('Cache-Control', 'public, max-age=31536000, immutable');
-          return out;
-        }
-        if ((p.startsWith('/war-v3/') && /\.(?:html|js|css)$/.test(p)) || p === '/war-v3/') {
-          const out = new Response(r.body, r);
-          out.headers.set('Cache-Control', 'no-cache');
-          return stampVer(out, env);
-        }
-        if (r.status === 200 && (/^\/war-v3\/(?:pbr-textures|assets)\//.test(p) || /^\/assets\/.+\.(?:png|svg|webp|jpg|jpeg)$/.test(p))) {
-          const out = new Response(r.body, r);
-          out.headers.set('Cache-Control', 'public, max-age=2592000, stale-while-revalidate=86400');
           return out;
         }
         return r;
