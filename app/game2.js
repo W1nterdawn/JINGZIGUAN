@@ -948,22 +948,38 @@ module.exports = function (D) {
       if (D.Biz().isRes(spot)) return bad('住宅不能强制收购');
       if (spot.stockCompany) return bad('这块资产已纳入上市商号，请在商号股页面交易');
       const k = aIdx(spot);
-      // 已经有人在收：竞价加价。至少比现价高 10%；被压过的人出价、服务费都原数退回；
-      // 地主之前守地冻结的钱也退回（价变了要重新守，开了自动守地会按新价再试一次）；离结束不到 1 小时就顺延到 1 小时
+      // 已经有人在收：竞价加价或自己追加出价。至少比现价高 10%；
+      // 别人压过时，原最高价者的出价、服务费原数退回；自己追加出价时，只补冻结差额与服务费差额；
+      // 地主之前守地冻结的钱退回（价变了须按新价重新守，开了自动守地会按新价再试一次）；离结束不到 1 小时就顺延到 1 小时
       const cur = db().takeovers.find((t) => t.a === k && t.state === 'open');
       if (cur) {
         if (cur.endsAt <= now) return bad('这场收购已经到点，正在结算');
-        if (cur.by === me.id) return bad('现在就是你出价最高');
-        const rmin = Math.ceil(cur.offer * (1 + TAKEOVER.raise));
+        const selfRaise = cur.by === me.id;
+        const rmin = Math.max(cur.offer + 1, Math.ceil(cur.offer * (1 + TAKEOVER.raise)));
         const offer = Math.max(rmin, Math.floor(Number(b.offer) || 0));
         const fee = Math.round(offer * TAKEOVER.fee);
+        const owner = userOf(cur.owner);
+        const wasDef = !!cur.defend;
+        if (selfRaise) {
+          const addOffer = offer - cur.offer;
+          const addFee = Math.max(0, fee - (cur.fee || 0));
+          if ((me.gold || 0) < addOffer + addFee) return bad('追加出价到 ' + offer + ' 需补冻 ' + addOffer + '、补交服务费 ' + addFee + '，钱不够');
+          unfreeze(cur);
+          me.gold -= addOffer + addFee;
+          book(me, 'out', 'freeze', addOffer, '收购加价冻结');
+          if (addFee) { book(me, 'out', 'fee', addFee, '收购加价手续费'); ledger('fee', addFee, me.name + ' 收购加价补交服务费'); }
+          cur.offer = offer; cur.fee = (cur.fee || 0) + addFee; cur.bids = (cur.bids || 1) + 1;
+          cur.endsAt = Math.max(cur.endsAt, now + TAKEOVER.extend);
+          const auto = owner ? autoDefend(cur, owner) : false;
+          D.townNote(me.name + ' 把对 ' + nameOf(cur.owner) + ' 那块地的收购价追加到 ' + offer + (wasDef && !auto ? '；原守地解冻，地主得按新价重新守' : '') + (auto ? '；' + nameOf(cur.owner) + ' 已按新价自动守地' : ''));
+          D.save(); return ok('加价成功：补冻 ' + addOffer + '（总出价 ' + offer + '），补交服务费 ' + addFee + (auto ? '；对方已按新价自动守地' : wasDef ? '；对方原守地已解冻，须按新价重新守地' : ''));
+        }
         if ((me.gold || 0) < offer + fee) return bad('加价到 ' + offer + ' 冻结，另交服务费 ' + fee + '，钱不够');
-        const prev = userOf(cur.by), owner = userOf(cur.owner);
+        const prev = userOf(cur.by);
         if (prev) {
           prev.gold = (prev.gold || 0) + cur.offer; book(prev, 'in', 'unfreeze', cur.offer, '竞价款退回');
           if (cur.fee) { prev.gold += cur.fee; book(prev, 'in', 'fee', cur.fee, '收购手续费退回'); ledger('fee', -cur.fee, prev.name + ' 收购被加价，服务费退回'); }
         }
-        const wasDef = !!cur.defend;
         unfreeze(cur);
         me.gold -= offer + fee;
         book(me, 'out', 'freeze', offer, '收购冻结'); book(me, 'out', 'fee', fee, '收购手续费');

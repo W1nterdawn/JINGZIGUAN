@@ -116,6 +116,58 @@ test('强制收购取消保护期：守地撤回、旧 protectUntil 与成交过
   assert.equal(f.call(f.G, '/api/g2/takeover', f.owner, { offer: 3000 }).status, 200);
 });
 
+test('收购方可自己追加出价：只补差额冻结与服务费，并解冻地主原守地要求按新价重守', () => {
+  const f = fixture();
+  f.owner.gold = 2200; f.owner.bank = 0;
+  f.buyer.gold = 4500;
+  // 发起 3000 收购（冻结 3000 + 服务费 150，余 1350）
+  assert.equal(f.call(f.G, '/api/g2/takeover', f.buyer, { offer: 3000 }).status, 200);
+  const t = f.db.takeovers[0];
+  assert.equal(f.buyer.gold, 1350);
+  assert.equal(f.db.gov.treasury, 10150);
+
+  // 地主冻结 1500 守地（余 700）
+  assert.equal(f.call(f.G, '/api/g2/takeover/' + t.id + '/defend', f.owner).status, 200);
+  assert.equal(f.owner.gold, 700);
+  assert.equal(t.defend.amount, 1500);
+
+  // 收购方自己追加出价到 4000：只需补冻 1000 + 补交服务费 50（1050 <= 1350），余 300
+  t.endsAt = Date.now() + 10 * 60000;
+  const beforeExtend = Date.now();
+  const rRaise = f.call(f.G, '/api/g2/takeover', f.buyer, { offer: 4000 });
+  assert.equal(rRaise.status, 200);
+  assert.equal(t.offer, 4000);
+  assert.equal(t.fee, 200);
+  assert.equal(t.bids, 2);
+  assert.equal(f.buyer.gold, 300);
+  assert.equal(f.buyer.book.out.freeze, 4000);
+  assert.equal(f.buyer.book.out.fee, 200);
+  assert.equal(f.db.gov.treasury, 10200);
+  assert.ok(t.endsAt >= beforeExtend + 3590000, '离结束不足 1 小时应顺延');
+
+  // 原守地已解冻退回地主，地主必须按新价 50%（2000）重新守地
+  assert.equal(t.defend, null);
+  assert.equal(f.owner.gold, 2200);
+  assert.equal(f.owner.book.in.unfreeze, 1500);
+
+  // 地主按新价 2000 守地成功（余 200）
+  assert.equal(f.call(f.G, '/api/g2/takeover/' + t.id + '/defend', f.owner).status, 200);
+  assert.equal(t.defend.amount, 2000);
+  assert.equal(f.owner.gold, 200);
+
+  // 再让买家尝试用不够差额的钱继续加价（到 5000 需补 1050，只有 300）：拦截且不动账
+  assert.equal(f.call(f.G, '/api/g2/takeover', f.buyer, { offer: 5000 }).status, 400);
+  assert.equal(t.offer, 4000);
+  assert.equal(t.defend.amount, 2000);
+
+  // 撤回收购：退回累计冻结 4000、退回地主新守地 2000，200 手续费留金库
+  assert.equal(f.call(f.G, '/api/g2/takeover/' + t.id + '/cancel', f.buyer).status, 200);
+  assert.equal(f.buyer.gold, 4300);
+  assert.equal(f.buyer.book.in.unfreeze, 4000);
+  assert.equal(f.owner.gold, 2200);
+  assert.equal(f.db.gov.treasury, 10200);
+});
+
 test('追加同一合伙人的股份，回购返还累计入伙价', () => {
   const f = fixture(); f.plot.partners = [{ uid: 'b', pct: 0.1, price: 100 }];
   f.plot.offers = [{ id: 'offer', to: 'b', pct: 0.1, price: 200 }];

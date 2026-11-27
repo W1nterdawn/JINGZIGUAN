@@ -132,8 +132,8 @@
     if (p.forSale) acts.unshift(['买 ' + gold(p.forSale), 'estate-buy', false, false, 'go']);
     if (p.stockCompany && window.TownEcon) acts.push(['商号股', 'stock-company', false, true]);
     else if (!p.residential && !p.takeover) acts.push(['收购', 'takeover', false, true]);
-    if (p.takeover && !p.takeover.mineBy) acts.push(['加价', 'takeover', false, true]);
-    if (p.takeover) out.sub = (p.takeover.mineBy ? '你出价最高 · ' : '正被 ' + p.takeover.by + ' 收购 · ') + gold(p.takeover.offer) + ' · 剩 ' + left(p.takeover.endsAt);
+    if (p.takeover) acts.push(['加价', 'takeover', false, true]);
+    if (p.takeover) out.sub = (p.takeover.mineBy ? '你出价最高 · ' : '正被 ' + p.takeover.by + ' 收购 · ') + gold(p.takeover.offer) + (p.takeover.defended ? ' · 守着' : '') + ' · 剩 ' + left(p.takeover.endsAt);
     return out;
   }
 
@@ -282,25 +282,53 @@
   }
   function openTakeover(p) {
     var x = p.ax != null ? p.ax : p.x, y = p.ay != null ? p.ay : p.y, R = g2().takeoverRule || {};
-    var min = Math.ceil((p.value || 0) * (R.mult || 1)), fr = R.fee || 0.05, df = p.tkRate || R.defend || 0.5, hrs = Math.round((R.notice || 21600000) / 3600000);
+    var min = Math.ceil((p.value || 0) * (R.mult || 1)), fr = R.fee || 0.05, hrs = Math.round((R.notice || 21600000) / 3600000);
     var tk = p.takeover;
+    var df = tk ? (tk.freeze && tk.offer ? tk.freeze / tk.offer : (R.defend || 0.5)) : (p.tkRate || R.defend || 0.5);
+    var selfRaise = !!(tk && tk.mineBy);
     if (tk) {
-      // 竞价：至少比现价高 10%
-      if (tk.mineBy) return UI.toast('现在就是你出价最高');
-      min = Math.ceil(tk.offer * (1 + (R.raise || 0.1)));
-      UI.open('<h3>' + ic('flag') + ' 竞价加价</h3><p class="sub">' + esc(tk.by) + ' 出价 ' + gold(tk.offer) + '，剩 ' + left(tk.endsAt) + '。加价至少高 ' + pct(R.raise || 0.1) + '，出价全额冻结，另交 ' + pct(fr) + ' 服务费；被别人再压过，出价和服务费都原数退回。离结束不到 ' + Math.round((R.extend || 3600000) / 3600000) + ' 小时会顺延。价变了地主要按新价重新守。</p>'
-        + '<div class="kv"><span>' + esc(p.ownerName) + ' 的' + esc(p.title || p.name || '地') + '</span><b>估值 ' + gold(p.value || 0) + '</b></div>'
-        + '<label class="fl">出价（至少 ' + gold(min) + '）</label><input class="fi" id="tkO" type="number" min="' + min + '" value="' + min + '" inputmode="numeric">'
-        + '<div class="kv"><span>冻结</span><b id="tkF"></b></div><div class="kv"><span>服务费</span><b id="tkS"></b></div><div class="kv"><span>合计要有</span><b id="tkT"></b></div>'
-        + '<button class="pri" id="tkGo">' + ic('flag') + ' 加价</button><button class="ghost" data-close>取消</button>');
+      // 竞价或自己追加出价：至少比现价高 10%
+      min = Math.max(tk.offer + 1, Math.ceil(tk.offer * (1 + (R.raise || 0.1))));
+      if (selfRaise) {
+        UI.open('<h3>' + ic('flag') + ' 追加收购价</h3><p class="sub">你当前出价 ' + gold(tk.offer) + (tk.defended ? '（地主已守地）' : '') + '，剩 ' + left(tk.endsAt) + '。加价至少高 ' + pct(R.raise || 0.1) + '，只需补冻差额并补交 ' + pct(fr) + ' 服务费差额。加价后对方原守地将解冻，须按新价的 ' + pct(df) + ' 重新守地；离结束不到 ' + Math.round((R.extend || 3600000) / 3600000) + ' 小时会顺延。</p>'
+          + '<div class="kv"><span>' + esc(p.ownerName) + ' 的' + esc(p.title || p.name || '地') + '</span><b>现价 ' + gold(tk.offer) + '</b></div>'
+          + '<label class="fl">新总出价（至少 ' + gold(min) + '）</label><input class="fi" id="tkO" type="number" min="' + min + '" value="' + min + '" inputmode="numeric">'
+          + '<div class="kv"><span>本次补冻</span><b id="tkF"></b></div><div class="kv"><span>补交服务费</span><b id="tkS"></b></div><div class="kv"><span>本次实扣</span><b id="tkT"></b></div><div class="kv"><span>地主新守地需冻</span><b id="tkD"></b></div>'
+          + '<button class="pri" id="tkGo">' + ic('flag') + ' 追加出价</button><button class="ghost" data-close>取消</button>');
+      } else {
+        UI.open('<h3>' + ic('flag') + ' 竞价加价</h3><p class="sub">' + esc(tk.by) + ' 出价 ' + gold(tk.offer) + '，剩 ' + left(tk.endsAt) + '。加价至少高 ' + pct(R.raise || 0.1) + '，出价全额冻结，另交 ' + pct(fr) + ' 服务费；被别人再压过，出价和服务费都原数退回。离结束不到 ' + Math.round((R.extend || 3600000) / 3600000) + ' 小时会顺延。价变了地主要按新价重新守。</p>'
+          + '<div class="kv"><span>' + esc(p.ownerName) + ' 的' + esc(p.title || p.name || '地') + '</span><b>估值 ' + gold(p.value || 0) + '</b></div>'
+          + '<label class="fl">出价（至少 ' + gold(min) + '）</label><input class="fi" id="tkO" type="number" min="' + min + '" value="' + min + '" inputmode="numeric">'
+          + '<div class="kv"><span>冻结</span><b id="tkF"></b></div><div class="kv"><span>服务费</span><b id="tkS"></b></div><div class="kv"><span>合计要有</span><b id="tkT"></b></div><div class="kv"><span>地主新守地需冻</span><b id="tkD"></b></div>'
+          + '<button class="pri" id="tkGo">' + ic('flag') + ' 加价</button><button class="ghost" data-close>取消</button>');
+      }
     } else UI.open('<h3>' + ic('flag') + ' 强制收购</h3><p class="sub">出价至少' + ((R.mult || 1) > 1 ? '估值的 ' + R.mult + ' 倍' : '等于估值') + '，全额冻结 ' + hrs + ' 小时；另交 ' + pct(fr) + ' 服务费（不退）。地主冻结出价的 ' + pct(df) + ' 就能守住：守住了你的出价原数退回，服务费里 ' + pct(R.feeToOwner || 0.03) + ' 补给地主。没守住，到期过户。</p>'
       + '<div class="kv"><span>' + esc(p.ownerName) + ' 的' + esc(p.title || p.name || '地') + '</span><b>估值 ' + gold(p.value || 0) + '</b></div>'
       + '<label class="fl">出价（至少 ' + gold(min) + '）</label><input class="fi" id="tkO" type="number" min="' + min + '" value="' + min + '" inputmode="numeric">'
-      + '<div class="kv"><span>冻结</span><b id="tkF"></b></div><div class="kv"><span>服务费（不退）</span><b id="tkS"></b></div><div class="kv"><span>合计要有</span><b id="tkT"></b></div>'
+      + '<div class="kv"><span>冻结</span><b id="tkF"></b></div><div class="kv"><span>服务费（不退）</span><b id="tkS"></b></div><div class="kv"><span>合计要有</span><b id="tkT"></b></div><div class="kv"><span>地主守地需冻</span><b id="tkD"></b></div>'
       + '<button class="pri" id="tkGo">' + ic('flag') + ' 发起收购</button><button class="ghost" data-close>取消</button>');
-    function upd() { var n = Math.max(min, num('tkO')), f = Math.round(n * fr); $('tkF').textContent = gold(n); $('tkS').textContent = gold(f); $('tkT').textContent = gold(n + f); }
+    function calc(n) {
+      var f = Math.round(n * fr);
+      if (selfRaise) {
+        var addO = n - tk.offer, addF = Math.max(0, f - Math.round(tk.offer * fr));
+        return { freeze: addO, fee: addF, total: addO + addF, def: Math.round(n * df) };
+      }
+      return { freeze: n, fee: f, total: n + f, def: Math.round(n * df) };
+    }
+    function upd() {
+      var n = Math.max(min, num('tkO')), c = calc(n);
+      $('tkF').textContent = gold(c.freeze); $('tkS').textContent = gold(c.fee); $('tkT').textContent = gold(c.total);
+      if ($('tkD')) $('tkD').textContent = gold(c.def);
+    }
     $('tkO').addEventListener('input', upd); upd();
-    $('tkGo').addEventListener('click', function () { var n = Math.max(min, num('tkO')); if (!confirm('冻结 ' + gold(n) + '、交服务费 ' + gold(Math.round(n * fr)) + (tk ? ' 加价？' : ' 发起收购？'))) return; UI.close(); act('/api/g2/takeover', { x: x, y: y, offer: n }); });
+    $('tkGo').addEventListener('click', function () {
+      var n = Math.max(min, num('tkO')), c = calc(n);
+      var msg = selfRaise
+        ? '把出价追加到 ' + gold(n) + '？本次补冻 ' + gold(c.freeze) + '、补交服务费 ' + gold(c.fee) + '，地主新守地需冻结 ' + gold(c.def) + '。'
+        : '冻结 ' + gold(c.freeze) + '、交服务费 ' + gold(c.fee) + (tk ? ' 加价？' : ' 发起收购？');
+      if (!confirm(msg)) return;
+      UI.close(); act('/api/g2/takeover', { x: x, y: y, offer: n });
+    });
   }
   function openRespond(p) {
     var x = p.ax != null ? p.ax : p.x, y = p.ay != null ? p.ay : p.y;
@@ -609,7 +637,7 @@
       ['coin', '税', '农产品 3%，铺子收账 6%，集市、卖地 5%；自己吃不收。'],
       ['user', '伙计', '按天付工钱，要有住宅住。农工照种植计划种收，店伙计照经营计划补货、开工。'],
       ['workshop', '加工养殖', '作坊榨汁、做酱、腌腊；鸡舍、猪圈、鱼塘喂饲料出蛋肉鱼。'],
-      ['flag', '地产', '可挂牌卖地。出估值可强制收购（住宅除外），可竞价；地主冻结出价的 50% 就能守住。'],
+      ['flag', '地产', '可挂牌卖地。出估值可强制收购（住宅除外），可竞价也可自己追加出价；地主须按最新出价的 50% 守地。'],
       ['hall', '商会钱庄', '3 家铺子能建商会，会员客流加成。钱庄存款有日息。'],
       ['hall', '地标', '城隍庙祈福、卫生院看诊、小学捐资、车站打零工、会馆留言、界碑打卡，点地标进去。'],
       ['steal', '其他', '熟透一小时没收的菜会被摘走一成，立稻草人可防。码头白天打鱼、晚上有夜市。']
@@ -1019,7 +1047,7 @@
     html += fold('e-tk', 'flag', '竞价收购', T.length ? T.length + ' 起' : '', (T.length ? '<div class="t2-list">' + T.map(function (t) {
       var p = UI.plotAt(t.x, t.y) || {};
       return '<div class="t2-row tight">' + plotIc(p) + '<span>' + plotName(p) + '<em>' + esc(t.by) + (t.bids > 1 ? ' 领先(' + t.bids + ')' : '') + ' · 剩 ' + left(t.endsAt) + (t.defended ? ' · 守着' : '') + '</em></span><b>' + gold(t.offer) + '</b>'
-        + '<div class="es-acts">' + locBtn(t.x, t.y) + (t.mineBy ? '<button class="t2-btn ghost" data-tc="' + t.id + '">撤</button>' : '') + (!t.mineBy && !t.mineOwner ? '<button class="t2-btn" data-tr="1" data-x="' + t.x + '" data-y="' + t.y + '">加价</button>' : '') + (t.mineOwner ? '<button class="t2-btn" data-tx="' + t.x + '" data-ty="' + t.y + '">应对</button>' : '') + '</div></div>';
+        + '<div class="es-acts">' + locBtn(t.x, t.y) + (!t.mineOwner ? '<button class="t2-btn" data-tr="1" data-x="' + t.x + '" data-y="' + t.y + '">加价</button>' : '') + (t.mineBy ? '<button class="t2-btn ghost" data-tc="' + t.id + '">撤</button>' : '') + (t.mineOwner ? '<button class="t2-btn" data-tx="' + t.x + '" data-ty="' + t.y + '">应对</button>' : '') + '</div></div>';
     }).join('') + '</div>' : empty('暂无收购')), true);
     body.innerHTML = html;
     body.querySelectorAll('[data-eg]').forEach(function (b) { b.addEventListener('click', function () { var p = UI.plotAt(Number(b.getAttribute('data-x')), Number(b.getAttribute('data-y'))); UI.close(); if (p) UI.focus(p); }); });
