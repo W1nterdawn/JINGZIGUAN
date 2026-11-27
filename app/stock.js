@@ -227,7 +227,7 @@ module.exports = function (D) {
     delete p.offers;
     delete p.reclaimAt;
     G().dropDeals(p);
-    p.protectUntil = Date.now() + G().TAKEOVER.protect;
+    delete p.protectUntil;
     W.setParcelOwner(db().world, W.index(p.x, p.y), to);
     B().invalidate();
     if (!p.stockCompany) D.townNote(name(to) + ' 接管了「' + title(p) + '」');

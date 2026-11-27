@@ -100,6 +100,20 @@ test('守地现金加存款冻结与解冻总额一致', () => {
   assert.equal(f.owner.gold + f.owner.bank, 600); assert.equal(f.owner.book.out.freeze, 1500);
   f.call(f.G, '/api/g2/takeover/' + t.id + '/cancel', f.buyer);
   assert.equal(f.owner.gold + f.owner.bank, 2100); assert.equal(f.owner.book.in.unfreeze, 1500);
+  assert.equal(f.plot.protectUntil, undefined);
+});
+
+test('强制收购取消保护期：守地撤回、旧 protectUntil 与成交过户后都可立即再次收购', () => {
+  const f = fixture();
+  f.plot.protectUntil = Date.now() + 86400000;
+  f.plot.kind = 'farm';
+  assert.equal(f.G.plotExtra({ x: 0, y: 0, owner: 'a' }, f.plot, 'b').protectUntil, undefined);
+  assert.equal(f.call(f.G, '/api/g2/takeover', f.buyer, { offer: 3000 }).status, 200);
+  const t = f.db.takeovers[0];
+  assert.equal(f.call(f.G, '/api/g2/takeover/' + t.id + '/accept', f.owner).status, 200);
+  assert.equal(f.plot.owner, 'b');
+  assert.equal(f.plot.protectUntil, undefined);
+  assert.equal(f.call(f.G, '/api/g2/takeover', f.owner, { offer: 3000 }).status, 200);
 });
 
 test('追加同一合伙人的股份，回购返还累计入伙价', () => {

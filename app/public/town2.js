@@ -131,10 +131,9 @@
     }
     if (p.forSale) acts.unshift(['买 ' + gold(p.forSale), 'estate-buy', false, false, 'go']);
     if (p.stockCompany && window.TownEcon) acts.push(['商号股', 'stock-company', false, true]);
-    else if (!p.residential && !p.takeover && !(p.protectUntil > Date.now())) acts.push(['收购', 'takeover', false, true]);
+    else if (!p.residential && !p.takeover) acts.push(['收购', 'takeover', false, true]);
     if (p.takeover && !p.takeover.mineBy) acts.push(['加价', 'takeover', false, true]);
     if (p.takeover) out.sub = (p.takeover.mineBy ? '你出价最高 · ' : '正被 ' + p.takeover.by + ' 收购 · ') + gold(p.takeover.offer) + ' · 剩 ' + left(p.takeover.endsAt);
-    else if (p.protectUntil > Date.now()) out.sub = (info.sub ? info.sub + ' · ' : '') + '保护期';
     return out;
   }
 
@@ -311,8 +310,8 @@
     var ch = (g2().chambers || []).find(function (c) { return c.mine; });
     var html = '<h3>' + ic('flag') + ' ' + esc(t.by) + ' 要收你的地</h3>'
       + '<div class="bz-stats"><div><em>出价</em><b>' + gold(t.offer) + '</b></div><div><em>剩</em><b>' + left(t.endsAt) + '</b></div><div><em>守地冻结</em><b>' + gold(cost) + '</b></div></div>';
-    var comp = Math.round(t.offer * (R.feeToOwner || 0.03)), ph = Math.round((R.protect || 86400000) / 3600000);
-    if (t.defended) html += '<div class="bz-trade hot"><i></i><b>已经守住</b><span>' + esc(t.defendBy) + '冻结了 ' + gold(cost) + '，到期原数退回，另得补偿 ' + gold(comp) + '，地保护 ' + ph + ' 小时</span></div>';
+    var comp = Math.round(t.offer * (R.feeToOwner || 0.03));
+    if (t.defended) html += '<div class="bz-trade hot"><i></i><b>已经守住</b><span>' + esc(t.defendBy) + '冻结了 ' + gold(cost) + '，到期原数退回，另得补偿 ' + gold(comp) + '</span></div>';
     else html += '<p class="sub">' + (p.stockShared ? '到期未守住时，整铺过户，价款按持股分配。公示期间停牌。' : '不理会：到期自动过户，你拿全部出价。') + '守地：冻结出价的 ' + pct(cost / t.offer) + '，不花钱，到期原数退回，还能拿 ' + gold(comp) + ' 补偿。公示期间这块地不能盖、拆、改造。</p>'
       + '<button class="pri" id="rsDef">' + ic('lock') + ' 守住：冻结 ' + gold(cost) + '</button>'
       + (ch && ch.lead ? '<button class="ghost" id="rsCh">用商会公款冻结（公款 ' + gold(ch.fund) + '）</button>' : ch ? '<p class="sub">也可以请会长「' + esc(ch.leader) + '」用公款帮你守</p>' : '');

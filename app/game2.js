@@ -27,8 +27,8 @@ const FARM_ITEMS = { radish: 1, tomato: 1, corn: 1, chrys: 1, berry: 1, melon: 1
 function tradeRate(k) { return FARM_ITEMS[k] ? TAX.farm : TAX.market; }
 const FERT_PRICE = 20;                 // 系统进口零售价，一袋管一格；农资店可以卖得更便宜
 // 收购：出价至少等于估值，冻结、公示 6 小时；服务费 5%（守住了 3% 补偿地主，2% 进金库）；
-// 守地统一冻结出价的 50%（不花钱，到期原数退回）；守住后保护 24 小时；可以预设自动守地，存款也能用
-const TAKEOVER = { mult: 1, notice: 6 * HOUR, fee: 0.05, feeToOwner: 0.03, ladder: [0.5], window: 7 * DAY, protect: DAY, defend: 0.5, raise: 0.1, extend: HOUR };
+// 守地统一冻结出价的 50%（不花钱，到期原数退回），取消保护期；可以预设自动守地，存款也能用
+const TAKEOVER = { mult: 1, notice: 6 * HOUR, fee: 0.05, feeToOwner: 0.03, ladder: [0.5], window: 7 * DAY, protect: 0, defend: 0.5, raise: 0.1, extend: HOUR };
 const BANK_RATE = 0.001;               // 日息 0.1%
 const CHAMBER = { minShops: 3, fee: 5000, boost: 0.05 };
 // 招街坊：日薪不低于系统伙计、最多 3 倍；每个老板同时贴 3 张单；每人同时给 2 家帮工
@@ -268,7 +268,7 @@ module.exports = function (D) {
 
   const RECLAIM_DELAY = 7 * DAY;
   function plotInUse(spot, now) {
-    if (spot.stockCompany || (D.Stock && D.Stock().shared(spot)) || spot.starter || spot.sealedUntil > now || spot.protectUntil > now || spot.crop || spot.order) return true;
+    if (spot.stockCompany || (D.Stock && D.Stock().shared(spot)) || spot.starter || spot.sealedUntil > now || spot.crop || spot.order) return true;
     if (!spot.kind || spot.kind === 'farm') return false;
     if (spot.kind !== 'shop') return true;
     const use = D.Biz().useOf(spot);
@@ -392,7 +392,7 @@ module.exports = function (D) {
     spot.boughtAt = Date.now();
     delete spot.reclaimAt;
     delete spot.starter;
-    spot.protectUntil = Date.now() + TAKEOVER.protect;
+    delete spot.protectUntil;
     if (!spot.stock) delete spot.title;
     const k = aIdx(spot);
     db().estate = db().estate.filter((e) => e.a !== k);
@@ -519,11 +519,11 @@ module.exports = function (D) {
       const buyer = userOf(t.by);
       if (!spot || !owner || !buyer || spot.owner !== t.owner || D.Biz().isRes(spot)) { voidTk(t); changed = true; return; }
       if (t.defend) {
-        // 守住了：双方冻结的钱原数退回，服务费里 3% 补偿地主，地保护 24 小时
+        // 守住了：双方冻结的钱原数退回，服务费里 3% 补偿地主
         voidTk(t, 'defended');
         const comp = Math.round(t.offer * TAKEOVER.feeToOwner);
         if (comp && (t.fee || 0) >= comp) { owner.gold = (owner.gold || 0) + comp; book(owner, 'in', 'compensation', comp, '守地补偿'); ledger('fee', -comp, '收购没成，服务费补偿 ' + owner.name); }
-        spot.protectUntil = now + TAKEOVER.protect;
+        delete spot.protectUntil;
         D.townNote(owner.name + ' 守住了自己的地，' + buyer.name + ' 的收购没成');
         changed = true; return;
       }
@@ -730,7 +730,6 @@ module.exports = function (D) {
     if (e) v.forSale = e.price;
     const t = db().takeovers.find((x) => x.a === k && x.state === 'open');
     if (t) { v.takeover = { offer: t.offer, endsAt: t.endsAt, by: nameOf(t.by), mineBy: t.by === meId, bids: t.bids || 1 }; }
-    if (spot.protectUntil && spot.protectUntil > now) v.protectUntil = spot.protectUntil;
     if (spot.fert) v.fert = true;
     if (spot.stockUntil && spot.stockUntil > now) v.stockUntil = spot.stockUntil;
     if (spot.work && spot.work.length) v.work = spot.work.map((j) => ({ recipe: j.recipe, qty: j.qty, readyAt: j.readyAt }));
@@ -948,7 +947,6 @@ module.exports = function (D) {
       if (spot.owner === me.id) return bad('这是你自己的地');
       if (D.Biz().isRes(spot)) return bad('住宅不能强制收购');
       if (spot.stockCompany) return bad('这块资产已纳入上市商号，请在商号股页面交易');
-      if (spot.protectUntil && spot.protectUntil > now) return bad('保护期内，' + Math.ceil((spot.protectUntil - now) / HOUR) + ' 小时后再来');
       const k = aIdx(spot);
       // 已经有人在收：竞价加价。至少比现价高 10%；被压过的人出价、服务费都原数退回；
       // 地主之前守地冻结的钱也退回（价变了要重新守，开了自动守地会按新价再试一次）；离结束不到 1 小时就顺延到 1 小时
@@ -1013,9 +1011,8 @@ module.exports = function (D) {
       const spot = db().world.plots[t.a], buyer = userOf(t.by), owner = userOf(t.owner);
       if (m[2] === 'cancel') {
         if (t.by !== me.id) return bad('只能撤自己发起的', 403);
-        const def = !!t.defend;
         voidTk(t);
-        if (def) spot.protectUntil = now + TAKEOVER.protect;
+        delete spot.protectUntil;
         D.townNote(me.name + ' 撤回了对 ' + nameOf(t.owner) + ' 的收购');
         D.save(); return ok('撤了，出价退回（服务费不退）');
       }
