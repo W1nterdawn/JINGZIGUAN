@@ -652,6 +652,10 @@ module.exports = function (D) {
     } else if ((p.partners || []).some((s) => s.uid === meId)) {
       v.myPct = (p.partners.find((s) => s.uid === meId) || {}).pct;
     }
+    if (Array.isArray(p.reviews) && p.reviews.length) {
+      const avg = Math.round(p.reviews.reduce((a, r) => a + (Number(r.stars) || 3), 0) / p.reviews.length * 10) / 10;
+      v.review = { n: p.reviews.length, avg: avg };
+    }
     return v;
   }
   function payload(me) {
@@ -682,6 +686,7 @@ module.exports = function (D) {
   }
 
   /* ---------------- 接口 ---------------- */
+  const reviewBusy = new Map();
   function route(req, res, p, method, me) {
     if (!p.startsWith('/api/biz/')) return false;
     const J = D.json, now = Date.now();
@@ -772,7 +777,7 @@ module.exports = function (D) {
       s.shelf = back; unshelf(s, me); s.shelf = keep;
       ranchClear(me, s, now);   // 熟了的先收，出栏时间清掉
       // 换用途后由玩家重新安排任务；旧任务不能在新建筑继续或改回来后复活。
-      if (s.shopType !== uk) { delete s.bplan; delete s.wplan; delete s.priceAt; }
+      if (s.shopType !== uk) { delete s.bplan; delete s.wplan; delete s.priceAt; delete s.reviews; delete s.reviewAt; }
       delete s.reclaimAt;
       if (s.stock) { delete s.stock; delete s.today; delete s.hist; s.builtAt = now; }
       s.bld = bk; s.shopType = uk; s.lastSettle = now; s.pending = 0;
@@ -1241,6 +1246,173 @@ module.exports = function (D) {
         save(); return ok('按入伙价 ' + cost + ' 收回了股份');
       }
       bad('不知道要干什么');
+    });
+
+    /* ---------------- 店铺大众点评（NPC 随机搞笑好评/吐槽/差评，支持 Workers AI） ---------------- */
+    const REVIEW_MAX = 12, REVIEW_COOLDOWN = 8000;
+    const REVIEW_COLORS = ['#c2563a', '#3f8a68', '#a1741c', '#5b7290', '#9b5d7a', '#6d7c49', '#b86b35', '#6e5f87'];
+    const REVIEW_NPCS = [
+      '丹江老钓友', '爱挑刺的张婶', '省钱大师李叔', '码头干饭王', '三省走商老周', '路过书生阿文',
+      '隔壁眼红掌柜', '白浪小财迷', '嘴馋的二丫', '挑担货郎老陈', '刚发薪的伙计', '茶馆顺风耳',
+      '丹江船老大', '古街巡更老赵', '爱凑热闹王大爷', '半夜寻食小吴'
+    ];
+    function reviewStats(list) {
+      const arr = Array.isArray(list) ? list : [];
+      if (!arr.length) return { count: 0, avg: 0, good: 0, bad: 0 };
+      let sum = 0, good = 0, bad = 0;
+      arr.forEach((r) => {
+        const s = Math.max(1, Math.min(5, Math.round(Number(r.stars) || 3)));
+        sum += s;
+        if (s >= 4) good++;
+        else if (s <= 2) bad++;
+      });
+      return { count: arr.length, avg: Math.round((sum / arr.length) * 10) / 10, good, bad };
+    }
+    function pickMood(s, u) {
+      const stock = shelfCount(s), lv = markupOf(s).k, r = Math.random();
+      if (!stock && !u.tourist && s.shopType !== 'workshop' && !isRanch(s)) {
+        return r < 0.55 ? 'bad' : r < 0.8 ? 'mid' : 'good';
+      }
+      if (lv >= 3) return r < 0.45 ? 'bad' : r < 0.72 ? 'mid' : 'good';
+      return r < 0.45 ? 'good' : r < 0.72 ? 'mid' : 'bad';
+    }
+    function fallbackReview(s, u, mood, items, priceName) {
+      const name = s.title || u.name || '这家铺子';
+      const owner = nameOf(s.owner);
+      const item = items.length ? items[Math.floor(Math.random() * items.length)] : '';
+      const emptyShelf = !items.length && !u.tourist && s.shopType !== 'workshop' && !isRanch(s);
+      const pool = mood === 'bad' ? [
+        emptyShelf
+          ? { tag: '扑空', stars: 1, text: '大老远跑来「' + name + '」，结果货架比我钱包还干净！掌柜' + owner + '是不是又去茶馆摸鱼了？' }
+          : { tag: '吐槽', stars: 2, text: '「' + name + '」这' + priceName + '价格看得我倒吸一口丹江凉气，买了份' + item + '感觉自己像个冤大头。' },
+        { tag: '避雷', stars: 1, text: '进门问' + owner + '能不能抹个零，掌柜直接把算盘打得冒火星，差评！明天还来瞅瞅降价没。' },
+        { tag: '太抠', stars: 2, text: '招牌挂得挺气派，结果逛了一圈啥便宜也没占到，隔壁老王都说「' + name + '」定价太狠了。' },
+        emptyShelf
+          ? { tag: '空架', stars: 1, text: '推门看见货架上只剩空气，问掌柜卖啥，他说卖情怀。我谢谢您嘞，直接一星送走！' }
+          : { tag: '离谱', stars: 2, text: '冲着' + item + '来的，东西倒还行，就是掌柜眼神像在防贼，我一个体面街坊至于顺你半颗菜吗？' }
+      ] : mood === 'mid' ? [
+        { tag: '凑合', stars: 3, text: '「' + name + '」东西勉强够意思，就是' + owner + '算账比我心跳还快，想讲价连嘴都没张开。' },
+        item
+          ? { tag: '纠结', stars: 3, text: '「' + name + '」的' + item + '确实香，但看见' + priceName + '价签手又缩回去了，给三星留点进步空间。' }
+          : { tag: '路过', stars: 3, text: '进来避个太阳顺便逛逛「' + name + '」，装修挺像样，希望下次来货架再满当点。' },
+        { tag: '反转', stars: 3, text: '本来想给差评的，结果出门踩到门槛掌柜拉了我一把，行吧，看在救命之恩给个中评！' }
+      ] : [
+        item
+          ? { tag: '真香', stars: 5, text: '「' + name + '」的' + item + '绝了！吃完走回丹江边感觉腿脚都轻了三斤，' + owner + '有点东西！' }
+          : { tag: '力荐', stars: 5, text: '古镇逛一圈还得是「' + name + '」，掌柜' + owner + '嘴甜得跟抹了蜜似的，钱包不知不觉就瘪了。' },
+        { tag: '回头客', stars: 5, text: '本来就想看一眼，结果被「' + name + '」的烟火气勾住脚，这' + priceName + '卖法在荆紫关算良心！' },
+        { tag: '笑死', stars: 4, text: '在「' + name + '」碰见全镇一半熟人，买东西是顺便，听掌柜八卦才是正经事，给四星怕他骄傲！' },
+        { tag: '宝藏', stars: 5, text: '五星好评！上次来「' + name + '」顺手买了一堆，回家连我家狗都多看了我两眼。' }
+      ];
+      const pick = pool[Math.floor(Math.random() * pool.length)];
+      const npc = REVIEW_NPCS[Math.floor(Math.random() * REVIEW_NPCS.length)];
+      return { npc, stars: pick.stars, tag: pick.tag, text: pick.text, ai: false };
+    }
+    async function generateShopReview(s) {
+      const u = useOf(s) || {};
+      const lv = markupOf(s);
+      const items = Object.keys(s.shelf || {}).filter((k) => Math.floor(s.shelf[k]) > 0).map((k) => G().itemName(k)).slice(0, 6);
+      const mood = pickMood(s, u);
+      const recent = (s.reviews || []).slice(0, 4).map((r) => r.text);
+      let gen = null;
+      if (typeof globalThis.__salonAiShopReview === 'function') {
+        try {
+          let district = '';
+          try { district = (demandOf(s) || {}).district || ''; } catch (e) {}
+          const aiRes = await globalThis.__salonAiShopReview({
+            shopName: s.title || u.name || '铺子',
+            shopType: u.name || s.shopType,
+            owner: nameOf(s.owner),
+            priceLevel: u.wholesale ? '批发价' : lv.name,
+            itemsOnShelf: items,
+            shelfEmpty: !items.length && !u.tourist,
+            district,
+            mood,
+            recentReviews: recent
+          });
+          if (aiRes && typeof aiRes.text === 'string' && aiRes.text.trim()) {
+            let stars = Math.round(Number(aiRes.stars));
+            if (!Number.isFinite(stars) || stars < 1 || stars > 5) stars = mood === 'bad' ? 2 : mood === 'mid' ? 3 : 5;
+            if (mood === 'bad' && stars > 2) stars = Math.random() < 0.5 ? 1 : 2;
+            if (mood === 'mid' && stars !== 3) stars = 3;
+            if (mood === 'good' && stars < 4) stars = Math.random() < 0.5 ? 4 : 5;
+            const npc = String(aiRes.npc || '').trim().slice(0, 8) || REVIEW_NPCS[Math.floor(Math.random() * REVIEW_NPCS.length)];
+            const tag = String(aiRes.tag || '').trim().slice(0, 4) || (stars <= 2 ? '吐槽' : stars === 3 ? '中评' : '力荐');
+            const text = String(aiRes.text).trim().replace(/\s+/g, ' ').slice(0, 90);
+            gen = { npc, stars, tag, text, ai: true };
+          }
+        } catch (e) { /* 降级用本地搞笑点评 */ }
+      }
+      if (!gen) gen = fallbackReview(s, u, mood, items, u.wholesale ? '批发' : lv.name);
+      const rev = {
+        id: D.uid('rv_'),
+        npc: gen.npc,
+        bg: REVIEW_COLORS[Math.floor(Math.random() * REVIEW_COLORS.length)],
+        stars: gen.stars,
+        tag: gen.tag,
+        text: gen.text,
+        at: Date.now(),
+        ai: !!gen.ai
+      };
+      s.reviews = Array.isArray(s.reviews) ? s.reviews : [];
+      s.reviews.unshift(rev);
+      if (s.reviews.length > REVIEW_MAX) s.reviews.length = REVIEW_MAX;
+      s.reviewAt = rev.at;
+      save();
+      return rev;
+    }
+    function shopAt(x, y) {
+      const s = W.anchorAt(db().world, Math.floor(Number(x)), Math.floor(Number(y)));
+      if (!s || s.kind !== 'shop') return null;
+      const u = useOf(s);
+      if (!u || u.res) return null;
+      return { s, u };
+    }
+    if (p === '/api/biz/reviews' && method === 'GET') {
+      const u2 = new URL(req.url, 'http://x');
+      const found = shopAt(u2.searchParams.get('x'), u2.searchParams.get('y'));
+      if (!found) return bad('这里不是商铺', 404);
+      const { s, u } = found;
+      const key = s.x + ',' + s.y;
+      const respond = () => {
+        const list = Array.isArray(s.reviews) ? s.reviews : [];
+        const left = Math.max(0, REVIEW_COOLDOWN - (Date.now() - (s.reviewAt || 0)));
+        return J(res, 200, {
+          ok: true,
+          shop: { x: s.x, y: s.y, name: s.title || u.name, owner: nameOf(s.owner), use: u.name },
+          stats: reviewStats(list),
+          reviews: list,
+          cooldownLeft: left
+        });
+      };
+      if (Array.isArray(s.reviews) && s.reviews.length) return respond();
+      if (reviewBusy.has(key)) return reviewBusy.get(key).then(respond, respond);
+      const job = generateShopReview(s).finally(() => reviewBusy.delete(key));
+      reviewBusy.set(key, job);
+      return job.then(respond, () => respond());
+    }
+    if (p === '/api/biz/reviews' && method === 'POST') return body((b) => {
+      const found = shopAt(b.x, b.y);
+      if (!found) return bad('这里不是商铺', 404);
+      const { s, u } = found;
+      const key = s.x + ',' + s.y;
+      if (reviewBusy.has(key)) return bad('街坊正在写点评，稍等一下', 429);
+      const left = Math.max(0, REVIEW_COOLDOWN - (Date.now() - (s.reviewAt || 0)));
+      if (left > 0) return bad('街坊刚评完，过 ' + Math.ceil(left / 1000) + ' 秒再来看', 429);
+      const job = generateShopReview(s).finally(() => reviewBusy.delete(key));
+      reviewBusy.set(key, job);
+      job.then((rev) => {
+        const list = Array.isArray(s.reviews) ? s.reviews : [];
+        J(res, 200, {
+          ok: true,
+          msg: rev.npc + ' 留了一条新点评',
+          review: rev,
+          shop: { x: s.x, y: s.y, name: s.title || u.name, owner: nameOf(s.owner), use: u.name },
+          stats: reviewStats(list),
+          reviews: list,
+          cooldownLeft: REVIEW_COOLDOWN
+        });
+      }, (e) => { console.error(e); bad('点评生成失败，再试一次', 500); });
     });
 
     return bad('not found', 404);

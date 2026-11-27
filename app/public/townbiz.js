@@ -232,6 +232,9 @@
           + row('plan', 'scroll', '补货', !hasHand ? '没有店伙计' : bp ? '按货单 · ' + Object.keys(bp.items).length + ' 样' : '不设计划')
           + (p.stockId ? '<button class="t2-line" id="spEquity">' + K.ic('chart') + '<span class="t2-row-m">' + (p.stockCompany ? '<b>商号股</b>' : '<b>商铺股</b>') + '<em>查看股东和卖单</em></span><i class="t2-chev-r"></i></button>'
              : row('partner', 'transfer', '合伙', pt.length ? pt.length + ' 人' : '没有'))
+          + '<button type="button" class="t2-line dp-entry" id="spDp">' + K.ic('scroll') + '<span class="t2-row-m"><b>大众点评</b><em>'
+            + (p.review && p.review.n ? '综合 ' + p.review.avg.toFixed(1) + ' 分 · ' + p.review.n + ' 条街坊点评' : '看看街坊怎么夸或吐槽')
+            + '</em></span>' + (p.review && p.review.n ? '<b class="dp-score-pill">★ ' + p.review.avg.toFixed(1) + '</b>' : '') + '<i class="t2-chev-r"></i></button>'
           + '</div>';
       }
     }
@@ -257,6 +260,7 @@
     var sub = function (open) { UI.sub(open, '铺子', function () { openShop(p0); }); };
     sh.querySelectorAll('[data-sp]').forEach(function (b) { b.addEventListener('click', function () { SP.scroll = sh.scrollTop; openShop(p0, b.getAttribute('data-sp')); }); });
     bind('spEquity', function () { if (window.TownEcon) TownEcon.stock(p.stockId, function () { openShop(p0, ''); }); });
+    bind('spDp', function () { sub(function () { openReviews(p); }); });
     bind('spBack', function () { openShop(p0, ''); sh.scrollTop = SP.scroll; });
     sh.querySelectorAll('[data-help]').forEach(function (b) { b.addEventListener('click', function () { var h = sh.querySelector('.t2-help'); if (h) h.hidden = !h.hidden; }); });
     bind('bzRen', function () { sub(function () { rename(p); }); });
@@ -493,9 +497,17 @@
   function openOtherShop(p) {
     var U = (BZ().uses || {})[p.shop] || {}, tr = TRADE[p.trade] || TRADE.ok, PR = BZ().prices || [];
     var lv = PR.find(function (x) { return x.k === p.priceLv; });
-    var html = '<div class="bz-head">' + K.ic(USE_ICON[p.shop] || 'home', 'xl') + '<div><b>' + esc(p.title || U.name || p.name) + '</b><span>' + esc(p.ownerName) + ' · ' + esc(p.bldName || '') + ' · ' + esc(U.name || '') + ' · ' + (p.n || 1) + ' 格</span></div></div>';
+    var title = p.title || U.name || p.name;
+    var html = '<div class="bz-head">' + K.ic(USE_ICON[p.shop] || 'home', 'xl') + '<div><b>' + esc(title) + '</b><span>' + esc(p.ownerName) + ' · ' + esc(p.bldName || '') + ' · ' + esc(U.name || '') + ' · ' + (p.n || 1) + ' 格</span></div></div>';
     if (!U.res) html += '<div class="bz-trade ' + tr[1] + '"><i></i><b>' + tr[0] + '</b><span>' + (U.wholesale ? '批发价 · 行情加一成' : lv ? '定价' + lv.name : '') + (p.rivals ? ' · 附近同行 ' + p.rivals + ' 家' : '') + ' · 货架 ' + (p.shelfN || 0) + '/' + (p.shelfCap || 0) + '</span></div>';
     else html += '<p class="sub">住宅，不能强制收购</p>';
+    if (!U.res) {
+      var rv = p.review;
+      html += '<div class="t2-rows bz-rows"><button type="button" class="t2-line dp-entry" id="osDp">'
+        + K.ic('scroll') + '<span class="t2-row-m"><b>大众点评</b><em>'
+        + (rv && rv.n ? '综合 ' + rv.avg.toFixed(1) + ' 分 · ' + rv.n + ' 条街坊点评' : '看看古镇街坊怎么夸或吐槽')
+        + '</em></span>' + (rv && rv.n ? '<b class="dp-score-pill">★ ' + rv.avg.toFixed(1) + '</b>' : '') + '<i class="t2-chev-r"></i></button></div>';
+    }
     if (!U.res && window.TownEcon) html += TownEcon.salesHTML(p, false);
     // 货架上的货：玩家也能买
     var bk = Object.keys(p.buy || {});
@@ -506,12 +518,91 @@
     if (p.shop === 'farmshop' && p.shelfN) html += '<button class="pri" id="osF">' + K.ic('fert') + ' 在这儿买化肥 ' + p.fertPrice + '/袋</button>';
     if (p.myPct) html += '<p class="sub">你在这家店占 ' + Math.round(p.myPct * 100) + '%</p>';
     html += '<button class="ghost" id="osV">看看' + esc(p.ownerName) + '的全部家当</button><button class="ghost" data-close>关闭</button>';
-    UI.page(html, { title: p.title || U.name || p.name, hero: UI.hero(p), badge: p.ownerName + (U.res ? '家' : '的' + (U.name || '铺子')), chip: (LOOKS[p.look || 0] || LOOKS[0]).name });
+    UI.page(html, { title: title, hero: UI.hero(p), badge: p.ownerName + (U.res ? '家' : '的' + (U.name || '铺子')), chip: (LOOKS[p.look || 0] || LOOKS[0]).name });
     bind('osF', function () { fertAt(xy(p)); });
+    bind('osDp', function () { UI.sub(function () { openReviews(p); }, title, function () { openOtherShop(p); }); });
     K.bindFolds(UI.sheet());
     UI.sheet().querySelectorAll('[data-osb]').forEach(function (b) { b.addEventListener('click', function () { TownEcon.buyFromShop(p, b.getAttribute('data-osb')); }); });
     if (window.TownEcon) TownEcon.bindEat(p);
     bind('osV', function () { openVillager(p.owner); });
+  }
+  function starsHTML(n) {
+    var s = Math.max(1, Math.min(5, Math.round(Number(n) || 0))), out = '';
+    for (var i = 1; i <= 5; i++) out += '<i class="' + (i <= s ? 'on' : '') + '">★</i>';
+    return '<span class="dp-stars" aria-label="' + s + ' 星">' + out + '</span>';
+  }
+  function fmtTime(ts) {
+    var d = new Date((ts || Date.now()) + 8 * 3600000);
+    return (d.getUTCMonth() + 1) + '/' + d.getUTCDate() + ' ' + ('0' + d.getUTCHours()).slice(-2) + ':' + ('0' + d.getUTCMinutes()).slice(-2);
+  }
+  function openReviews(p0) {
+    var p = cur(p0), at = xy(p), U = (BZ().uses || {})[p.shop] || {};
+    var title = p.title || U.name || p.name;
+    var alive = true, busy = false, coolTimer = 0;
+    function stopTimer() { alive = false; if (coolTimer) { clearInterval(coolTimer); coolTimer = 0; } }
+    UI.page('<div class="dp-wrap" id="dpWrap"><div class="dp-loading">街坊正在议论这家店…</div></div>', {
+      title: '大众点评', hero: UI.hero(p), badge: title, chip: '古镇街坊口碑', onLeave: stopTimer
+    });
+    function render(data) {
+      var wrap = $('dpWrap');
+      if (!alive || !wrap) return;
+      var st = (data && data.stats) || { count: 0, avg: 0, good: 0, bad: 0 };
+      var list = (data && data.reviews) || [];
+      var scoreText = st.count ? st.avg.toFixed(1) : '—';
+      var html = '<div class="dp-head">'
+        + '<div class="dp-score"><b>' + scoreText + '</b>' + (st.count ? starsHTML(st.avg) : '<span class="dp-stars"><i>★</i><i>★</i><i>★</i><i>★</i><i>★</i></span>') + '<em>' + st.count + ' 条点评</em></div>'
+        + '<div class="dp-meta"><b>' + esc(title) + '</b><span>好评 ' + st.good + ' · 差评 ' + st.bad + '</span><p>街坊 NPC 随机现评，有真香彩虹屁也有毒舌吐槽</p></div>'
+        + '</div>'
+        + '<button type="button" class="pri dp-go" id="dpNew">' + K.ic('scroll') + '<span id="dpNewTxt"> 叫位街坊来点评</span></button>'
+        + (list.length ? '<div class="dp-list">' + list.map(function (r) {
+          var tone = r.stars <= 2 ? 'bad' : r.stars >= 4 ? 'good' : 'mid';
+          return '<article class="dp-item ' + tone + '">'
+            + '<div class="dp-top">'
+            + '<span class="dp-av" style="background:' + esc(r.bg || '#c2563a') + '">' + esc(String(r.npc || '客').slice(0, 1)) + '</span>'
+            + '<div class="dp-who"><b>' + esc(r.npc || '路人街坊') + '<i class="dp-tag ' + tone + '">' + esc(r.tag || (tone === 'bad' ? '吐槽' : tone === 'mid' ? '中评' : '力荐')) + '</i></b>'
+            + '<div class="dp-sub">' + starsHTML(r.stars) + '<em>' + fmtTime(r.at) + '</em></div></div>'
+            + '</div>'
+            + '<p class="dp-txt">' + esc(r.text || '') + '</p>'
+            + '</article>';
+        }).join('') + '</div>' : K.empty('还没有街坊点评', '点上面按钮听听第一位路人怎么说'));
+      wrap.innerHTML = html;
+      var btn = $('dpNew'), txt = $('dpNewTxt');
+      var until = Date.now() + Math.max(0, Number(data && data.cooldownLeft) || 0);
+      function tickCool() {
+        if (!alive || !btn || !txt) { if (coolTimer) { clearInterval(coolTimer); coolTimer = 0; } return; }
+        var left = Math.ceil((until - Date.now()) / 1000);
+        if (busy) { btn.disabled = true; txt.textContent = ' 街坊正在写点评…'; }
+        else if (left > 0) { btn.disabled = true; txt.textContent = ' 街坊构思中（' + left + 's）'; }
+        else { btn.disabled = false; txt.textContent = ' 叫位街坊来点评'; if (coolTimer) { clearInterval(coolTimer); coolTimer = 0; } }
+      }
+      if (coolTimer) { clearInterval(coolTimer); coolTimer = 0; }
+      tickCool();
+      if (until > Date.now()) coolTimer = setInterval(tickCool, 500);
+      if (btn) btn.addEventListener('click', function () {
+        if (busy || btn.disabled) return;
+        busy = true;
+        tickCool();
+        UI.api('/api/biz/reviews', { x: at.x, y: at.y }, 'POST', { townOnly: true }).then(function (r) {
+          busy = false;
+          if (!alive) return;
+          if (r && r.stats) p.review = { n: r.stats.count, avg: r.stats.avg };
+          render(r);
+          if (r && r.msg) UI.toast(r.msg);
+        }).catch(function (e) {
+          busy = false;
+          tickCool();
+          UI.toast(e.message);
+        });
+      });
+    }
+    UI.api('/api/biz/reviews?x=' + at.x + '&y=' + at.y).then(function (r) {
+      if (!alive) return;
+      if (r && r.stats) p.review = { n: r.stats.count, avg: r.stats.avg };
+      render(r);
+    }).catch(function (e) {
+      var wrap = $('dpWrap');
+      if (alive && wrap) wrap.innerHTML = K.empty('点评加载失败', esc(e.message || '请稍后再试'));
+    });
   }
   function fertAt(at) {
     UI.open('<h3>' + K.ic('fert') + ' 买化肥</h3><label class="fl">几袋</label><input class="fi" id="faN" type="number" min="1" value="5" inputmode="numeric"><button class="pri" id="faGo">买</button><button class="ghost" data-close>取消</button>');

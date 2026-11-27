@@ -143,7 +143,7 @@ test('所有货栈和农资店退出批量档位定价，普通商铺保留', ()
   assert.equal(c.canPrice({shop:'depot',canPrice:false,priceLv:3}), false);
 });
 
-test('拨款界面就地更新不重建提交按钮，且防重复提交并处理异常边界', async () => {
+test('拨款界面就地更新、内联二次确认不调 window.confirm，防重复提交并处理异常边界', async () => {
   function makeNode(attrs = {}) {
     const classes = new Set(), listeners = {};
     return {
@@ -160,7 +160,8 @@ test('拨款界面就地更新不重建提交按钮，且防重复提交并处�
     grSelCnt: makeNode(), grAll: makeNode(), grClr: makeNode(),
     grN: makeNode(), grW: makeNode(), grSum: makeNode(),
     grSumN: makeNode(), grSumAmt: makeNode(), grSumTot: makeNode(), grSumAfter: makeNode(),
-    grHint: makeNode(), grGo: makeNode(), grGoTxt: makeNode()
+    grHint: makeNode(), grGo: makeNode(), grGoTxt: makeNode(),
+    grConfirm: makeNode(), grCfText: makeNode(), grCfNo: makeNode(), grCfYes: makeNode()
   };
   nodes.grN.value = '100';
   const rows = [makeNode({ 'data-gu': 'u1' }), makeNode({ 'data-gu': 'u2' })];
@@ -177,10 +178,10 @@ test('拨款界面就地更新不重建提交按钮，且防重复提交并处�
     $: id => nodes[id] || null,
     bind: (id, fn) => { if (nodes[id]) nodes[id].addEventListener('click', fn); },
     hero: () => '', ic: () => '', esc: s => String(s || ''), gold: n => String(n), empty: () => '',
-    confirm: () => true,
+    confirm: () => { throw new Error('拨款不应调用原生 window.confirm'); },
     UI: {
-      api(path, payload, method) {
-        calls.push({ path, payload, method });
+      api(path, payload, method, opt) {
+        calls.push({ path, payload, method, opt });
         return new Promise(r => { resolveApi = r; });
       },
       render() {},
@@ -190,30 +191,120 @@ test('拨款界面就地更新不重建提交按钮，且防重复提交并处�
   vm.runInNewContext(between(source('town2.js'), '  var GR = ', '  /* ================= 集市：货物、地产 ================= */'), c);
   c.govGrant(body, { treasury: 500, admin: { users: [{ id: 'u1', name: '甲', gold: 0, bank: 0 }, { id: 'u2', name: '乙', gold: 10, bank: 0 }] } });
   assert.equal(draws, 1);
-  assert.equal(nodes.grGo.disabled, true);
+  assert.equal(nodes.grGo.disabled, false);
+  assert.equal(nodes.grGo.classList.contains('soft'), true);
+  nodes.grGo.trigger('click');
+  assert.equal(toasts[0], '先选人');
+  assert.equal(nodes.grConfirm.hidden, true);
 
   // 选人、改金额、填用途都不重建 DOM，按钮节点保持稳定
   rows[0].trigger('click');
   nodes.grN.value = '200'; nodes.grN.trigger('input');
   nodes.grW.value = '活动奖励'; nodes.grW.trigger('compositionend');
   assert.equal(draws, 1, '选人和输入不应整块重建拨款面板');
-  assert.equal(nodes.grGo.disabled, false);
+  assert.equal(nodes.grGo.classList.contains('soft'), false);
   assert.equal(rows[0].plus.textContent, '+200');
   assert.equal(rows[0].plus.hidden, false);
 
-  // 连点提交只发一次请求，请求返回（即使无 r.town）也清空勾选并解锁
+  // 第一下点「拨款」展开内联确认，第二下点「确认拨款」才发请求；连点只发一次
   nodes.grGo.trigger('click');
-  assert.equal(nodes.grGo.disabled, true);
-  nodes.grGo.trigger('click');
+  assert.equal(nodes.grConfirm.hidden, false);
+  assert.equal(nodes.grGo.hidden, true);
+  assert.equal(calls.length, 0);
+  nodes.grCfYes.trigger('click');
+  assert.equal(nodes.grCfYes.disabled, true);
+  nodes.grCfYes.trigger('click');
   assert.equal(calls.length, 1);
-  assert.deepEqual(JSON.parse(JSON.stringify(calls[0])), { path: '/api/g2/grant', payload: { tos: ['u1'], amount: 200, reason: '活动奖励' }, method: 'POST' });
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[0])), {
+    path: '/api/g2/grant',
+    payload: { tos: ['u1'], amount: 200, reason: '活动奖励' },
+    method: 'POST',
+    opt: { townOnly: true }
+  });
   resolveApi({ ok: true, msg: '已拨款' });
   await new Promise(r => setImmediate(r));
   assert.equal(rows[0].classList.contains('on'), false);
-  assert.equal(toasts[0], '已拨款');
+  assert.equal(nodes.grConfirm.hidden, true);
+  assert.equal(toasts[1], '已拨款');
 
-  // 金库为负且未选人时不标红 .over，单人超 1000000 前端拦截
+  // 金库为负且未选人时不标红 .over
   c.govGrant(body, { treasury: -50, admin: { users: [{ id: 'u1', name: '甲', gold: 0, bank: 0 }] } });
   assert.equal(nodes.grSum.classList.contains('over'), false);
-  assert.equal(nodes.grGo.disabled, true);
+  assert.equal(nodes.grGo.classList.contains('soft'), true);
+});
+
+test('店铺大众点评支持 Workers AI 现评、本地兜底、冷却防刷与住宅过滤', async () => {
+  const BizFactory = require('../biz');
+  const owner = { id: 'u1', name: '冬黎', gold: 5000, bag: {} };
+  const guest = { id: 'u2', name: '街坊甲', gold: 5000, bag: {} };
+  const shop = { x: 2, y: 3, size: 1, owner: 'u1', kind: 'shop', shopType: 'diner', bld: 'store', title: '丹江饭馆', price2: 3, shelf: { radish: 10 }, pending: 0 };
+  const home = { x: 4, y: 5, size: 1, owner: 'u1', kind: 'shop', shopType: 'home', bld: 'house', title: '我家' };
+  const db = { users: [owner, guest], world: { plots: [shop, home] }, gov: { treasury: 10000, ledger: [] }, estate: [], takeovers: [], chambers: [], notices: [] };
+  const W = {
+    index: (x, y) => y * 10 + x,
+    anchorAt: (_w, x, y) => (x === 2 && y === 3 ? shop : x === 4 && y === 5 ? home : null),
+    plotsOf: () => [shop, home],
+    parcelPrice: () => 500
+  };
+  let saved = 0, seq = 0;
+  const G2 = { TAX: { shop: 0.06, estate: 0.05 }, GOODS: {}, itemName: k => ({ radish: '白萝卜' }[k] || k), fertPrice: () => 20, openTakeover: () => null, book() {}, tax: () => 0 };
+  const Econ = { cpi: () => 1, price: () => 20, ECON: { importDay: 1 }, estimate: () => ({ gross: 500, rivals: 0, share: 100, cost: 100, upkeep: 20, pool: 500, loc: 1, heat: 1, district: '古街' }) };
+  const biz = BizFactory({
+    getDb: () => db, world: W, CROPS: { radish: { sell: 20 } }, G2: () => G2, Econ: () => Econ,
+    uid: p => p + (++seq), clean: s => String(s || '').trim(), townNote() {}, dateKey: () => '2026-11-27',
+    save: () => { saved++; },
+    json: (res, code, data) => { res.code = code; res.data = data; if (res.done) res.done(); },
+    withBody: (req, res, fn) => fn(req.body || {}),
+    worldPayload: () => ({}), statePayload: () => ({})
+  });
+  function callRoute(method, url, body, me) {
+    return new Promise(resolve => {
+      const res = { done: () => resolve({ status: res.code, data: res.data }) };
+      biz.route({ url, headers: {}, body }, res, url.split('?')[0], method, me);
+    });
+  }
+
+  // 住宅不能看大众点评
+  const rHome = await callRoute('GET', '/api/biz/reviews?x=4&y=5', null, guest);
+  assert.equal(rHome.status, 404);
+
+  // 首次 GET 自动生成首条点评（走 Workers AI 回调）
+  const prevAi = globalThis.__salonAiShopReview;
+  let aiCalls = 0;
+  globalThis.__salonAiShopReview = async (info) => {
+    aiCalls++;
+    assert.equal(info.shopName, '丹江饭馆');
+    return { npc: '丹江挑剔鬼', stars: 2, tag: '太贵', text: '萝卜卖得比黄金贵，差评！不过味道还真有点上头。' };
+  };
+  try {
+    const r1 = await callRoute('GET', '/api/biz/reviews?x=2&y=3', null, guest);
+    assert.equal(r1.status, 200);
+    assert.equal(aiCalls, 1);
+    assert.equal(r1.data.reviews.length, 1);
+    assert.equal(r1.data.reviews[0].npc, '丹江挑剔鬼');
+    assert.equal(r1.data.reviews[0].ai, true);
+    assert.ok(saved >= 1);
+
+    // 冷却期内 POST 拦截 429
+    const rCool = await callRoute('POST', '/api/biz/reviews', { x: 2, y: 3 }, guest);
+    assert.equal(rCool.status, 429);
+
+    // 过冷却期后 AI 失败自动降级本地搞笑点评
+    shop.reviewAt = Date.now() - 10000;
+    globalThis.__salonAiShopReview = async () => { throw new Error('ai down'); };
+    const r2 = await callRoute('POST', '/api/biz/reviews', { x: 2, y: 3 }, owner);
+    assert.equal(r2.status, 200);
+    assert.equal(r2.data.reviews.length, 2);
+    assert.equal(r2.data.reviews[0].ai, false);
+    assert.ok(r2.data.reviews[0].text.length > 5);
+    assert.equal(r2.data.stats.count, 2);
+
+    // view() 带出轻量评分摘要
+    const v = biz.view({ x: 2, y: 3, owner: 'u1', kind: 'shop' }, shop, 'u2');
+    assert.equal(v.review.n, 2);
+    assert.ok(v.review.avg >= 1 && v.review.avg <= 5);
+  } finally {
+    if (prevAi === undefined) delete globalThis.__salonAiShopReview;
+    else globalThis.__salonAiShopReview = prevAi;
+  }
 });

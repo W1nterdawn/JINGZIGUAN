@@ -774,20 +774,31 @@
 
   /* ================= 镇务 · 批量拨款（管理员） ================= */
   // 选人、定每人多少、写用途，一次拨给一批人；每笔单独入账、公告公示。选的人跨刷新保留
-  var GR = { sel: {}, amt: 100, why: '', busy: false };
+  var GR = { sel: {}, amt: 100, why: '', busy: false, confirm: false };
   function govGrant(body, G) {
     var us = ((G.admin || {}).users || []).slice().sort(function (a, b) { return (a.gold + a.bank) - (b.gold + b.bank); });
     Object.keys(GR.sel).forEach(function (id) { if (!us.some(function (u) { return u.id === id; })) delete GR.sel[id]; });
     var tre = G.treasury || 0;
+    GR.confirm = false;
     function syncInputs() {
       var nIn = $('grN'), wIn = $('grW');
       if (nIn) GR.amt = Math.max(0, Math.floor(Number(nIn.value) || 0));
       if (wIn) GR.why = String(wIn.value || '').trim();
     }
+    function validate() {
+      var ids = Object.keys(GR.sel), n = ids.length, amt = GR.amt || 0, total = n * amt;
+      if (tre <= 0) return { ok: false, msg: '金库余额不足，暂不能拨款', warn: true, ids: ids, n: n, amt: amt, total: total };
+      if (!n) return { ok: false, msg: '先选人', warn: false, ids: ids, n: n, amt: amt, total: total };
+      if (!amt) return { ok: false, msg: '填每人多少', warn: false, ids: ids, n: n, amt: amt, total: total };
+      if (amt > 1000000) return { ok: false, msg: '一次一人最多 ' + gold(1000000), warn: true, ids: ids, n: n, amt: amt, total: total };
+      if (total > tre) return { ok: false, msg: '金库不够，还差 ' + gold(total - tre) + '：少选几个人或者少拨点', warn: true, ids: ids, n: n, amt: amt, total: total };
+      if (!GR.why.trim()) return { ok: false, msg: '写一下用途', warn: false, ids: ids, n: n, amt: amt, total: total };
+      return { ok: true, msg: '每笔单独记进收支，公告里公示', warn: false, ids: ids, n: n, amt: amt, total: total };
+    }
     function refreshUI() {
-      var n = Object.keys(GR.sel).length, amt = GR.amt || 0, total = n * amt, after = tre - total;
-      var overMax = amt > 1000000, over = n > 0 && total > tre;
-      var ok = !GR.busy && n > 0 && amt > 0 && !overMax && total <= tre && !!GR.why.trim();
+      var st = validate(), n = st.n, amt = st.amt, total = st.total, after = tre - total;
+      var over = n > 0 && total > tre;
+      if (!st.ok) GR.confirm = false;
       var cnt = $('grSelCnt'); if (cnt) cnt.textContent = '已选 ' + n + ' / ' + us.length;
       var clr = $('grClr'); if (clr) clr.disabled = !n || GR.busy;
       var all = $('grAll'); if (all) all.disabled = !us.length || GR.busy;
@@ -801,23 +812,31 @@
       var sum = $('grSum'); if (sum) sum.classList.toggle('over', over || (tre <= 0 && n > 0));
       var sn = $('grSumN'); if (sn) sn.textContent = String(n);
       var sa = $('grSumAmt'); if (sa) sa.textContent = gold(amt);
-      var st = $('grSumTot'); if (st) st.textContent = gold(total);
+      var stEl = $('grSumTot'); if (stEl) stEl.textContent = gold(total);
       var sf = $('grSumAfter'); if (sf) sf.textContent = gold(after);
       var hint = $('grHint');
       if (hint) {
-        var warn = false, msg = '每笔单独记进收支，公告里公示';
-        if (tre <= 0) { warn = true; msg = '金库余额不足，暂不能拨款'; }
-        else if (over) { warn = true; msg = '金库不够，还差 ' + gold(total - tre) + '：少选几个人或者少拨点'; }
-        else if (overMax) { warn = true; msg = '一次一人最多 ' + gold(1000000); }
-        else if (!n) msg = '先选人';
-        else if (!amt) msg = '填每人多少';
-        else if (!GR.why.trim()) msg = '写一下用途';
-        hint.className = 'sub' + (warn ? ' warn' : '');
-        hint.textContent = msg;
+        hint.className = 'sub' + (st.warn ? ' warn' : '');
+        hint.textContent = st.msg;
       }
-      var btn = $('grGo'), txt = $('grGoTxt');
-      if (btn) btn.disabled = !ok;
+      var btn = $('grGo'), txt = $('grGoTxt'), cf = $('grConfirm'), cfText = $('grCfText'), cfYes = $('grCfYes'), cfNo = $('grCfNo');
+      if (btn) {
+        btn.hidden = GR.confirm;
+        btn.disabled = GR.busy;
+        btn.classList.toggle('soft', !st.ok && !GR.busy);
+      }
       if (txt) txt.textContent = GR.busy ? ' 拨款中…' : (n ? ' 拨给 ' + n + ' 人，共 ' + gold(total) : ' 拨款');
+      if (cf) {
+        cf.hidden = !GR.confirm;
+        if (GR.confirm && cfText) {
+          var names = us.filter(function (u) { return GR.sel[u.id]; }).map(function (u) { return u.name; });
+          cfText.textContent = '每人 ' + gold(amt) + ' × ' + n + ' 人 = ' + gold(total)
+            + ' · 给：' + names.slice(0, 12).join('、') + (names.length > 12 ? ' 等' : '')
+            + ' · 用途：' + GR.why + '（拨了不能撤回）';
+        }
+      }
+      if (cfYes) { cfYes.disabled = GR.busy; cfYes.textContent = GR.busy ? '拨款中…' : '确认拨款 ' + gold(total); }
+      if (cfNo) cfNo.disabled = GR.busy;
     }
     function draw() {
       var html = hero('transfer', '拨款', '每笔单独记账，公告公示', '<b class="t2-num">' + gold(tre) + '</b>');
@@ -834,7 +853,8 @@
       html += '<div id="grSumBox">'
         + '<div class="gr-sum" id="grSum"><div><em>人数</em><b id="grSumN">0</b></div><div><em>每人</em><b id="grSumAmt">0</b></div><div><em>合计</em><b id="grSumTot">0</b></div><div><em>拨完金库剩</em><b id="grSumAfter">0</b></div></div>'
         + '<p class="sub" id="grHint"></p>'
-        + '<button type="button" class="pri" id="grGo" disabled>' + ic('transfer') + '<span id="grGoTxt"> 拨款</span></button>'
+        + '<button type="button" class="pri" id="grGo">' + ic('transfer') + '<span id="grGoTxt"> 拨款</span></button>'
+        + '<div class="gr-cf" id="grConfirm" hidden><p id="grCfText"></p><div class="t2-two"><button type="button" class="ghost" id="grCfNo">取消</button><button type="button" class="pri" id="grCfYes">确认拨款</button></div></div>'
         + '</div>';
       body.innerHTML = html;
       bindAll();
@@ -846,39 +866,46 @@
           if (GR.busy) return;
           var id = b.getAttribute('data-gu');
           if (GR.sel[id]) delete GR.sel[id]; else GR.sel[id] = 1;
+          GR.confirm = false;
           syncInputs();
           refreshUI();
         });
       });
       var nIn = $('grN'), wIn = $('grW');
-      var onInput = function () { syncInputs(); refreshUI(); };
+      var onInput = function () { GR.confirm = false; syncInputs(); refreshUI(); };
       if (nIn) ['input', 'change', 'blur'].forEach(function (ev) { nIn.addEventListener(ev, onInput); });
       if (wIn) ['input', 'change', 'compositionend', 'blur'].forEach(function (ev) { wIn.addEventListener(ev, onInput); });
-      bind('grAll', function () { if (GR.busy) return; us.forEach(function (u) { GR.sel[u.id] = 1; }); syncInputs(); refreshUI(); });
-      bind('grClr', function () { if (GR.busy) return; GR.sel = {}; syncInputs(); refreshUI(); });
-      bind('grGo', go);
+      bind('grAll', function () { if (GR.busy) return; us.forEach(function (u) { GR.sel[u.id] = 1; }); GR.confirm = false; syncInputs(); refreshUI(); });
+      bind('grClr', function () { if (GR.busy) return; GR.sel = {}; GR.confirm = false; syncInputs(); refreshUI(); });
+      bind('grGo', askConfirm);
+      bind('grCfNo', function () { if (GR.busy) return; GR.confirm = false; refreshUI(); });
+      bind('grCfYes', submitGrant);
     }
-    function go() {
+    function askConfirm() {
       if (GR.busy) return;
       syncInputs();
+      var st = validate();
+      if (!st.ok) { refreshUI(); UI.toast(st.msg); return; }
+      GR.confirm = true;
       refreshUI();
-      var ids = Object.keys(GR.sel), names = us.filter(function (u) { return GR.sel[u.id]; }).map(function (u) { return u.name; });
-      if (!ids.length) return UI.toast('先选人');
-      if (!GR.amt) return UI.toast('填每人多少');
-      if (GR.amt > 1000000) return UI.toast('一次一人最多 1000000');
-      if (!GR.why) return UI.toast('写一下拨款用途');
-      if (GR.amt * ids.length > tre) return UI.toast('金库余额不够');
-      if (!confirm('从金库拨款：\n每人 ' + GR.amt + ' 金币 × ' + ids.length + ' 人 = ' + (GR.amt * ids.length) + '\n给：' + names.slice(0, 20).join('、') + (names.length > 20 ? ' 等' : '') + '\n用途：' + GR.why + '\n\n会写进收支和公告，拨了不能撤回。')) return;
+    }
+    function submitGrant() {
+      if (GR.busy) return;
+      syncInputs();
+      var st = validate();
+      if (!st.ok) { GR.confirm = false; refreshUI(); UI.toast(st.msg); return; }
       GR.busy = true;
       refreshUI();
-      UI.api('/api/g2/grant', { tos: ids, amount: GR.amt, reason: GR.why }, 'POST').then(function (r) {
+      UI.api('/api/g2/grant', { tos: st.ids, amount: st.amt, reason: GR.why }, 'POST', { townOnly: true }).then(function (r) {
         GR.busy = false;
+        GR.confirm = false;
         GR.sel = {};
         if (r.town) UI.render(r.town);
         else refreshUI();
         UI.toast(r.msg || '已拨款');
       }).catch(function (e) {
         GR.busy = false;
+        GR.confirm = false;
         refreshUI();
         UI.toast(e.message);
       });

@@ -27,6 +27,36 @@ export class Town extends DurableObject {
       // 一人付 API Key：Worker 机密 opcpay_api_key，只在服务端用
       if (env.opcpay_api_key) process.env.opcpay_api_key = env.opcpay_api_key;
       if (env.PAYMENT) globalThis.__salonPaymentRequest = (path, body) => env.PAYMENT.request(path, body);
+      // 店铺大众点评：借 Workers AI 让古镇 NPC 随机写搞笑好评、中评或毒舌差评
+      if (env.AI) globalThis.__salonAiShopReview = async (info) => {
+        const moodHint = info && info.mood === 'bad'
+          ? '这次请写一条犀利搞笑的差评或毒舌吐槽（1到2星），像真实顾客挑刺（比如太贵、空架缺货、掌柜抠门、环境离谱、分量少等），幽默不低俗。'
+          : info && info.mood === 'mid'
+            ? '这次请写一条先扬后抑或又夸又损的搞笑中评（3星），带点反转或冷幽默。'
+            : '这次请写一条好玩、接地气、带幽默梗的好评（4到5星），可以夸张夸赞或编个小趣事。';
+        const messages = [
+          {
+            role: 'system',
+            content: '你是丹江边古镇荆紫关「大众点评」里的随机街坊/过客 NPC，给镇上店铺写简短搞笑的点评。'
+              + moodHint
+              + '结合店名、铺型、掌柜、定价档位、货架商品或空架情况来写，不要和已有评论雷同。'
+              + '只输出严格 JSON：{"npc":"2到6字古镇NPC昵称","stars":1到5整数,"tag":"2到4字短标签","text":"20到70字有趣中文点评"}'
+          },
+          { role: 'user', content: JSON.stringify(info || {}) }
+        ];
+        for (const model of ['@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/qwen/qwen1.5-14b-chat-awq', '@cf/meta/llama-3.1-8b-instruct']) {
+          try {
+            const r = await env.AI.run(model, { messages, max_tokens: 180, temperature: 0.95 });
+            const raw = typeof r?.response === 'string' ? r.response : JSON.stringify(r?.response || '');
+            const m = raw.match(/\{[\s\S]*?\}/);
+            if (m) {
+              const j = JSON.parse(m[0]);
+              if (j && typeof j.text === 'string' && j.text.trim()) return j;
+            }
+          } catch (e) { console.log('[review] ' + model + ' ' + e.message); }
+        }
+        return null;
+      };
       // Resend 发信：Worker 机密 RESEND_API_KEY + 变量 EMAIL_FROM（发件人），两个都有才开邮箱验证
       if (env.RESEND_API_KEY) process.env.RESEND_API_KEY = env.RESEND_API_KEY;
       if (env.EMAIL_FROM) process.env.EMAIL_FROM = env.EMAIL_FROM;
