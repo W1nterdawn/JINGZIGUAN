@@ -142,3 +142,78 @@ test('所有货栈和农资店退出批量档位定价，普通商铺保留', ()
   for (const shop of ['grocery', 'diner', 'cafe', 'flower', 'inn']) assert.equal(c.canPrice({shop}), true);
   assert.equal(c.canPrice({shop:'depot',canPrice:false,priceLv:3}), false);
 });
+
+test('拨款界面就地更新不重建提交按钮，且防重复提交并处理异常边界', async () => {
+  function makeNode(attrs = {}) {
+    const classes = new Set(), listeners = {};
+    return {
+      attrs, value: '', textContent: '', className: '', disabled: false, hidden: false,
+      getAttribute: k => attrs[k],
+      setAttribute: (k, v) => { attrs[k] = v; },
+      classList: { toggle(name, on) { if (on) classes.add(name); else classes.delete(name); }, contains: name => classes.has(name) },
+      addEventListener(ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
+      trigger(ev) { (listeners[ev] || []).forEach(fn => fn()); },
+      querySelector(sel) { return sel === '.gr-plus' ? this.plus : null; }
+    };
+  }
+  const nodes = {
+    grSelCnt: makeNode(), grAll: makeNode(), grClr: makeNode(),
+    grN: makeNode(), grW: makeNode(), grSum: makeNode(),
+    grSumN: makeNode(), grSumAmt: makeNode(), grSumTot: makeNode(), grSumAfter: makeNode(),
+    grHint: makeNode(), grGo: makeNode(), grGoTxt: makeNode()
+  };
+  nodes.grN.value = '100';
+  const rows = [makeNode({ 'data-gu': 'u1' }), makeNode({ 'data-gu': 'u2' })];
+  rows.forEach(r => { r.plus = makeNode(); });
+  let draws = 0;
+  const body = {
+    set innerHTML(v) { draws++; this._html = v; },
+    get innerHTML() { return this._html; },
+    querySelectorAll: sel => sel === '[data-gu]' ? rows : []
+  };
+  const calls = [], toasts = [];
+  let resolveApi;
+  const c = {
+    $: id => nodes[id] || null,
+    bind: (id, fn) => { if (nodes[id]) nodes[id].addEventListener('click', fn); },
+    hero: () => '', ic: () => '', esc: s => String(s || ''), gold: n => String(n), empty: () => '',
+    confirm: () => true,
+    UI: {
+      api(path, payload, method) {
+        calls.push({ path, payload, method });
+        return new Promise(r => { resolveApi = r; });
+      },
+      render() {},
+      toast: m => toasts.push(m)
+    }
+  };
+  vm.runInNewContext(between(source('town2.js'), '  var GR = ', '  /* ================= 集市：货物、地产 ================= */'), c);
+  c.govGrant(body, { treasury: 500, admin: { users: [{ id: 'u1', name: '甲', gold: 0, bank: 0 }, { id: 'u2', name: '乙', gold: 10, bank: 0 }] } });
+  assert.equal(draws, 1);
+  assert.equal(nodes.grGo.disabled, true);
+
+  // 选人、改金额、填用途都不重建 DOM，按钮节点保持稳定
+  rows[0].trigger('click');
+  nodes.grN.value = '200'; nodes.grN.trigger('input');
+  nodes.grW.value = '活动奖励'; nodes.grW.trigger('compositionend');
+  assert.equal(draws, 1, '选人和输入不应整块重建拨款面板');
+  assert.equal(nodes.grGo.disabled, false);
+  assert.equal(rows[0].plus.textContent, '+200');
+  assert.equal(rows[0].plus.hidden, false);
+
+  // 连点提交只发一次请求，请求返回（即使无 r.town）也清空勾选并解锁
+  nodes.grGo.trigger('click');
+  assert.equal(nodes.grGo.disabled, true);
+  nodes.grGo.trigger('click');
+  assert.equal(calls.length, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[0])), { path: '/api/g2/grant', payload: { tos: ['u1'], amount: 200, reason: '活动奖励' }, method: 'POST' });
+  resolveApi({ ok: true, msg: '已拨款' });
+  await new Promise(r => setImmediate(r));
+  assert.equal(rows[0].classList.contains('on'), false);
+  assert.equal(toasts[0], '已拨款');
+
+  // 金库为负且未选人时不标红 .over，单人超 1000000 前端拦截
+  c.govGrant(body, { treasury: -50, admin: { users: [{ id: 'u1', name: '甲', gold: 0, bank: 0 }] } });
+  assert.equal(nodes.grSum.classList.contains('over'), false);
+  assert.equal(nodes.grGo.disabled, true);
+});

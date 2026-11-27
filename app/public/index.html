@@ -2023,7 +2023,8 @@
   .gr-sec h4{display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:14px;color:#3a2a1c}
   .gr-sec h4 i{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:#c2563a;color:#fff;font-style:normal;font-size:11.5px;font-weight:800}
   .gr-sec h4 span{margin-left:auto;font-size:11.5px;font-weight:500;color:#9a8a72}
-  .gr-sec .fi{margin:8px 0 0}
+  .gr-sec>.fi,.gr-sec .fx-num,.gr-sec .fx-txt{margin:8px 0 0}
+  .gr-sec .fx-num .fi,.gr-sec .fx-txt .fi{margin:0}
   .gr-filters{display:flex;flex-wrap:wrap;gap:6px}
   .gr-filters button,.gr-amts button,.gr-whys button{border:1.5px solid #ecdfc4;background:#fff;border-radius:99px;padding:6px 12px;font:inherit;font-size:12.5px;color:#5a4630;cursor:pointer;transition:border-color .15s,background .15s}
   .gr-filters button em{font-style:normal;margin-left:5px;font-size:11px;color:#a8977c;font-variant-numeric:tabular-nums}
@@ -4655,7 +4656,10 @@
           // 操作面板按原顺序载入，地图首帧不必等它们。
           ['town2.js', 'townbiz.js', 'townecon.js', 'towngames.js'].forEach(function (name) {
             var panel = scriptFor(name);
-            panel.onload = resumeTaskGo;
+            panel.onload = function () {
+              if (name === 'town2.js' && townPane && modal.classList.contains('open') && $('pane-' + townPane) && !$('pane-' + townPane).children.length) renderPane(townPane);
+              resumeTaskGo();
+            };
             panel.onerror = function () {
               townPanelErrors.add(name);
               clientLog('town-load', '面板加载失败', name);
