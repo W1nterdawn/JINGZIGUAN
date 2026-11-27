@@ -374,7 +374,10 @@
     var fee = t.fee != null ? t.fee : Math.round(t.offer * fr);
     var defNeed = t.freeze != null ? t.freeze : Math.round(t.offer * rate);
     var defAmt = t.defended ? (t.defendAmt || defNeed) : 0;
+    var val = t.value || p.value || 0;
+    var prem = val > 0 ? Math.round((t.offer / val - 1) * 100) : null;
     var title = p.title || p.name || UI.place(p) || '地块';
+    var place = [UI.place(p), p.n > 1 ? p.n + '格' : '1格'].filter(Boolean).join(' · ');
     var log = Array.isArray(t.log) ? t.log : [];
     var nextMin = t.nextMin || Math.max(t.offer + 1, Math.ceil(t.offer * (1 + (R.raise || 0.1))));
     var backAct = backFn || function () { setTab('market', 'estate'); UI.pane('market'); };
@@ -394,40 +397,71 @@
     if (t.defended && !rounds[rounds.length - 1].def) {
       rounds[rounds.length - 1].def = { name: t.defendBy || t.owner, cname: t.defendChamber || '', amount: defAmt };
     }
+    var bidders = new Set();
+    rounds.forEach(function (row, i) {
+      row.no = i + 1;
+      row.delta = i > 0 ? Math.max(0, (row.bid.offer || 0) - (rounds[i - 1].bid.offer || 0)) : 0;
+      if (row.bid && row.bid.name) bidders.add(row.bid.name);
+    });
     rounds.reverse();
 
+    var barBase = Math.max(1, t.offer + (t.defended ? defAmt : defNeed));
+    var atkW = Math.max(16, Math.min(84, Math.round(t.offer / barBase * 100)));
+    var defW = 100 - atkW;
+    var roundCount = Math.max(t.bids || 1, rounds.length);
+    var avCols = ['#b8432e', '#b57b24', '#2d7a58', '#566f8f', '#7e5580', '#965438'];
+    var colorOf = function (nm) {
+      var h = 0, s = String(nm || '');
+      for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+      return avCols[h % avCols.length];
+    };
+
     var html = '<div class="tkd-hero">'
-      + '<div class="tkd-head">' + tkPlotIcon(p) + '<div class="tkd-hm"><b>' + esc(title) + '</b><span>原主 ' + esc(t.owner) + ' · 剩 ' + left(t.endsAt) + '</span></div>'
-      + (t.defended ? '<span class="tk-badge def">守</span>' : '') + '</div>'
-      + '<div class="tkd-kpis">'
-      + '<div><em>当前出价</em><b class="atk">' + gold(t.offer) + '</b></div>'
-      + '<div><em>' + (t.defended ? '已守冻结' : '需守冻结') + '</em><b' + (t.defended ? ' class="def"' : '') + '>' + gold(t.defended ? defAmt : defNeed) + '</b></div>'
+      + '<div class="tkd-head"><span class="tkd-emblem">' + tkPlotIcon(p) + '</span>'
+      + '<div class="tkd-hm"><b>' + esc(title) + '</b><span>' + esc(place) + ' · 原主 ' + esc(t.owner) + '</span></div>'
+      + (t.defended ? '<span class="tkd-seal" aria-label="已守地">守</span>' : '') + '</div>'
+      + '<div class="tkd-stats">'
+      + '<div class="tkd-stat atk"><em>当前出价</em><b>' + gold(t.offer) + '</b><small>' + (prem != null ? '估值 ' + (prem >= 0 ? '+' : '') + prem + '%' : '第 ' + roundCount + ' 轮') + '</small></div>'
+      + '<div class="tkd-stat ' + (t.defended ? 'def' : 'open') + '"><em>' + (t.defended ? '已守冻结' : '需守冻结') + '</em><b>' + gold(t.defended ? defAmt : defNeed) + '</b><small>' + (t.defended ? (t.defendChamber ? '商会守' : '已冻结') : pct(rate)) + '</small></div>'
+      + '<div class="tkd-stat"><em>剩余公示</em><b>' + left(t.endsAt) + '</b><small>第 ' + roundCount + ' 轮</small></div>'
+      + '</div>'
+      + '<div class="tkd-meter-wrap">'
+      + '<div class="tkd-meter-lbl"><span class="atk">' + esc(t.by) + ' · ' + gold(t.offer) + '</span>'
+      + '<span class="' + (t.defended ? 'def' : 'open') + '">' + (t.defended ? esc(t.defendChamber || t.defendBy || t.owner) + ' · 守 ' + gold(defAmt) : '未守') + '</span></div>'
+      + '<div class="tkd-meter"><i class="atk" style="width:' + atkW + '%"></i><i class="' + (t.defended ? 'def' : 'gap') + '" style="width:' + defW + '%"></i></div>'
       + '</div></div>';
 
-    html += '<section class="tkd-sec"><div class="tkd-sec-h"><b>出价时间线</b></div><div class="tkd-tl">';
-    rounds.forEach(function (row) {
-      var bid = row.bid, def = row.def;
-      html += '<div class="tkd-ev' + (def ? ' defended' : '') + '">'
+    var tlMeta = '共 ' + rounds.length + ' 轮' + (bidders.size > 1 ? ' · ' + bidders.size + ' 人出价' : '');
+    html += '<section class="tkd-sec"><div class="tkd-sec-h"><b>出价时间线</b><span>' + tlMeta + '</span></div><div class="tkd-tl">';
+    rounds.forEach(function (row, idx) {
+      var bid = row.bid, def = row.def, isTop = idx === 0;
+      html += '<div class="tkd-ev' + (isTop ? ' top' : '') + (def ? ' defended' : '') + '">'
         + '<div class="tkd-ev-row">'
-        + '<span class="tkd-ev-who">' + esc(bid.name || '街坊')
+        + '<span class="tkd-rnd">#' + row.no + '</span>'
+        + '<span class="tkd-av" style="background:' + colorOf(bid.name) + '">' + esc(String(bid.name || '?').slice(0, 1)) + '</span>'
+        + '<span class="tkd-ev-who"><b>' + esc(bid.name || '街坊') + '</b>'
         + (bid.mine ? '<i class="tkd-me">我</i>' : '')
+        + (isTop && rounds.length > 1 ? '<i class="tkd-lead">领先</i>' : '')
         + (def ? '<i class="tkd-def-tag">守</i>' : '')
         + '</span>'
-        + '<span class="tkd-ev-amt"><b>' + gold(bid.offer) + '</b><em>' + hm(bid.at, true) + '</em></span>'
+        + '<span class="tkd-ev-amt"><span class="tkd-price">' + ic('coin') + '<b>' + gold(bid.offer) + '</b>'
+        + (row.delta > 0 ? '<i class="tkd-up">+' + gold(row.delta) + '</i>' : '') + '</span>'
+        + '<em>' + hm(bid.at, true) + '</em></span>'
         + '</div>'
-        + (def ? '<div class="tkd-ev-def">' + esc(def.cname || def.name || t.owner) + ' 守 ' + gold(def.amount) + '</div>' : '')
+        + (def ? '<div class="tkd-ev-def"><span>' + ic('lock') + ' ' + esc(def.cname || def.name || t.owner) + '</span><b>守 ' + gold(def.amount) + '</b></div>' : '')
         + '</div>';
     });
     html += '</div></section>';
 
     html += '<div class="tkd-acts">'
-      + (!t.mineOwner ? '<button type="button" class="pri" id="tkdRaise">' + ic('flag') + ' 加价（≥ ' + gold(nextMin) + '）</button>' : '')
-      + (t.mineOwner ? '<button type="button" class="pri" id="tkdResp">' + ic('lock') + (t.defended ? ' 应对' : ' 守地（' + gold(defNeed) + '）') + '</button>' : '')
-      + (t.mineBy ? '<button type="button" class="ghost" id="tkdCancel">撤回</button>' : '')
-      + '<button type="button" class="ghost" id="tkdLoc">定位</button>'
-      + '</div>';
+      + (!t.mineOwner ? '<button type="button" class="pri tkd-pri" id="tkdRaise">' + ic('flag') + ' 加价 · ' + gold(nextMin) + ' 起</button>' : '')
+      + (t.mineOwner ? '<button type="button" class="pri tkd-pri" id="tkdResp">' + ic('lock') + (t.defended ? ' 应对' : ' 守地 · ' + gold(defNeed)) + '</button>' : '')
+      + '<div class="tkd-sub-acts">'
+      + (t.mineBy ? '<button type="button" class="tkd-sec-btn danger" id="tkdCancel">撤回</button>' : '')
+      + '<button type="button" class="tkd-sec-btn" id="tkdLoc">' + ic('pin') + ' 地图定位</button>'
+      + '</div></div>';
 
-    UI.page(html, { title: '竞价详情', hero: UI.hero(p), badge: title, chip: t.defended ? '守' : '', back: backAct, backTo: null });
+    UI.page(html, { title: '竞价详情', hero: UI.hero(p), badge: title, chip: '', back: backAct, backTo: null });
     var rb = $('tkdRaise'); if (rb) rb.addEventListener('click', function () { openTakeover(p); });
     var rp = $('tkdResp'); if (rp) rp.addEventListener('click', function () { openRespond(p); });
     var cb = $('tkdCancel'); if (cb) cb.addEventListener('click', function () {
@@ -1130,12 +1164,15 @@
     html += fold('e-tk', 'flag', '竞价收购', T.length ? T.length + ' 起' : '', (T.length ? '<div class="tk-list">' + T.map(function (t) {
       var p = UI.plotAt(t.x, t.y) || { x: t.x, y: t.y };
       var defNeed = t.freeze || Math.round(t.offer * (t.rate || 0.5)), defAmt = t.defended ? (t.defendAmt || defNeed) : 0;
+      var barTot = Math.max(1, t.offer + (t.defended ? defAmt : defNeed));
+      var atkPct = Math.max(16, Math.min(84, Math.round(t.offer / barTot * 100))), defPct = 100 - atkPct;
       return '<div class="tk-card">'
         + '<div class="tk-body" data-td="' + esc(t.id) + '">'
-        + '<div class="tk-top">' + tkPlotIcon(p) + '<div class="tk-title"><b>' + esc(tkPlotTitle(p)) + '</b><em>原主 ' + esc(t.owner) + '</em></div>'
-        + (t.defended ? '<span class="tk-badge def">守</span>' : '') + '</div>'
-        + '<div class="tk-meta"><span>' + esc(t.by) + ' 出价 <b>' + gold(t.offer) + '</b></span>'
-        + (t.defended ? '<span class="def">守 ' + gold(defAmt) + '</span>' : '') + '</div>'
+        + '<div class="tk-top">' + tkPlotIcon(p) + '<div class="tk-title"><b>' + esc(tkPlotTitle(p)) + '</b><em>原主 ' + esc(t.owner) + ' · 第 ' + (t.bids || 1) + ' 轮</em></div>'
+        + (t.defended ? '<span class="tkd-seal sm">守</span>' : '') + '</div>'
+        + '<div class="tk-meta"><span>' + esc(t.by) + ' <b>' + gold(t.offer) + '</b></span>'
+        + '<span class="' + (t.defended ? 'def' : 'open') + '">' + (t.defended ? '守 ' + gold(defAmt) : '未守') + '</span></div>'
+        + '<div class="tk-bar"><i class="atk" style="width:' + atkPct + '%"></i><i class="' + (t.defended ? 'def' : 'gap') + '" style="width:' + defPct + '%"></i></div>'
         + '</div>'
         + '<div class="tk-acts"><span class="tk-left">剩 ' + left(t.endsAt) + '</span>'
         + '<button type="button" class="t2-btn ghost" data-td="' + esc(t.id) + '">详情</button>'

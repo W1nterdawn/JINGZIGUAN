@@ -381,27 +381,34 @@ test('竞价收购展示极简出价时间线，仅已守轮次显示守标记',
   const exposed = code.replace('window.Town2 = {', 'window.__mktEstate = mktEstate; window.Town2 = {');
   vm.runInNewContext(exposed, ctx);
 
-  // 1) 列表卡片：守了显示「守」标记，没守不显示标记
+  // 1) 列表卡片：守了显示古风印章「守」，没守不显示标记
   ctx.__mktEstate(bodyNode, ctx.TownUI.data().g2);
   assert.ok(bodyNode.innerHTML.includes('tk-card'));
   assert.ok(bodyNode.innerHTML.includes('data-td="t_1"'));
-  assert.equal((bodyNode.innerHTML.match(/<span class="tk-badge def">守<\/span>/g) || []).length, 1);
-  assert.ok(!bodyNode.innerHTML.includes('tk-mini-bar'));
+  assert.equal((bodyNode.innerHTML.match(/<span class="tkd-seal sm">守<\/span>/g) || []).length, 1);
+  assert.ok(bodyNode.innerHTML.includes('tk-bar'));
 
-  // 2) 详情页：只留出价时间线，3 轮出价中 5000 和 3000 有「守」标记，4000 无标记
+  // 2) 详情页：顶部契单三格 + 攻守色带 + 出价时间线（5000 和 3000 有「守」标记，4000 无标记，含加价涨幅）
   ctx.Town2.takeoverDetail('t_1');
   assert.equal(pageOpts.title, '竞价详情');
-  assert.equal(pageOpts.chip, '守');
+  assert.equal(pageOpts.chip, '');
+  assert.ok(pageHtml.includes('tkd-seal'));
+  assert.ok(pageHtml.includes('tkd-stats'));
+  assert.ok(pageHtml.includes('tkd-meter'));
   assert.ok(pageHtml.includes('出价时间线'));
-  assert.equal((pageHtml.match(/class="tkd-ev(?:"| defended")/g) || []).length, 3);
+  assert.ok(pageHtml.includes('共 3 轮 · 2 人出价'));
+  assert.equal((pageHtml.match(/class="tkd-ev(?:"| top| defended)/g) || []).length, 3);
   assert.equal((pageHtml.match(/class="tkd-def-tag">守<\/i>/g) || []).length, 2);
-  assert.ok(pageHtml.includes('丹江商会 守 2500'));
-  assert.ok(pageHtml.includes('甲掌柜 守 1500'));
-  assert.ok(!pageHtml.includes('tkd-parties') && !pageHtml.includes('tkd-bar') && !pageHtml.includes('tkd-next'));
+  assert.ok(pageHtml.includes('+1000'));
+  assert.ok(pageHtml.includes('丹江商会') && pageHtml.includes('守 2500'));
+  assert.ok(pageHtml.includes('甲掌柜') && pageHtml.includes('守 1500'));
+  assert.ok(pageHtml.includes('tkd-sub-acts'));
+  assert.ok(!pageHtml.includes('tkd-parties') && !pageHtml.includes('tkd-next'));
 
-  // 3) 未守单：顶部和行内都不显示守标记
+  // 3) 未守单：顶部、卡片和行内都不显示守标记
   ctx.Town2.takeoverDetail('t_2');
   assert.equal(pageOpts.chip, '');
-  assert.ok(!pageHtml.includes('tk-badge def'));
+  assert.ok(!pageHtml.includes('tkd-seal'));
   assert.ok(!pageHtml.includes('tkd-def-tag'));
+  assert.ok(!pageHtml.includes('tkd-ev-def'));
 });
