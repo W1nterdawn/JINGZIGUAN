@@ -4,11 +4,46 @@
   const T = root.THREE, records = root.JZG_MAP_DATA;
   const geometries = new Map();
   const textures = new Map(), materials = new Map(), palettes = new Map();
+  const listeners = new Set(), waiters = [];
   const loader = new T.TextureLoader();
+  const trackAsync = typeof Image !== 'undefined' && loader.load === T.TextureLoader.prototype.load;
+  let pending = 0;
+  function flushWaiters() {
+    if (pending > 0 || !waiters.length) return;
+    const list = waiters.splice(0, waiters.length);
+    list.forEach(fn => { try { fn(); } catch (e) {} });
+  }
+  function onTextureLoad(fn) {
+    if (typeof fn !== 'function') return () => {};
+    listeners.add(fn);
+    return () => listeners.delete(fn);
+  }
+  function whenTexturesReady(cb, timeoutMs = 2500) {
+    if (typeof cb !== 'function') return;
+    if (pending <= 0) { cb(); return; }
+    let called = false;
+    const done = () => {
+      if (called) return;
+      called = true;
+      clearTimeout(timer);
+      cb();
+    };
+    const timer = setTimeout(done, timeoutMs);
+    waiters.push(done);
+  }
   function texture(name, srgb = false) {
     const key = name + (srgb ? ':srgb' : ':linear');
     if (!textures.has(key)) {
-      const map = loader.load('/war-v3/pbr-textures/' + name);
+      if (trackAsync) pending++;
+      let settled = false;
+      const onDone = () => {
+        if (settled) return;
+        settled = true;
+        if (trackAsync) pending = Math.max(0, pending - 1);
+        listeners.forEach(fn => { try { fn(); } catch (e) {} });
+        flushWaiters();
+      };
+      const map = loader.load('/war-v3/pbr-textures/' + name, onDone, undefined, onDone);
       map.flipY = false;
       map.wrapS = map.wrapT = T.RepeatWrapping;
       map.colorSpace = srgb ? T.SRGBColorSpace : T.NoColorSpace;
@@ -217,6 +252,6 @@
       }
     }
   }
-  root.JZGMapModels = { place, attach, object, material, pedestrians, shop, landmark, bridgeSegments, bridgeGradeOffsets, bridgeSides, size: id => records[id]?.[0],
+  root.JZGMapModels = { place, attach, object, material, pedestrians, shop, landmark, bridgeSegments, bridgeGradeOffsets, bridgeSides, onTextureLoad, whenTexturesReady, size: id => records[id]?.[0],
     origin: id => records[id]?.[5] };
 })(window);

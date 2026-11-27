@@ -335,24 +335,26 @@ test('店铺大众点评改为默认初始点评 + 后台随机生成，禁止�
   assert.match(indexHtml, /\.mkt-card \.t2-btn,\.mkt-card \.t2-btn\.ghost\{[^}]*width:auto[^}]*flex:0 0 auto/);
 });
 
-test('竞价收购展示攻守资金博弈卡片与各方资金详情页', () => {
+test('竞价收购展示极简出价时间线，仅已守轮次显示守标记', () => {
   const domStub = () => ({ innerHTML: '', querySelectorAll: () => [], addEventListener() {} });
   const tk = {
     id: 't_1', x: 2, y: 3, at: Date.now() - 3600000, offer: 5000, initOffer: 3000, fee: 250, rate: 0.5, value: 3000,
     endsAt: Date.now() + 7200000, by: '丙老板', owner: '甲掌柜',
     defended: true, defendBy: '商会', defendName: '商会「丹江商会」', defendAmt: 2500, defendChamber: '丹江商会',
     freeze: 2500, comp: 150, nextMin: 5500, nextFreeze: 2750, mineBy: true, mineOwner: false, bids: 3,
-    parties: [
-      { role: 'lead', name: '丙老板', mine: true, frozen: 5000, fee: 250, total: 5250, maxOffer: 5000, count: 2 },
-      { role: 'owner', name: '甲掌柜', mine: false, defended: true, defendBy: '商会「丹江商会」', defendChamber: '丹江商会', frozen: 2500, need: 2500, comp: 150, count: 2 },
-      { role: 'out', name: '乙客商', mine: false, frozen: 0, fee: 0, total: 0, maxOffer: 3000, count: 1, refunded: true }
-    ],
     log: [
       { kind: 'defend', at: Date.now() - 300000, name: '甲掌柜', cname: '丹江商会', amount: 2500, offer: 5000 },
       { kind: 'self', at: Date.now() - 600000, name: '丙老板', mine: true, offer: 5000, prevOffer: 4000, addOffer: 1000, addFee: 50, fee: 250, broke: 0 },
       { kind: 'bid', at: Date.now() - 1200000, name: '丙老板', mine: true, offer: 4000, prevOffer: 3000, prevBy: '乙客商', fee: 200, broke: 1500 },
+      { kind: 'defend', at: Date.now() - 2400000, name: '甲掌柜', amount: 1500, offer: 3000 },
       { kind: 'open', at: Date.now() - 3600000, name: '乙客商', offer: 3000, fee: 150 }
     ]
+  };
+  const tkOpen = {
+    id: 't_2', x: 4, y: 5, at: Date.now() - 1800000, offer: 2000, fee: 100, rate: 0.5,
+    endsAt: Date.now() + 7200000, by: '乙客商', owner: '甲掌柜',
+    defended: false, freeze: 1000, nextMin: 2200, mineBy: false, mineOwner: false, bids: 1,
+    log: [{ kind: 'open', at: Date.now() - 1800000, name: '乙客商', offer: 2000, fee: 100 }]
   };
   let bodyNode = domStub(), pageHtml = '', pageOpts = null;
   const ctx = {
@@ -364,7 +366,7 @@ test('竞价收购展示攻守资金博弈卡片与各方资金详情页', () =>
       tag: k => '<i>' + k + '</i>',
       span: () => '2小时',
       place: () => '古街',
-      data: () => ({ g2: { takeoverRule: { fee: 0.05, defend: 0.5, raise: 0.1, feeToOwner: 0.03 }, takeovers: [tk] }, cfg: {} }),
+      data: () => ({ g2: { takeoverRule: { fee: 0.05, defend: 0.5, raise: 0.1, feeToOwner: 0.03 }, takeovers: [tk, tkOpen] }, cfg: {} }),
       cfg: () => ({}),
       me: () => 'u_c',
       state: () => ({ me: {} }),
@@ -379,23 +381,27 @@ test('竞价收购展示攻守资金博弈卡片与各方资金详情页', () =>
   const exposed = code.replace('window.Town2 = {', 'window.__mktEstate = mktEstate; window.Town2 = {');
   vm.runInNewContext(exposed, ctx);
 
-  // 1) 竞价收购列表渲染攻守博弈卡与详情按钮
+  // 1) 列表卡片：守了显示「守」标记，没守不显示标记
   ctx.__mktEstate(bodyNode, ctx.TownUI.data().g2);
   assert.ok(bodyNode.innerHTML.includes('tk-card'));
   assert.ok(bodyNode.innerHTML.includes('data-td="t_1"'));
-  assert.ok(bodyNode.innerHTML.includes('tk-mini-bar'));
-  assert.ok(bodyNode.innerHTML.includes('守方稳住'));
-  assert.ok(bodyNode.innerHTML.includes('3 方博弈'));
+  assert.equal((bodyNode.innerHTML.match(/<span class="tk-badge def">守<\/span>/g) || []).length, 1);
+  assert.ok(!bodyNode.innerHTML.includes('tk-mini-bar'));
 
-  // 2) 竞价详情页展示攻守对比、各方筹码榜（含已出局退回方）、下轮门槛与时间线
+  // 2) 详情页：只留出价时间线，3 轮出价中 5000 和 3000 有「守」标记，4000 无标记
   ctx.Town2.takeoverDetail('t_1');
   assert.equal(pageOpts.title, '竞价详情');
-  assert.ok(pageHtml.includes('tkd-hero'));
-  assert.ok(pageHtml.includes('tkd-bar'));
-  assert.ok(pageHtml.includes('tkd-parties'));
-  assert.ok(pageHtml.includes('乙客商'));
-  assert.ok(pageHtml.includes('曾竞价 · 已退回'));
-  assert.ok(pageHtml.includes('丹江商会'));
-  assert.ok(pageHtml.includes('击穿并解冻原守地 1500'));
-  assert.ok(pageHtml.includes('只需补冻 <b>500</b>'));
+  assert.equal(pageOpts.chip, '守');
+  assert.ok(pageHtml.includes('出价时间线'));
+  assert.equal((pageHtml.match(/class="tkd-ev(?:"| defended")/g) || []).length, 3);
+  assert.equal((pageHtml.match(/class="tkd-def-tag">守<\/i>/g) || []).length, 2);
+  assert.ok(pageHtml.includes('丹江商会 守 2500'));
+  assert.ok(pageHtml.includes('甲掌柜 守 1500'));
+  assert.ok(!pageHtml.includes('tkd-parties') && !pageHtml.includes('tkd-bar') && !pageHtml.includes('tkd-next'));
+
+  // 3) 未守单：顶部和行内都不显示守标记
+  ctx.Town2.takeoverDetail('t_2');
+  assert.equal(pageOpts.chip, '');
+  assert.ok(!pageHtml.includes('tk-badge def'));
+  assert.ok(!pageHtml.includes('tkd-def-tag'));
 });

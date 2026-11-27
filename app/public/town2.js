@@ -372,117 +372,62 @@
     var R = g2().takeoverRule || {};
     var fr = R.fee || 0.05, rate = t.rate || R.defend || 0.5;
     var fee = t.fee != null ? t.fee : Math.round(t.offer * fr);
-    var atkTotal = t.offer + fee;
     var defNeed = t.freeze != null ? t.freeze : Math.round(t.offer * rate);
     var defAmt = t.defended ? (t.defendAmt || defNeed) : 0;
-    var comp = t.comp != null ? t.comp : Math.round(t.offer * (R.feeToOwner || 0.03));
-    var val = t.value || p.value || 0;
-    var prem = val > 0 ? Math.round((t.offer / val - 1) * 100) : null;
-    var barBase = Math.max(1, atkTotal + (t.defended ? defAmt : defNeed));
-    var atkW = Math.max(14, Math.round(atkTotal / barBase * 100));
-    var defW = Math.max(12, 100 - atkW);
     var title = p.title || p.name || UI.place(p) || '地块';
-    var place = [UI.place(p), p.n > 1 ? p.n + ' 格' : '1 格', p.kind === 'shop' && p.name ? p.name : ''].filter(Boolean).join(' · ');
-    var parties = Array.isArray(t.parties) && t.parties.length ? t.parties : [
-      { role: 'lead', name: t.by, mine: !!t.mineBy, frozen: t.offer, fee: fee, total: atkTotal, maxOffer: t.offer, count: t.bids || 1 },
-      { role: 'owner', name: t.owner, mine: !!t.mineOwner, defended: !!t.defended, defendBy: t.defendName || t.defendBy, frozen: defAmt, need: defNeed, comp: comp, count: t.defended ? 1 : 0 }
-    ];
     var log = Array.isArray(t.log) ? t.log : [];
     var nextMin = t.nextMin || Math.max(t.offer + 1, Math.ceil(t.offer * (1 + (R.raise || 0.1))));
-    var nextFee = Math.round(nextMin * fr);
-    var nextFreeze = t.nextFreeze || Math.round(nextMin * rate);
     var backAct = backFn || function () { setTab('market', 'estate'); UI.pane('market'); };
 
+    var rounds = [];
+    log.slice().reverse().forEach(function (ev) {
+      if (ev.kind === 'defend') {
+        var last = rounds[rounds.length - 1];
+        if (last) last.def = ev;
+      } else {
+        rounds.push({ bid: ev, def: null });
+      }
+    });
+    if (!rounds.length) {
+      rounds.push({ bid: { name: t.by, mine: !!t.mineBy, offer: t.offer, at: t.at }, def: null });
+    }
+    if (t.defended && !rounds[rounds.length - 1].def) {
+      rounds[rounds.length - 1].def = { name: t.defendBy || t.owner, cname: t.defendChamber || '', amount: defAmt };
+    }
+    rounds.reverse();
+
     var html = '<div class="tkd-hero">'
-      + '<div class="tkd-head">' + tkPlotIcon(p) + '<div class="tkd-hm"><b>' + esc(title) + '</b><span>' + esc(place) + ' · 原主 ' + esc(t.owner) + '</span></div>'
-      + '<span class="tk-badge ' + (t.defended ? 'def' : 'atk') + '">' + (t.defended ? '守方稳住 · 到期流拍' : '攻方领跑 · 到期过户') + '</span></div>'
+      + '<div class="tkd-head">' + tkPlotIcon(p) + '<div class="tkd-hm"><b>' + esc(title) + '</b><span>原主 ' + esc(t.owner) + ' · 剩 ' + left(t.endsAt) + '</span></div>'
+      + (t.defended ? '<span class="tk-badge def">守</span>' : '') + '</div>'
       + '<div class="tkd-kpis">'
-      + '<div><em>当前最高价</em><b class="atk">' + gold(t.offer) + '</b><small>' + (prem == null ? '共 ' + (t.bids || 1) + ' 轮' : (prem >= 0 ? '较估值 +' + prem + '%' : '较估值 ' + prem + '%')) + '</small></div>'
-      + '<div><em>资产估值</em><b>' + (val ? gold(val) : '—') + '</b><small>' + (t.initOffer && t.initOffer !== t.offer ? '起拍 ' + gold(t.initOffer) : '底价起拍') + '</small></div>'
-      + '<div><em>剩余公示</em><b>' + left(t.endsAt) + '</b><small>第 ' + (t.bids || 1) + ' 轮竞价</small></div>'
+      + '<div><em>当前出价</em><b class="atk">' + gold(t.offer) + '</b></div>'
+      + '<div><em>' + (t.defended ? '已守冻结' : '需守冻结') + '</em><b' + (t.defended ? ' class="def"' : '') + '>' + gold(t.defended ? defAmt : defNeed) + '</b></div>'
       + '</div></div>';
 
-    html += '<section class="tkd-sec"><div class="tkd-sec-h"><b>攻守资金对照</b><span>双方冻结资金实时博弈</span></div><div class="tkd-vs">'
-      + '<div class="tkd-bar-lbl"><span class="atk">攻 · 在场 ' + gold(atkTotal) + '</span>'
-      + '<span class="def' + (t.defended ? '' : ' open') + '">' + (t.defended ? '守 · 已冻 ' + gold(defAmt) : '守 · 未守（需冻 ' + gold(defNeed) + '）') + '</span></div>'
-      + '<div class="tkd-bar"><i class="atk" style="width:' + atkW + '%"></i><i class="' + (t.defended ? 'def' : 'gap') + '" style="width:' + defW + '%"></i></div>'
-      + '<div class="tkd-sides">'
-      + '<div class="tkd-side atk"><div class="tkd-side-h"><b>' + esc(t.by) + (t.mineBy ? '（你）' : '') + '</b><i>攻方领跑</i></div>'
-      + '<div class="tkd-kv"><span>冻结本金</span><b>' + gold(t.offer) + '</b></div>'
-      + '<div class="tkd-kv"><span>服务费 ' + pct(fr) + '</span><b>' + gold(fee) + '</b></div>'
-      + '<div class="tkd-kv hi"><span>在场合计</span><b>' + gold(atkTotal) + '</b></div>'
-      + '<p class="tkd-side-tip">若被人压过，本金与服务费全额原路退回；若到期对方守住，退还本金（服务费不退）。</p></div>'
-      + '<div class="tkd-side ' + (t.defended ? 'def' : 'open') + '"><div class="tkd-side-h"><b>' + esc(t.owner) + (t.mineOwner ? '（你）' : '') + '</b><i>' + (t.defended ? (t.defendChamber ? '商会守住' : '已守地') : '待守地') + '</i></div>'
-      + '<div class="tkd-kv"><span>守地门槛 ' + pct(rate) + '</span><b>' + gold(defNeed) + '</b></div>'
-      + '<div class="tkd-kv ' + (t.defended ? 'ok' : '') + '"><span>' + (t.defended ? '当前已冻' : '当前状态') + '</span><b>' + (t.defended ? gold(defAmt) : '未冻结') + '</b></div>'
-      + '<div class="tkd-kv"><span>守成补偿 ' + pct(R.feeToOwner || 0.03) + '</span><b>' + gold(comp) + '</b></div>'
-      + '<p class="tkd-side-tip">' + (t.defended ? '由 ' + esc(t.defendName || t.defendBy || t.owner) + ' 出资守地；一旦攻方加价，原守地解冻并须按新价重守。' : '须在结束前冻结 ' + gold(defNeed) + '（到期全退）；否则到期按 ' + gold(t.offer) + ' 过户。') + '</p></div>'
-      + '</div></div></section>';
-
-    html += '<section class="tkd-sec"><div class="tkd-sec-h"><b>各方资金筹码</b><span>共 ' + parties.length + ' 方参与</span></div><div class="tkd-parties">';
-    var avCols = ['#b8432e', '#247451', '#a1741c', '#5b7290', '#7e5a83', '#4f7a65'];
-    parties.forEach(function (pt, idx) {
-      var col = pt.fg || avCols[idx % avCols.length];
-      var cls = pt.role === 'lead' ? 'lead' : pt.role === 'owner' ? (pt.defended ? 'owner' : 'open') : 'out';
-      var roleText = pt.role === 'lead' ? '当前领跑' : pt.role === 'owner' ? (pt.defended ? (pt.defendChamber ? '商会支援守地' : '守方已守住') : '守方未守地') : '曾竞价 · 已退回';
-      var sub = pt.role === 'lead'
-        ? '出价 ' + (pt.count || 1) + ' 次 · 冻结 ' + gold(pt.frozen) + ' + 服务费 ' + gold(pt.fee)
-        : pt.role === 'owner'
-          ? (pt.defended ? esc(pt.defendBy || pt.name) + ' 冻结守地 · 守成补偿 +' + gold(pt.comp) : '守地门槛 ' + gold(pt.need) + '（目前未出资）')
-          : '出价 ' + (pt.count || 1) + ' 次 · 最高曾出 ' + gold(pt.maxOffer) + '（被压过已全退）';
-      var rightTop = pt.role === 'lead' ? gold(pt.total) : pt.role === 'owner' ? (pt.defended ? gold(pt.frozen) : '—') : gold(0);
-      var rightSub = pt.role === 'lead' ? '在场押注' : pt.role === 'owner' ? (pt.defended ? '已冻守地' : '待冻 ' + gold(pt.need)) : '原数退回';
-      html += '<div class="tkd-party' + (pt.role === 'out' ? ' out' : '') + '">'
-        + '<span class="tkd-av" style="background:' + esc(col) + '">' + esc(String(pt.name || '?').slice(0, 1)) + '</span>'
-        + '<div class="tkd-pm"><b>' + esc(pt.name || '街坊') + '<i class="tkd-role ' + cls + '">' + roleText + '</i>' + (pt.mine ? '<i class="tkd-role me">我</i>' : '') + '</b><em>' + sub + '</em></div>'
-        + '<div class="tkd-pa"><b>' + rightTop + '</b><span>' + rightSub + '</span></div></div>';
+    html += '<section class="tkd-sec"><div class="tkd-sec-h"><b>出价时间线</b></div><div class="tkd-tl">';
+    rounds.forEach(function (row) {
+      var bid = row.bid, def = row.def;
+      html += '<div class="tkd-ev' + (def ? ' defended' : '') + '">'
+        + '<div class="tkd-ev-row">'
+        + '<span class="tkd-ev-who">' + esc(bid.name || '街坊')
+        + (bid.mine ? '<i class="tkd-me">我</i>' : '')
+        + (def ? '<i class="tkd-def-tag">守</i>' : '')
+        + '</span>'
+        + '<span class="tkd-ev-amt"><b>' + gold(bid.offer) + '</b><em>' + hm(bid.at, true) + '</em></span>'
+        + '</div>'
+        + (def ? '<div class="tkd-ev-def">' + esc(def.cname || def.name || t.owner) + ' 守 ' + gold(def.amount) + '</div>' : '')
+        + '</div>';
     });
     html += '</div></section>';
 
-    var selfDeltaHtml = '';
-    if (t.mineBy) {
-      var addO = nextMin - t.offer, addF = Math.max(0, nextFee - fee);
-      selfDeltaHtml = '<br>你若自己追价到 ' + gold(nextMin) + '：只需补冻 <b>' + gold(addO) + '</b> + 补费 <b>' + gold(addF) + '</b>（共 <b>' + gold(addO + addF) + '</b>），即可让地主重守。';
-    }
-    html += '<div class="tkd-next">下轮加价门槛（+' + pct(R.raise || 0.1) + '）：攻方至少出到 <b>' + gold(nextMin) + '</b>（含费 <b>' + gold(nextMin + nextFee) + '</b>）；若成交抬高，地主新守地需冻结 <b>' + gold(nextFreeze) + '</b>。' + selfDeltaHtml + '</div>';
-
-    html += '<section class="tkd-sec"><div class="tkd-sec-h"><b>博弈时间线</b><span>最新轮次在前</span></div><div class="tkd-tl">';
-    if (!log.length) {
-      html += empty('暂无轮次明细', '发起收购时的资金快照会显示在这里');
-    } else {
-      log.forEach(function (ev) {
-        var isDef = ev.kind === 'defend', isSelf = ev.kind === 'self';
-        var tag = isDef ? (ev.cname ? '商会公款守地' : ev.auto ? '自动守地' : '地主守地')
-          : isSelf ? '自己追价'
-          : ev.kind === 'bid' ? '竞价压过' : '发起收购';
-        var desc = '';
-        if (isDef) {
-          desc = (ev.cname ? '通过商会「' + esc(ev.cname) + '」' : '') + '冻结 <b>' + gold(ev.amount) + '</b> 守地（对应收购价 ' + gold(ev.offer) + '）';
-        } else if (isSelf) {
-          desc = '从 ' + gold(ev.prevOffer) + ' 追价到 <b>' + gold(ev.offer) + '</b>（补冻 +' + gold(ev.addOffer) + '，补费 +' + gold(ev.addFee) + '）';
-        } else if (ev.kind === 'bid') {
-          desc = (ev.prevBy ? '压过 ' + esc(ev.prevBy) + '（' + gold(ev.prevOffer) + '），' : '') + '出价抬到 <b>' + gold(ev.offer) + '</b>（冻结含费 ' + gold(ev.offer + ev.fee) + '）';
-        } else {
-          desc = '出价 <b>' + gold(ev.offer) + '</b> 发起收购（冻结本金 ' + gold(ev.offer) + ' + 服务费 ' + gold(ev.fee) + '）';
-        }
-        html += '<div class="tkd-ev ' + (isDef ? 'defend' : isSelf ? 'self' : '') + '">'
-          + '<div class="tkd-ev-top"><span class="tkd-ev-who">' + esc(ev.name || '街坊') + '<i class="tkd-ev-tag">' + tag + '</i>' + (ev.mine ? '<i class="tkd-role me">我</i>' : '') + '</span>'
-          + '<span class="tkd-ev-tm">' + hm(ev.at, true) + '</span></div>'
-          + '<p class="tkd-ev-desc">' + desc + '</p>'
-          + (ev.broke ? '<span class="tkd-ev-broke">击穿并解冻原守地 ' + gold(ev.broke) + '</span>' : '')
-          + '</div>';
-      });
-    }
-    html += '</div></section>';
-
     html += '<div class="tkd-acts">'
-      + (!t.mineOwner ? '<button type="button" class="pri" id="tkdRaise">' + ic('flag') + (t.mineBy ? ' 追加收购价（至少 ' + gold(nextMin) + '）' : ' 竞价加价（至少 ' + gold(nextMin) + '）') + '</button>' : '')
-      + (t.mineOwner ? '<button type="button" class="pri" id="tkdResp">' + ic('lock') + (t.defended ? ' 查看守地与应对' : ' 去守地（冻结 ' + gold(defNeed) + '）') + '</button>' : '')
-      + (t.mineBy ? '<button type="button" class="ghost" id="tkdCancel">撤回收购（退回本金 ' + gold(t.offer) + '）</button>' : '')
-      + '<button type="button" class="ghost" id="tkdLoc">定位到地图查看地块</button>'
+      + (!t.mineOwner ? '<button type="button" class="pri" id="tkdRaise">' + ic('flag') + ' 加价（≥ ' + gold(nextMin) + '）</button>' : '')
+      + (t.mineOwner ? '<button type="button" class="pri" id="tkdResp">' + ic('lock') + (t.defended ? ' 应对' : ' 守地（' + gold(defNeed) + '）') + '</button>' : '')
+      + (t.mineBy ? '<button type="button" class="ghost" id="tkdCancel">撤回</button>' : '')
+      + '<button type="button" class="ghost" id="tkdLoc">定位</button>'
       + '</div>';
 
-    UI.page(html, { title: '竞价详情', hero: UI.hero(p), badge: title, chip: t.defended ? '守方稳住' : '攻方领跑', back: backAct, backTo: null });
+    UI.page(html, { title: '竞价详情', hero: UI.hero(p), badge: title, chip: t.defended ? '守' : '', back: backAct, backTo: null });
     var rb = $('tkdRaise'); if (rb) rb.addEventListener('click', function () { openTakeover(p); });
     var rp = $('tkdResp'); if (rp) rp.addEventListener('click', function () { openRespond(p); });
     var cb = $('tkdCancel'); if (cb) cb.addEventListener('click', function () {
@@ -1184,19 +1129,13 @@
     }).join('') + '</div>' : empty('暂无挂牌', '可在地块「更多」中挂牌')), true);
     html += fold('e-tk', 'flag', '竞价收购', T.length ? T.length + ' 起' : '', (T.length ? '<div class="tk-list">' + T.map(function (t) {
       var p = UI.plotAt(t.x, t.y) || { x: t.x, y: t.y };
-      var fee = t.fee != null ? t.fee : Math.round(t.offer * ((g2().takeoverRule || {}).fee || 0.05));
-      var atkTot = t.offer + fee, defNeed = t.freeze || Math.round(t.offer * (t.rate || 0.5)), defAmt = t.defended ? (t.defendAmt || defNeed) : 0;
-      var barTot = Math.max(1, atkTot + (t.defended ? defAmt : defNeed));
-      var atkPct = Math.max(15, Math.round(atkTot / barTot * 100)), defPct = Math.max(12, 100 - atkPct);
-      var outers = Array.isArray(t.parties) ? t.parties.filter(function (x) { return x.role === 'out'; }).length : 0;
-      var roundTxt = '第 ' + (t.bids || 1) + ' 轮' + (outers ? ' · ' + (outers + 2) + ' 方博弈' : '');
+      var defNeed = t.freeze || Math.round(t.offer * (t.rate || 0.5)), defAmt = t.defended ? (t.defendAmt || defNeed) : 0;
       return '<div class="tk-card">'
         + '<div class="tk-body" data-td="' + esc(t.id) + '">'
-        + '<div class="tk-top">' + tkPlotIcon(p) + '<div class="tk-title"><b>' + esc(tkPlotTitle(p)) + '</b><em>原主 ' + esc(t.owner) + ' · ' + roundTxt + '</em></div>'
-        + '<span class="tk-badge ' + (t.defended ? 'def' : 'atk') + '">' + (t.defended ? '守方稳住' : '攻方领跑') + '</span></div>'
-        + '<div class="tk-vs-mini"><span class="atk">攻 · ' + esc(t.by) + ' ' + gold(t.offer) + '</span>'
-        + '<span class="def' + (t.defended ? '' : ' open') + '">' + (t.defended ? '守 · ' + esc(t.defendBy || t.owner) + ' 冻 ' + gold(defAmt) : '未守 · 需冻 ' + gold(defNeed)) + '</span></div>'
-        + '<div class="tk-mini-bar"><i class="atk" style="width:' + atkPct + '%"></i><i class="' + (t.defended ? 'def' : 'gap') + '" style="width:' + defPct + '%"></i></div>'
+        + '<div class="tk-top">' + tkPlotIcon(p) + '<div class="tk-title"><b>' + esc(tkPlotTitle(p)) + '</b><em>原主 ' + esc(t.owner) + '</em></div>'
+        + (t.defended ? '<span class="tk-badge def">守</span>' : '') + '</div>'
+        + '<div class="tk-meta"><span>' + esc(t.by) + ' 出价 <b>' + gold(t.offer) + '</b></span>'
+        + (t.defended ? '<span class="def">守 ' + gold(defAmt) + '</span>' : '') + '</div>'
         + '</div>'
         + '<div class="tk-acts"><span class="tk-left">剩 ' + left(t.endsAt) + '</span>'
         + '<button type="button" class="t2-btn ghost" data-td="' + esc(t.id) + '">详情</button>'
