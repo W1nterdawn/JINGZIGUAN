@@ -320,6 +320,7 @@ module.exports = function (D) {
         book(owner, 'in', 'refund', amount, note);
         biz.payPartnersOnSale(spot, amount, owner);
       }
+      ledger('refund', -amount, owner.name + ' ' + note);
       dropDeals(spot);
       for (const c of d.chambers || []) if (c.hall === a) c.hall = null;
       D.townNote(owner.name + ' 的地产' + note + '，按估值补偿 ' + amount + ' 金币');

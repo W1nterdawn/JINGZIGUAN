@@ -587,6 +587,7 @@ function migrate(d) {
     } catch (e) {}
   }
   G2_migrate(d);
+  const hadPartV11 = !!(d.world && d.world.partVersion === 11);
   world.initWorld(d, CROPS, {
     dateKey: dateKey, SHOPS: SHOPS,
     compensateStreets(anchors) {
@@ -631,8 +632,41 @@ function migrate(d) {
   adj1115(d);
   warOff1116(d);
   restoreStockOperators1124(d);
+  deductDemolish1127(d, hadPartV11);
   Tasks.migrateProgress(d);
   return d;
+}
+
+// 一次性补扣：11 月 27 日地标扩建与街区重划（PARCEL_VERSION=11）的拆迁补偿原先未从镇财政扣除，
+// 这里按当天拆迁播报汇总一次性补扣金库（此后 compensateStreets 已直接记入财政支出，新升级不会重复扣）。
+function deductDemolish1127(d, hadPartV11) {
+  if (!d.gov || d.gov.demolishTreasury1127) return;
+  const now = Date.now();
+  if (!hadPartV11) {
+    d.gov.demolishTreasury1127 = { at: now, skipped: true };
+    return;
+  }
+  const ledgerRows = Array.isArray(d.gov.ledger) ? d.gov.ledger : [];
+  const seen = new Set();
+  const plots = [];
+  let total = 0;
+  for (const row of Array.isArray(d.townLog) ? d.townLog : []) {
+    if (!row || typeof row.text !== 'string' || dateKey(row.at || now) !== '2026-11-27') continue;
+    const m = row.text.match(/^(.+?) 的地产沿街拆迁（(\d+,\d+)），按估值补偿 (\d+) 金币$/);
+    if (!m) continue;
+    const xy = m[2], amt = Number(m[3]) || 0;
+    if (!amt || seen.has(xy)) continue;
+    if (ledgerRows.some((l) => l && l.kind === 'refund' && String(l.text || '').includes('沿街拆迁（' + xy + '）'))) continue;
+    seen.add(xy);
+    total += amt;
+    plots.push({ owner: m[1], xy, amount: amt });
+  }
+  if (total > 0) {
+    G2.ledger('refund', -total, '地标扩建与沿街拆迁补偿补扣（' + plots.length + ' 处）', d.gov);
+    if (!Array.isArray(d.townLog)) d.townLog = [];
+    d.townLog.unshift({ at: now, text: '镇财政结清本次地标扩建与沿街拆迁补偿 ' + plots.length + ' 处，共支出 ' + total + ' 金币' });
+  }
+  d.gov.demolishTreasury1127 = { at: now, count: plots.length, total, plots };
 }
 
 // V2 上市时按创办人命名，商号名称没有改名入口。旧版过户后，商号 ID 仍留在原资产上。

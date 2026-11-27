@@ -1064,6 +1064,7 @@ test('街区重划按旧地块估值补偿一次，撤销交易并保留界线�
   town.initWorld(f.db, {}, deps);
   town.initWorld(f.db, {}, deps);
   assert.equal(f.owner.gold, 10000 + expected);
+  assert.equal(f.db.gov.treasury, 10000 - expected, '拆迁补偿从镇财政扣除');
   assert.equal(f.buyer.gold, 10370);
   assert.equal(f.db.takeovers[0].state, 'void');
   assert.equal(f.db.chambers[0].hall, null);
@@ -1092,4 +1093,29 @@ test('地标扩建占到玩家地块时走完整估值拆迁补偿（含地价�
   town.initWorld(f.db, {}, deps);
   assert.equal(w.plots[a].owner, null);
   assert.equal(f.owner.gold, 10000 + 800 + expectedBuild, '按原地价 + 建筑与货架估值全额现金补偿');
+  assert.equal(f.db.gov.treasury, 10000 - (800 + expectedBuild), '地标扩建拆迁补偿同步扣减镇财政');
+});
+
+test('一次性补扣 11/27 拆迁补偿只扣一次，且不重复扣已入账记录', () => {
+  const f = fixture();
+  const src = fs.readFileSync(path.join(__dirname, '../server.js'), 'utf8');
+  const code = src.slice(src.indexOf('function deductDemolish1127('), src.indexOf('// V2 上市时按创办人命名'));
+  const deduct = vm.runInNewContext(code + ';deductDemolish1127', { G2: f.G, dateKey });
+  const at = Date.parse('2026-11-27T17:09:00+08:00');
+  const samples = [
+    ['先知', '124,140', 2835], ['百万', '63,38', 7837], ['先知', '64,36', 630],
+    ['百万', '61,31', 20220], ['百万', '58,32', 21717], ['先知', '67,31', 1260],
+    ['先知', '64,30', 8478], ['先知', '61,28', 18763], ['先知', '61,26', 690],
+    ['先知', '61,24', 650], ['百万', '56,22', 11817], ['先知', '61,22', 1750],
+    ['百万', '59,14', 2320]
+  ];
+  f.db.gov.treasury = 200000;
+  f.db.townLog = samples.map(([name, xy, amt]) => ({ at, text: `${name} 的地产沿街拆迁（${xy}），按估值补偿 ${amt} 金币` }));
+  deduct(f.db, true);
+  assert.equal(f.db.gov.demolishTreasury1127.count, 13);
+  assert.equal(f.db.gov.demolishTreasury1127.total, 98967);
+  assert.equal(f.db.gov.treasury, 200000 - 98967);
+  // 幂等：再次执行不再扣款
+  deduct(f.db, true);
+  assert.equal(f.db.gov.treasury, 200000 - 98967);
 });
