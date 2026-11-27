@@ -168,6 +168,55 @@ test('收购方可自己追加出价：只补差额冻结与服务费，并解�
   assert.equal(f.db.gov.treasury, 10200);
 });
 
+test('收购博弈详情记录多方竞价、自己追价击穿守地、商会守地与旧单兜底', () => {
+  const f = fixture();
+  const c = { id: 'c', name: '丙', gold: 20000, bank: 0, book: { in: {}, out: {} }, bookLog: [] };
+  f.db.users.push(c);
+  f.owner.gold = 10000; f.buyer.gold = 20000;
+  f.db.chambers.push({ id: 'ch1', name: '丹江商会', leader: 'a', members: ['a'], fund: 8000, log: [] });
+  f.owner.chamber = 'ch1';
+  f.plot.kind = 'farm';
+
+  // 1) 乙发起收购 3000，地主用商会公款冻结 1500 守地
+  assert.equal(f.call(f.G, '/api/g2/takeover', f.buyer, { offer: 3000 }).status, 200);
+  const t = f.db.takeovers[0];
+  assert.equal(f.call(f.G, '/api/g2/chamber', f.owner, { op: 'defend', tid: t.id }).status, 200);
+
+  // 2) 丙竞价压过乙，出价 4000 并击穿商会 1500 原守地；随后丙自己追价到 5000
+  assert.equal(f.call(f.G, '/api/g2/takeover', c, { offer: 4000 }).status, 200);
+  assert.equal(f.call(f.G, '/api/g2/takeover', c, { offer: 5000 }).status, 200);
+  assert.equal(f.call(f.G, '/api/g2/chamber', f.owner, { op: 'defend', tid: t.id }).status, 200);
+
+  const view = f.G.payload(c).takeovers[0];
+  assert.equal(view.initOffer, 3000);
+  assert.equal(view.offer, 5000);
+  assert.equal(view.fee, 250);
+  assert.equal(view.nextMin, 5500);
+  assert.equal(view.nextFreeze, 2750);
+  assert.equal(view.defendChamber, '丹江商会');
+  assert.equal(view.defendAmt, 2500);
+  assert.equal(view.parties.length, 3);
+  assert.deepEqual(view.parties.map((p) => [p.role, p.name, p.frozen, !!p.refunded]), [
+    ['lead', '丙', 5000, false],
+    ['owner', '甲', 2500, false],
+    ['out', '乙', 0, true]
+  ]);
+  assert.equal(view.parties[2].maxOffer, 3000);
+  assert.equal(view.log.length, 5);
+  assert.equal(view.log[0].kind, 'defend');
+  assert.equal(view.log[1].kind, 'self');
+  assert.equal(view.log[2].kind, 'bid');
+  assert.equal(view.log[2].broke, 1500);
+
+  // 3) 兼容线上旧收购单（无 t.log）：仍可兜底拼出双方筹码与时间线
+  delete t.log;
+  const fallback = f.G.payload(f.owner).takeovers[0];
+  assert.equal(fallback.parties.length, 2);
+  assert.equal(fallback.log.length, 2);
+  assert.equal(fallback.log[0].kind, 'defend');
+  assert.equal(fallback.log[1].kind, 'open');
+});
+
 test('追加同一合伙人的股份，回购返还累计入伙价', () => {
   const f = fixture(); f.plot.partners = [{ uid: 'b', pct: 0.1, price: 100 }];
   f.plot.offers = [{ id: 'offer', to: 'b', pct: 0.1, price: 200 }];

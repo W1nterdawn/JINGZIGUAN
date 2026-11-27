@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const T = require('../public/vendor/three.min.js');
 const test = require('node:test');
-test('两张地图的模型可解码，营地和攻城场景能部署四个兵种', async () => {
+test('锟斤拷锟脚碉拷图锟斤拷模锟酵可斤拷锟诫，营锟截和癸拷锟角筹拷锟斤拷锟杰诧拷锟斤拷锟侥革拷锟斤拷锟斤拷', async () => {
   const noop = () => {};
   const el = () => ({ style: {}, classList: {toggle:noop, add:noop}, setAttribute:noop, append:noop,
     replaceChildren:noop, appendChild:noop, remove:noop, addEventListener:noop, removeEventListener:noop,
@@ -65,11 +65,13 @@ test('两张地图的模型可解码，营地和攻城场景能部署四个兵种', async () => {
       for (const arrow of arrows) for (const bow of bowPositions) arrowGap = Math.min(arrowGap, bow.distanceTo(arrow));
     }
   }
+  const deferredTexLoads = [];
   const ctx = { THREE:{...T,WebGLRenderer:Renderer,TextureLoader:class {
-    load(url) {
+    load(url, onLoad) {
       assert.ok(fs.existsSync(path.join(__dirname, '../public', url)), url);
       const texture = new T.Texture();
       texture.name = url;
+      if (onLoad) deferredTexLoads.push(() => onLoad(texture));
       return texture;
     }
   }}, atob, console, document:{ createElement:el }, performance:{now:()=>now},
@@ -131,6 +133,7 @@ test('两张地图的模型可解码，营地和攻城场景能部署四个兵种', async () => {
       for (const group of g.groups) {
         const mat = model.material[group.materialIndex];
         assert.ok(mat.isMeshStandardMaterial && mat.map && mat.normalMap && mat.aoMap, id);
+        assert.ok(mat.map.image && mat.normalMap.image && mat.aoMap.image && mat.roughnessMap.image, id + ' has 1x1 neutral placeholder');
         assert.equal(mat.map.colorSpace, T.SRGBColorSpace);
         assert.equal(mat.normalMap.colorSpace, T.NoColorSpace);
         assert.equal(mat.roughnessMap, mat.metalnessMap);
@@ -139,6 +142,12 @@ test('两张地图的模型可解码，营地和攻城场景能部署四个兵种', async () => {
       assert.ok(box.min.x >= 1.499 && box.max.x <= 2.501 && box.min.z >= 1.999 && box.max.z <= 4.001, id);
     }
   }
+  let texEvents = 0;
+  const unsubTex = ctx.JZGMapModels.onTextureLoad(() => { texEvents++; });
+  assert.ok(deferredTexLoads.length > 0);
+  deferredTexLoads[deferredTexLoads.length - 1]();
+  assert.equal(texEvents, 1);
+  unsubTex();
   load('war-battle.js');
   load('war-field.js');
   const field = ctx.WarField.create(el(), {});

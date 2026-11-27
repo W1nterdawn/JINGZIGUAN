@@ -37,3 +37,23 @@ test('商号股接口引导旧标签页刷新，新页面继续读写', async ()
   assert.equal(forwarded[1].method, 'POST');
   assert.equal(await forwarded[1].text(), '{}');
 });
+
+test('worker 对带版本号的 3D 脚本与 PBR 贴图启用长缓存，未带版本号入口保持 no-cache', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '../../cf/worker.js'), 'utf8');
+  const worker = vm.runInNewContext(source.replace(/^import .*\r?\n|^export \{ Town \};\r?\n/gm, '')
+    .replace('export default {', 'globalThis.worker = {') + '\nworker', { Request, Response, Headers, URL });
+  const env = {
+    VERSION: { id: 'version-two-abcdef' },
+    ASSETS: { fetch: async () => new Response('ok', { status: 200, headers: { 'Content-Type': 'application/javascript' } }) }
+  };
+  for (const p of ['/war-v3/econ-model-data.js?v=version-two-', '/war-v3/map-models.js?v=version-two-', '/town3d.js?v=version-two-']) {
+    const res = await worker.fetch(new Request('https://town.example' + p), env);
+    assert.equal(res.headers.get('cache-control'), 'public, max-age=31536000, immutable', p);
+  }
+  for (const p of ['/war-v3/', '/war-v3/index.html', '/war-v3/war-scene.js']) {
+    const res = await worker.fetch(new Request('https://town.example' + p), env);
+    assert.equal(res.headers.get('cache-control'), 'no-cache', p);
+  }
+  const tex = await worker.fetch(new Request('https://town.example/war-v3/pbr-textures/plaster_basecolor.png'), env);
+  assert.equal(tex.headers.get('cache-control'), 'public, max-age=2592000, stale-while-revalidate=86400');
+});

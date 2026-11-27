@@ -424,13 +424,22 @@ module.exports = function (D) {
     book(u, 'out', 'freeze', cost, '守地冻结');
     return true;
   }
+  const TK_LOG_MAX = 40;
+  function tkLog(t, ev) {
+    if (!t) return;
+    t.log = Array.isArray(t.log) ? t.log : [];
+    t.log.push(ev);
+    if (t.log.length > TK_LOG_MAX) t.log.splice(0, t.log.length - TK_LOG_MAX);
+  }
   function autoDefend(t, owner) {
     const ad = owner.autoDefend;
     if (!ad || !ad.on) return false;
     const cost = Math.round(t.offer * (t.rate || TAKEOVER.defend));
     if (ad.max && cost > ad.max) return false;
     if (!freeze(owner, cost, ad.bank !== false)) return false;
-    t.defend = { by: owner.id, amount: cost, at: Date.now(), auto: true };
+    const now = Date.now();
+    t.defend = { by: owner.id, amount: cost, at: now, auto: true };
+    tkLog(t, { kind: 'defend', at: now, uid: owner.id, name: owner.name, amount: cost, offer: t.offer, auto: true });
     return true;
   }
   function unfreeze(t, d = db()) {
@@ -663,6 +672,80 @@ module.exports = function (D) {
   function tradable(k) { const it = D.Econ().ITEMS[k]; return !!(it && !it.contraband && !it.monopoly); }
 
   /* ---------------- 给前端的数据 ---------------- */
+  function takeoverView(t, me, d) {
+    const rate = t.rate || TAKEOVER.defend;
+    const fee = t.fee != null ? t.fee : Math.round(t.offer * TAKEOVER.fee);
+    const freezeNeed = Math.round(t.offer * rate);
+    const comp = Math.round(t.offer * TAKEOVER.feeToOwner);
+    const nextMin = Math.max(t.offer + 1, Math.ceil(t.offer * (1 + TAKEOVER.raise)));
+    const nextFreeze = Math.round(nextMin * rate);
+    const spot = d.world && d.world.plots ? d.world.plots[t.a] : null;
+    let val = 0;
+    if (spot && spot.owner) {
+      try { val = spot.stock && D.Stock ? D.Stock().assetValue(spot) : valueOf(spot); } catch (e) { val = 0; }
+    }
+    const ch = t.defend && t.defend.cid ? (d.chambers || []).find((x) => x.id === t.defend.cid) : null;
+    const defChamber = ch ? ch.name : (t.defend && t.defend.cid ? '商会' : '');
+    const defName = t.defend ? (t.defend.cid ? '商会「' + defChamber + '」' : nameOf(t.defend.by) + (t.defend.auto ? '（自动）' : '')) : '';
+    const fgOf = (uid) => { const u = userOf(uid); return (u && u.fg) || ''; };
+    const rawLog = Array.isArray(t.log) && t.log.length ? t.log : (function () {
+      const fb = [{ kind: 'open', at: t.at || Date.now(), uid: t.by, name: nameOf(t.by), offer: t.offer, fee: fee }];
+      if (t.defend) fb.push({ kind: 'defend', at: t.defend.at || t.at || Date.now(), uid: t.defend.by, name: nameOf(t.defend.by), cid: t.defend.cid || '', cname: defChamber, amount: t.defend.amount || freezeNeed, offer: t.offer, auto: !!t.defend.auto });
+      return fb;
+    })();
+    const bidMap = new Map();
+    let defCount = 0;
+    rawLog.forEach((ev) => {
+      if (ev.kind === 'defend') { defCount++; return; }
+      const uid = ev.uid || '';
+      const cur = bidMap.get(uid) || { uid, name: ev.name || nameOf(uid), fg: fgOf(uid), maxOffer: 0, count: 0, lastAt: 0 };
+      cur.name = nameOf(uid) || cur.name;
+      cur.maxOffer = Math.max(cur.maxOffer, ev.offer || 0);
+      cur.count += 1;
+      cur.lastAt = Math.max(cur.lastAt, ev.at || 0);
+      bidMap.set(uid, cur);
+    });
+    const leadRec = bidMap.get(t.by) || { uid: t.by, name: nameOf(t.by), fg: fgOf(t.by), maxOffer: t.offer, count: t.bids || 1, lastAt: t.at || 0 };
+    const parties = [
+      {
+        role: 'lead', name: nameOf(t.by), fg: fgOf(t.by), mine: !!(me && t.by === me.id),
+        frozen: t.offer, fee: fee, total: t.offer + fee, maxOffer: t.offer, count: Math.max(1, leadRec.count)
+      },
+      {
+        role: 'owner', name: nameOf(t.owner), fg: fgOf(t.owner), mine: !!(me && t.owner === me.id),
+        defended: !!t.defend, defendBy: defName, defendChamber: defChamber, defendAuto: !!(t.defend && t.defend.auto),
+        frozen: t.defend ? (t.defend.amount || freezeNeed) : 0, need: freezeNeed, comp: comp, count: defCount
+      }
+    ];
+    Array.from(bidMap.values())
+      .filter((x) => x.uid && x.uid !== t.by && x.uid !== t.owner)
+      .sort((a, b) => b.maxOffer - a.maxOffer || b.lastAt - a.lastAt)
+      .forEach((x) => {
+        parties.push({
+          role: 'out', name: x.name, fg: x.fg, mine: !!(me && x.uid === me.id),
+          frozen: 0, fee: 0, total: 0, maxOffer: x.maxOffer, count: x.count, refunded: true
+        });
+      });
+    const log = rawLog.slice(-30).reverse().map((ev) => ({
+      kind: ev.kind, at: ev.at, name: ev.uid ? nameOf(ev.uid) : (ev.name || ''),
+      mine: !!(me && ev.uid && ev.uid === me.id),
+      offer: ev.offer || 0, prevOffer: ev.prevOffer || 0, addOffer: ev.addOffer || 0,
+      fee: ev.fee || 0, addFee: ev.addFee || 0, prevBy: ev.prevBy || '',
+      amount: ev.amount || 0, broke: ev.broke || 0, auto: !!ev.auto, cname: ev.cname || ''
+    }));
+    return {
+      id: t.id, x: t.x, y: t.y, at: t.at || 0, offer: t.offer, initOffer: t.initOffer || t.offer,
+      fee: fee, rate: rate, value: val, endsAt: t.endsAt, by: nameOf(t.by), owner: nameOf(t.owner),
+      defended: !!t.defend, defendBy: t.defend ? (t.defend.cid ? '商会' : '地主') : '',
+      defendName: defName, defendAmt: t.defend ? (t.defend.amount || freezeNeed) : 0,
+      defendAt: t.defend ? (t.defend.at || 0) : 0, defendAuto: !!(t.defend && t.defend.auto),
+      defendChamber: defChamber, freeze: freezeNeed, comp: comp,
+      nextMin: nextMin, nextFreeze: nextFreeze,
+      mineBy: !!(me && t.by === me.id), mineOwner: !!(me && t.owner === me.id), bids: t.bids || 1,
+      parties: parties, log: log
+    };
+  }
+
   function payload(me) {
     const d = db(), now = Date.now(), admin = !!(me && me.isAdmin);
     const dk = D.dateKey(now);
@@ -682,11 +765,7 @@ module.exports = function (D) {
       takeoverRule: TAKEOVER, bankRate: BANK_RATE, steal: Object.assign({}, STEAL, { scarecrow: scareCost() }), fishing: Object.assign({}, FISHING, { cost: fishCost() }), contra: CONTRA, chamberRule: CHAMBER,
       goods: GOODS, recipes: RECIPES, items: Object.assign({}, OTHER),
       estate: d.estate.map((e) => ({ id: e.id, x: e.x, y: e.y, price: e.price, seller: nameOf(e.seller), mine: !!(me && e.seller === me.id), at: e.at })),
-      takeovers: d.takeovers.filter((t) => t.state === 'open').map((t) => ({
-        id: t.id, x: t.x, y: t.y, offer: t.offer, endsAt: t.endsAt, by: nameOf(t.by), owner: nameOf(t.owner),
-        defended: !!t.defend, defendBy: t.defend ? (t.defend.cid ? '商会' : '地主') : '', freeze: Math.round(t.offer * (t.rate || TAKEOVER.defend)),
-        mineBy: !!(me && t.by === me.id), mineOwner: !!(me && t.owner === me.id), bids: t.bids || 1
-      })),
+      takeovers: d.takeovers.filter((t) => t.state === 'open').map((t) => takeoverView(t, me, d)),
       chambers: d.chambers.map((c) => {
         const mine = !!(me && me.chamber === c.id), lead = !!(me && c.leader === me.id);
         const o = { id: c.id, name: c.name, leader: nameOf(c.leader), members: c.members.map(nameOf), size: c.members.length,
@@ -972,18 +1051,20 @@ module.exports = function (D) {
           const addOffer = offer - cur.offer;
           const addFee = Math.max(0, fee - (cur.fee || 0));
           if ((me.gold || 0) < addOffer + addFee) return bad('追加出价到 ' + offer + ' 需补冻 ' + addOffer + '、补交服务费 ' + addFee + '，钱不够');
+          const prevOffer = cur.offer, broke = cur.defend ? cur.defend.amount : 0;
           unfreeze(cur);
           me.gold -= addOffer + addFee;
           book(me, 'out', 'freeze', addOffer, '收购加价冻结');
           if (addFee) { book(me, 'out', 'fee', addFee, '收购加价手续费'); ledger('fee', addFee, me.name + ' 收购加价补交服务费'); }
           cur.offer = offer; cur.fee = (cur.fee || 0) + addFee; cur.bids = (cur.bids || 1) + 1;
           cur.endsAt = Math.max(cur.endsAt, now + TAKEOVER.extend);
+          tkLog(cur, { kind: 'self', at: now, uid: me.id, name: me.name, offer, prevOffer, addOffer, addFee, fee: cur.fee, broke });
           const auto = owner ? autoDefend(cur, owner) : false;
           D.townNote(me.name + ' 把对 ' + nameOf(cur.owner) + ' 那块地的收购价追加到 ' + offer + (wasDef && !auto ? '；原守地解冻，地主得按新价重新守' : '') + (auto ? '；' + nameOf(cur.owner) + ' 已按新价自动守地' : ''));
           D.save(); return ok('加价成功：补冻 ' + addOffer + '（总出价 ' + offer + '），补交服务费 ' + addFee + (auto ? '；对方已按新价自动守地' : wasDef ? '；对方原守地已解冻，须按新价重新守地' : ''));
         }
         if ((me.gold || 0) < offer + fee) return bad('加价到 ' + offer + ' 冻结，另交服务费 ' + fee + '，钱不够');
-        const prev = userOf(cur.by);
+        const prev = userOf(cur.by), prevOffer = cur.offer, prevBy = prev ? prev.name : '', broke = cur.defend ? cur.defend.amount : 0;
         if (prev) {
           prev.gold = (prev.gold || 0) + cur.offer; book(prev, 'in', 'unfreeze', cur.offer, '竞价款退回');
           if (cur.fee) { prev.gold += cur.fee; book(prev, 'in', 'fee', cur.fee, '收购手续费退回'); ledger('fee', -cur.fee, prev.name + ' 收购被加价，服务费退回'); }
@@ -994,6 +1075,7 @@ module.exports = function (D) {
         ledger('fee', fee, me.name + ' 收购加价的服务费');
         cur.by = me.id; cur.offer = offer; cur.fee = fee; cur.bids = (cur.bids || 1) + 1;
         cur.endsAt = Math.max(cur.endsAt, now + TAKEOVER.extend);
+        tkLog(cur, { kind: 'bid', at: now, uid: me.id, name: me.name, offer, prevOffer, prevBy, fee, broke });
         const auto = owner ? autoDefend(cur, owner) : false;
         D.townNote(me.name + ' 把 ' + nameOf(cur.owner) + ' 那块地的收购价抬到 ' + offer + (prev ? '，压过了 ' + prev.name : '') + (wasDef && !auto ? '；地主得按新价重新守' : '') + (auto ? '；' + nameOf(cur.owner) + ' 已按新价自动守地' : ''));
         D.save(); return ok('加价成功：出价 ' + offer + ' 冻结，服务费 ' + fee + ' 已交；被别人再压过，出价和服务费都原数退回');
@@ -1011,7 +1093,8 @@ module.exports = function (D) {
       // 7 天内这块地被收的次数决定守地要冻结多少
       spot.tkHist = (spot.tkHist || []).filter((t) => t > now - TAKEOVER.window).concat(now);
       const rate = TAKEOVER.ladder[Math.min(spot.tkHist.length, TAKEOVER.ladder.length) - 1];
-      const t = { id: D.uid('t_'), a: k, x: spot.x, y: spot.y, by: me.id, owner: owner.id, offer: offer, fee: fee, rate: rate, at: now, endsAt: now + TAKEOVER.notice, state: 'open', defend: null };
+      const t = { id: D.uid('t_'), a: k, x: spot.x, y: spot.y, by: me.id, owner: owner.id, offer: offer, initOffer: offer, fee: fee, rate: rate, at: now, endsAt: now + TAKEOVER.notice, state: 'open', defend: null, log: [] };
+      tkLog(t, { kind: 'open', at: now, uid: me.id, name: me.name, offer, fee });
       db().takeovers.push(t);
       // 地主设了自动守地：钱够就自动冻结
       const auto = autoDefend(t, owner);
@@ -1055,6 +1138,7 @@ module.exports = function (D) {
       const cost = Math.round(t.offer * (t.rate || TAKEOVER.defend));
       if (!freeze(me, cost, b.bank !== false)) return bad('守地要冻结 ' + cost + '（身上加存款都不够）');
       t.defend = { by: me.id, amount: cost, at: now };
+      tkLog(t, { kind: 'defend', at: now, uid: me.id, name: me.name, amount: cost, offer: t.offer });
       D.townNote(owner.name + ' 冻结 ' + cost + ' 守地');
       D.save(); ok('冻结了 ' + cost + '，到期原数退回，地保住了');
     });
@@ -1333,6 +1417,7 @@ module.exports = function (D) {
         if ((c.fund || 0) < cost) return bad('公款不够，要冻结 ' + cost);
         c.fund -= cost;
         t.defend = { by: me.id, cid: c.id, amount: cost, at: now };
+        tkLog(t, { kind: 'defend', at: now, uid: me.id, name: me.name, cid: c.id, cname: c.name, amount: cost, offer: t.offer });
         clog(c, '冻结公款帮 ' + owner.name + ' 守地 ' + cost + '（到期退回）', -cost);
         D.townNote('商会「' + c.name + '」冻结公款帮 ' + owner.name + ' 守地');
         D.save(); return ok('公款冻结了 ' + cost + '，到期退回');
