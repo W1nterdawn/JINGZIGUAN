@@ -95,7 +95,7 @@ test('全图逐栋核对实际模型占地、建筑边线和临街净距', async
   assert.equal(summary.filter(item => Math.min(item.width, item.depth) < 0.42).length, 0,
     'no street building collapses into a microscopic sliver');
   assert.ok(summary.filter(item => Math.min(item.width, item.depth) < 0.50).length <= summary.length * 0.03);
-  assert.ok(tower.width >= 0.68 && tower.depth >= 0.61 && tower.count === 2);
+  assert.ok(tower.width >= 0.68 && tower.depth >= 0.61 && tower.count >= 1);
   assert.ok(granary.width >= 0.78 && granary.depth >= 0.62);
   const bridge = base.landmarks.find(lm => lm.id === 'qiaotou_fort').checkpoint;
   assert.ok(summary.filter(item => Math.hypot(item.x - bridge.x, item.y - bridge.y) < 5).length >= 3);

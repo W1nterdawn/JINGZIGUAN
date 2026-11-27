@@ -1680,7 +1680,7 @@
     var size = models.size(id);
     if (!size) return frame;
     var initial = Math.min(frame.sx / size[0], frame.sz / size[2]);
-    var maxScale = Math.min(Math.hypot(lot.pw, lot.ph) / Math.max(size[0], size[2]), initial * 2.4);
+    var maxScale = Math.hypot(lot.pw, lot.ph) / Math.max(size[0], size[2]);
     var best = frame, bestScale = initial;
     var centers = [[frame.x, frame.z]];
     if (keepFront) {
@@ -1690,6 +1690,17 @@
       for (var v of [0.24, 0.5, 0.76]) for (var u of [0.24, 0.5, 0.76]) {
         var p = wp(lot.ax + lot.pw * u, lot.ay + lot.ph * v);
         centers.push([wx(p[0]), wz(p[1])]);
+      }
+      if (lot.pid != null) {
+        var sumX = 0, sumZ = 0, cnt = 0;
+        for (var cj = 0; cj < lot.ph; cj++) for (var ci = 0; ci < lot.pw; ci++) {
+          if (cell(lot.ax + ci, lot.ay + cj)?.pid !== lot.pid) continue;
+          var cp = wp(lot.ax + ci + 0.5, lot.ay + cj + 0.5);
+          var cx = wx(cp[0]), cz = wz(cp[1]);
+          centers.push([cx, cz]);
+          sumX += cx; sumZ += cz; cnt++;
+        }
+        if (cnt > 1) centers.push([sumX / cnt, sumZ / cnt]);
       }
     }
     var ca = Math.cos(frame.r), sa = Math.sin(frame.r);
@@ -2061,9 +2072,68 @@
     return true;
   }
   function smallLotFrame(bx, r, road) {
+    // 优先在当前地块实际拥有的连续矩形子块里找最大可落位建筑框（避免扭曲边缘或 L 形地块被压成 0.48 碎屋）。
+    var owned = function (gx, gy) { return bx.pid == null || cell(gx, gy)?.pid === bx.pid; };
+    var rects = [];
+    for (var j0 = 0; j0 < bx.ph; j0++) for (var i0 = 0; i0 < bx.pw; i0++) {
+      if (!owned(bx.ax + i0, bx.ay + j0)) continue;
+      for (var j1 = j0; j1 < bx.ph; j1++) {
+        for (var i1 = i0; i1 < bx.pw; i1++) {
+          var ok = true;
+          for (var jj = j0; jj <= j1 && ok; jj++) for (var ii = i0; ii <= i1 && ok; ii++) {
+            if (!owned(bx.ax + ii, bx.ay + jj)) ok = false;
+          }
+          if (ok) rects.push({ i0: i0, j0: j0, i1: i1, j1: j1, cells: (i1 - i0 + 1) * (j1 - j0 + 1) });
+        }
+      }
+    }
+    rects.sort(function (a, b) { return b.cells - a.cells; });
+    var bestRect = null, bestScore = 0;
+    var ca = Math.cos(r), sa = Math.sin(r);
+    for (var rc of rects) {
+      if (rc.cells * 1.05 <= bestScore) break;
+      var x0 = bx.ax + rc.i0, y0 = bx.ay + rc.j0, x1 = bx.ax + rc.i1 + 1, y1 = bx.ay + rc.j1 + 1;
+      var ctr = wp((x0 + x1) / 2, (y0 + y1) / 2);
+      var ox = wx(ctr[0]), oz = wz(ctr[1]);
+      var uMin = -Infinity, uMax = Infinity, vMin = -Infinity, vMax = Infinity;
+      for (var gy = y0; gy <= y1; gy++) {
+        var pl = wc(x0, gy), pr = wc(x1, gy);
+        var dlx = wx(pl[0]) - ox, dlz = wz(pl[1]) - oz, drx = wx(pr[0]) - ox, drz = wz(pr[1]) - oz;
+        uMin = Math.max(uMin, dlx * ca - dlz * sa);
+        uMax = Math.min(uMax, drx * ca - drz * sa);
+      }
+      for (var gx = x0; gx <= x1; gx++) {
+        var pb = wc(gx, y0), pf = wc(gx, y1);
+        var dbx = wx(pb[0]) - ox, dbz = wz(pb[1]) - oz, dfx = wx(pf[0]) - ox, dfz = wz(pf[1]) - oz;
+        vMin = Math.max(vMin, dbx * sa + dbz * ca);
+        vMax = Math.min(vMax, dfx * sa + dfz * ca);
+      }
+      var bw = uMax - uMin - 0.1, bd = vMax - vMin - 0.1;
+      if (bw < 0.34 || bd < 0.34) continue;
+      var cx0 = ox + ca * ((uMin + uMax) / 2) + sa * ((vMin + vMax) / 2);
+      var cz0 = oz - sa * ((uMin + uMax) / 2) + ca * ((vMin + vMax) / 2);
+      var cand = { x: cx0, z: cz0, r: r, w: bw, d: bd };
+      if (!lotFrameFits(cand, bx)) {
+        var lo = 0.45, hi = 1, fit = null;
+        for (var st = 0; st < 6; st++) {
+          var mid = (lo + hi) * 0.5;
+          var t = { x: cx0, z: cz0, r: r, w: bw * mid, d: bd * mid };
+          if (lotFrameFits(t, bx)) { fit = t; lo = mid; } else hi = mid;
+        }
+        cand = fit;
+      }
+      if (!cand) continue;
+      if (road) {
+        var toward0 = nearestOn(road.pts, cand.x + S.W / 2, cand.z + S.H / 2);
+        if ((toward0.p[0] - (cand.x + S.W / 2)) * Math.sin(cand.r) + (toward0.p[1] - (cand.z + S.H / 2)) * Math.cos(cand.r) < 0) cand.r += Math.PI;
+      }
+      var area = cand.w * cand.d;
+      if (area > bestScore) { bestScore = area; bestRect = cand; }
+    }
+    if (bestRect && Math.min(bestRect.w, bestRect.d) >= 0.48) return bestRect;
     // 路口留出的碎边也按街向找落点，不能退到压路的地块中心。
     var positions = [0.5, 0.24, 0.76, 0.12, 0.88];
-    for (var size of [0.48, 0.34, 0.22, 0.14]) {
+    for (var size of [0.74, 0.60, 0.48, 0.34, 0.22, 0.14]) {
       var best = null, gap = Infinity;
       for (var j = 0; j < bx.ph; j++) for (var i = 0; i < bx.pw; i++) {
         var x = bx.ax + i, y = bx.ay + j;
@@ -2082,7 +2152,7 @@
       }
       if (best) return best;
     }
-    return null;
+    return bestRect;
   }
   function compactStreetLot(bx, face, allowShoulder) {
     var nr = face.road;
@@ -2606,7 +2676,7 @@
     var nw = Math.max(1, Math.round(layout.w)), nd = Math.max(1, Math.round(layout.d));
     if (sf) c = Object.assign({}, c, { _street: true });
     var id = models.shop(c);
-    if (sf) f = fitBuildingModel(id, f, bx, true);
+    f = fitBuildingModel(id, f, bx, Boolean(sf));
     var placed = placeOnGround(B, id, f, sf ? 0.019 : 0.026, Boolean(sf));
     S.bframes[bx.ax + ',' + bx.ay] = { x: f.x, y: f.y, z: f.z, r: f.r, w: f.sx, d: f.sz };
     if (placed) {

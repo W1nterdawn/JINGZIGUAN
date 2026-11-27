@@ -1074,3 +1074,22 @@ test('街区重划按旧地块估值补偿一次，撤销交易并保留界线�
   assert.ok(!('shelf' in w.plots[changed]));
   assert.ok(w.part.some((a, i) => a === town.STREET_VERGE && !town.canBuy(i % town.W, Math.floor(i / town.W), w)));
 });
+
+test('地标扩建占到玩家地块时走完整估值拆迁补偿（含地价与铺子货架估值）', () => {
+  const f = fixture(), town = require('../world');
+  const lm = town.landmarkList().find(l => l.id === 'pinglang');
+  assert.ok(lm && lm.w === 2 && lm.h === 2);
+  const a = town.index(lm.x, lm.y);
+  const w = f.db.world = { w: town.W, h: town.H, version: town.MAP_VERSION, partVersion: 10, plots: town.blankPlots() };
+  w.part = town.buildParcels(w);
+  // 模拟旧版存档里这块地原属于玩家且建有带货铺子
+  w.part[a] = a;
+  Object.assign(w.plots[a], { owner: f.owner.id, kind: 'shop', shopType: 'grocery', bld: 'store', size: 1, price: 800, shelf: { radish: 5 }, pending: 0 });
+  Object.assign(f.W, { W: town.W, H: town.H, index: town.index, parcelPrice: town.parcelPrice, parcelCells: town.parcelCells, canBuy: town.canBuy });
+  f.D.Stock = () => ({ marketFor: () => null });
+  const expectedBuild = f.B.buildValue(w.plots[a]);
+  const deps = { dateKey, compensateStreets(anchors) { f.G.compensateStreets(anchors); } };
+  town.initWorld(f.db, {}, deps);
+  assert.equal(w.plots[a].owner, null);
+  assert.equal(f.owner.gold, 10000 + 800 + expectedBuild, '按原地价 + 建筑与货架估值全额现金补偿');
+});

@@ -294,7 +294,14 @@ module.exports = function (D) {
       const spot = d.world.plots[a], owner = userOf(spot.owner);
       if (!owner) throw Error('沿街拆迁找不到产权人：' + a);
       const market = stock.marketFor(spot);
-      const amount = market ? stock.assetValue(spot) : valueOf(spot);
+      let amount = market ? stock.assetValue(spot) : valueOf(spot);
+      const cells = typeof W.parcelCells === 'function' ? W.parcelCells(d.world, a) : [a];
+      const lostCell = typeof W.canBuy === 'function' && cells.some((i) => !W.canBuy(i % W.W, Math.floor(i / W.W)));
+      if (lostCell) {
+        const minLand = Math.max(spot.price || 0, (spot.size || cells.length || 1) * 300);
+        const curLand = landPrice(spot);
+        if (minLand > curLand) amount = Math.round(amount + (minLand - curLand));
+      }
       if (!Number.isSafeInteger(amount) || amount <= 0) throw Error('沿街地产估值无效：' + a);
       return { a, spot, owner, market, amount };
     });

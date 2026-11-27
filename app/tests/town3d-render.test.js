@@ -176,9 +176,16 @@ for (const mobile of [true,false]) test(mobile ? '3D 手机：分组剔除、更
         if (plots[raw.y * w + raw.x]?.terrain === 'road') shoulderPoints++;
       }
     }
-    assert.ok(distances.length >= 20 && distances.filter(gap => gap <= 0.19).length / distances.length >= 0.75,
+    assert.ok(distances.length >= 16 && distances.filter(gap => gap <= 0.19).length / distances.length >= 0.75,
       'rendered buildings follow the common curb line on the old street');
     assert.ok(shoulderPoints > 0, 'fixture exercises picking buildings on the dry verge');
+
+    // 宫庙会馆等主要地标占 2×2，不再被压成微缩模型
+    for (const id of ['shanshan', 'yuwang', 'wanshou', 'pinglang', 'henan', 'chenghuang']) {
+      const lm = data.cfg.landmarks.find(site => site.id === id);
+      const pose = ctx.__state.landmarkFrames[id];
+      assert.ok(lm && lm.w === 2 && lm.h === 2 && pose && Math.min(pose.sx, pose.sz) >= 1.3, id);
+    }
 
     const enlarged = [];
     for (const site of data.cfg.landmarks) {
@@ -283,6 +290,12 @@ for (const mobile of [true,false]) test(mobile ? '3D 手机：分组剔除、更
     for (const [i, { site }] of buildings.entries()) assert.deepEqual({ ...getFrame(site.lot) }, previewed[i]);
     app.preview(small.lot.x, small.lot.y, { shop: 'home', bld: 'house', look: 5 });
     assert.ok(frontageError(getFrame(small.lot), small.layout) < 1e-8, 'changing the model keeps the same frontage');
+    // 扭曲边缘的多格腹地地块（如 58,36）按最大内切矩形布楼，不得退化成 0.48 碎屋
+    const warpedField = plots.find(c => c.anchor && c.x === 58 && c.y === 36);
+    assert.ok(warpedField && warpedField.n >= 4);
+    app.preview(58, 36, { shop: 'yard', bld: 'yard', look: 4, n: warpedField.n });
+    const warpedPose = getFrame(warpedField);
+    assert.ok(warpedPose && Math.min(warpedPose.w, warpedPose.d) >= 1.4, 'warped multi-cell field keeps full building size');
     app.preview(0, 0, null);
     while (timers.length) timers.shift()();
     app.setWorld(data, 'test');

@@ -32,34 +32,34 @@ const MAP = [
   '^..~~..++++........................~~~.........~~~~....-..+....^^^^^^^^^^^^^^^^^^^^^^^^^^MM^^^^^^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
   '^....~~~...++++..............~~~~~~~............~~~....-...+...^^^^^^^^^^^^^^^^^^^^^^^^^MMM^^^^^^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
   '^^.....~~~~...++++.~~~~~~~~~~~~.................~~~~....++G.+...^^^^^^^^^^^^^^^^^^^^^^^MMM^^^^^^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
-  '^^^^^^.B--~~~~~~~~HH~+...........................~~H++++..=.+....^^^^^^^^^^^^^^^^^^^^MMMM^^^^^^^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
-  '^^^^^^^...--..........+++........................+HHH-....=.+....^^^^^^^^^^^^^^^^^^^MMMMM^^^^^^^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
+  '^^^^^^BB--~~~~~~~~HH~+...........................~~H++++..=.+....^^^^^^^^^^^^^^^^^^^^MMMM^^^^^^^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
+  '^^^^^^BB..--..........+++........................+HHH-....=.+....^^^^^^^^^^^^^^^^^^^MMMMM^^^^^^^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
   '^^^^^^^^....--...........++++..................++.~~~.-..=..+....^^^^^^^^^^^^^^^^^^MMMMM^^^^^^^^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
-  'MMM^^^^^^.....--..........-.-++++...........+++....~~~-..==..+...^^^^^^^^^^^^^^^^^MMMMMM^^^^^^^^MMMM^^^M^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
-  'MMM^^^^^^.......--.......-.-.....++++....+++.......~~~.-.-=..+....^^^^^^^^^^^^^^^^MMMMMM^^^^^^^MMMMM^^^^^MM^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
-  'MMM^^^^^^^^.......--.....-.-.........++++...........~~~-.-==C+...^^^^^^^^^^^^^^^^^MMMM^^^^^^^^^MMMMM^^^^^M^^^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
+  'MMM^^^^^^.....--..........-.-++++...........+++....~~~-..==CC+...^^^^^^^^^^^^^^^^^MMMMMM^^^^^^^^MMMM^^^M^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
+  'MMM^^^^^^.......--.......-.-.....++++....+++.......~~~.-.-=CC+....^^^^^^^^^^^^^^^^MMMMMM^^^^^^^MMMMM^^^^^MM^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
+  'MMM^^^^^^^^.......--.....-.-.........++++...........~~~-.-==.+...^^^^^^^^^^^^^^^^^MMMM^^^^^^^^^MMMMM^^^^^M^^^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
   'MMM^^^^^^^^^........--..-.-.........................~~~.---=..+..^^^^....^^^^^^^MMMMM^^^^^^^^^MM^^^^^^^^^M^^^^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
   'MMM^^^^^^^^^..........-.-.-...........-..............~~D---==.+..^^^....^^^^^^^MMMMM^^^^^^^^^^^^^^^^^^^^^M^^^^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
   'MM^^^MM^^^^^^..........---...........................~~..--.=.+..^^....^^^^^^^MMMM^^^^^^^-^^^^^^^^^^^^^^^^^^^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
   'MMMMMMMM^^^^^............--..........-...............~~~...=..++......^^^^^^^^MM^^^^-^^^^^-^^^^^^^^^^^^^^^^^^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
   'MMMMMMMM^^^^^^.............--........-..............-~~~...=...+.....^^^^^^^^^M^^^^-^^^^^^-^^^^^^^^^^^^^^^^^^^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
-  'MMMMMMMM^^^^^^...............--.....-.............--..~~...=...+.....^^^^^^^^^M^^^-^^^^^^^^-^^^^^^^^^^^^^^^^^^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
-  'MMMMMMMMM^^^^^.................--...-...........--....~~..==K..+...^^^^^^^^^^^^^^^^^^^^^^^^-^^^^^^^^^^^^^^^^^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
-  'MMMMMMMMM^^^^^^..................---..........--......~~.N=....+...^^^^^^^^^^^^^^-^^^^^^^^^^-^^^^^^^^^^^^^^^^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
-  '^^^^^^^^^^^^^^^^...................-........--........~~~.=...T+...^^^^^^^^^^^^^^-^^^^^^^^^^--^^^^^^^^^^^^^^^MMMMM^^^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
-  'M^^^^^^^^^^^^^^^....................-.....--..........~~~.=....+JJ..^^^^^^^^^^^^^-^^^^^^^^^--^^^^^^^^^^^^^^^MMMM^^^^^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
-  'M^^^^^^^^^^^^^^...................-.-...--............~~~.=...Q+JJ..^^^^^^^^^^^^-^^^^^^^^^-^^^^^^^^-^^^^^^^MMMM^^^^^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
+  'MMMMMMMM^^^^^^...............--.....-.............--..~~...=KK.+.....^^^^^^^^^M^^^-^^^^^^^^-^^^^^^^^^^^^^^^^^^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
+  'MMMMMMMMM^^^^^.................--...-...........--....~~NN==KK.+...^^^^^^^^^^^^^^^^^^^^^^^^-^^^^^^^^^^^^^^^^^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
+  'MMMMMMMMM^^^^^^..................---..........--......~~NN=..TT+...^^^^^^^^^^^^^^-^^^^^^^^^^-^^^^^^^^^^^^^^^^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
+  '^^^^^^^^^^^^^^^^...................-........--........~~~.=..TT+...^^^^^^^^^^^^^^-^^^^^^^^^^--^^^^^^^^^^^^^^^MMMMM^^^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
+  'M^^^^^^^^^^^^^^^....................-.....--..........~~~.=..QQ+JJ..^^^^^^^^^^^^^-^^^^^^^^^--^^^^^^^^^^^^^^^MMMM^^^^^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
+  'M^^^^^^^^^^^^^^...................-.-...--............~~~.=..QQ+JJ..^^^^^^^^^^^^-^^^^^^^^^-^^^^^^^^-^^^^^^^MMMM^^^^^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
   'M^^^^^^^^^^^^^....................-...--..............~~~~.=...+....^^^^^^^^^^^^-^^^^^^^^^^.^^^^^^-^^^^^^^^^MMM^^^^^MMM^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
-  'MM^MMMM^^^^^^^...................-..---...............~~~~D=S..+Z...^^^^^^^^^^^^^^^^^^^^^-^.^^^^^-^^^^^^^^^^MMM^^^^^MM^^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
-  'MMMMMMMM^^^^^^...................---...-..............~~~~Y=...+....^^^^^^^^^^^^^^^^^^^^^-..^^^^-^^^^^^^^^^^MMM^^^^^^^^^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
-  'MMMMMMMMMMM^^^^.................-......-..............~~~~.==..+..U^^^^^^^^^^^^^^^^^^^^^^-.^^^^-^^.^^^^^^^^^MM^^^^^^^^^^MMMMM^MMMMMMMMMMMMMMMMMMMMMMMM',
-  'MMMMMMMMMMMM^^^^................-.....--..............~~~~..=..+.X.^^^^^^^^^^^^^^^^^^^^^^-.^^^^-..^^^^^^^^^^^M^^^^^^^^^MMMM^^MMMMMMMMMMMMMMMMMMMMMMMMM',
-  'MMMMMMMMMMMM^^^^......................-..............~~~~~..=W..++^^^^^^^^^^^^^^^-.^^^^^^-.^^^-...^^^^^^^^^^^^^^^^^^^^^MMMM^^MMMMMMMMMMMMMMMMMMMMMMMMM',
+  'MM^MMMM^^^^^^^...................-..---...............~~~~D=SS.+ZZ..^^^^^^^^^^^^^^^^^^^^^-^.^^^^^-^^^^^^^^^^MMM^^^^^MM^^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
+  'MMMMMMMM^^^^^^...................---...-..............~~~~.=SS.+ZZUU^^^^^^^^^^^^^^^^^^^^^-..^^^^-^^^^^^^^^^^MMM^^^^^^^^^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
+  'MMMMMMMMMMM^^^^.................-......-..............~~~~.==..+XXUU^^^^^^^^^^^^^^^^^^^^^-.^^^^-^^.^^^^^^^^^MM^^^^^^^^^^MMMMM^MMMMMMMMMMMMMMMMMMMMMMMM',
+  'MMMMMMMMMMMM^^^^................-.....--..............~~~~YY=WW+XX.^^^^^^^^^^^^^^^^^^^^^^-.^^^^-..^^^^^^^^^^^M^^^^^^^^^MMMM^^MMMMMMMMMMMMMMMMMMMMMMMMM',
+  'MMMMMMMMMMMM^^^^......................-..............~~~~~YY=WW.++^^^^^^^^^^^^^^^-.^^^^^^-.^^^-...^^^^^^^^^^^^^^^^^^^^^MMMM^^MMMMMMMMMMMMMMMMMMMMMMMMM',
   'MMMMMMMMMMMMM^^^...............-.....-................~~~~...=...++^^^^^^^^^^^^^^-.^^^^^^-----...^^^^^^^^^^^^^^^^^^^^^^MMM^^^MMMMMMMMMMMMMMMMMMMMMMMMM',
   'MMMMMMMMMMMMM^^^...............-....-................~~~~~...=...^+^^^^^^^^^^^^^^-..^^^^^-......^^^^^^^^^^^^^^^^^^^^^^^MM^^^MMMMMMMMMMMMMMMMMMMMMMMMMM',
   'MMMMMMMMMMMMM^^^^.............-....-.................~~~~~....=.^^++^^^^^^^^^^^^^-..^^^^^-....^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^MMMMMMMMMMMMMMMMMMMMMMMMMM',
-  'MMMMMMMMMMMMMM^^^.............-...-..................~~~~~....=P^^^+^^^^^^^^^^^^^...^^^^-...^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^MMMMMMMMMMMMMMMMMMMMMMMMMM',
-  'MMMMMMMMMMMMMMM^^............++..--..................~~~~~....=....+^^^^.^^..^^^-..^^^^^-..^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^MMMMM^^^^MMMMMMMMMMMMMMMMM',
+  'MMMMMMMMMMMMMM^^^.............-...-..................~~~~~....=PP^^+^^^^^^^^^^^^^...^^^^-...^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^MMMMMMMMMMMMMMMMMMMMMMMMMM',
+  'MMMMMMMMMMMMMMM^^............++..--..................~~~~~....=PP..+^^^^.^^..^^^-..^^^^^-..^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^MMMMM^^^^MMMMMMMMMMMMMMMMM',
   'MMMMMMMMMMMMMMM^^^...........-.++-...................~~~~~....=----+...........-...^^^^-..^^^^^^^^^^^^....^^...^^^^^^^^^^^^^MM^^^^^^MMMMMMMMMMMMMMMMMM',
   'MMMMMMMMMMMMMMM^^^..........-...++..................~~~~~.....=....+......----....^^^^-...^^^^^^^^^^^^....--..^^^^^^^^^^^^^^M^^^^MMMMMMMMMMMMMMMMMMMMM',
   'MMMMMMMMMMMMMM^^^^..........-.....+.................~~~~~.....=....+-----.........^^^.-..^^^^^^^^^^^^...--...^^^^^^^^^^^^^^^^^^^MMMMMMMMMMMMMMMMMMMMMM',
@@ -70,8 +70,8 @@ const MAP = [
   'MMM^^^^^^^^^^^^^^^^.....-.................++.......~~~.........---+.................-..^^^^^^^^^^^^.-.^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^MMMMMMMMMM',
   'MMMMM^^^^^^^^^^^^^......-...................++.....~~~............++.............---......^^^^^^^^^...^^^^^^^^.^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^MMMM^MMMM',
   'MMMMM^^^^^^^^^^^^......-......................++..~~~~.........-....++..........-.........^^..^^^^^-..^^^^^^^...--...^^^^^^^^^^^^^^^^^^^^^^^^^MM^^^MMM',
-  'MMMMM^MM^^^^^^^^^......-........................+HH~~..........-......++.......--.........^....^^^^-..^^^^^....-.....^^^^^^^^^^^^^^^^^^^^^-^^^^^^^^^^M',
-  'MMMMMMMM^^^^^^^^^......-........................~~HHH.........-.........++...E-.................^^.-..^^^^^..--.....^^^^^^^^^^-^^^^^^^^^^-^^^^^^^^^^^M',
+  'MMMMM^MM^^^^^^^^^......-........................+HH~~..........-......++....EE.--.........^....^^^^-..^^^^^....-.....^^^^^^^^^^^^^^^^^^^^^-^^^^^^^^^^M',
+  'MMMMMMMM^^^^^^^^^......-........................~~HHH.........-.........++..EE-.................^^.-..^^^^^..--.....^^^^^^^^^^-^^^^^^^^^^-^^^^^^^^^^^M',
   'MMMMMMM^^^^^^^^^^.....-.........................~~~~++........-...........++.-.....................-....^^^.-......^^^^^^^^^^^-^^^^^^^^^^-^^^^^^^^^^^^',
   'MMMMMMM^^^^^^^^^^.....-.........................~~~~..+++...................++.....................-.....^..-......^^^^^^^^^^^-^^^^^^^^^-^^^^^^^^^^^^^',
   'MMMMMMM+++^^^^++^..............................~~~~~~...+++..-..............-.++...................................^^^^^^^^^^^-^^^^^^^^-^^^^^--^^^^^^^',
@@ -101,8 +101,8 @@ const MAP = [
   '^^^^^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^^^^.......~~~~~~~~~~~.........-....--....-..........-.-........++...........+++..........-.+++...............',
   '^^^^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^^^^^......~~~~~~~~~~~~.......-........--..-..........-........................++...^^^^..-...++...........-..',
   '^^^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^......~~~~~~~~~~~~~........-.........---....................................+..^^^^^^-^....+..........-..',
-  '^^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^.....++..~~~~~~~~~.............+...............................~~~~~~~~~~....++.^^^^^-^.....+.........-..',
-  'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^......++...~~~~~~~~............+.............................~~~~~~~~~~~~~....++A^^^^-^......+........-..',
+  '^^MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^.....++..~~~~~~~~~.............+...............................~~~~~~~~~~....++.AA^^^-^.....+.........-..',
+  'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^......++...~~~~~~~~............+.............................~~~~~~~~~~~~~....++AA^^^-^......+........-..',
   'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^^.......+.....~~~~~~~..........+.............................~~~~~~~~~~~~~~~~~...+.^^^^^.......+.......-..',
   'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^^........+...~.~~~~~~~.........+............................~~~~~~~~.~~~~~~~~~~~~.+.^^^^^.......+.........',
   'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^^^.........+..~~.~~~~~~~.......++..........................~~~~~~~.......~~~~~~~~~~.++^^^^........+....-...',
@@ -134,8 +134,8 @@ const MAP = [
   'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^MMMMMMMM^^^^^^^^MMMMMMMMMMMMM^^MMMMMM^^^^^^^^^......+++.................................................',
   'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^MMMMMMMM^^^^^^^^MMMMMMMMMMM^^^^^^^^^MM^^^^^^^^..^......++...............................................',
   'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^^^^^^MMMMMMMMM^^^^^^^^^^^^^M^^^^^^^^^^^......++..............................................',
-  'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^^^MMMMMMMMMMMMMM^^^^^^^^^^^^MMM^^^^^^^^......-.++............................................',
-  'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^^^^MMMMMMMMMMMMMMMMM^^^^^^-^^MMM^^^^^^^^.....--..++L..........................................',
+  'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^^^MMMMMMMMMMMMMM^^^^^^^^^^^^MMM^^^^^^^^......-.++.LL.........................................',
+  'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^^^^MMMMMMMMMMMMMMMMM^^^^^^-^^MMM^^^^^^^^.....--..++LL.........................................',
   'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^^MMMMMMMMMMMMMMMMMMMMM^^^^-^^^MMM^^^^^^^.....-....-+............................--............',
   'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^^MMMMMMMMMMMMMMMMMMMMMMM^^^-^^^^^M^^^^^^^....-....-..+..........................-...-..........',
   'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^^^MMMMMMMMMMMMMMMMMMMMMMMM^^^-^^^^^^^^^^^...--.....-...+........................-.....-.........',
@@ -144,8 +144,8 @@ const MAP = [
   'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^MMMMMMMMMM^^^-^^^^^^...........-.........++........................-..........',
   'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^^^MMMMMMMMM^^^^^^^^^^........--...........-.++...............-......-..........',
   'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^^^^^MMMM^^^^^^^^-^^^^^.....--.................++.............-......-...........',
-  'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^MMM^^^^^^^^^^^^^^^^^^^-^^^^^.^^^^.F^^............-.....++...........-.....-....--......',
-  'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^^^^^^^^^^^^^^^^^^^^^^-^^-^^--^--^^^^...........-........+.........-......-......-.....',
+  'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^MMM^^^^^^^^^^^^^^^^^^^-^^^^^.^^^^.FF^............-.....++...........-.....-....--......',
+  'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^^^^^^^^^^^^^^^^^^^^^^-^^-^^--^--^FF^...........-........+.........-......-......-.....',
   'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^^^^^^^^^^^^^^^^^^^^^^^---^^^^^^^-^^^^...........-.........++.............-........--...',
   'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^-^^^^^.........-............++....-......-..........-..',
   'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^-^^^^^.........-...........-.++..-......-............-.',
@@ -156,12 +156,12 @@ const MAP = [
   'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^MMMMMMMMMM^^^^^^^^^^^^^^^^^-^^^^^^^^^^......--..........-....-......++..........-...',
   'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^^^^^^^^^^^^^^-^^^^^^^^^^^^..-...-..........-....-........++........-...',
   'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^^^^^^^^^^^^^^-^^^^^^^^^^^^.-.....-.........-...-...........++.....-....',
-  'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^^^^^^^^^^^^^-^^^^MMM^^^^^.-.....-.........-..-.............+++...-....',
-  'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^^^^^^^^^--^^-^^^^MMMM^^^^^--.....--.......-.-................+++-R....',
+  'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^^^^^^^^^^^^^-^^^^MMM^^^^^.-.....-.........-..-.............+++...-RR..',
+  'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^^^^^^^^^--^^-^^^^MMMM^^^^^--.....--.......-.-................+++-.RR..',
   'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^^^^^^^^^^^^^^-^^-^^^^MMMM^^^^^..-......--.....---..................+++....',
   'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^^^^^^^^^^^^^^^--^^^^^MMMM^^^^^...-.......--...-.......................++..',
-  'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^^^^^^^^^MM^^^^^^^^^^MMMM^^^^^^^..-.^..........-O.......................++.',
-  'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^^^^^^^^MM^^^^^^^MMMMMMM^^^^^----..^.....................................+',
+  'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^^^^^^^^^MM^^^^^^^^^^MMMM^^^^^^^..-.^..........-OO......................++.',
+  'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^^^^^^^^MM^^^^^^^MMMMMMM^^^^^----..^...........OO........................+',
   'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^^^^^^^MMM^^^^^^MMMMMMM^^^^^-^..-^^^^.....................................',
   'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^^MMMMMMM^^^^^^^MMMMM^^^^^^^-...^^^^^.....................................',
   'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM^^^MMMMMMMM^^^^^^^MMMM^^^^^^^-^..^^^^^^^^^^....-...........^^^..............',
@@ -561,7 +561,7 @@ function plotAt(world, x, y) {
  * 地图升级前按旧边界结算受影响的沿街产权，腹地保留原有产权。负数代表公共用地。
  * 一块地的所有格子都记主人，庄稼、房子、名字这些只记在左上角那格（锚格）上。
  */
-const PARCEL_VERSION = 10;
+const PARCEL_VERSION = 11;
 const STREET_VERGE = -2;
 function cellHash(x, y) { const h = Math.sin(x * 157.31 + y * 271.97 + 13.7) * 43758.5453; return h - Math.floor(h); }
 function buyClass(x, y) { const t = terrainAt(x, y); return (t === 'lot' || t === 'field' || t === 'hill') ? t : null; }
@@ -922,30 +922,50 @@ function initWorld(db, CROPS, deps) {
     if (p.kind === undefined) p.kind = null;
   });
 
-  // 地图升级优先：哪块地有一格变成了路、江、地标（不能买了），整块拆迁，按原价全额退：
-  // 地价 + 房子造价 + 种子钱。其他地原地不动。地图尺寸变了就全部按这个办法退。
+  // 地图升级优先：哪块地有一格变成了路、江、地标（不能买了），整块拆迁按估值/原价补偿。
+  // 有新版 compensateStreets 时优先走完整估值拆迁（含铺子、货架、股份、收购撤销），否则走旧原价退款。
   const oldPart = Array.isArray(world.part) && world.part.length === W * H ? world.part : null;
   const hit = {};
+  const demolished = [];
   world.plots.forEach(function (p, i) {
     if (!p.owner || canBuy(p.x, p.y)) return;
-    hit[oldPart && oldPart[i] >= 0 ? oldPart[i] : i] = true;
+    const a = oldPart && oldPart[i] >= 0 ? oldPart[i] : i;
+    if (!hit[a]) { hit[a] = true; demolished.push(a); }
   });
-  carry.forEach(function (old) { hit['c' + carry.indexOf(old)] = old; });
-  Object.keys(hit).forEach(function (k) {
-    const anchor = k.charAt(0) === 'c' ? hit[k] : world.plots[+k];
-    if (!anchor || !anchor.owner) return;
-    const S = deps.SHOPS || {};
-    const size = anchor.size || 1;
-    let refund = anchor.price || 0;
-    if (anchor.kind === 'shop' && S[anchor.shopType]) refund += S[anchor.shopType].cost * size + (anchor.pending || 0);
-    else if (anchor.crop && CROPS[anchor.crop]) refund += (CROPS[anchor.crop].seed || 0) * size;
-    const owner = anchor.owner;
-    if (k.charAt(0) !== 'c') {
+  if (demolished.length && deps.compensateStreets) {
+    const valid = demolished.filter((a) => world.plots[a] && world.plots[a].owner);
+    if (valid.length) {
+      deps.compensateStreets(valid);
+      for (const a of valid) for (const i of parcelCells(world, a)) {
+        const { x, y } = world.plots[i];
+        world.plots[i] = { x, y, owner: null, kind: null };
+      }
+      invalidate();
+    }
+  } else {
+    Object.keys(hit).forEach(function (k) {
+      const anchor = world.plots[+k];
+      if (!anchor || !anchor.owner) return;
+      const S = deps.SHOPS || {};
+      const size = anchor.size || 1;
+      let refund = anchor.price || 0;
+      if (anchor.kind === 'shop' && S[anchor.shopType]) refund += S[anchor.shopType].cost * size + (anchor.pending || 0);
+      else if (anchor.crop && CROPS[anchor.crop]) refund += (CROPS[anchor.crop].seed || 0) * size;
+      const owner = anchor.owner;
       world.plots.forEach(function (p, i) {
         if (p.owner === owner && (oldPart ? oldPart[i] === +k : i === +k)) clearPlot(p);
       });
-    }
-    if (deps.refund) deps.refund(owner, refund);
+      if (deps.refund) deps.refund(owner, refund);
+    });
+  }
+  carry.forEach(function (old) {
+    if (!old || !old.owner) return;
+    const S = deps.SHOPS || {};
+    const size = old.size || 1;
+    let refund = old.price || 0;
+    if (old.kind === 'shop' && S[old.shopType]) refund += S[old.shopType].cost * size + (old.pending || 0);
+    else if (old.crop && CROPS[old.crop]) refund += (CROPS[old.crop].seed || 0) * size;
+    if (deps.refund) deps.refund(old.owner, refund);
   });
   world.plots.forEach(function (p) {
     if (p.owner && !canBuy(p.x, p.y)) clearPlot(p);

@@ -328,4 +328,9 @@ test('店铺大众点评改为默认初始点评 + 后台随机生成，禁止�
   const vGuest = biz.view({ x: 8, y: 9, owner: 'u1', kind: 'shop' }, inn, 'u2');
   assert.equal(vGuest.shelf, undefined);
   assert.equal(vGuest.buy, undefined);
+
+  // 集市求购卡片里的 .t2-btn.ghost 不得继承全宽 .ghost 样式把文字挤竖排
+  const indexHtml = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+  assert.match(indexHtml, /\.t2-btn\.ghost\{[^}]*width:auto[^}]*flex:0 0 auto/);
+  assert.match(indexHtml, /\.mkt-card \.t2-btn,\.mkt-card \.t2-btn\.ghost\{[^}]*width:auto[^}]*flex:0 0 auto/);
 });
