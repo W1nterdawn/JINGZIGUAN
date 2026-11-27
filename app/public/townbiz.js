@@ -175,7 +175,10 @@
           var lvM = p.priceMul || (U.wholesale ? 1.1 : (((BZ().prices || []).find(function (l) { return l.k === p.priceLv; }) || {}).m || 1.5));
           var it = ((cfg().items || {})[k]) || {}, sv = it.serv || 1, opn = (p.open || {})[k];
           var cup = Math.max(1, Math.round(refPrice(k) * lvM * (U.mult || 1) / sv));
-          return '<div class="t2-row">' + K.ic(k) + '<span>' + esc(itemName(k)) + '<em>一' + su(k) + '卖 ' + cup + (opn ? ' · 开封剩 ' + opn + ' ' + su(k) : '') + '</em></span><b>' + shelf[k] + ' ' + bu(k) + '</b><button class="t2-btn ghost" data-off="' + k + '">下架</button></div>';
+          var sub = U.tourist
+            ? '早餐食材' + (opn ? ' · 开封剩 ' + opn + ' ' + su(k) : '')
+            : '一' + su(k) + '卖 ' + cup + (opn ? ' · 开封剩 ' + opn + ' ' + su(k) : '');
+          return '<div class="t2-row">' + K.ic(k) + '<span>' + esc(itemName(k)) + '<em>' + sub + '</em></span><b>' + shelf[k] + ' ' + bu(k) + '</b><button class="t2-btn ghost" data-off="' + k + '">下架</button></div>';
         }).join('') + '</div>' : K.empty('货架是空的', U.tourist ? '民宿不用货，放点菜做早餐能多收两成' : '空货架不赚钱：从仓库上架'));
       var IM = p.imports || [];
       if (IM.length) shelfHTML += '<div class="t2-list">' + IM.map(function (im) { return '<div class="t2-row">' + K.ic('boat') + '<span>' + esc(itemName(im.k)) + ' ' + im.n + ' ' + bu(im.k) + '<em>进口在路上</em></span><b>' + (im.at > Date.now() ? UI.span(im.at - Date.now()) : '马上到') + '</b></div>'; }).join('') + '</div>';

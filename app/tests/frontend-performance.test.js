@@ -317,4 +317,15 @@ test('店铺大众点评改为默认初始点评 + 后台随机生成，禁止�
   const townbiz = source('townbiz.js');
   assert.equal(townbiz.includes('dpNew'), false);
   assert.equal(townbiz.includes("'/api/biz/reviews',"), false);
+
+  // 民宿店主查看自家货架必须返回 shelf 明细（避免出现 60/60 却显示「货架是空的」），且不暴露给他人进店买
+  const inn = { x: 8, y: 9, size: 4, owner: 'u1', kind: 'shop', shopType: 'inn', bld: 'yard', title: '丹江民宿', price2: 2, shelf: { radish: 60 }, pending: 0 };
+  const vOwner = biz.view({ x: 8, y: 9, owner: 'u1', kind: 'shop' }, inn, 'u1');
+  assert.equal(vOwner.shelfN, 60);
+  assert.equal(vOwner.shelfCap, 60);
+  assert.deepEqual(vOwner.shelf, { radish: 60 });
+  assert.equal(vOwner.buy, undefined);
+  const vGuest = biz.view({ x: 8, y: 9, owner: 'u1', kind: 'shop' }, inn, 'u2');
+  assert.equal(vGuest.shelf, undefined);
+  assert.equal(vGuest.buy, undefined);
 });

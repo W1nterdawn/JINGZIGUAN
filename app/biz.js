@@ -637,10 +637,17 @@ module.exports = function (D) {
     if (p.imports && mine) v.imports = p.imports.map((im) => ({ k: im.k, n: im.n, at: im.at }));
     if (mine) v.impLeft = Math.max(0, Math.floor(shelfCap(p) * D.Econ().ECON.importDay) - (p.impDay && p.impDay.d === D.dateKey(now) ? p.impDay.n : 0));
     if (u.players) v.fertPrice = p.fertPrice || G().fertPrice();
-    // 货架：登录的人都看得到有什么、一批多少钱（玩家可以进店买，内循环）；游客看不到
-    if (meId && !u.tourist) {
-      v.shelf = {}; v.buy = {};
-      Object.keys(p.shelf || {}).forEach((k) => { const n = Math.floor(p.shelf[k]); if (n > 0) { v.shelf[k] = n; v.buy[k] = playerUnit(p, k); } });
+    // 货架：店主随时能看到自家货架（含民宿早餐食材，方便查看和下架）；其他登录玩家可看非民宿铺子的货架与进店购买价
+    if (mine || (meId && !u.tourist)) {
+      v.shelf = {};
+      if (!u.tourist) v.buy = {};
+      Object.keys(p.shelf || {}).forEach((k) => {
+        const n = Math.floor(p.shelf[k]);
+        if (n > 0) {
+          v.shelf[k] = n;
+          if (!u.tourist) v.buy[k] = playerUnit(p, k);
+        }
+      });
     }
     if (p.owner === meId) {
       v.hist = p.hist || [];
