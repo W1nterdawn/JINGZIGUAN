@@ -4,6 +4,23 @@ import { DurableObject } from 'cloudflare:workers';
 import fs from './shim-fs.js';
 import http from './shim-http.js';
 
+const AI_MODEL_MAIN = '@cf/google/gemma-4-26b-a4b-it';
+const AI_MODEL_FAST_FALLBACK = '@cf/meta/llama-4-scout-17b-16e-instruct';
+const AI_MODEL_ZH_FALLBACK = '@cf/zai-org/glm-4.7-flash';
+
+function aiText(r) {
+  if (!r) return '';
+  if (typeof r.response === 'string') return r.response;
+  if (r.response != null && typeof r.response === 'object') return JSON.stringify(r.response);
+  const msg = r.choices && r.choices[0] && r.choices[0].message;
+  return msg && typeof msg.content === 'string' ? msg.content : '';
+}
+function aiOpts(model, opts) {
+  return model === AI_MODEL_MAIN || model === AI_MODEL_ZH_FALLBACK
+    ? Object.assign({ chat_template_kwargs: { enable_thinking: false } }, opts)
+    : opts;
+}
+
 export class Town extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -27,36 +44,6 @@ export class Town extends DurableObject {
       // 一人付 API Key：Worker 机密 opcpay_api_key，只在服务端用
       if (env.opcpay_api_key) process.env.opcpay_api_key = env.opcpay_api_key;
       if (env.PAYMENT) globalThis.__salonPaymentRequest = (path, body) => env.PAYMENT.request(path, body);
-      // 店铺大众点评：借 Workers AI 让古镇 NPC 随机写搞笑好评、中评或毒舌差评
-      if (env.AI) globalThis.__salonAiShopReview = async (info) => {
-        const moodHint = info && info.mood === 'bad'
-          ? '这次请写一条犀利搞笑的差评或毒舌吐槽（1到2星），像真实顾客挑刺（比如太贵、空架缺货、掌柜抠门、环境离谱、分量少等），幽默不低俗。'
-          : info && info.mood === 'mid'
-            ? '这次请写一条先扬后抑或又夸又损的搞笑中评（3星），带点反转或冷幽默。'
-            : '这次请写一条好玩、接地气、带幽默梗的好评（4到5星），可以夸张夸赞或编个小趣事。';
-        const messages = [
-          {
-            role: 'system',
-            content: '你是丹江边古镇荆紫关「大众点评」里的随机街坊/过客 NPC，给镇上店铺写简短搞笑的点评。'
-              + moodHint
-              + '结合店名、铺型、掌柜、定价档位、货架商品或空架情况来写，不要和已有评论雷同。'
-              + '只输出严格 JSON：{"npc":"2到6字古镇NPC昵称","stars":1到5整数,"tag":"2到4字短标签","text":"20到70字有趣中文点评"}'
-          },
-          { role: 'user', content: JSON.stringify(info || {}) }
-        ];
-        for (const model of ['@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/qwen/qwen1.5-14b-chat-awq', '@cf/meta/llama-3.1-8b-instruct']) {
-          try {
-            const r = await env.AI.run(model, { messages, max_tokens: 180, temperature: 0.95 });
-            const raw = typeof r?.response === 'string' ? r.response : JSON.stringify(r?.response || '');
-            const m = raw.match(/\{[\s\S]*?\}/);
-            if (m) {
-              const j = JSON.parse(m[0]);
-              if (j && typeof j.text === 'string' && j.text.trim()) return j;
-            }
-          } catch (e) { console.log('[review] ' + model + ' ' + e.message); }
-        }
-        return null;
-      };
       // Resend 发信：Worker 机密 RESEND_API_KEY + 变量 EMAIL_FROM（发件人），两个都有才开邮箱验证
       if (env.RESEND_API_KEY) process.env.RESEND_API_KEY = env.RESEND_API_KEY;
       if (env.EMAIL_FROM) process.env.EMAIL_FROM = env.EMAIL_FROM;
@@ -104,13 +91,49 @@ export class Town extends DurableObject {
     await this.ctx.storage.setAlarm(Date.now() + 5 * 60000);
     try { await this.developWarNpc(); } catch (e) { console.log('[war-npc] ' + e.message); }
     try { await this.fiscalStock(); } catch (e) { console.log('[stock] ' + e.message); }
+    try { await this.shopReview(); } catch (e) { console.log('[review] ' + e.message); }
+  }
+
+  // 店铺大众点评：后台定时随机挑一家商铺，让古镇 NPC 写搞笑好评、中评或毒舌差评
+  async shopReview() {
+    if (!globalThis.__salonShopReviewTick) return;
+    const askAi = this.env.AI && (async (info) => {
+      const moodHint = info && info.mood === 'bad'
+        ? '这次请写一条犀利搞笑的差评或毒舌吐槽（1到2星），像真实顾客挑刺（比如太贵、空架缺货、掌柜抠门、环境离谱、分量少等），幽默不低俗。'
+        : info && info.mood === 'mid'
+          ? '这次请写一条先扬后抑或又夸又损的搞笑中评（3星），带点反转或冷幽默。'
+          : '这次请写一条好玩、接地气、带幽默梗的好评（4到5星），可以夸张夸赞或编个小趣事。';
+      const messages = [
+        {
+          role: 'system',
+          content: '你是丹江边古镇荆紫关「大众点评」里的随机街坊/过客 NPC，给镇上店铺写简短搞笑的点评。'
+            + moodHint
+            + '结合店名、铺型、掌柜、定价档位、货架商品或空架情况来写，不要和已有评论雷同。'
+            + '只输出严格 JSON：{"npc":"2到6字古镇NPC昵称","stars":1到5整数,"tag":"2到4字短标签","text":"20到70字有趣中文点评"}'
+        },
+        { role: 'user', content: JSON.stringify(info || {}) }
+      ];
+      for (const model of [AI_MODEL_MAIN, AI_MODEL_ZH_FALLBACK, AI_MODEL_FAST_FALLBACK]) {
+        try {
+          const r = await this.env.AI.run(model, aiOpts(model, { messages, max_tokens: 180, temperature: 0.95 }));
+          const raw = aiText(r);
+          const m = raw.match(/\{[\s\S]*?\}/);
+          if (m) {
+            const j = JSON.parse(m[0]);
+            if (j && typeof j.text === 'string' && j.text.trim()) return j;
+          }
+        } catch (e) { console.log('[review] ' + model + ' ' + e.message); }
+      }
+      return null;
+    });
+    await globalThis.__salonShopReviewTick(askAi);
   }
 
   async developWarNpc() {
     if (!globalThis.__salonWarNpc) return;
     const choose = this.env.AI && (async (choices) => {
       const keys = Object.keys(choices);
-      const result = await this.env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
+      const result = await this.env.AI.run(AI_MODEL_MAIN, aiOpts(AI_MODEL_MAIN, {
         messages: [
           { role: 'system', content: '为游戏中的三个 NPC 阵营各选一项独立发展行动。优先补充受损城防和缺员守军，防务稳定时建设营地、粮仓或要塞。amount 是实际恢复量或兵数，missing 是缺口，gold 和 grain 是开销。每个阵营返回其候选 pick 整数，空列表返回 -1。只输出 JSON。' },
           { role: 'user', content: JSON.stringify(Object.fromEntries(keys.map((id) => [id, choices[id].map((option, pick) => ({ pick, ...option }))]))) }
@@ -119,8 +142,10 @@ export class Town extends DurableObject {
           properties: Object.fromEntries(keys.map((id) => [id, { type: 'integer', minimum: -1, maximum: 5 }])) } },
         max_tokens: 96,
         temperature: 0.2
-      });
-      return typeof result?.response === 'string' ? JSON.parse(result.response) : result?.response;
+      }));
+      const raw = aiText(result);
+      const m = raw.match(/\{[\s\S]*?\}/);
+      return m ? JSON.parse(m[0]) : null;
     });
     await globalThis.__salonWarNpc(choose);
   }
@@ -128,13 +153,13 @@ export class Town extends DurableObject {
   async fiscalStock() {
     if (!this.env.AI || !globalThis.__salonStockReview) return;
     await globalThis.__salonStockReview(async (choices) => {
-      const r = await this.env.AI.run('@cf/mistralai/mistral-small-3.1-24b-instruct', {
+      const r = await this.env.AI.run(AI_MODEL_MAIN, aiOpts(AI_MODEL_MAIN, {
         messages: [
           { role: 'system', content: '你负责游戏中的镇财政投资。只能从候选中选一项，或观望。优先买入挂价相对估值便宜、已有分红的股份；可把收益较弱的持股按估值挂牌。last 和 previous 是最近两笔成交价，0 表示无记录。dividends 是近七日每股分红。不要为了让股价上涨或下跌而交易。没有好机会时观望。只回 JSON 如 {"pick":0}，观望回 {"pick":-1}。' },
           { role: 'user', content: JSON.stringify(choices.map((q, pick) => ({ pick, ...q }))) }
         ], max_tokens: 32, temperature: 0.4
-      });
-      const answer = String(r?.response || '').match(/\{[^{}]*\}/);
+      }));
+      const answer = aiText(r).match(/\{[^{}]*\}/);
       return answer ? JSON.parse(answer[0]).pick : -1;
     });
   }
@@ -151,10 +176,10 @@ export class Town extends DurableObject {
       { role: 'user', content: '小镇 ' + q.N + ' 人，今天游客 ' + q.T + '。候选：\n' + list }
     ];
     let out = null;
-    for (const model of ['@cf/meta/llama-3.1-8b-instruct', '@cf/qwen/qwen1.5-14b-chat-awq']) {
+    for (const model of [AI_MODEL_MAIN, AI_MODEL_ZH_FALLBACK, AI_MODEL_FAST_FALLBACK]) {
       try {
-        const r = await this.env.AI.run(model, { messages: messages, max_tokens: 120, temperature: 0.9 });
-        const m = String((r && r.response) || '').match(/\{[\s\S]*?\}/);
+        const r = await this.env.AI.run(model, aiOpts(model, { messages: messages, max_tokens: 120, temperature: 0.9 }));
+        const m = aiText(r).match(/\{[\s\S]*?\}/);
         if (m) { out = JSON.parse(m[0]); break; }
       } catch (e) { console.log('[event] ' + model + ' ' + e.message); }
     }

@@ -901,9 +901,11 @@ globalThis.__salonTick = function () {
 globalThis.__salonEventAsk = function () { return Econ.eventAsk(); };
 globalThis.__salonEventSet = function (pick, text) { if (Econ.chooseEvent(pick, text, 'ai')) { save(); return true; } return false; };
 if (WarV3) globalThis.__salonWarNpc = (choose) => WarV3.developNpc(choose);
+globalThis.__salonShopReviewTick = (askAi) => Biz.tickReviews(askAi);
 if (!process.env.CF_DEPLOY && !process.argv.includes('--dry-run')) setInterval(function () {
   try { globalThis.__salonTick(); } catch (e) { console.error('[tick]', e); }
   WarV3?.developNpc().catch((e) => console.error('[war-npc]', e.message));
+  Biz.tickReviews().catch((e) => console.error('[shop-review]', e.message));
 }, Number(process.env.TICK_MS) || 300000).unref();
 
 globalThis.__salonReload = function () {

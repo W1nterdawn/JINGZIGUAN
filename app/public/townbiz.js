@@ -538,10 +538,9 @@
   function openReviews(p0) {
     var p = cur(p0), at = xy(p), U = (BZ().uses || {})[p.shop] || {};
     var title = p.title || U.name || p.name;
-    var alive = true, busy = false, coolTimer = 0;
-    function stopTimer() { alive = false; if (coolTimer) { clearInterval(coolTimer); coolTimer = 0; } }
+    var alive = true;
     UI.page('<div class="dp-wrap" id="dpWrap"><div class="dp-loading">街坊正在议论这家店…</div></div>', {
-      title: '大众点评', hero: UI.hero(p), badge: title, chip: '古镇街坊口碑', onLeave: stopTimer
+      title: '大众点评', hero: UI.hero(p), badge: title, chip: '古镇街坊口碑', onLeave: function () { alive = false; }
     });
     function render(data) {
       var wrap = $('dpWrap');
@@ -551,9 +550,8 @@
       var scoreText = st.count ? st.avg.toFixed(1) : '—';
       var html = '<div class="dp-head">'
         + '<div class="dp-score"><b>' + scoreText + '</b>' + (st.count ? starsHTML(st.avg) : '<span class="dp-stars"><i>★</i><i>★</i><i>★</i><i>★</i><i>★</i></span>') + '<em>' + st.count + ' 条点评</em></div>'
-        + '<div class="dp-meta"><b>' + esc(title) + '</b><span>好评 ' + st.good + ' · 差评 ' + st.bad + '</span><p>街坊 NPC 随机现评，有真香彩虹屁也有毒舌吐槽</p></div>'
+        + '<div class="dp-meta"><b>' + esc(title) + '</b><span>好评 ' + st.good + ' · 差评 ' + st.bad + '</span><p>街坊和过客会不定时来写新点评，有夸也有吐槽</p></div>'
         + '</div>'
-        + '<button type="button" class="pri dp-go" id="dpNew">' + K.ic('scroll') + '<span id="dpNewTxt"> 叫位街坊来点评</span></button>'
         + (list.length ? '<div class="dp-list">' + list.map(function (r) {
           var tone = r.stars <= 2 ? 'bad' : r.stars >= 4 ? 'good' : 'mid';
           return '<article class="dp-item ' + tone + '">'
@@ -564,36 +562,8 @@
             + '</div>'
             + '<p class="dp-txt">' + esc(r.text || '') + '</p>'
             + '</article>';
-        }).join('') + '</div>' : K.empty('还没有街坊点评', '点上面按钮听听第一位路人怎么说'));
+        }).join('') + '</div>' : K.empty('还没有街坊点评', '街坊和过客稍后会来留评价'));
       wrap.innerHTML = html;
-      var btn = $('dpNew'), txt = $('dpNewTxt');
-      var until = Date.now() + Math.max(0, Number(data && data.cooldownLeft) || 0);
-      function tickCool() {
-        if (!alive || !btn || !txt) { if (coolTimer) { clearInterval(coolTimer); coolTimer = 0; } return; }
-        var left = Math.ceil((until - Date.now()) / 1000);
-        if (busy) { btn.disabled = true; txt.textContent = ' 街坊正在写点评…'; }
-        else if (left > 0) { btn.disabled = true; txt.textContent = ' 街坊构思中（' + left + 's）'; }
-        else { btn.disabled = false; txt.textContent = ' 叫位街坊来点评'; if (coolTimer) { clearInterval(coolTimer); coolTimer = 0; } }
-      }
-      if (coolTimer) { clearInterval(coolTimer); coolTimer = 0; }
-      tickCool();
-      if (until > Date.now()) coolTimer = setInterval(tickCool, 500);
-      if (btn) btn.addEventListener('click', function () {
-        if (busy || btn.disabled) return;
-        busy = true;
-        tickCool();
-        UI.api('/api/biz/reviews', { x: at.x, y: at.y }, 'POST', { townOnly: true }).then(function (r) {
-          busy = false;
-          if (!alive) return;
-          if (r && r.stats) p.review = { n: r.stats.count, avg: r.stats.avg };
-          render(r);
-          if (r && r.msg) UI.toast(r.msg);
-        }).catch(function (e) {
-          busy = false;
-          tickCool();
-          UI.toast(e.message);
-        });
-      });
     }
     UI.api('/api/biz/reviews?x=' + at.x + '&y=' + at.y).then(function (r) {
       if (!alive) return;

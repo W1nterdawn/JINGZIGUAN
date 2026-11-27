@@ -233,17 +233,18 @@ test('拨款界面就地更新、内联二次确认不调 window.confirm，防�
   assert.equal(nodes.grGo.classList.contains('soft'), true);
 });
 
-test('店铺大众点评支持 Workers AI 现评、本地兜底、冷却防刷与住宅过滤', async () => {
+test('店铺大众点评改为默认初始点评 + 后台随机生成，禁止玩家手动刷评', async () => {
   const BizFactory = require('../biz');
   const owner = { id: 'u1', name: '冬黎', gold: 5000, bag: {} };
   const guest = { id: 'u2', name: '街坊甲', gold: 5000, bag: {} };
   const shop = { x: 2, y: 3, size: 1, owner: 'u1', kind: 'shop', shopType: 'diner', bld: 'store', title: '丹江饭馆', price2: 3, shelf: { radish: 10 }, pending: 0 };
   const home = { x: 4, y: 5, size: 1, owner: 'u1', kind: 'shop', shopType: 'home', bld: 'house', title: '我家' };
-  const db = { users: [owner, guest], world: { plots: [shop, home] }, gov: { treasury: 10000, ledger: [] }, estate: [], takeovers: [], chambers: [], notices: [] };
+  const coop = { x: 6, y: 7, size: 1, owner: 'u1', kind: 'shop', shopType: 'coop', bld: 'coop', title: '鸡舍' };
+  const db = { users: [owner, guest], world: { plots: [shop, home, coop] }, gov: { treasury: 10000, ledger: [] }, estate: [], takeovers: [], chambers: [], notices: [] };
   const W = {
     index: (x, y) => y * 10 + x,
-    anchorAt: (_w, x, y) => (x === 2 && y === 3 ? shop : x === 4 && y === 5 ? home : null),
-    plotsOf: () => [shop, home],
+    anchorAt: (_w, x, y) => (x === 2 && y === 3 ? shop : x === 4 && y === 5 ? home : x === 6 && y === 7 ? coop : null),
+    plotsOf: () => [shop, home, coop],
     parcelPrice: () => 500
   };
   let saved = 0, seq = 0;
@@ -264,47 +265,56 @@ test('店铺大众点评支持 Workers AI 现评、本地兜底、冷却防刷�
     });
   }
 
-  // 住宅不能看大众点评
-  const rHome = await callRoute('GET', '/api/biz/reviews?x=4&y=5', null, guest);
-  assert.equal(rHome.status, 404);
+  // 住宅和养殖舍不能看大众点评
+  assert.equal((await callRoute('GET', '/api/biz/reviews?x=4&y=5', null, guest)).status, 404);
+  assert.equal((await callRoute('GET', '/api/biz/reviews?x=6&y=7', null, guest)).status, 404);
 
-  // 首次 GET 自动生成首条点评（走 Workers AI 回调）
-  const prevAi = globalThis.__salonAiShopReview;
+  // 首次 GET 即时补默认 2 条街坊点评（不调 AI、不写 reviewAt 挡后台）
+  const r1 = await callRoute('GET', '/api/biz/reviews?x=2&y=3', null, guest);
+  assert.equal(r1.status, 200);
+  assert.equal(r1.data.reviews.length, 2);
+  assert.equal(r1.data.reviews.every(r => r.ai === false), true);
+  assert.notEqual(r1.data.reviews[0].npc, r1.data.reviews[1].npc);
+  assert.equal(shop.reviewAt || 0, 0);
+  assert.ok(saved >= 1);
+
+  // 禁止玩家 POST 手动刷评
+  const rPost = await callRoute('POST', '/api/biz/reviews', { x: 2, y: 3 }, guest);
+  assert.equal(rPost.status, 404);
+
+  // 后台定时任务随机挑商铺调 AI 生成新点评（过滤住宅/养殖舍）
+  const t0 = 1700000000000;
   let aiCalls = 0;
-  globalThis.__salonAiShopReview = async (info) => {
+  const tick1 = await biz.tickReviews(async (info) => {
     aiCalls++;
     assert.equal(info.shopName, '丹江饭馆');
     return { npc: '丹江挑剔鬼', stars: 2, tag: '太贵', text: '萝卜卖得比黄金贵，差评！不过味道还真有点上头。' };
-  };
-  try {
-    const r1 = await callRoute('GET', '/api/biz/reviews?x=2&y=3', null, guest);
-    assert.equal(r1.status, 200);
-    assert.equal(aiCalls, 1);
-    assert.equal(r1.data.reviews.length, 1);
-    assert.equal(r1.data.reviews[0].npc, '丹江挑剔鬼');
-    assert.equal(r1.data.reviews[0].ai, true);
-    assert.ok(saved >= 1);
+  }, t0);
+  assert.ok(tick1);
+  assert.equal(aiCalls, 1);
+  assert.equal(shop.reviews.length, 3);
+  assert.equal(shop.reviews[0].npc, '丹江挑剔鬼');
+  assert.equal(shop.reviews[0].ai, true);
 
-    // 冷却期内 POST 拦截 429
-    const rCool = await callRoute('POST', '/api/biz/reviews', { x: 2, y: 3 }, guest);
-    assert.equal(rCool.status, 429);
+  // 全镇 20 分钟间隔内不重复触发；过 20 分钟但同店 2 小时内也不重复
+  assert.equal(await biz.tickReviews(async () => { aiCalls++; return null; }, t0 + 10 * 60000), null);
+  assert.equal(await biz.tickReviews(async () => { aiCalls++; return null; }, t0 + 30 * 60000), null);
+  assert.equal(aiCalls, 1);
 
-    // 过冷却期后 AI 失败自动降级本地搞笑点评
-    shop.reviewAt = Date.now() - 10000;
-    globalThis.__salonAiShopReview = async () => { throw new Error('ai down'); };
-    const r2 = await callRoute('POST', '/api/biz/reviews', { x: 2, y: 3 }, owner);
-    assert.equal(r2.status, 200);
-    assert.equal(r2.data.reviews.length, 2);
-    assert.equal(r2.data.reviews[0].ai, false);
-    assert.ok(r2.data.reviews[0].text.length > 5);
-    assert.equal(r2.data.stats.count, 2);
+  // 过 2 小时后后台再次触发，若 AI 失败自动降级本地搞笑点评
+  const tick2 = await biz.tickReviews(async () => { throw new Error('ai down'); }, t0 + 2 * 3600000 + 1000);
+  assert.ok(tick2);
+  assert.equal(shop.reviews.length, 4);
+  assert.equal(shop.reviews[0].ai, false);
+  assert.ok(shop.reviews[0].text.length > 5);
 
-    // view() 带出轻量评分摘要
-    const v = biz.view({ x: 2, y: 3, owner: 'u1', kind: 'shop' }, shop, 'u2');
-    assert.equal(v.review.n, 2);
-    assert.ok(v.review.avg >= 1 && v.review.avg <= 5);
-  } finally {
-    if (prevAi === undefined) delete globalThis.__salonAiShopReview;
-    else globalThis.__salonAiShopReview = prevAi;
-  }
+  // view() 带出轻量评分摘要
+  const v = biz.view({ x: 2, y: 3, owner: 'u1', kind: 'shop' }, shop, 'u2');
+  assert.equal(v.review.n, 4);
+  assert.ok(v.review.avg >= 1 && v.review.avg <= 5);
+
+  // 前端不再包含手动刷评按钮或 POST 刷评逻辑
+  const townbiz = source('townbiz.js');
+  assert.equal(townbiz.includes('dpNew'), false);
+  assert.equal(townbiz.includes("'/api/biz/reviews',"), false);
 });
