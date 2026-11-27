@@ -215,6 +215,25 @@ test('收购博弈详情记录多方竞价、自己追价击穿守地、商会�
   assert.equal(fallback.log.length, 2);
   assert.equal(fallback.log[0].kind, 'defend');
   assert.equal(fallback.log[1].kind, 'open');
+
+  // 4) 旧单在升级后只记到最新一次 self/bid（如 prevOffer+broke），展示时自动补回紧邻前一轮及原守地
+  t.log = [{ kind: 'self', at: Date.now(), uid: 'c', name: '丙', offer: 6000, prevOffer: 5000, addOffer: 1000, addFee: 50, fee: 300, broke: 2500 }];
+  t.offer = 6000; t.bids = 4; t.defend = null;
+  const recovered = f.G.payload(f.owner).takeovers[0];
+  assert.equal(recovered.log.length, 3);
+  assert.equal(recovered.log[0].kind, 'self');
+  assert.equal(recovered.log[0].offer, 6000);
+  assert.equal(recovered.log[1].kind, 'defend');
+  assert.equal(recovered.log[1].amount, 2500);
+  assert.equal(recovered.log[2].kind, 'open');
+  assert.equal(recovered.log[2].offer, 5000);
+
+  // 5) 旧单无 t.log 时再加价，会先种子化旧轮次再追加新轮次
+  delete t.log;
+  t.defend = { by: 'a', amount: 3000, at: Date.now() - 1000 };
+  assert.equal(f.call(f.G, '/api/g2/takeover', c, { x: 0, y: 0, offer: 7000 }).status, 200);
+  assert.equal(t.log.length, 3);
+  assert.deepEqual(t.log.map((e) => e.kind), ['open', 'defend', 'self']);
 });
 
 test('追加同一合伙人的股份，回购返还累计入伙价', () => {

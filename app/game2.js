@@ -431,6 +431,20 @@ module.exports = function (D) {
     t.log.push(ev);
     if (t.log.length > TK_LOG_MAX) t.log.splice(0, t.log.length - TK_LOG_MAX);
   }
+  function seedTkLog(t, d = db()) {
+    if (!t || (Array.isArray(t.log) && t.log.length)) return;
+    const fee = t.fee != null ? t.fee : Math.round(t.offer * TAKEOVER.fee);
+    t.log = [{ kind: 'open', at: t.at || Date.now(), uid: t.by, name: nameOf(t.by), offer: t.offer, fee: fee }];
+    if (t.defend) {
+      const ch = t.defend.cid ? (d.chambers || []).find((x) => x.id === t.defend.cid) : null;
+      t.log.push({
+        kind: 'defend', at: t.defend.at || t.at || Date.now(), uid: t.defend.by, name: nameOf(t.defend.by),
+        cid: t.defend.cid || '', cname: ch ? ch.name : (t.defend.cid ? '商会' : ''),
+        amount: t.defend.amount || Math.round(t.offer * (t.rate || TAKEOVER.defend)),
+        offer: t.offer, auto: !!t.defend.auto
+      });
+    }
+  }
   function autoDefend(t, owner) {
     const ad = owner.autoDefend;
     if (!ad || !ad.on) return false;
@@ -688,11 +702,43 @@ module.exports = function (D) {
     const defChamber = ch ? ch.name : (t.defend && t.defend.cid ? '商会' : '');
     const defName = t.defend ? (t.defend.cid ? '商会「' + defChamber + '」' : nameOf(t.defend.by) + (t.defend.auto ? '（自动）' : '')) : '';
     const fgOf = (uid) => { const u = userOf(uid); return (u && u.fg) || ''; };
-    const rawLog = Array.isArray(t.log) && t.log.length ? t.log : (function () {
+    const baseLog = Array.isArray(t.log) && t.log.length ? t.log.slice() : (function () {
       const fb = [{ kind: 'open', at: t.at || Date.now(), uid: t.by, name: nameOf(t.by), offer: t.offer, fee: fee }];
       if (t.defend) fb.push({ kind: 'defend', at: t.defend.at || t.at || Date.now(), uid: t.defend.by, name: nameOf(t.defend.by), cid: t.defend.cid || '', cname: defChamber, amount: t.defend.amount || freezeNeed, offer: t.offer, auto: !!t.defend.auto });
       return fb;
     })();
+    const firstEv = baseLog[0];
+    if (firstEv && (firstEv.kind === 'self' || firstEv.kind === 'bid') && firstEv.prevOffer > 0) {
+      const pre = [{
+        kind: 'open',
+        at: t.at || firstEv.at,
+        uid: firstEv.kind === 'self' ? (firstEv.uid || '') : '',
+        name: firstEv.kind === 'self' ? (firstEv.name || nameOf(firstEv.uid)) : (firstEv.prevBy || '前轮竞价'),
+        offer: firstEv.prevOffer,
+        fee: Math.round(firstEv.prevOffer * TAKEOVER.fee)
+      }];
+      if (firstEv.broke > 0) {
+        pre.push({
+          kind: 'defend',
+          at: firstEv.at,
+          uid: t.owner,
+          name: nameOf(t.owner),
+          amount: firstEv.broke,
+          offer: firstEv.prevOffer
+        });
+      }
+      baseLog.unshift(...pre);
+    } else if (firstEv && firstEv.kind === 'defend') {
+      baseLog.unshift({
+        kind: 'open',
+        at: t.at || firstEv.at,
+        uid: t.by,
+        name: nameOf(t.by),
+        offer: firstEv.offer || t.offer,
+        fee: fee
+      });
+    }
+    const rawLog = baseLog;
     const bidMap = new Map();
     let defCount = 0;
     rawLog.forEach((ev) => {
@@ -1047,6 +1093,7 @@ module.exports = function (D) {
         const fee = Math.round(offer * TAKEOVER.fee);
         const owner = userOf(cur.owner);
         const wasDef = !!cur.defend;
+        seedTkLog(cur);
         if (selfRaise) {
           const addOffer = offer - cur.offer;
           const addFee = Math.max(0, fee - (cur.fee || 0));
@@ -1137,6 +1184,7 @@ module.exports = function (D) {
       if (t.defend) return bad('已经在守了');
       const cost = Math.round(t.offer * (t.rate || TAKEOVER.defend));
       if (!freeze(me, cost, b.bank !== false)) return bad('守地要冻结 ' + cost + '（身上加存款都不够）');
+      seedTkLog(t);
       t.defend = { by: me.id, amount: cost, at: now };
       tkLog(t, { kind: 'defend', at: now, uid: me.id, name: me.name, amount: cost, offer: t.offer });
       D.townNote(owner.name + ' 冻结 ' + cost + ' 守地');
@@ -1416,6 +1464,7 @@ module.exports = function (D) {
         const cost = Math.round(t.offer * (t.rate || TAKEOVER.defend));
         if ((c.fund || 0) < cost) return bad('公款不够，要冻结 ' + cost);
         c.fund -= cost;
+        seedTkLog(t);
         t.defend = { by: me.id, cid: c.id, amount: cost, at: now };
         tkLog(t, { kind: 'defend', at: now, uid: me.id, name: me.name, cid: c.id, cname: c.name, amount: cost, offer: t.offer });
         clog(c, '冻结公款帮 ' + owner.name + ' 守地 ' + cost + '（到期退回）', -cost);

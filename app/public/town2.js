@@ -397,9 +397,11 @@
     if (t.defended && !rounds[rounds.length - 1].def) {
       rounds[rounds.length - 1].def = { name: t.defendBy || t.owner, cname: t.defendChamber || '', amount: defAmt };
     }
+    var roundCount = Math.max(t.bids || 1, rounds.length);
+    var startNo = Math.max(1, roundCount - rounds.length + 1);
     var bidders = new Set();
     rounds.forEach(function (row, i) {
-      row.no = i + 1;
+      row.no = startNo + i;
       row.delta = i > 0 ? Math.max(0, (row.bid.offer || 0) - (rounds[i - 1].bid.offer || 0)) : 0;
       if (row.bid && row.bid.name) bidders.add(row.bid.name);
     });
@@ -408,7 +410,6 @@
     var barBase = Math.max(1, t.offer + (t.defended ? defAmt : defNeed));
     var atkW = Math.max(16, Math.min(84, Math.round(t.offer / barBase * 100)));
     var defW = 100 - atkW;
-    var roundCount = Math.max(t.bids || 1, rounds.length);
     var avCols = ['#b8432e', '#b57b24', '#2d7a58', '#566f8f', '#7e5580', '#965438'];
     var colorOf = function (nm) {
       var h = 0, s = String(nm || '');
@@ -431,7 +432,8 @@
       + '<div class="tkd-meter"><i class="atk" style="width:' + atkW + '%"></i><i class="' + (t.defended ? 'def' : 'gap') + '" style="width:' + defW + '%"></i></div>'
       + '</div></div>';
 
-    var tlMeta = '共 ' + rounds.length + ' 轮' + (bidders.size > 1 ? ' · ' + bidders.size + ' 人出价' : '');
+    var tlMeta = '共 ' + roundCount + ' 轮'
+      + (roundCount > rounds.length ? ' · 已记 ' + rounds.length + ' 轮' : (bidders.size > 1 ? ' · ' + bidders.size + ' 人出价' : ''));
     html += '<section class="tkd-sec"><div class="tkd-sec-h"><b>出价时间线</b><span>' + tlMeta + '</span></div><div class="tkd-tl">';
     rounds.forEach(function (row, idx) {
       var bid = row.bid, def = row.def, isTop = idx === 0;
