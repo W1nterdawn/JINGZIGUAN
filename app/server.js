@@ -1789,39 +1789,6 @@ const fails = new Map();
 const CLOG_RATE = new Map();   // 前端问题上报：每个 IP 每小时计数
 
 /* ---------------- 认证 ---------------- */
-/* ---------------- 邀请码 ----------------
- * 注册、认领老成员都要填邀请码（第一个账号除外）。码每 24 小时换一次，由数据里的密钥算出来，
- * 只有管理员在「邀请码」里能看到；管理员点「换一个」立刻作废旧码。刚换下来的上一个码再宽限 2 小时。
- */
-const INVITE_MS = 24 * 3600 * 1000, INVITE_GRACE = 2 * 3600 * 1000;
-const INVITE_ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';   // 去掉 0 O 1 I L，口头报也不会错
-function inviteConf() {
-  if (!db.invite || !db.invite.salt) {
-    db.invite = { salt: crypto.randomBytes(12).toString('hex'), gen: 0, since: 0 };
-    save();
-  }
-  return db.invite;
-}
-function inviteFor(gen, slot) {
-  const h = crypto.createHmac('sha256', db.secret).update('invite:' + inviteConf().salt + ':' + gen + ':' + slot).digest();
-  let out = '';
-  for (let i = 0; i < 6; i++) out += INVITE_ABC[h[i] % INVITE_ABC.length];
-  return out;
-}
-function inviteNow(now) {
-  const c = inviteConf(), t = now || Date.now();
-  const slot = Math.floor((t - (c.since || 0)) / INVITE_MS);
-  return { code: inviteFor(c.gen, slot), expiresAt: (c.since || 0) + (slot + 1) * INVITE_MS, slot: slot };
-}
-function inviteOk(code) {
-  code = String(code || '').trim().toUpperCase().replace(/\s+/g, '');
-  if (code.length !== 6) return false;
-  const c = inviteConf(), now = Date.now(), cur = inviteNow(now);
-  if (code === cur.code) return true;
-  // 刚过期的上一个码：2 小时内还能用（发出去的人来不及注册）
-  if (now - (cur.expiresAt - INVITE_MS) < INVITE_GRACE && code === inviteFor(c.gen, cur.slot - 1)) return true;
-  return false;
-}
 
 function register(req, res, body) {
   const username = String(body.username || '').trim().toLowerCase();
@@ -1844,17 +1811,6 @@ function register(req, res, body) {
   }
 
   const firstEver = !db.users.some((u) => u.claimed);
-  if (!firstEver) {
-    // 邀请码猜错太多次：和登录一样锁 5 分钟
-    const ip = clientIp(req), rec = fails.get('inv:' + ip);
-    if (rec && rec.until > Date.now()) return json(res, 429, { error: '尝试次数太多，5 分钟后再试' });
-    if (!inviteOk(body.invite)) {
-      const r = rec && rec.at > Date.now() - 600000 ? rec : { n: 0, at: Date.now(), until: 0 };
-      r.n++; if (r.n >= 8) r.until = Date.now() + 300000;
-      fails.set('inv:' + ip, r);
-      return json(res, 403, { error: body.invite ? '邀请码不对，或者已经过期了' : '要填邀请码，找管理员要' });
-    }
-  }
 
   // 邮箱：邮件系统跑通以后必须验证；还没跑通时填了也照样核对，不填也能注册
   const email = Email.norm(body.email);
@@ -2042,7 +1998,7 @@ function api(req, res, url) {
   if (method === 'GET' && p === '/api/setup') {
     return json(res, 200, {
       first: !db.users.some((u) => u.claimed),
-      invite: db.users.some((u) => u.claimed),
+      invite: false,
       email: { on: Email.on(), required: Email.required() },
       claimable: db.users.filter((u) => !u.claimed).map((u) => ({ id: u.id, name: u.name })),
       me: me ? selfUser(me) : null,
@@ -2055,13 +2011,12 @@ function api(req, res, url) {
   if (method === 'POST' && p === '/api/auth/login') {
     return withBody(req, res, (b) => login(req, res, b));
   }
-  // 发验证码：注册（先核对邀请码，免得被人拿来乱发信）、找回密码
+  // 发验证码：注册、找回密码
   if (method === 'POST' && p === '/api/auth/email-code') {
     return withBody(req, res, (b) => {
       const email = Email.norm(b.email), purpose = b.purpose === 'reset' ? 'reset' : 'reg';
       if (!Email.valid(email)) return json(res, 400, { error: '邮箱格式不对' });
       if (purpose === 'reg') {
-        if (db.users.some((u) => u.claimed) && !inviteOk(b.invite)) return json(res, 403, { error: b.invite ? '邀请码不对，或者已经过期了' : '先填邀请码' });
         if (Email.owner(email)) return json(res, 409, { error: '这个邮箱已经绑定了别的账号，直接登录或找回密码' });
       } else if (!Email.owner(email)) {
         // 找回密码：不告诉别人这个邮箱有没有注册过
@@ -3195,17 +3150,6 @@ function api(req, res, url) {
     }
     if (method === 'GET' && p === '/api/admin/email') {
       return json(res, 200, Object.assign({ ok: true }, Email.status()));
-    }
-    if (method === 'GET' && p === '/api/admin/invite') {
-      return json(res, 200, Object.assign({ ok: true }, inviteNow()));
-    }
-    if (method === 'POST' && p === '/api/admin/invite') {
-      // 换一个：旧码立刻作废，新码从现在起算 24 小时
-      const c = inviteConf();
-      c.gen = (c.gen || 0) + 1;
-      c.since = Date.now();
-      save();
-      return json(res, 200, Object.assign({ ok: true }, inviteNow()));
     }
     if (method === 'GET' && p === '/api/admin/users') {
       return json(res, 200, {

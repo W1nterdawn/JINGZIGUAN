@@ -332,6 +332,15 @@
   .gold-pill:hover{background:#fff5e2;border-color:#e9d6b2}
   .gold-pill:active{transform:scale(.95)}
   .gold-pill b{font-variant-numeric:tabular-nums}
+  .adm-btn{
+    display:inline-flex;align-items:center;justify-content:center;gap:5px;
+    border:1px solid #d7e6dc;background:#f4faf6;color:#2a7558;
+    font-size:12px;font-weight:600;padding:6px 10px;border-radius:12px;cursor:pointer;flex:0 0 auto;
+    transition:.18s;white-space:nowrap;
+  }
+  .adm-btn:hover{background:#eaf5ee;border-color:#bdd8c7}
+  .adm-btn:active{transform:scale(.95)}
+  .adm-btn svg{flex:0 0 auto;display:block}
 
   /* ---------- 小镇地图卡 ---------- */
   #view-town{max-width:780px;margin:0 auto}
@@ -1373,7 +1382,8 @@
   .adm-link{display:block;margin:-4px 0 10px auto;border:0;background:none;padding:4px 2px;font:inherit;font-size:12.5px;font-weight:700;color:#2f8a68;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
   .adm-qr{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(30,24,18,.55);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);animation:fadeIn .2s ease}
   .adm-card{position:relative;width:100%;max-width:320px;padding:24px 22px 20px;border-radius:24px;background:#fffdf8;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.3);animation:in .26s cubic-bezier(.2,.8,.3,1)}
-  .adm-card b{display:block;font-size:18px;color:#3a2a1c;font-family:var(--serif,inherit);letter-spacing:1px}
+  .adm-card b,.adm-card .adm-title{display:block;font-size:18px;color:#3a2a1c;font-family:var(--serif,inherit);letter-spacing:1px}
+  .adm-card .adm-title{display:inline-flex;align-items:center;justify-content:center;gap:7px}
   .adm-card span{display:block;margin-top:6px;font-size:13px;color:#8b7b66}
   .adm-card img{display:block;width:240px;height:240px;max-width:100%;margin:16px auto 10px;border-radius:14px;background:#fff;padding:10px;box-shadow:inset 0 0 0 1px #efe3cb;-webkit-touch-callout:default}
   .adm-card em{display:block;font-style:normal;font-size:11.5px;color:#b0a28a}
@@ -1565,6 +1575,10 @@
     .logo{width:40px;height:40px;border-radius:14px}
     .me-btn{padding:4px 11px 4px 4px}
     .me-btn b{max-width:62px}
+    @media(max-width:560px){
+      .adm-btn{width:34px;height:34px;padding:0;border-radius:50%}
+      .adm-btn span{display:none}
+    }
     .seg{width:100%;margin-bottom:15px}
     .seg button{flex:1;padding:9px 0;text-align:center}
     .auth{padding:22px 14px}
@@ -1687,7 +1701,8 @@
   .card,.mcard,.auth-card{background:var(--card);border-color:var(--line)}
   .card{box-shadow:var(--shadow)}
   .auth-card{box-shadow:0 20px 50px rgba(92,64,38,.12)}
-  .me-btn,.gold-pill{background:#fffbf4;border-color:var(--line)}
+  .me-btn,.gold-pill,.adm-btn{background:#fffbf4;border-color:var(--line)}
+  .adm-btn:hover{background:#f3f9f5;border-color:#c6dfd0}
 
   /* 顶部切换：木牌 */
   .seg,.auth-tabs{background:#ebe0cd;box-shadow:inset 0 1px 2px rgba(92,64,38,.08)}
@@ -1765,10 +1780,6 @@
   .tc-bar{height:6px;background:#eee6d7}
   .tc-bar i{background:linear-gradient(90deg,#7ec495,#2f9e78)}
   .tc-acts button:disabled{opacity:1;background:#efe9dd;border-color:rgba(138,118,88,.18);color:#9f927e;box-shadow:none}
-
-  .inv-box{margin:16px 0 18px;padding:18px 12px;border-radius:18px;background:#fbf4e7;border:1px dashed #d9c39b;text-align:center}
-  .inv-box b{display:block;font-size:34px;letter-spacing:8px;font-weight:800;color:#b8432e;font-family:ui-monospace,Menlo,Consolas,monospace}
-  .inv-box span{display:block;margin-top:6px;font-size:12px;color:#8b7b66}
 
   /* 启动遮罩：米色底 + 小转圈，等 /api/setup 决定去哪 */
   .boot{position:fixed;inset:0;z-index:9999;background:var(--bg,#f4ecdf);display:grid;place-items:center;transition:opacity .25s}
@@ -2578,6 +2589,15 @@
       </div>
     </div>
     <div class="top-right">
+      <button type="button" class="adm-btn" id="hdrAdmin" title="联系管理员" aria-label="联系管理员">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M9.6 4.2c-4.1 0-7.4 2.8-7.4 6.3 0 2 1.1 3.8 2.8 4.9l-.7 2.4 2.5-1.3c.9.2 1.8.3 2.8.3.3 0 .6 0 .9-.1-.2-.6-.3-1.2-.3-1.8 0-3.2 2.9-5.8 6.5-5.8.2 0 .4 0 .6 0C16.7 6.3 13.5 4.2 9.6 4.2Z" fill="#2f8a68"/>
+          <circle cx="7.1" cy="9.4" r="1" fill="#fffbf4"/><circle cx="11.6" cy="9.4" r="1" fill="#fffbf4"/>
+          <path d="M16.5 10.2c-3.1 0-5.6 2.1-5.6 4.8s2.5 4.8 5.6 4.8c.7 0 1.4-.1 2.1-.3l1.9 1-.5-1.8c1.3-.9 2.1-2.2 2.1-3.7 0-2.7-2.5-4.8-5.6-4.8Z" fill="#3f8a68" stroke="#fffbf4" stroke-width="1"/>
+          <circle cx="14.7" cy="14.3" r=".85" fill="#fffbf4"/><circle cx="18.3" cy="14.3" r=".85" fill="#fffbf4"/>
+        </svg>
+        <span>联系管理员</span>
+      </button>
       <button class="gold-pill" id="hdrGold" title="我的金币，点进小镇">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#c1962f" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="8.6"/><path d="M12 7.6v8.8M14.4 9.6h-3.2a2.4 2.4 0 0 0 0 4.8h2.6a2.4 2.4 0 0 1 0 4.8H9.4"/></svg>
         <b id="hdrGoldNum">0</b>
@@ -3258,16 +3278,17 @@
     $('app').classList.remove('hidden');
   }
 
-  // 联系管理员：微信二维码弹窗（盖在登录框上面）
+  // 联系管理员：微信二维码弹窗
   function showAdminQR() {
     var old = $('admQR'); if (old) old.remove();
     var w = document.createElement('div');
     w.id = 'admQR'; w.className = 'adm-qr'; w.setAttribute('role', 'dialog'); w.setAttribute('aria-label', '联系管理员');
-    w.innerHTML = '<div class="adm-card"><button type="button" class="adm-x" aria-label="关闭">✕</button><b>联系管理员</b><span>微信扫码加好友，备注「荆紫关」要邀请码</span>'
+    w.innerHTML = '<div class="adm-card"><button type="button" class="adm-x" aria-label="关闭">✕</button><b class="adm-title"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9.6 4.2c-4.1 0-7.4 2.8-7.4 6.3 0 2 1.1 3.8 2.8 4.9l-.7 2.4 2.5-1.3c.9.2 1.8.3 2.8.3.3 0 .6 0 .9-.1-.2-.6-.3-1.2-.3-1.8 0-3.2 2.9-5.8 6.5-5.8.2 0 .4 0 .6 0C16.7 6.3 13.5 4.2 9.6 4.2Z" fill="#2f8a68"/><circle cx="7.1" cy="9.4" r="1" fill="#fffdf8"/><circle cx="11.6" cy="9.4" r="1" fill="#fffdf8"/><path d="M16.5 10.2c-3.1 0-5.6 2.1-5.6 4.8s2.5 4.8 5.6 4.8c.7 0 1.4-.1 2.1-.3l1.9 1-.5-1.8c1.3-.9 2.1-2.2 2.1-3.7 0-2.7-2.5-4.8-5.6-4.8Z" fill="#3f8a68" stroke="#fffdf8" stroke-width="1"/><circle cx="14.7" cy="14.3" r=".85" fill="#fffdf8"/><circle cx="18.3" cy="14.3" r=".85" fill="#fffdf8"/></svg>联系管理员</b><span>微信扫码加好友，备注「荆紫关」</span>'
       + '<img src="/assets/admin-qr.png" alt="管理员微信二维码" width="240" height="240"><em>手机上：长按二维码识别，或截图后用微信扫一扫</em></div>';
-    var close = function () { w.remove(); };
+    var esc = function (e) { if (e.key === 'Escape') close(); };
+    var close = function () { document.removeEventListener('keydown', esc); w.remove(); };
     w.addEventListener('click', function (e) { if (e.target === w || e.target.closest('.adm-x')) close(); });
-    document.addEventListener('keydown', function esc(e) { if (e.key === 'Escape') { close(); document.removeEventListener('keydown', esc); } });
+    document.addEventListener('keydown', esc);
     document.body.appendChild(w);
   }
   // 邮件服务开没开、注册要不要必须验证（来自 /api/setup）
@@ -3355,7 +3376,6 @@
         (claimable.length
           ? '<label class="field"><span>身份</span><select class="sel" id="rgClaim"><option value="">我是新成员</option>' + opts + '</select></label>'
           : '')
-        + (setupInfo && setupInfo.invite ? '<label class="field"><span>邀请码</span><input id="rgInvite" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="找管理员要，6 位" style="letter-spacing:3px;text-transform:uppercase"></label><button type="button" class="adm-link" id="rgAdmin">没有邀请码？加管理员微信</button>' : '')
         + '<label class="field"><span>昵称</span><input id="rgName" maxlength="14" placeholder="群里怎么称呼你"></label>'
         + '<label class="field"><span>用户名</span><input id="rgUser" autocomplete="username" placeholder="3-20 位字母或数字"></label>'
         + '<label class="field"><span>密码</span><input id="rgPass" type="password" autocomplete="new-password" placeholder="至少 6 位"></label>'
@@ -3366,13 +3386,11 @@
       $('authNote').innerHTML = first ? '第一个注册的账号将成为管理员' : '';
       $('rgBtn').addEventListener('click', doRegister);
       if ($('rgSend')) codeButton('rgSend', function () {
-        var m = $('rgMail').value.trim(), inv = $('rgInvite') ? $('rgInvite').value.trim().toUpperCase() : '';
+        var m = $('rgMail').value.trim();
         if (!/^\S+@\S+\.\S+$/.test(m)) { authError('先填对邮箱'); return null; }
-        if ($('rgInvite') && inv.length < 6) { authError('先填邀请码，再发验证码'); return null; }
         authError('');
-        return api('/api/auth/email-code', { email: m, purpose: 'reg', invite: inv || undefined }).then(function (r) { toast(r.msg || '验证码已发出'); $('rgCode').focus(); });
+        return api('/api/auth/email-code', { email: m, purpose: 'reg' }).then(function (r) { toast(r.msg || '验证码已发出'); $('rgCode').focus(); });
       }, authError);
-      if ($('rgAdmin')) $('rgAdmin').addEventListener('click', showAdminQR);
       $('rgPass').addEventListener('keydown', function (e) { if (e.key === 'Enter') doRegister(); });
 
       if (claimable.length) {
@@ -3419,8 +3437,6 @@
     if (!claim && !name) return authError('昵称不能为空');
     if (!/^[a-zA-Z0-9_]{3,20}$/.test(u)) return authError('用户名需 3-20 位字母、数字或下划线');
     if (p.length < 6) return authError('密码至少 6 位');
-    var inv = $('rgInvite') ? $('rgInvite').value.trim().toUpperCase() : '';
-    if ($('rgInvite') && inv.length < 6) { authError('要填邀请码，扫码加管理员微信要'); return showAdminQR(); }
     var mail = $('rgMail') ? $('rgMail').value.trim() : '', code = $('rgCode') ? $('rgCode').value.trim() : '';
     if (mailReq() && !mail) return authError('要填邮箱，收验证码用');
     if (mail && !/^\d{6}$/.test(code)) return authError('先点「发送验证码」，填邮件里的 6 位数字');
@@ -3428,7 +3444,7 @@
     var btn = $('rgBtn');
     btn.disabled = true;
     authError('');
-    api('/api/auth/register', { username: u, password: p, name: name || undefined, claimId: claim || undefined, invite: inv || undefined, email: mail || undefined, emailCode: code || undefined })
+    api('/api/auth/register', { username: u, password: p, name: name || undefined, claimId: claim || undefined, email: mail || undefined, emailCode: code || undefined })
       .then(function (data) {
         applyState(data);
         showApp();
@@ -6004,7 +6020,6 @@
       + '</div>'
       + (admin ? '<h4 class="acct-h">管理</h4><div class="acct-group">'
         + acctRow('admin', '员', '#5b7fb0', '成员管理', '')
-        + acctRow('invite', '邀', '#b9822a', '邀请码', '')
         + acctRow('mailsys', '信', '#2f8a68', '邮件服务', mailOn() ? (mailReq() ? '已开通' : '待验证') : '未开通', { warn: !mailReq() })
         + acctRow('group', '店', '#a3536b', '店名', esc((state.group || {}).name || ''))
         + acctRow('backup', '备', '#6b5a3e', '数据备份', '')
@@ -6021,7 +6036,6 @@
     on('password', openPasswordEditor);
     on('logout', doLogout);
     on('group', openGroupName);
-    on('invite', openInvite);
     on('admin', openAdmin);
     on('backup', openBackup);
     on('mailsys', openMailSys);
@@ -6403,42 +6417,6 @@
   }
 
   /* 管理面板 */
-  /* 邀请码：只有管理员看得到。每 24 小时自动换，也可以手动换一个（旧的立刻作废） */
-  var inviteTimer = null;
-  function openInvite() {
-    openModal('<h3>邀请码</h3><p class="sub">新人注册、老成员认领都要填。每 24 小时自动换一次</p>'
-      + '<div class="inv-box"><b id="invCode">······</b><span id="invLeft">加载中…</span></div>'
-      + '<button class="primary" id="invCopy">复制邀请码</button>'
-      + '<button class="ghost" id="invNew">换一个（旧码立刻作废）</button>'
-      + '<button class="ghost" data-close>关闭</button>');
-    var data = null;
-    function show(d) {
-      data = d;
-      $('invCode').textContent = d.code.slice(0, 3) + ' ' + d.code.slice(3);
-      tickLeft();
-    }
-    function tickLeft() {
-      var el = $('invLeft');
-      if (!el || !data) { clearInterval(inviteTimer); return; }
-      var ms = data.expiresAt - Date.now();
-      if (ms <= 0) { clearInterval(inviteTimer); api('/api/admin/invite').then(show); return; }
-      var h = Math.floor(ms / 3600000), m = Math.floor(ms % 3600000 / 60000);
-      el.textContent = (h ? h + ' 小时 ' : '') + m + ' 分钟后自动换';
-    }
-    clearInterval(inviteTimer);
-    inviteTimer = setInterval(tickLeft, 30000);
-    api('/api/admin/invite').then(show).catch(function (e) { $('invLeft').textContent = e.message; });
-    $('invCopy').addEventListener('click', function () {
-      if (!data) return;
-      var txt = data.code;
-      (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(function () { toast('已复制：' + txt); }, function () { toast('邀请码：' + txt); });
-    });
-    $('invNew').addEventListener('click', function () {
-      if (!confirm('换一个新码？已经发出去的旧码会立刻失效。')) return;
-      api('/api/admin/invite', {}).then(function (d) { show(d); toast('已换新码'); }).catch(function (e) { toast(e.message); });
-    });
-  }
-
   function openAdmin() {
     openModal('<h3>成员管理</h3><div id="adminList" style="margin-top:14px"><div class="empty-row">加载中…</div></div>'
       + '<button class="primary" id="addUser" style="margin-top:18px">新建账号</button>'
@@ -6630,6 +6608,7 @@
     }
   }
 
+  $('hdrAdmin').addEventListener('click', showAdminQR);
   $('meBtn').addEventListener('click', function () { if (state) openMenu(); });
   $('gname').addEventListener('click', function () {
     if (state && state.me.isAdmin) openGroupName();
@@ -7437,7 +7416,7 @@
   var bootGuard = setTimeout(function () {
     if (setupInfo) return;
     guarded = true;
-    setupInfo = { first: false, claimable: [], invite: true };
+    setupInfo = { first: false, claimable: [] };
     document.body.classList.add('guest');
     showApp();
     townFrom = 'boot';
