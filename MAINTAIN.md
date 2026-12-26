@@ -7,14 +7,14 @@
 
 | 位置 | 是什么 | 本机现状 |
 |---|---|---|
-| GitHub | 私有仓库 `Gnep-AiJ/JINGZIGUAN`，`main` 是源码，`data` 是每天的数据备份 | `gh` 已登录 `Gnep-AiJ`，可直接 commit / push |
+| GitHub | 私有仓库 `W1nterdawn/JINGZIGUAN`，`main` 是源码，`data` 是每天的数据备份 | `gh` 已登录 `W1nterdawn`，可直接 commit / push |
 | Cloudflare | 账户 `7b853e673b94568d60a20ae3c2b6e771`（邮箱 `gnepaij666@gmail.com`）里的 Worker `jingziguan` | 已接上：账户级 API Token「jingziguan-local」存在 `~/.cloudflare/jingziguan.env`，并复制成仓库根 `.env`（`.gitignore` 挡着），wrangler 自动读；`npx wrangler whoami` 应显示这个账户 |
 | 线上 | <https://jingziguan.vip>（`www` 同域），健康检查 `GET /api/health` | 2026-11-18 实测 200，返回 16 人、51 条帖子 |
 
 ## 本地跑起来（2026-11-18 验证通过）
 
 ```bash
-git clone https://github.com/Gnep-AiJ/JINGZIGUAN.git
+git clone https://github.com/W1nterdawn/JINGZIGUAN.git
 cd JINGZIGUAN/app
 node scripts/pull-data.js     # 从 data 分支拉数据：16 人、51 帖、83 张图
 node server.js                # http://localhost:3000

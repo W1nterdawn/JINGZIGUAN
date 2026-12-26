@@ -17,7 +17,7 @@
 线上数据一直在 Cloudflare 里，部署新代码不会动它。每天北京时间 04:30，GitHub 自动把线上数据和图片备份到 `data` 分支（同时在 V3 的 R2 备份桶保存一份）。
 
 ```bash
-git clone https://github.com/Gnep-AiJ/JINGZIGUAN.git     # 第一次；以后 git pull
+git clone https://github.com/W1nterdawn/JINGZIGUAN.git     # 第一次；以后 git pull
 cd JINGZIGUAN/app
 node scripts/pull-data.js        # 拉数据到本地：来自 data 分支（每天 04:30 的备份，最多晚一天）
 # 要此刻的线上数据：IMPORT_KEY=导入密钥 node scripts/pull-data.js --live

@@ -198,11 +198,12 @@ async function uploadPoster(request, env, id) {
 
 /* ---------------- 数据导出（给 GitHub 工作流每天备份） ----------------
  * 不存任何密钥：工作流向 GitHub 要一张身份令牌（OIDC），这里用 GitHub 的公钥验签，
- * 确认是 Gnep-AiJ/JINGZIGUAN 这个仓库发来的才给数据。手动导出也可以带导入密钥。
+ * 确认是 JINGZIGUAN 这个仓库发来的才给数据。认仓库的数字 ID，不认名字：改用户名、改仓库名都不影响，
+ * 旧名字被别人注册走也冒充不了。手动导出也可以带导入密钥。
  */
 const OIDC_ISS = 'https://token.actions.githubusercontent.com';
 const OIDC_AUD = 'jingziguan-export';
-const REPO = 'Gnep-AiJ/JINGZIGUAN';
+const REPO_ID = '1443825329'; // gh api repos/<用户名>/JINGZIGUAN --jq .id
 let jwks = null, jwksAt = 0;
 function b64u(s) { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), (c) => c.charCodeAt(0)); }
 async function githubOk(token) {
@@ -210,7 +211,7 @@ async function githubOk(token) {
   if (parts.length !== 3) return false;
   const head = JSON.parse(new TextDecoder().decode(b64u(parts[0])));
   const claims = JSON.parse(new TextDecoder().decode(b64u(parts[1])));
-  if (claims.iss !== OIDC_ISS || claims.aud !== OIDC_AUD || claims.repository !== REPO) return false;
+  if (claims.iss !== OIDC_ISS || claims.aud !== OIDC_AUD || String(claims.repository_id) !== REPO_ID) return false;
   if (!(claims.exp * 1000 > Date.now())) return false;
   if (!jwks || Date.now() - jwksAt > 3600000) {
     jwks = (await (await fetch(OIDC_ISS + '/.well-known/jwks')).json()).keys;

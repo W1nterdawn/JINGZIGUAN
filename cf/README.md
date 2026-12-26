@@ -53,7 +53,7 @@ Worker → 设置 → 变量和机密 → 添加**机密** `opcpay_api_key`（�
 
 ## 第一次上线（已做完，留作参考）
 
-1. **连 GitHub**：Cloudflare 控制台 → Workers 和 Pages → 创建 → 导入存储库 → 选 `Gnep-AiJ/JINGZIGUAN`。
+1. **连 GitHub**：Cloudflare 控制台 → Workers 和 Pages → 创建 → 导入存储库 → 选 `W1nterdawn/JINGZIGUAN`。
    根目录留空，构建命令留空，部署命令用默认的 `npx wrangler deploy`（会读仓库根目录的 `wrangler.toml`）。
    以后往这个分支推代码，Cloudflare 自动重新部署。
 2. **设导入密钥**：Worker → 设置 → 变量和机密 → 添加机密 `IMPORT_KEY`，值随便一串长随机字符。

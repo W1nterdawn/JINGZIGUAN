@@ -157,7 +157,7 @@ node server.js     # 或 npm start
 
 线上入口：`https://af1a45e6dc630d9fa.app.workbuddy.host/?sharecode=UBGGJVGXH5`，自定义域名 `jingziguan.vip` 走 `site-config.json`。
 
-备份到 GitHub 私有仓库 `Gnep-AiJ/JINGZIGUAN`：
+备份到 GitHub 私有仓库 `W1nterdawn/JINGZIGUAN`：
 
 ```bash
 node scripts/github-backup.js   # 数据（含 data.json 快照）
@@ -190,7 +190,7 @@ rm maintenance.json                                       # 恢复营业
 仓库里的 `app/` 是一份可直接运行的源码目录：
 
 ```bash
-git clone https://github.com/Gnep-AiJ/JINGZIGUAN.git
+git clone https://github.com/W1nterdawn/JINGZIGUAN.git
 cd JINGZIGUAN/app
 node server.js          # 起在 :3000
 ```
